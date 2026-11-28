@@ -17,7 +17,7 @@ def _with_ingestability(dataset: dict[str, Any]) -> dict[str, Any]:
 
     Derived rather than declared, so a template author cannot get it wrong: it is read from
     the same `ingestion.plugin` that `create_artifact` requires. Without it the listing gives
-    an operator no way to tell an ingestable template from a workflow output, and the answer
+    an operator no way to tell an ingestable template from one that cannot be, and the answer
     arrives as a failed ingest (CLIM-912).
     """
     return {**dataset, "itemType": "coverage", **_ingestability(dataset)}
@@ -52,9 +52,8 @@ def list_data_sources(request: Request, response: Response) -> list[dict[str, An
     JSON by default. A browser gets the page the rail links to: only a client ranking
     `text/html` above JSON, with `?f=html` and `?f=json` deciding outright.
 
-    The page is a narrower view than the JSON: it lists what this instance can *fetch*, while
-    the JSON lists every data source and flags `ingestable`. A data source produced by a
-    workflow is shown under Workflows instead, where the thing that makes it can be seen beside it.
+    Both list the data sources this instance can fetch and those it derives from other datasets,
+    which declare `produced_by`; the JSON flags `ingestable` on each.
 
     Raster data sources come first, then feature collection data sources, each marked with
     `itemType` (`coverage` or `feature`), as datasets are on `GET /datasets`.
@@ -129,10 +128,7 @@ def get_data_source(dataset_id: str, request: Request, response: Response) -> di
         return {**_feature_template_view(feature), "has_data": dataset_id in registered_collections()}
     dataset = _get_dataset_or_404(dataset_id)
     if prefers_html(request):
-        # A workflow output is a template too, so resolving by id alone gave one a page with an
-        # ingest form it cannot use. Its page is the workflow's, where what makes it is visible
-        # beside it; the JSON arm still describes it here, flagged `ingestable: false`.
-        if not datasets.is_ingestable(dataset):
+        if not datasets.is_data_source(dataset):
             raise HTTPException(status_code=404, detail=f"Data source '{dataset_id}' has no page")
         page = HTMLResponse(render_data_source_page(dataset, mount_prefix(request)))
         page.headers["Vary"] = "Accept"

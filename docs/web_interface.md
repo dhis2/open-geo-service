@@ -27,7 +27,7 @@ JavaScript.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Overview** (`/`)        | The instance's extent on a globe, counts of datasets, data sources and workflows, the size of everything stored, plus access mode and version |
 | **Datasets** (`/datasets`) | The data this instance holds, with temporal coverage and publication status                                                        |
-| **Data sources** (`/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, titled by dataset with the provider beneath |
+| **Data sources** (`/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, and the datasets it derives from them, marked *derived*; titled by dataset with the provider beneath |
 | **Pipelines** (`/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
 | **Workflows** (`/workflows`) | Each workflow and what it makes: a published dataset or an exported file                                                         |
 | **Processes** (`/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
@@ -371,9 +371,8 @@ Zarr store, the STAC collection and the JSON metadata.
 The same URL still returns JSON to API clients. A browser, which asks for HTML first, gets the
 page; `?f=json` and `?f=html` choose explicitly.
 
-Data sources and Workflows together cover every data source registered on the instance:
-one that can be ingested is listed under Data sources, and one that a workflow writes is
-listed under that workflow (see [Templates that are produced, not
+Data sources lists every data source registered on the instance, ingested or derived. A derived
+one is also listed under the workflow that writes it (see [Templates that are produced, not
 ingested](adding_custom_datasets.md#templates-that-are-produced-not-ingested)).
 
 ---

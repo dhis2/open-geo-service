@@ -185,12 +185,13 @@ def test_the_page_stream_refuses_an_unknown_template_as_json(client: TestClient)
 def test_the_overview_counts_fetchable_feature_templates_among_dataset_templates(client: TestClient) -> None:
     import re
 
-    fetchable = sum(1 for t in client.get("/data-sources").json() if t["ingestable"])
+    # Derived data sources are listed and counted too (CLIM-2072).
+    listed = sum(1 for t in client.get("/data-sources").json() if t["ingestable"] or t.get("produced_by"))
     page = client.get("/", headers=HTML).text
     shown = re.search(r'<span class="value">(\d+)</span>\s*<span class="label">Data sources</span>', page)
 
     assert shown is not None
-    assert int(shown.group(1)) == fetchable
+    assert int(shown.group(1)) == listed
 
 
 def test_an_id_declared_in_both_registries_is_listed_once_and_cannot_be_fetched_as_features(

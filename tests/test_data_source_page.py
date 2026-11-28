@@ -307,8 +307,7 @@ def test_the_breadcrumb_returns_to_the_source_list(client: TestClient) -> None:
 def test_the_template_list_is_a_page_and_the_json_it_always_was(client: TestClient) -> None:
     """The area that lived at `/#data-sources`, now a URL, sharing it with the JSON listing.
 
-    The page is the narrower view: it lists what this instance can fetch, while the JSON lists
-    every template and flags `ingestable`. A workflow output is shown under Workflows instead.
+    Both list fetched and derived data sources; the page marks a derived one (CLIM-2072).
     """
     page = client.get("/data-sources", headers={"Accept": BROWSER_ACCEPT})
 
@@ -318,7 +317,9 @@ def test_the_template_list_is_a_page_and_the_json_it_always_was(client: TestClie
     assert 'data-views="sources"' in page.text
     assert "initList" in page.text, "the shared list script, not a second copy"
     assert 'href="/data-sources/chirps3_precipitation_daily"' in page.text
-    assert "chirps3_precipitation_daily_normal_1991_2020" not in page.text
+    card = page.text.split('href="/data-sources/chirps3_precipitation_daily_normal_1991_2020"', 1)[1]
+    assert '<span class="chip">derived</span>' in card.split("</article>", 1)[0]
+    assert 'data-filter-field="origin"' in page.text
 
     listing = client.get("/data-sources")
 
@@ -398,21 +399,22 @@ def test_an_unknown_template_is_a_404(client: TestClient) -> None:
     assert unknown.status_code == 404
 
 
-def test_a_workflow_output_has_no_page_but_still_has_json(client: TestClient) -> None:
-    """The page is for a template this instance can fetch.
+def test_a_template_neither_fetched_nor_derived_has_no_page_but_still_has_json(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A derived dataset has a page (CLIM-2072); a template with nothing to run does not.
 
-    Resolving by id alone gave a workflow output a page behind an ingest form it cannot use. It
-    has a page already, under the workflow that produces it. The JSON arm still describes it
-    here, flagged `ingestable: false` — the 404 is the page's, not the resource's.
+    The JSON arm still describes it, flagged `ingestable: false`: the 404 is the page's, not
+    the resource's.
     """
-    produced = "chirps3_precipitation_daily_normal_1991_2020"
     browser = {"Accept": BROWSER_ACCEPT}
+    assert client.get("/data-sources/chirps3_precipitation_daily_normal_1991_2020", headers=browser).status_code == 200
 
-    assert client.get(f"/data-sources/{produced}", headers=browser).status_code == 404
-    assert client.get("/data-sources/chirps3_precipitation_daily", headers=browser).status_code == 200
+    bare = _template("hand_registered")
+    monkeypatch.setattr(registry_datasets, "get_dataset", lambda dataset_id: dict(bare))
 
-    listed = client.get(f"/data-sources/{produced}")
-
+    assert client.get("/data-sources/hand_registered", headers=browser).status_code == 404
+    listed = client.get("/data-sources/hand_registered")
     assert listed.status_code == 200
     assert listed.json()["ingestable"] is False
 

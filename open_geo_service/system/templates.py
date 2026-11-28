@@ -1116,6 +1116,7 @@ def _source_view(template: dict[str, Any]) -> dict[str, Any]:
     """A dataset template card: titled by the dataset, with the provider beneath it."""
     return {
         "id": template["id"],
+        "derived": producing_workflow(template) is not None,
         "name": template.get("name") or template["id"],
         "provider": template.get("source") or "",
         "provider_url": template.get("source_url"),
@@ -1141,6 +1142,7 @@ def _feature_source_view(template: dict[str, Any]) -> dict[str, Any]:
     subtype = _feature_filters(template).get("subtype")
     return {
         "id": template["id"],
+        "derived": False,
         "name": template.get("name") or template["id"],
         "provider": template.get("source") or str(template.get("provider") or ""),
         "provider_url": template.get("source_url"),
@@ -1169,12 +1171,11 @@ def _load_feature_templates() -> list[dict[str, Any]]:
 
 
 def render_data_sources_page(mount: str) -> str:
-    """Render the list of data sources this instance can fetch from.
+    """Render the list of data sources this instance can fetch or derive.
 
     The HTML arm of `GET /data-sources`, which answers JSON to everything but a browser.
-    A narrower view than the JSON: only what can be fetched, because that is what the page
-    offers to act on. The JSON lists every template and flags `ingestable`. Raster and feature
-    collection templates are listed together, labelled by kind, as datasets are.
+    Raster, feature collection and table templates are listed together, labelled by kind, as
+    datasets are; a derived dataset is marked as one (`_listed_sources`).
     """
     templates = _load_templates()
     return get_template("data_sources_page.html").render(
@@ -1185,18 +1186,18 @@ def render_data_sources_page(mount: str) -> str:
         styles=_read_asset("geoservice_ui.css"),
         list_script=_read_asset("geoservice_list.js"),
         nav=page_nav(mount, "data-sources"),
-        sources=_fetchable_sources(templates, _load_feature_templates(), _load_table_templates()),
+        sources=_listed_sources(templates, _load_feature_templates(), _load_table_templates()),
     )
 
 
-def _fetchable_sources(
+def _listed_sources(
     templates: list[dict[str, Any]],
     feature_templates: list[dict[str, Any]] | None,
     table_templates: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
-    """The data sources this instance can fetch, as cards: rasters, then vectors, then tables."""
+    """The data sources as cards: rasters fetched or derived, then vectors, then tables."""
     return (
-        [_source_view(t) for t in _ingestable_templates(templates)]
+        [_source_view(t) for t in templates if registry_datasets.is_data_source(t)]
         + [_feature_source_view(t) for t in feature_templates or []]
         + [{**_source_view(t), "kind": "table"} for t in table_templates or []]
     )
@@ -1967,15 +1968,15 @@ def _landing_catalogue(
     feature_templates: list[dict[str, Any]] | None = None,
     table_templates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Split templates between the Data sources and Workflows areas by what can be ingested.
+    """The Data sources and Workflows areas, with the templates each shows.
 
-    A template is fetched or produced, never both (registration refuses `produced_by` beside
-    `ingestion.plugin`), so each appears in exactly one area. A non-ingestable template whose
-    `produced_by` names no known workflow — or that declares none — is still listed, under
-    Workflows as an output of an unknown workflow, rather than silently dropped.
+    Data sources lists every template fetched or derived (`_listed_sources`). Workflows lists
+    each non-ingestable template again under the workflow that produces it, so a derived
+    dataset appears in both. One whose `produced_by` names no known workflow, or that declares
+    none, is listed there as an output of an unknown workflow rather than silently dropped.
     """
     sources = sorted(
-        _fetchable_sources(templates, feature_templates, table_templates),
+        _listed_sources(templates, feature_templates, table_templates),
         key=lambda source: (source["provider"].lower(), source["name"].lower()),
     )
     workflow_ids = {workflow.id for workflow in workflows}
@@ -2083,20 +2084,6 @@ def _load_templates() -> list[dict[str, Any]]:
     except Exception:
         _log.exception("Unexpected error loading dataset templates")
         return []
-
-
-def _ingestable_templates(templates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The templates in *templates* that can be ingested from a source.
-
-    Templates without an ingestion plugin — typically workflow outputs published via
-    ``save_result`` — have no upstream fetch path, so there is nothing to fetch them from.
-    Shares the registry's predicate with ``GET /data-sources`` and with the ingest path
-    that refuses them, so every surface agrees about what is offerable.
-
-    Takes the list rather than loading it, because each caller already has one and a second
-    load would be a second answer to the same question.
-    """
-    return [t for t in templates if registry_datasets.is_ingestable(t)]
 
 
 def _load_datasets() -> list[Any]:

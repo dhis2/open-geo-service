@@ -181,6 +181,15 @@ def is_ingestable(dataset: dict[str, Any]) -> bool:
     return isinstance(plugin, str) and bool(plugin.strip())
 
 
+def is_data_source(template: dict[str, Any]) -> bool:
+    """Whether the interface lists *template* and gives it a page: it is fetched or derived.
+
+    A derived template declares ``produced_by``, the workflow that computes it from other
+    datasets. A template with neither has nothing to fetch or run.
+    """
+    return is_ingestable(template) or recipes.producing_workflow(template) is not None
+
+
 def ingestability(template: dict[str, Any]) -> tuple[bool, str | None]:
     """Whether *template* can be ingested here, and why not when its plugin is what stops it.
 
