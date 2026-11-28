@@ -484,8 +484,8 @@ def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> N
 
     assert [link["id"] for link in service.datasets()] == [
         "rasters/rain",
-        "vectors/districts",
         "tables/rain_districts",
+        "vectors/districts",
     ]
 
 

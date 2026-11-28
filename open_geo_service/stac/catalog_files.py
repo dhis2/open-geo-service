@@ -59,8 +59,7 @@ def write_catalog() -> None:
 def _write() -> None:
     writer_lease.ensure_held()
     sink = _CatalogSink(storage.objects())
-    operations = portolan.plan(catalog_documents(), portolan.managed_keys(sink.documents()))
-    portolan.apply(operations, sink)
+    portolan.write(catalog_documents(), sink.documents(), sink)
 
 
 class _CatalogSink:
@@ -70,13 +69,13 @@ class _CatalogSink:
         self._objects = objects
         self._prefix = f"{layout.CATALOG}/"
 
-    def put(self, key: str, body: bytes) -> None:
+    def put(self, key: str, content: bytes, media_type: str) -> None:  # noqa: ARG002 - a file has no media type
         try:
-            if self._objects.get(self._prefix + key) == body:
+            if self._objects.get(self._prefix + key) == content:
                 return
         except FileNotFoundError:
             pass
-        self._objects.put(self._prefix + key, body)
+        self._objects.put(self._prefix + key, content)
 
     def delete(self, key: str) -> None:
         self._objects.delete(self._prefix + key)
