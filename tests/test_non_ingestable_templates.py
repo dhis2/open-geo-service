@@ -70,7 +70,11 @@ def test_every_listed_template_reports_ingestability(client: TestClient) -> None
     assert all("ingestable" in t for t in payload)
     # For a raster template the flag is the registry's rule; a feature template's means its
     # provider is available, and is covered with the feature templates.
-    assert all(t["ingestable"] == registry.is_ingestable(t) for t in payload if t["itemType"] == "coverage")
+    rasters = {t["id"]: t for t in payload if t["itemType"] == "coverage"}
+    assert all(t["ingestable"] == registry.ingestability(t)[0] for t in rasters.values())
+    # A derived template is ingestable when it holds a recipe to run (CLIM-2072), and not otherwise.
+    assert rasters["chirps3_precipitation_monthly_anomaly_1991_2020"]["ingestable"] is True
+    assert rasters["chirps3_precipitation_daily_normal_1991_2020"]["ingestable"] is False
 
 
 def test_a_single_template_reports_it_too(client: TestClient) -> None:

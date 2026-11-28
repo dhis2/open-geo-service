@@ -972,7 +972,7 @@ def _data_source_page_context(
             else None
         ),
         "plugin_error": plugin_error,
-        "can_ingest": ingestable and not read_only and has_extent,
+        "can_ingest": ingestable and producing_workflow(template) is None and not read_only and has_extent,
         "read_only": read_only,
         "has_extent": has_extent,
         "defaults": _ingest_defaults(template, today),

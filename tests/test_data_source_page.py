@@ -207,7 +207,8 @@ def test_ingesting_a_workflow_output_is_refused_before_the_stream_opens(client: 
 
     assert response.status_code == 400, response.text
     assert "text/event-stream" not in response.headers.get("content-type", "")
-    assert "workflow" in response.json()["error"].lower() or "ingest" in response.json()["error"].lower()
+    assert "derived by workflow 'climate_normal'" in response.json()["error"]
+    assert "holds no recipe" in response.json()["error"]
 
 
 def test_syncing_an_unknown_dataset_is_refused_before_the_stream_opens(client: TestClient) -> None:

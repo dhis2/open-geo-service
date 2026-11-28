@@ -193,11 +193,14 @@ def is_data_source(template: dict[str, Any]) -> bool:
 def ingestability(template: dict[str, Any]) -> tuple[bool, str | None]:
     """Whether *template* can be ingested here, and why not when its plugin is what stops it.
 
-    False without a reason for a template that declares no plugin (a workflow output, see
-    `is_ingestable`); False with the reason when the plugin it names cannot be loaded or does
-    not fit the template (`plugin_load_error`). The listing, the data source page and the
-    ingest routes all decide from this.
+    True for a derived template with a recipe, which `POST /ingestions` runs instead of
+    fetching (CLIM-2072). False without a reason for a template with neither a plugin nor a
+    recipe (see `is_ingestable`); False with the reason when the plugin it names cannot be
+    loaded or does not fit the template (`plugin_load_error`). The listing, the data source
+    page and the ingest routes all decide from this.
     """
+    if recipes.recipe(template) is not None:
+        return True, None
     if not is_ingestable(template):
         return False, None
     from open_geo_service.shared.plugin_loader import plugin_load_error

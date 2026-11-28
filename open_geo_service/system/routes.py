@@ -131,6 +131,33 @@ def _job_stream(work: Any, finished_message: str) -> StreamingResponse:
     return StreamingResponse(_sse_events(queue), media_type="text/event-stream")
 
 
+_AWAIT_POLL_SECONDS = 2.0
+
+
+def _await_openeo_job(job_id: str, on_progress: Any) -> None:
+    """Report an openEO job's state until it ends; raise with its error unless it finished."""
+    import time
+
+    from open_geo_service.openeo.jobs import store_get_job
+    from open_geo_service.openeo.schemas import OpenEOJobStatus
+
+    waiting = {
+        OpenEOJobStatus.CREATED: "Waiting for an earlier run of this dataset to finish…",
+        OpenEOJobStatus.QUEUED: "Queued…",
+        OpenEOJobStatus.RUNNING: "Computing…",
+    }
+    while True:
+        record = store_get_job(job_id)
+        if record is None:
+            raise RuntimeError(f"Job {job_id} no longer exists")
+        if record.status == OpenEOJobStatus.FINISHED:
+            return
+        if record.status not in waiting:
+            raise RuntimeError(record.error_message or f"Job {job_id} ended as {record.status.value}")
+        on_progress(None, None, waiting[record.status])
+        time.sleep(_AWAIT_POLL_SECONDS)
+
+
 @router.post("/manage/ingest", include_in_schema=False)
 async def manage_ingest(request: Request) -> Response:
     """Ingest a data source from its page's form, streaming progress via SSE."""
@@ -139,7 +166,7 @@ async def manage_ingest(request: Request) -> Response:
     from open_geo_service.data_registry.services import datasets as registry_datasets
     from open_geo_service.extents.services import get_extent_or_404
     from open_geo_service.ingestions.processes import ingest_dataset, record_inline_update
-    from open_geo_service.ingestions.services import ensure_ingestable, get_ingestable_template
+    from open_geo_service.ingestions.services import ensure_ingestable, get_ingestable_template, start_derivation
     from open_geo_service.tables.templates import is_table_template
 
     try:
@@ -154,6 +181,12 @@ async def manage_ingest(request: Request) -> Response:
         template = get_ingestable_template(dataset_id)
         if template is None:
             return _refusal(404, f"Data source '{dataset_id}' not found")
+
+        # A derived data source: its form offers only the range, as it is always published.
+        job = start_derivation(template, start=start, end=end, overwrite=False, publish=True)
+        if job is not None:
+            name = template.get("name", dataset_id)
+            return _job_stream(lambda on_progress: _await_openeo_job(job.id, on_progress), f"Computed {name}")
 
         # Both checks belong here rather than inside create_artifact: the work below runs in an
         # event stream, where a refusal arrives as an event after a 200 instead of as the

@@ -88,7 +88,22 @@ def create_ingestion(
 
     Pass ``Prefer: respond-async`` to queue the ingestion as a background job and
     return immediately with 202 + ``Location: /ingestions/jobs/{id}``.
+
+    A derived data source (one whose template holds a recipe) is computed by its workflow as
+    an openEO batch job, so it always answers 202 + ``Location: /jobs/{id}``. Without ``start``
+    and ``end`` it is computed over its input's whole coverage and replaces the dataset; either
+    one narrows the range, and only those periods are rewritten. A recipe with a fixed range
+    takes neither.
     """
+    template = services.get_ingestable_template(request.dataset_id)
+    if template is not None:
+        derivation = services.start_derivation(
+            template, start=request.start, end=request.end, overwrite=request.overwrite, publish=request.publish
+        )
+        if derivation is not None:
+            response.status_code = 202
+            response.headers["Location"] = f"/jobs/{derivation.id}"
+            return IngestionResponse(ingestion_id=derivation.id, status=derivation.status.value, dataset=None)
     if _prefer_respond_async(prefer):
         # Refuse here, not in the worker. Everything past `submit_callable_job` is reported
         # through the job record, so a non-ingestable template would be accepted with 202 and
