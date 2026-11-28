@@ -400,6 +400,68 @@ def test_an_unknown_template_is_a_404(client: TestClient) -> None:
     assert unknown.status_code == 404
 
 
+def test_a_derived_source_page_shows_its_recipe_and_runs_it_once_its_input_is_held(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fixed parameters read-only, the time range open, and Create then Rerun (CLIM-2072)."""
+    anomaly = "/data-sources/era5land_precipitation_monthly_anomaly_1991_2020"
+    held: list[Any] = []
+    monkeypatch.setattr(landing, "_load_datasets", lambda: held)
+
+    def page(path: str = anomaly) -> str:
+        response = client.get(path, headers={"Accept": BROWSER_ACCEPT})
+        assert response.status_code == 200
+        return response.text
+
+    waiting = page()
+    assert '<span class="chip">derived</span>' in waiting
+    # Inputs link to their data sources; a value that is not a data source is shown as it is.
+    assert '<a href="/data-sources/era5land_precipitation_monthly">era5land_precipitation_monthly</a>' in waiting
+    assert 'href="/data-sources/era5land_precipitation_monthly_normal_1991_2020"' in waiting
+    assert "<dd>tp</dd>" in waiting and "<dd>absolute (default)</dd>" in waiting
+    assert 'id="ingest-form"' not in waiting and "Set when the dataset is computed" in waiting
+    assert "first: this" in " ".join(_visible_text(waiting).split())
+
+    held.append(_record("era5land_precipitation_monthly"))
+    ready = page()
+    form = ready.split('id="ingest-form"', 1)[1].split("</form>", 1)[0]
+    assert 'action="/manage/ingest"' in ready and "Create dataset" in form
+    assert 'name="start"' in form and 'name="end"' in form and 'name="publish"' not in form
+    assert 'placeholder="YYYY-MM"' in form and "Blank follows era5land_precipitation_monthly, 2020-01 – 2026-07" in form
+    assert "Computed again when era5land_precipitation_monthly updates" in _visible_text(ready)
+
+    held.append(_record("era5land_precipitation_monthly_anomaly_1991_2020"))
+    assert "Rerun" in page()
+    monkeypatch.setattr(api_config, "is_read_only", lambda: True)
+    assert "/manage" not in page() and "read-only" in page()
+    monkeypatch.setattr(api_config, "is_read_only", lambda: False)
+
+    # Without a recipe the page says how the dataset is made instead of offering to make it.
+    named = page("/data-sources/chirps3_precipitation_daily_normal_1991_2020")
+    assert "holds no recipe yet" in named and 'id="ingest-form"' not in named
+
+    # A recipe with a fixed range shows it among the fixed parameters and needs no input held.
+    from open_geo_service.openeo.workflows import get_workflow
+
+    fixed = _template(
+        "rain_anomaly_2020",
+        produced_by={
+            "workflow": "climate_anomaly",
+            "arguments": {
+                "observed_dataset_id": "rain",
+                "normal_dataset_id": "rain_normal",
+                "variable": "tp",
+                "temporal_extent": ["2020-01", "2020-12"],
+            },
+        },
+    )
+    context = _source_context(fixed, workflow=get_workflow("climate_anomaly"), template_ids={"rain"})
+    values = {field["name"]: (field.get("value"), field.get("href")) for field in context["recipe"]["fields"]}
+    assert values["temporal_extent"] == ("2020-01 – 2020-12", None)
+    assert values["observed_dataset_id"] == ("rain", "/data-sources/rain")
+    assert not any("inputs" in field for field in context["recipe"]["fields"]) and context["can_run"]
+
+
 def test_a_template_neither_fetched_nor_derived_has_no_page_but_still_has_json(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

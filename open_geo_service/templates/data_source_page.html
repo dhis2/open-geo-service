@@ -1,3 +1,4 @@
+{% from "_parameter_fields.html" import parameter_fields %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -25,7 +26,8 @@
         <p class="breadcrumb"><a href="{{ mount }}/data-sources">Data sources</a> / {{ source.id }}</p>
         <div class="page-title">
           <h2>{{ source.name }}</h2>
-          {% if ingested %}<span class="chip chip-{{ ingested.status }}">ingested</span>{% endif %}
+          {% if recipe %}<span class="chip">derived</span>{% endif %}
+          {% if ingested %}<span class="chip chip-{{ ingested.status }}">{{ "computed" if recipe else "ingested" }}</span>{% endif %}
         </div>
 
         <div class="dataset-page">
@@ -43,6 +45,66 @@
               {% endif %}
             </section>
 
+            {% if recipe %}
+            <section class="panel" aria-labelledby="recipe-title">
+              <h3 id="recipe-title">Recipe</h3>
+              {% set workflow_link %}<a href="{{ mount }}/workflows/{{ recipe.workflow }}">{{ recipe.workflow }}</a>{% endset %}
+              {% if not recipe.runnable %}
+              <p class="note">
+                Computed by the {{ workflow_link }} workflow{% if not recipe.registered %}, which is not registered
+                on this instance{% endif %}. Its data source holds no recipe yet, so it cannot be created from this
+                page: run the workflow with <code>output_dataset_id</code> set to <code>{{ source.id }}</code>.
+              </p>
+              {% else %}
+              <p>
+                Computed by the {{ workflow_link }} workflow{% if recipe.input %} from
+                <a href="{{ mount }}/data-sources/{{ recipe.input }}">{{ recipe.input }}</a>, and computed again each
+                time that updates{% else %} over the range its recipe fixes{% endif %}. The fixed parameters define
+                this dataset; changing one would make another.
+              </p>
+              {% if ingested %}
+              <p class="note">
+                Computed{% if ingested.coverage %} for {{ ingested.coverage }}{% endif %}.
+                <a href="{{ mount }}/datasets/{{ ingested.id }}">View the dataset</a>.
+              </p>
+              {% endif %}
+              {% if can_run %}
+              <form
+                id="ingest-form"
+                method="post"
+                action="{{ mount }}/manage/ingest"
+                data-dataset-url="{{ mount }}/datasets/{{ source.id }}"
+              >
+                <input type="hidden" name="dataset_id" value="{{ source.id }}" />
+                {{ parameter_fields(recipe.fields, mount) }}
+                <div class="form-actions">
+                  <button type="submit" class="primary" id="ingest-button">
+                    {{ "Rerun" if ingested else "Create dataset" }}
+                  </button>
+                  <span class="note">Runs the workflow as a job on this instance. This may take several minutes.</span>
+                </div>
+                <div class="progress" data-job-progress hidden>
+                  <div class="progress-track"><div class="progress-fill indeterminate"></div></div>
+                  <span class="progress-label" aria-live="polite">Starting…</span>
+                </div>
+                <div class="notice error" data-job-error role="alert" hidden></div>
+              </form>
+              {% else %}
+              {{ parameter_fields(recipe.fields, mount, editable=false) }}
+              {% if sign_in %}
+              <p class="note">{{ sign_in_note(mount, "compute data here") }}</p>
+              {% elif read_only %}
+              <p class="note">This instance is read-only, so data cannot be computed here.</p>
+              {% elif recipe.input and not recipe.input_held %}
+              <p class="note">
+                Ingest <a href="{{ mount }}/data-sources/{{ recipe.input }}">{{ recipe.input }}</a> first: this
+                dataset is computed from it.
+              </p>
+              {% endif %}
+              {% endif %}
+              {% endif %}
+            </section>
+            {% else %}
             <section class="panel" aria-labelledby="ingest-title">
               <h3 id="ingest-title">Ingest</h3>
               {% if ingested %}
@@ -135,6 +197,7 @@
               </p>
               {% endif %}
             </section>
+            {% endif %}
 
             <section class="panel" aria-labelledby="about-title">
               <h3 id="about-title">About</h3>
@@ -169,7 +232,7 @@
               <h3 id="links-title">Links</h3>
               <div class="actions">
                 {% if ingested %}
-                <a class="button-link" href="{{ mount }}/datasets/{{ ingested.id }}">Ingested dataset</a>
+                <a class="button-link" href="{{ mount }}/datasets/{{ ingested.id }}">{{ "Computed" if recipe else "Ingested" }} dataset</a>
                 {% endif %}
                 <a class="button-link" href="{{ mount }}/data-sources/{{ source.id }}?f=json">Metadata (JSON)</a>
               </div>
@@ -179,7 +242,7 @@
       </main>
     </div>
 
-    {% if can_ingest %}
+    {% if can_ingest or can_run %}
     <script>
 {{ job_script | safe }}
       // Stays on this page: progress and failures are shown here, success opens the dataset.

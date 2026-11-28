@@ -58,6 +58,20 @@ page; when ingestion finishes the dataset page opens, and an error is shown in p
 always fetched for the instance's configured extent. The form is not shown on a read-only
 instance or when no extent is configured.
 
+A **derived data source** (marked *derived* in the list), such as an anomaly, is computed from
+other datasets by a workflow rather than fetched. Its page shows the recipe instead of the ingest
+form: the workflow, linked, and its parameters. The fixed ones, which define the dataset (the
+input, the normal it is compared with, the method), are read-only, and each input links to its own
+data source. The time range is open. Left blank, it follows the input's whole coverage, which the
+page shows; a start or end computes only those periods, for example to test, and keeps the others.
+A recipe with a fixed range, such as a 1991–2020 normal, shows that range among the fixed
+parameters. **Create dataset** runs the workflow as a job and follows it on the page, then opens
+the dataset; once the dataset exists the button reads **Rerun**. From then on each update of the
+input computes it again. The button is offered once the input has been ingested, and the page
+says which input to ingest first. A derived data source whose template names only its workflow,
+with no recipe, cannot be created from its page, and the page says how to run the workflow
+instead.
+
 A **feature collection template** (boundaries or points, labelled *Features* in the list) has a
 page of its own: the provider, the pinned release, any filters such as the administrative level,
 and the licence with what it requires when the data is served. Its form has no date range, since
@@ -384,6 +398,8 @@ There is no separate console: data is added from the page of the thing it concer
 - **Ingest** from a data source page (`/data-sources/{dataset_id}`): enter a start and an
   optional end, choose whether to publish and whether to overwrite an existing store, and
   start. Progress streams on the page; the dataset page opens when it finishes.
+- **Create** a derived dataset from its data source page, optionally over a narrower range, and
+  **Rerun** it there later. Progress streams on the page; the dataset page opens when it finishes.
 - **Fetch** a feature collection from its data source page: choose whether to publish and start.
   Progress streams on the page; the collection opens when it finishes.
 - **Sync** from a dataset page (`/datasets/{dataset_id}`): the page shows what the source
