@@ -562,3 +562,9 @@ own see it:
   a branch move, a record and every file. A pause between that check and the write is not
   covered. A raster commit is still refused there by Icechunk if the other writer moved the
   branch; a record write is not.
+
+The lease moves the right to write, not the writer's state. Records, job state and schedules
+stay in the writer's `data_dir`, and a writer rewrites `catalog/` from its own records at
+startup, so a replacement started with an empty or older `data_dir` would describe, and clean
+up, the bucket from those. To move the writer to another machine, stop the old one, move its
+`data_dir` (or restore it from its backup), then start the new one with it.

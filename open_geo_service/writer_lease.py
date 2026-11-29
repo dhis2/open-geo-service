@@ -96,8 +96,7 @@ def ensure_held(role: str = "a script or notebook") -> None:
         # runs, the server refuses to start.
         level = logging.INFO if role == "server" else logging.WARNING
         logger.log(level, "Took the writer lease of %s for this process, as %s", data_root, role)
-        return
-    _check_bucket(data_root)
+    _check_bucket(data_root)  # also on taking it: a slow first write of the lease may have let it lapse
 
 
 def dataset_lock(dataset_id: str) -> threading.Lock:
