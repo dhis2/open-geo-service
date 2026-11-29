@@ -256,7 +256,7 @@ reportMissingModuleSource = false
 dev = [
     "httpx>=0.28.0",
     "mypy>=1.19.1",
-    "pandas-stubs>=2.3,<3",
+    "pandas-stubs>=2.3,<4",
     "pyright>=1.1.411",
     "pytest>=9.1.1",
     "rashid==0.5.0",
