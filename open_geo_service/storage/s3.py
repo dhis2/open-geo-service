@@ -203,53 +203,59 @@ def icechunk_settings(settings: S3Settings) -> icechunk.StorageSettings:
 
 @functools.cache
 def parquet_filesystem(settings: S3Settings) -> pyarrow.fs.FileSystem:
-    """The bucket's prefix as a filesystem Parquet files are read from by their keys."""
-    endpoint = urllib.parse.urlsplit(settings.endpoint) if settings.endpoint else None
-    s3 = pyarrow.fs.S3FileSystem(
-        access_key=settings.access_key_id,
-        secret_key=settings.secret_access_key,
-        region=settings.region or "us-east-1",
-        endpoint_override=endpoint.netloc if endpoint else None,
-        scheme=endpoint.scheme if endpoint else "https",
-        connect_timeout=settings.connect_timeout_seconds,
-        request_timeout=settings.timeout_seconds,
-        retry_strategy=pyarrow.fs.AwsStandardS3RetryStrategy(max_attempts=settings.retries + 1),
-    )
+    """The bucket's prefix as a filesystem Parquet files are read from by their keys.
+
+    Through obstore, with the same client options as the object interface: pyarrow's own S3
+    client ignores its request timeout on Linux, so a stalled endpoint could hang a read.
+    """
+    from obstore.fsspec import FsspecStore
+
+    config, client_options, retry_config = _client(settings)
+    files = FsspecStore("s3", config=config, client_options=client_options, retry_config=retry_config)  # type: ignore[call-overload]
     root = f"{settings.bucket}/{settings.prefix}" if settings.prefix else settings.bucket
-    return pyarrow.fs.SubTreeFileSystem(root, s3)
+    return pyarrow.fs.SubTreeFileSystem(root, pyarrow.fs.PyFileSystem(pyarrow.fs.FSSpecHandler(files)))
+
+
+def _client(settings: S3Settings) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """The S3 configuration, client options and retries every obstore client of the bucket is built with."""
+    # Only what is set: obstore falls back to the AWS environment for the rest.
+    config: dict[str, Any] = {"virtual_hosted_style_request": settings.endpoint is None}
+    for name, value in {
+        "endpoint": settings.endpoint,
+        "region": settings.region,
+        "access_key_id": settings.access_key_id,
+        "secret_access_key": settings.secret_access_key,
+    }.items():
+        if value is not None:
+            config[name] = value
+    client_options = {
+        "allow_http": settings.allow_http,
+        "connect_timeout": f"{settings.connect_timeout_seconds}s",
+        "timeout": f"{settings.timeout_seconds}s",
+    }
+    retry_config = {
+        "max_retries": settings.retries,
+        "backoff": {"init_backoff": timedelta(milliseconds=100), "max_backoff": timedelta(seconds=2), "base": 2},
+        "retry_timeout": timedelta(seconds=settings.timeout_seconds),
+    }
+    return config, client_options, retry_config
 
 
 @functools.cache
 def _s3_store(settings: S3Settings) -> S3Store:
     # One per bucket and prefix, so a read does not build the client again.
-    # Only what is set: obstore falls back to the AWS environment for the rest.
-    optional: dict[str, Any] = {"endpoint": settings.endpoint, "region": settings.region}
-    if settings.access_key_id is not None:
-        optional |= {"access_key_id": settings.access_key_id, "secret_access_key": settings.secret_access_key}
+    config, client_options, retry_config = _client(settings)
     return S3Store(
         settings.bucket,
         prefix=settings.prefix or None,
-        virtual_hosted_style_request=settings.endpoint is None,
-        client_options={
-            "allow_http": settings.allow_http,
-            "connect_timeout": f"{settings.connect_timeout_seconds}s",
-            "timeout": f"{settings.timeout_seconds}s",
-        },
-        retry_config={
-            "max_retries": settings.retries,
-            "backoff": {"init_backoff": timedelta(milliseconds=100), "max_backoff": timedelta(seconds=2), "base": 2},
-            "retry_timeout": timedelta(seconds=settings.timeout_seconds),
-        },
-        **{name: value for name, value in optional.items() if value is not None},
+        config=config,  # type: ignore[arg-type]
+        client_options=client_options,  # type: ignore[arg-type]
+        retry_config=retry_config,  # type: ignore[arg-type]
     )
 
 
 class _ObjectResponse(Response):
-    """An object streamed from the bucket, with `Range` answered as `FileResponse` answers it for a file.
-
-    One range per request, which is what Zarr, Icechunk, PMTiles and Parquet readers send; a
-    request for several ranges gets the whole object, which a server may always answer with.
-    """
+    """An object streamed from the bucket, with `Range` answered as `FileResponse` answers it for a file."""
 
     def __init__(
         self,
@@ -271,55 +277,82 @@ class _ObjectResponse(Response):
             self.headers.setdefault("content-disposition", disposition)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        request = Headers(scope=scope)
+        if scope.get("method") == "HEAD":
+            try:
+                meta = await obstore.head_async(self._store, self._key)
+            except FileNotFoundError:
+                await Response(status_code=404)(scope, receive, send)
+                return
+            self._describe(meta, 0, int(meta["size"]), ranged=False)
+            await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        # One GET, so the headers describe the bytes sent: the object may be replaced meanwhile
+        # (Icechunk's `repo`, a `collection.json`), and a HEAD first could describe another version.
+        wanted = _range_option(request.get("range"))
+        options: dict[str, Any] = {} if wanted is None else {"range": wanted}
+        if wanted is not None and request.get("if-range"):
+            options |= _if_range_condition(request["if-range"])
         try:
-            meta = await obstore.head_async(self._store, self._key)
+            result = await obstore.get_async(self._store, self._key, options=options)  # type: ignore[arg-type]
         except FileNotFoundError:
             await Response(status_code=404)(scope, receive, send)
             return
+        except obstore.exceptions.PreconditionError:
+            # If-Range names another version: the whole object, as RFC 9110 asks.
+            wanted = None
+            result = await obstore.get_async(self._store, self._key)
+        except obstore.exceptions.BaseError:
+            if wanted is None:
+                raise
+            size = (await obstore.head_async(self._store, self._key))["size"]
+            await Response(status_code=416, headers={"content-range": f"bytes */{size}"})(scope, receive, send)
+            return
+        start, end = result.range
+        self._describe(result.meta, start, end, ranged=wanted is not None)
+        await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
+        async for chunk in result.stream():
+            await send({"type": "http.response.body", "body": bytes(chunk), "more_body": True})
+        await send({"type": "http.response.body", "body": b""})
+
+    def _describe(self, meta: Any, start: int, end: int, *, ranged: bool) -> None:
         size = int(meta["size"])
         self.headers["accept-ranges"] = "bytes"
         self.headers["last-modified"] = email.utils.format_datetime(meta["last_modified"], usegmt=True)
         if meta.get("e_tag"):
             self.headers["etag"] = str(meta["e_tag"])
-        try:
-            wanted = _single_range(Headers(scope=scope).get("range"), size)
-        except _UnsatisfiableRangeError:
-            await Response(status_code=416, headers={"content-range": f"bytes */{size}"})(scope, receive, send)
-            return
-        start, end = wanted if wanted is not None else (0, size)
-        if wanted is not None:
+        if ranged:
             self.status_code = 206
             self.headers["content-range"] = f"bytes {start}-{end - 1}/{size}"
         self.headers["content-length"] = str(end - start)
-        await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
-        if scope.get("method") == "HEAD" or end == start:
-            await send({"type": "http.response.body", "body": b""})
-            return
-        result = await obstore.get_async(self._store, self._key, options={"range": (start, end)})
-        async for chunk in result.stream():
-            await send({"type": "http.response.body", "body": bytes(chunk), "more_body": True})
-        await send({"type": "http.response.body", "body": b""})
 
 
-class _UnsatisfiableRangeError(Exception):
-    """A range that starts past the end of the object."""
+def _range_option(header: str | None) -> Any:
+    """The one byte range *header* asks for, as obstore takes it; None for the whole object.
 
-
-def _single_range(header: str | None, size: int) -> tuple[int, int] | None:
-    """The one byte range *header* asks for, as (start, end exclusive); None for the whole object."""
+    One range per request, which is what Zarr, Icechunk, PMTiles and Parquet readers send; a
+    request for several ranges, or one that cannot be read, gets the whole object, which a
+    server may always answer with.
+    """
     if not header or not header.startswith("bytes=") or "," in header:
         return None
     first, _, last = header.removeprefix("bytes=").strip().partition("-")
     try:
         if not first:
-            suffix = int(last)
-            if suffix <= 0:
-                raise _UnsatisfiableRangeError
-            return max(size - suffix, 0), size
-        start = int(first)
-        end = min(int(last) + 1, size) if last else size
+            return {"suffix": int(last)}
+        if not last:
+            return {"offset": int(first)}
+        return (int(first), int(last) + 1)
     except ValueError:
         return None
-    if start >= size or end <= start:
-        raise _UnsatisfiableRangeError
-    return start, end
+
+
+def _if_range_condition(validator: str) -> dict[str, Any]:
+    """The GET condition that keeps a range only while the object is the version *validator* names."""
+    if validator.startswith(('"', 'W/"')):
+        return {"if_match": validator}
+    try:
+        return {"if_unmodified_since": email.utils.parsedate_to_datetime(validator)}
+    except (TypeError, ValueError):
+        return {"if_match": "*-never-matches-*"}  # unreadable: serve the whole object

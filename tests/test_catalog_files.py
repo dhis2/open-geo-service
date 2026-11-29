@@ -393,6 +393,16 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     data_file = storage.files(data / "catalog" / "vectors" / "districts", ".parquet")[0]
     ranged = client.get(f"/stac/vectors/districts/{data_file.name}", headers={"Range": "bytes=0-3"})
     assert ranged.status_code == 206 and ranged.content == b"PAR1"
+    whole = client.get(f"/stac/vectors/districts/{data_file.name}").content
+    tail = client.get(f"/stac/vectors/districts/{data_file.name}", headers={"Range": "bytes=-4"})
+    assert tail.status_code == 206 and tail.content == b"PAR1"
+    # A range of another version than the one a reader resumes from is never served: it gets the whole file.
+    stale = client.get(
+        f"/stac/vectors/districts/{data_file.name}", headers={"Range": "bytes=0-3", "If-Range": '"another-version"'}
+    )
+    assert stale.status_code == 200 and stale.content == whole
+    past_the_end = client.get(f"/stac/vectors/districts/{data_file.name}", headers={"Range": f"bytes={len(whole)}-"})
+    assert past_the_end.status_code == 416
     # A reader of a store sends a request per chunk, so a file is served without reading the records.
     with monkeypatch.context() as patched:
         patched.setattr(ingestion_services, "_load_records", lambda: pytest.fail("a file request read the records"))

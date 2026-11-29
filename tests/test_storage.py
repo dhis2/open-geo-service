@@ -183,6 +183,7 @@ def test_an_unreachable_bucket_fails_each_write_within_seconds(tmp_path: Path, m
     writes: dict[str, Callable[[], object]] = {
         "ingest": lambda: downloader.write_to_icechunk_store(cube, layout.raster_store("rain"), commit_message="test"),
         "catalog": catalog_files.write_catalog,
+        "parquet read": lambda: pq.read_schema("catalog/vectors/d/d.parquet", filesystem=storage.parquet_filesystem()),
         "feature": lambda: feature_services.refresh_feature_collection(
             template=DISTRICTS, features={"type": "FeatureCollection", "features": [_box("D1")]}
         ),
@@ -209,3 +210,6 @@ def test_a_storage_block_that_cannot_reach_a_bucket_is_refused_naming_the_key(mo
         monkeypatch.setattr(storage.api_config, "get_storage", lambda block=block: block)
         with pytest.raises(ValueError, match=message):
             storage.backend_settings()
+        # Not taken for a store outside the data folder, which would open it on the local disk.
+        with pytest.raises(ValueError, match=message):
+            storage.icechunk_storage(storage.api_config.get_data_root() / "catalog" / "rasters" / "a" / "a.icechunk")
