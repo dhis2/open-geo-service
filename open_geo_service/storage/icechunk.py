@@ -24,12 +24,14 @@ def icechunk_storage(store: str | Path) -> icechunk.Storage:
 def repository_exists(store: str | Path) -> bool:
     """Whether an Icechunk repository is at *store*, as Icechunk itself decides it.
 
-    A location Icechunk cannot read as a folder, such as a file, holds none.
+    On the local disk, a location Icechunk cannot read as a folder, such as a file, holds none.
     """
     settings, _key = _bucket_of(store)
-    storage_settings = None if settings is None else s3.icechunk_settings(settings)
+    if settings is not None:
+        # In a bucket, a timeout or a refused request is not "no repository": it propagates.
+        return bool(icechunk.Repository.exists(icechunk_storage(store), s3.icechunk_settings(settings)))
     try:
-        return bool(icechunk.Repository.exists(icechunk_storage(store), storage_settings))
+        return bool(icechunk.Repository.exists(icechunk_storage(store)))
     except icechunk.StorageError:
         return False
 

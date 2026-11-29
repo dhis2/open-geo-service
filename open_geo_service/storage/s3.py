@@ -308,8 +308,9 @@ class _ObjectResponse(Response):
             # If-Range names another version: the whole object, as RFC 9110 asks.
             wanted = None
             result = await obstore.get_async(self._store, self._key)
-        except obstore.exceptions.BaseError:
-            if wanted is None:
+        except obstore.exceptions.BaseError as exc:
+            # obstore reports the bucket's 416 as a generic error; a timeout or a 503 is not one.
+            if wanted is None or "416" not in str(exc):
                 raise
             size = (await obstore.head_async(self._store, self._key))["size"]
             await Response(status_code=416, headers={"content-range": f"bytes */{size}"})(scope, receive, send)
@@ -343,14 +344,22 @@ def _range_option(header: str | None) -> Any:
     if not header or not header.startswith("bytes=") or "," in header:
         return None
     first, _, last = header.removeprefix("bytes=").strip().partition("-")
-    try:
-        if not first:
-            return {"suffix": int(last)}
-        if not last:
-            return {"offset": int(first)}
-        return (int(first), int(last) + 1)
-    except ValueError:
+    if not (first.isdigit() or last.isdigit()) or any(part and not part.isdigit() for part in (first, last)):
+        return None  # a sign, a second dash or anything else but digits
+    numbers = [int(part) for part in (first, last) if part]
+    if any(number >= _LARGEST_OFFSET for number in numbers):
         return None
+    if not first:
+        return {"suffix": int(last)}
+    if not last:
+        return {"offset": int(first)}
+    if int(last) < int(first):
+        return None
+    return (int(first), int(last) + 1)
+
+
+_LARGEST_OFFSET = 2**63 - 1
+"""Larger offsets than obstore's unsigned 64-bit range can hold, with the exclusive end, are no range."""
 
 
 def _if_range_condition(validator: str) -> dict[str, Any]:
