@@ -1,0 +1,47 @@
+{#
+  A workflow's parameters with their values: the fixed ones read-only, the open ones as inputs.
+
+  Each field has a `name` and a `description`, and either a `value` (with an optional `href`)
+  or `inputs`, the form inputs that set it, each with a `name`, a `label` and a `placeholder`.
+  An open field may carry a `hint`. With `editable` false, open fields show as unset rather
+  than as inputs, for a reader who cannot run the workflow.
+#}
+{% macro parameter_fields(fields, mount, editable=true) %}
+{% set fixed = fields | selectattr("inputs", "undefined") | list %}
+{% set open = fields | selectattr("inputs", "defined") | list %}
+{% if fixed %}
+<dl class="facts">
+  {% for f in fixed %}
+  <dt title="{{ f.description | striptags }}"><code>{{ f.name }}</code></dt>
+  <dd>{% if f.href %}<a href="{{ mount }}{{ f.href }}">{{ f.value }}</a>{% else %}{{ f.value }}{% endif %}</dd>
+  {% endfor %}
+</dl>
+{% endif %}
+{% for f in open %}
+{% if editable %}
+<div role="group" aria-labelledby="param-{{ f.name }}-name">
+  <p id="param-{{ f.name }}-name" title="{{ f.description | striptags }}"><code>{{ f.name }}</code></p>
+  <div class="form-grid">
+    {% for input in f.inputs %}
+    <div class="field">
+      <label for="param-{{ input.name }}">{{ input.label }}</label>
+      <input
+        type="text"
+        id="param-{{ input.name }}"
+        name="{{ input.name }}"
+        {% if input.placeholder %}placeholder="{{ input.placeholder }}"{% endif %}
+        {% if f.hint %}aria-describedby="param-{{ f.name }}-hint"{% endif %}
+      />
+    </div>
+    {% endfor %}
+  </div>
+  {% if f.hint %}<p class="hint" id="param-{{ f.name }}-hint">{{ f.hint }}</p>{% endif %}
+</div>
+{% else %}
+<dl class="facts">
+  <dt title="{{ f.description | striptags }}"><code>{{ f.name }}</code></dt>
+  <dd>Set when the dataset is computed</dd>
+</dl>
+{% endif %}
+{% endfor %}
+{% endmacro %}

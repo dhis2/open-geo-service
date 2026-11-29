@@ -276,7 +276,9 @@ Name the workflow that produces such a template with `produced_by`:
 ```
 
 A workflow id records where the data comes from, so a reader can get from the dataset to the way
-it is made, and `GET /data-sources` reports it. A template that declares `produced_by` beside
+it is made, and `GET /data-sources` reports it. Such a template is listed as a derived data
+source, but it cannot be created from its page until its `produced_by` holds a recipe (below). A
+template that declares `produced_by` beside
 `ingestion.plugin` is rejected at registration, since a dataset is either fetched or produced.
 
 #### Keep a derived dataset current with a recipe
@@ -309,16 +311,27 @@ Give `produced_by` the whole recipe instead, and Open Geo Service can run it:
   periods into the dataset. Updates of the other datasets it reads, such as the normal above, do
   not refresh it.
 - Without `refresh_on` the recipe has a fixed range: set the temporal-interval parameter in
-  `arguments`, as for a normal. Open Geo Service checks such a recipe at startup but never runs it; an
-  operator runs the workflow when the dataset is needed.
+  `arguments`, as for a normal. Open Geo Service checks such a recipe at startup and runs it only
+  when an operator asks.
 
-Only a derived dataset that exists is kept current: create it once by running the workflow over
-its input's full coverage. A built-in recipe therefore does nothing on an instance that never
-created its dataset. The run that creates it covers the input's updates before it, so the first
-refresh comes with the input's next update. Each refresh is an openEO batch job, listed under
-`GET /jobs` with the title `Refresh <dataset id>: <range>`. It runs the workflow as defined when
-it was submitted. One refresh of a dataset runs at a time, since each writes the same store:
-those for later ranges or updates wait as created jobs and start in order as each finishes.
+A template with a recipe is listed as ingestable, and an operator creates its dataset the way a
+fetched one is ingested: from its data source page, or with `POST /ingestions` and the template's
+id. Open Geo Service runs the recipe as an openEO batch job and answers `202` with the job in the
+`Location` header. A recipe with `refresh_on` runs over its input's whole coverage and replaces
+the dataset; a `start` or `end` narrows the range, and only those periods are rewritten. Every
+data source the recipe names must be held first, such as the normal an anomaly compares with as
+well as its input; otherwise the request is refused with `409`. A recipe with a fixed range takes
+neither. `overwrite` and
+`publish: false` are refused: running over the whole coverage replaces the dataset, and the
+workflow always publishes. Running it again later computes it again the same way.
+
+Only a derived dataset an operator asked for is kept current, so a built-in recipe does nothing
+on an instance that never created its dataset. The run that creates it covers the input's updates
+before it, and an update that arrives while it runs waits behind it. Each run is an openEO batch
+job, listed under `GET /jobs` with the title `Run <dataset id>: <range>` for one an operator
+asked for and `Refresh <dataset id>: <range>` for one after an update. It runs the workflow as
+defined when it was submitted. One run of a dataset happens at a time, since each writes the same
+store: the others wait as created jobs and start in order as each finishes.
 
 A refresh recomputes the whole history instead, replacing the store, in two cases: the recipe or
 the workflow changed since the last refresh (at startup, or at the input's next update for a

@@ -869,10 +869,94 @@ def _ingest_defaults(template: dict[str, Any], today: date) -> dict[str, Any]:
     }
 
 
+def _argument_value(value: Any, template_ids: set[str]) -> tuple[str, str | None]:
+    """A fixed argument as a reader sees it, linked when it names a data source."""
+    if isinstance(value, str):
+        return value, (f"/data-sources/{value}" if value in template_ids else None)
+    if isinstance(value, list) and len(value) == 2 and all(isinstance(end, str) for end in value):
+        return f"{value[0]} – {value[1]}", None
+    return json.dumps(value), None
+
+
+def _recipe_view(
+    template: dict[str, Any],
+    datasets: list[Any],
+    workflow: Any,
+    template_ids: set[str],
+    format_hint: str,
+) -> dict[str, Any] | None:
+    """What a derived data source's page shows of its recipe, or None for a fetched one.
+
+    ``fields`` lists the workflow's parameters with the values the recipe gives them, in the
+    order the workflow declares them, for the `parameter_fields` macro. A fixed one has a
+    ``value``; the open temporal-interval parameter has ``inputs``, the start and end the form
+    posts. ``workflow`` is the registered record, or None when it is not registered.
+    """
+    from open_geo_service.data_registry import recipes
+    from open_geo_service.derivations.service import missing_inputs
+    from open_geo_service.pipelines import workflow as binding
+
+    workflow_id = producing_workflow(template)
+    if workflow_id is None:
+        return None
+    recipe = recipes.recipe(template)
+    view: dict[str, Any] = {"workflow": workflow_id, "registered": workflow is not None, "runnable": False}
+    if recipe is None or workflow is None:
+        return view
+    held = {dataset.dataset_id: dataset for dataset in datasets}
+    source = held.get(recipe.input) if recipe.input is not None else None
+    coverage = (
+        _coverage_label(source.extent.temporal.start, source.extent.temporal.end, source.period_type) if source else ""
+    )
+    open_intervals = set(binding.interval_parameters(workflow)) - set(recipe.arguments)
+    defaults = {str(p.get("name")): p["default"] for p in workflow.parameters if isinstance(p, dict) and "default" in p}
+    fields: list[dict[str, Any]] = []
+    for parameter in _parameter_views(workflow):
+        name = parameter["name"]
+        field: dict[str, Any] = {"name": name, "description": parameter["description"]}
+        if name == recipes.OUTPUT_PARAMETER:
+            continue
+        if name in recipe.arguments:
+            field["value"], field["href"] = _argument_value(recipe.arguments[name], template_ids)
+        elif name in open_intervals:
+            field["hint"] = (
+                f"Blank follows {recipe.input}" + (f", {coverage}" if coverage else "") + ". A start or end "
+                "computes only those periods, for example to test, and keeps the others."
+            )
+            field["inputs"] = [
+                {"name": "start", "label": "Start (optional)", "placeholder": format_hint},
+                {"name": "end", "label": "End (optional)", "placeholder": format_hint},
+            ]
+        elif name in defaults:
+            value, field["href"] = _argument_value(defaults[name], template_ids)
+            field["value"] = f"{value} (default)"
+        else:
+            continue
+        fields.append(field)
+    return {
+        **view,
+        "runnable": True,
+        "input": recipe.input,
+        "missing": missing_inputs(recipe, template_ids, held.__contains__),
+        "fields": fields,
+    }
+
+
 def _data_source_page_context(
-    template: dict[str, Any], datasets: list[Any], *, read_only: bool, has_extent: bool, today: date
+    template: dict[str, Any],
+    datasets: list[Any],
+    *,
+    read_only: bool,
+    has_extent: bool,
+    today: date,
+    workflow: Any = None,
+    template_ids: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Everything the data source page shows, and whether it can offer the ingest form."""
+    """Everything the data source page shows, and whether it can offer the ingest form.
+
+    For a derived data source, ``workflow`` is the registered workflow its template names and
+    ``template_ids`` the data sources its recipe may link to (`_recipe_view`).
+    """
     display = _mapping(template.get("display"))
     classes = _class_legend(template)
     sync = _mapping(template.get("sync"))
@@ -944,6 +1028,12 @@ def _data_source_page_context(
         return [fact for fact in facts if fact[1]]
 
     period = str(template.get("period_type") or "")
+    format_hint = _PERIOD_FORMAT_HINTS.get(period, "")
+    recipe = _recipe_view(template, datasets, workflow, template_ids or set(), format_hint)
+    if recipe is not None and recipe["runnable"]:
+        # A derived dataset updates with its input, not on the template's sync kind.
+        follows = f"Computed again when {recipe['input']} updates" if recipe["input"] else "Fixed range"
+        status = [("Updates", follows, None), *status[1:]]
     return {
         "source": {
             "id": template["id"],
@@ -972,16 +1062,31 @@ def _data_source_page_context(
             else None
         ),
         "plugin_error": plugin_error,
-        "can_ingest": ingestable and not read_only and has_extent,
+        "can_ingest": ingestable and recipe is None and not read_only and has_extent,
+        "recipe": recipe,
+        # Computed from datasets this instance holds, so the extent is not needed here.
+        "can_run": bool(recipe and recipe["runnable"] and not recipe["missing"]) and not read_only,
         "read_only": read_only,
         "has_extent": has_extent,
         "defaults": _ingest_defaults(template, today),
-        "format_hint": _PERIOD_FORMAT_HINTS.get(period, ""),
+        "format_hint": format_hint,
     }
 
 
+def _load_workflow(workflow_id: str | None) -> Any:
+    if workflow_id is None:
+        return None
+    try:
+        from open_geo_service.openeo.workflows import get_workflow
+
+        return get_workflow(workflow_id)
+    except Exception:
+        _log.exception("Unexpected error loading workflow '%s'", workflow_id)
+        return None
+
+
 def render_data_source_page(template: dict[str, Any], mount: str) -> str:
-    """Render the page for one data source, with the form that ingests it."""
+    """Render the page for one data source, with the form that ingests or computes it."""
     actions = _actions()
     return get_template("data_source_page.html").render(
         version=app_version,
@@ -998,6 +1103,8 @@ def render_data_source_page(template: dict[str, Any], mount: str) -> str:
             read_only=actions["read_only"],
             has_extent=_load_extent() is not None,
             today=date.today(),
+            workflow=_load_workflow(producing_workflow(template)),
+            template_ids={str(t["id"]) for t in _load_templates()},
         ),
     )
 
@@ -1116,6 +1223,7 @@ def _source_view(template: dict[str, Any]) -> dict[str, Any]:
     """A dataset template card: titled by the dataset, with the provider beneath it."""
     return {
         "id": template["id"],
+        "derived": producing_workflow(template) is not None,
         "name": template.get("name") or template["id"],
         "provider": template.get("source") or "",
         "provider_url": template.get("source_url"),
@@ -1141,6 +1249,7 @@ def _feature_source_view(template: dict[str, Any]) -> dict[str, Any]:
     subtype = _feature_filters(template).get("subtype")
     return {
         "id": template["id"],
+        "derived": False,
         "name": template.get("name") or template["id"],
         "provider": template.get("source") or str(template.get("provider") or ""),
         "provider_url": template.get("source_url"),
@@ -1169,12 +1278,11 @@ def _load_feature_templates() -> list[dict[str, Any]]:
 
 
 def render_data_sources_page(mount: str) -> str:
-    """Render the list of data sources this instance can fetch from.
+    """Render the list of data sources this instance can fetch or derive.
 
     The HTML arm of `GET /data-sources`, which answers JSON to everything but a browser.
-    A narrower view than the JSON: only what can be fetched, because that is what the page
-    offers to act on. The JSON lists every template and flags `ingestable`. Raster and feature
-    collection templates are listed together, labelled by kind, as datasets are.
+    Raster, feature collection and table templates are listed together, labelled by kind, as
+    datasets are; a derived dataset is marked as one (`_listed_sources`).
     """
     templates = _load_templates()
     return get_template("data_sources_page.html").render(
@@ -1185,18 +1293,18 @@ def render_data_sources_page(mount: str) -> str:
         styles=_read_asset("geoservice_ui.css"),
         list_script=_read_asset("geoservice_list.js"),
         nav=page_nav(mount, "data-sources"),
-        sources=_fetchable_sources(templates, _load_feature_templates(), _load_table_templates()),
+        sources=_listed_sources(templates, _load_feature_templates(), _load_table_templates()),
     )
 
 
-def _fetchable_sources(
+def _listed_sources(
     templates: list[dict[str, Any]],
     feature_templates: list[dict[str, Any]] | None,
     table_templates: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
-    """The data sources this instance can fetch, as cards: rasters, then vectors, then tables."""
+    """The data sources as cards: rasters fetched or derived, then vectors, then tables."""
     return (
-        [_source_view(t) for t in _ingestable_templates(templates)]
+        [_source_view(t) for t in templates if registry_datasets.is_data_source(t)]
         + [_feature_source_view(t) for t in feature_templates or []]
         + [{**_source_view(t), "kind": "table"} for t in table_templates or []]
     )
@@ -1967,15 +2075,15 @@ def _landing_catalogue(
     feature_templates: list[dict[str, Any]] | None = None,
     table_templates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Split templates between the Data sources and Workflows areas by what can be ingested.
+    """The Data sources and Workflows areas, with the templates each shows.
 
-    A template is fetched or produced, never both (registration refuses `produced_by` beside
-    `ingestion.plugin`), so each appears in exactly one area. A non-ingestable template whose
-    `produced_by` names no known workflow — or that declares none — is still listed, under
-    Workflows as an output of an unknown workflow, rather than silently dropped.
+    Data sources lists every template fetched or derived (`_listed_sources`). Workflows lists
+    each non-ingestable template again under the workflow that produces it, so a derived
+    dataset appears in both. One whose `produced_by` names no known workflow, or that declares
+    none, is listed there as an output of an unknown workflow rather than silently dropped.
     """
     sources = sorted(
-        _fetchable_sources(templates, feature_templates, table_templates),
+        _listed_sources(templates, feature_templates, table_templates),
         key=lambda source: (source["provider"].lower(), source["name"].lower()),
     )
     workflow_ids = {workflow.id for workflow in workflows}
@@ -2083,20 +2191,6 @@ def _load_templates() -> list[dict[str, Any]]:
     except Exception:
         _log.exception("Unexpected error loading dataset templates")
         return []
-
-
-def _ingestable_templates(templates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The templates in *templates* that can be ingested from a source.
-
-    Templates without an ingestion plugin — typically workflow outputs published via
-    ``save_result`` — have no upstream fetch path, so there is nothing to fetch them from.
-    Shares the registry's predicate with ``GET /data-sources`` and with the ingest path
-    that refuses them, so every surface agrees about what is offerable.
-
-    Takes the list rather than loading it, because each caller already has one and a second
-    load would be a second answer to the same question.
-    """
-    return [t for t in templates if registry_datasets.is_ingestable(t)]
 
 
 def _load_datasets() -> list[Any]:

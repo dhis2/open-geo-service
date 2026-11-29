@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -27,6 +27,7 @@ from open_geo_service import config as api_config
 from open_geo_service import storage, writer_lease
 from open_geo_service.data_accessor.services.accessor import get_data_coverage_for_paths
 from open_geo_service.data_manager.services import downloader
+from open_geo_service.data_registry import recipes
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.extents.services import get_extent
 from open_geo_service.features import templates as feature_templates
@@ -89,6 +90,9 @@ from open_geo_service.shared.time import (
 from open_geo_service.shared.urls import path_segment as _segment
 from open_geo_service.streaming.orchestrator import run_static_ingest_sync, run_streaming_ingest_sync
 from open_geo_service.streaming.protocol import IngestionPlugin, StaticIngestionPlugin, close_ingestion_plugin
+
+if TYPE_CHECKING:
+    from open_geo_service.openeo.schemas import OpenEOJobRecord
 from open_geo_service.streaming.store import (
     adopt_write_branch,
     expire_replaced_snapshots,
@@ -454,6 +458,15 @@ def ensure_ingestable(dataset: dict[str, Any], *, check_plugin: bool = True) -> 
         return
     if reason is not None:
         raise HTTPException(status_code=400, detail=f"Data source '{dataset['id']}' cannot be ingested: {reason}")
+    if (workflow := recipes.producing_workflow(dataset)) is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Data source '{dataset['id']}' cannot be ingested: it is derived by workflow '{workflow}', and "
+                "its template holds no recipe (produced_by with arguments) to run. Run the workflow with "
+                f"output_dataset_id '{dataset['id']}' instead (see GET /process_graphs)."
+            ),
+        )
     raise HTTPException(
         status_code=400,
         detail=(
@@ -464,6 +477,36 @@ def ensure_ingestable(dataset: dict[str, Any], *, check_plugin: bool = True) -> 
             "to the template. GET /data-sources reports 'ingestable' for every data source."
         ),
     )
+
+
+def start_derivation(
+    template: dict[str, Any], *, start: str | None, end: str | None, overwrite: bool, publish: bool
+) -> OpenEOJobRecord | None:
+    """Run *template*'s recipe, as an ingestion of a derived data source does; None without one.
+
+    A derived dataset is computed by a workflow rather than fetched, so the run is an openEO
+    job (`derivations.service.run`), which also says how ``start`` and ``end`` are read. The
+    workflow always publishes, and a run over the input's whole coverage replaces the store,
+    so ``publish=False`` and ``overwrite`` are refused rather than ignored.
+    """
+    from open_geo_service.derivations import service as derivations
+
+    recipe = recipes.recipe(template)
+    if recipe is None:
+        return None
+    if overwrite:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"'{recipe.output}' is derived: leave start and end blank to compute it again over its "
+                "input's whole coverage, which replaces it, instead of setting overwrite"
+            ),
+        )
+    if not publish:
+        raise HTTPException(
+            status_code=400, detail=f"'{recipe.output}' is derived, and the workflow that computes it publishes it"
+        )
+    return derivations.run(recipe, start=start, end=end)
 
 
 def get_ingestable_template(dataset_id: str) -> dict[str, Any] | None:

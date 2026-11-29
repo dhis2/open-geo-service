@@ -207,7 +207,8 @@ def test_ingesting_a_workflow_output_is_refused_before_the_stream_opens(client: 
 
     assert response.status_code == 400, response.text
     assert "text/event-stream" not in response.headers.get("content-type", "")
-    assert "workflow" in response.json()["error"].lower() or "ingest" in response.json()["error"].lower()
+    assert "derived by workflow 'climate_normal'" in response.json()["error"]
+    assert "holds no recipe" in response.json()["error"]
 
 
 def test_syncing_an_unknown_dataset_is_refused_before_the_stream_opens(client: TestClient) -> None:
@@ -307,8 +308,7 @@ def test_the_breadcrumb_returns_to_the_source_list(client: TestClient) -> None:
 def test_the_template_list_is_a_page_and_the_json_it_always_was(client: TestClient) -> None:
     """The area that lived at `/#data-sources`, now a URL, sharing it with the JSON listing.
 
-    The page is the narrower view: it lists what this instance can fetch, while the JSON lists
-    every template and flags `ingestable`. A workflow output is shown under Workflows instead.
+    Both list fetched and derived data sources; the page marks a derived one (CLIM-2072).
     """
     page = client.get("/data-sources", headers={"Accept": BROWSER_ACCEPT})
 
@@ -318,7 +318,9 @@ def test_the_template_list_is_a_page_and_the_json_it_always_was(client: TestClie
     assert 'data-views="sources"' in page.text
     assert "initList" in page.text, "the shared list script, not a second copy"
     assert 'href="/data-sources/chirps3_precipitation_daily"' in page.text
-    assert "chirps3_precipitation_daily_normal_1991_2020" not in page.text
+    card = page.text.split('href="/data-sources/chirps3_precipitation_daily_normal_1991_2020"', 1)[1]
+    assert '<span class="chip">derived</span>' in card.split("</article>", 1)[0]
+    assert 'data-filter-field="origin"' in page.text
 
     listing = client.get("/data-sources")
 
@@ -398,21 +400,93 @@ def test_an_unknown_template_is_a_404(client: TestClient) -> None:
     assert unknown.status_code == 404
 
 
-def test_a_workflow_output_has_no_page_but_still_has_json(client: TestClient) -> None:
-    """The page is for a template this instance can fetch.
+def test_a_derived_source_page_shows_its_recipe_and_runs_it_once_its_input_is_held(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fixed parameters read-only, the time range open, and Create then Rerun (CLIM-2072)."""
+    anomaly = "/data-sources/era5land_precipitation_monthly_anomaly_1991_2020"
+    held: list[Any] = []
+    monkeypatch.setattr(landing, "_load_datasets", lambda: held)
 
-    Resolving by id alone gave a workflow output a page behind an ingest form it cannot use. It
-    has a page already, under the workflow that produces it. The JSON arm still describes it
-    here, flagged `ingestable: false` — the 404 is the page's, not the resource's.
+    def page(path: str = anomaly) -> str:
+        response = client.get(path, headers={"Accept": BROWSER_ACCEPT})
+        assert response.status_code == 200
+        return response.text
+
+    waiting = page()
+    assert '<span class="chip">derived</span>' in waiting
+    # Inputs link to their data sources; a value that is not a data source is shown as it is.
+    assert '<a href="/data-sources/era5land_precipitation_monthly">era5land_precipitation_monthly</a>' in waiting
+    assert 'href="/data-sources/era5land_precipitation_monthly_normal_1991_2020"' in waiting
+    assert "<dd>tp</dd>" in waiting and "<dd>absolute (default)</dd>" in waiting
+    assert 'id="ingest-form"' not in waiting and "Set when the dataset is computed" in waiting
+    missing = (
+        "computed from era5land_precipitation_monthly, era5land_precipitation_monthly_normal_1991_2020, "
+        "which this instance does not hold yet"
+    )
+    assert missing in " ".join(_visible_text(waiting).replace(" ,", ",").split())
+
+    held.append(_record("era5land_precipitation_monthly"))
+    assert 'id="ingest-form"' not in page(), "the normal it compares with is not held yet"
+    held.append(_record("era5land_precipitation_monthly_normal_1991_2020"))
+    ready = page()
+    form = ready.split('id="ingest-form"', 1)[1].split("</form>", 1)[0]
+    assert 'action="/manage/ingest"' in ready and "Create dataset" in form
+    assert 'name="start"' in form and 'name="end"' in form and 'name="publish"' not in form
+    assert 'placeholder="YYYY-MM"' in form and "Blank follows era5land_precipitation_monthly, 2020-01 – 2026-07" in form
+    assert "Computed again when era5land_precipitation_monthly updates" in _visible_text(ready)
+
+    held.append(_record("era5land_precipitation_monthly_anomaly_1991_2020"))
+    assert "Rerun" in page()
+    monkeypatch.setattr(api_config, "is_read_only", lambda: True)
+    assert "/manage" not in page() and "read-only" in page()
+    monkeypatch.setattr(api_config, "is_read_only", lambda: False)
+
+    # Without a recipe the page says how the dataset is made instead of offering to make it.
+    named = page("/data-sources/chirps3_precipitation_daily_normal_1991_2020")
+    assert "holds no recipe yet" in named and 'id="ingest-form"' not in named
+
+    # A recipe with a fixed range shows it among the fixed parameters and needs no input held.
+    from open_geo_service.openeo.workflows import get_workflow
+
+    fixed = _template(
+        "rain_anomaly_2020",
+        produced_by={
+            "workflow": "climate_anomaly",
+            "arguments": {
+                "observed_dataset_id": "rain",
+                "normal_dataset_id": "rain_normal",
+                "variable": "tp",
+                "temporal_extent": ["2020-01", "2020-12"],
+            },
+        },
+    )
+    context = _source_context(fixed, workflow=get_workflow("climate_anomaly"), template_ids={"rain"})
+    values = {field["name"]: (field.get("value"), field.get("href")) for field in context["recipe"]["fields"]}
+    assert values["temporal_extent"] == ("2020-01 – 2020-12", None)
+    assert values["observed_dataset_id"] == ("rain", "/data-sources/rain")
+    assert not any("inputs" in field for field in context["recipe"]["fields"])
+    # A fixed range has no input to follow, yet still reads one: no button until it is held.
+    assert context["recipe"]["missing"] == ["rain"] and not context["can_run"]
+    assert _source_context(fixed, workflow=get_workflow("climate_anomaly"), datasets=[_record("rain")])["can_run"]
+
+
+def test_a_template_neither_fetched_nor_derived_has_no_page_but_still_has_json(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A derived dataset has a page (CLIM-2072); a template with nothing to run does not.
+
+    The JSON arm still describes it, flagged `ingestable: false`: the 404 is the page's, not
+    the resource's.
     """
-    produced = "chirps3_precipitation_daily_normal_1991_2020"
     browser = {"Accept": BROWSER_ACCEPT}
+    assert client.get("/data-sources/chirps3_precipitation_daily_normal_1991_2020", headers=browser).status_code == 200
 
-    assert client.get(f"/data-sources/{produced}", headers=browser).status_code == 404
-    assert client.get("/data-sources/chirps3_precipitation_daily", headers=browser).status_code == 200
+    bare = _template("hand_registered")
+    monkeypatch.setattr(registry_datasets, "get_dataset", lambda dataset_id: dict(bare))
 
-    listed = client.get(f"/data-sources/{produced}")
-
+    assert client.get("/data-sources/hand_registered", headers=browser).status_code == 404
+    listed = client.get("/data-sources/hand_registered")
     assert listed.status_code == 200
     assert listed.json()["ingestable"] is False
 

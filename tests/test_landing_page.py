@@ -1,7 +1,7 @@
 """The landing page's areas, and the split of dataset templates between them (CLIM-940).
 
-A template is shown as a data source when it can be ingested, and as a workflow output when a
-workflow produces it. The split is decided by `_landing_catalogue`, so the unit tests below
+A template is shown as a data source when it can be ingested or derived, and as a workflow output
+when a workflow produces it. The areas are decided by `_landing_catalogue`, so the unit tests below
 drive it directly; the rendering tests go through `GET /`, where the page is actually served.
 """
 
@@ -68,18 +68,18 @@ def _area_ids(html: str) -> list[str]:
 # --- the split ---------------------------------------------------------------------------
 
 
-def test_ingestable_templates_are_data_sources_and_nothing_else() -> None:
+def test_a_derived_template_is_a_data_source_and_a_workflow_output() -> None:
     catalogue = landing._landing_catalogue(
         [_ingestable("chirps"), _template("normal", produced_by="climate_normal")],
         [_workflow("climate_normal")],
     )
 
-    assert [source["id"] for source in catalogue["sources"]] == ["chirps"]
+    assert {source["id"]: source["derived"] for source in catalogue["sources"]} == {"chirps": False, "normal": True}
     assert [output["id"] for output in catalogue["workflows"][0]["outputs"]] == ["normal"]
     assert catalogue["unattributed_outputs"] == []
 
 
-def test_every_template_appears_in_exactly_one_place() -> None:
+def test_every_template_is_placed_and_only_a_runnable_one_is_a_data_source() -> None:
     templates = [
         _ingestable("a"),
         _template("b", produced_by="w1"),
@@ -89,10 +89,11 @@ def test_every_template_appears_in_exactly_one_place() -> None:
     ]
     catalogue = landing._landing_catalogue(templates, [_workflow("w1"), _workflow("w2")])
 
-    placed = [s["id"] for s in catalogue["sources"]]
-    placed += [o["id"] for w in catalogue["workflows"] for o in w["outputs"]]
-    placed += [o["id"] for o in catalogue["unattributed_outputs"]]
-    assert sorted(placed) == ["a", "b", "c", "d", "e"]
+    outputs = [o["id"] for w in catalogue["workflows"] for o in w["outputs"]]
+    outputs += [o["id"] for o in catalogue["unattributed_outputs"]]
+    assert sorted(outputs) == ["b", "c", "d", "e"]
+    # A template that is neither fetched nor produced has nothing to run from a page.
+    assert sorted(s["id"] for s in catalogue["sources"]) == ["a", "b", "c", "d"]
 
 
 def test_an_output_of_an_unknown_workflow_is_listed_not_dropped() -> None:

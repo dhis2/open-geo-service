@@ -283,24 +283,6 @@ async def test_manage_ingest_rejects_blank_start(monkeypatch: pytest.MonkeyPatch
     assert "chirps3_precipitation_daily" in detail
 
 
-def test_ingestable_templates_excludes_static_workflow_outputs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Templates with no ingestion.plugin (e.g. workflow outputs) are not ingestable."""
-    monkeypatch.setattr(
-        system_templates,
-        "_load_templates",
-        lambda: [
-            {"id": "chirps3_precipitation_daily", "ingestion": {"plugin": "pkg.Plugin"}},
-            {"id": "worldpop_population_yearly", "ingestion": {"plugin": "pkg.Plugin"}},
-            {"id": "worldpop_population_change", "sync": {"kind": "static"}},  # derived, no plugin
-        ],
-    )
-
-    ingestable_ids = [t["id"] for t in system_templates._ingestable_templates(system_templates._load_templates())]
-
-    assert "worldpop_population_change" not in ingestable_ids
-    assert ingestable_ids == ["chirps3_precipitation_daily", "worldpop_population_yearly"]
-
-
 def test_the_shared_navigation_marks_the_current_page_and_carries_the_mount() -> None:
     nav = str(system_templates.page_nav("/geoservice", "map"))
 

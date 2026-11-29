@@ -280,6 +280,96 @@ def test_a_derived_dataset_recomputes_each_range_its_input_changed_one_at_a_time
     assert len(fake.jobs) == 7
 
 
+def test_an_operator_creates_and_reruns_a_derived_dataset_by_ingesting_it(
+    instance: _Instance, monkeypatch: pytest.MonkeyPatch, client: Any
+) -> None:
+    """`POST /ingestions` and the page's form run the recipe; the dataset is then kept current (CLIM-2072)."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.system import routes as system_routes
+
+    fake = instance.openeo
+    fixed = Recipe(
+        output="rain_anomaly_2020",
+        workflow="climate_anomaly",
+        arguments={**_ANOMALY.arguments, "temporal_extent": ["2020-01", "2020-12"]},
+    )
+    templates = {
+        recipe.output: {
+            "id": recipe.output,
+            "produced_by": {
+                "workflow": recipe.workflow,
+                "arguments": recipe.arguments,
+                "refresh_on": recipe.refresh_on,
+            },
+        }
+        for recipe in (_ANOMALY, fixed)
+    }
+    monkeypatch.setattr(ingestion_services, "get_ingestable_template", templates.get)
+    monkeypatch.setattr(openeo_jobs, "store_get_job", fake.jobs.get)
+    held: dict[str, tuple[str, str]] = {}
+
+    def latest(dataset_id: str) -> Any:
+        if dataset_id not in held:
+            raise HTTPException(status_code=404)
+        start, end = held[dataset_id]
+        return SimpleNamespace(coverage=SimpleNamespace(temporal=SimpleNamespace(start=start, end=end)))
+
+    monkeypatch.setattr(ingestion_services, "get_latest_artifact_for_dataset_or_404", latest)
+    monkeypatch.setattr(derivations, "_templates", lambda: [{"id": i} for i in ("rain", "rain_normal", *templates)])
+    monkeypatch.setattr(derivations, "_exists", lambda dataset_id: dataset_id in held or dataset_id in instance.created)
+
+    def ingest(dataset_id: str, **body: Any) -> Any:
+        return client.post("/ingestions", json={"dataset_id": dataset_id, **body})
+
+    # Every data source it reads must be held, the normal it compares with as much as its input.
+    refused = ingest("rain_anomaly")
+    assert refused.status_code == 409 and "from 'rain', 'rain_normal', which" in refused.json()["detail"]
+    held["rain"] = ("1991-01", "2026-01")
+    assert "from 'rain_normal', which" in ingest("rain_anomaly").json()["detail"]
+    assert fake.jobs == {}
+    held["rain_normal"] = ("1", "12")
+    created = ingest("rain_anomaly")
+    assert created.status_code == 202, created.text
+    first = instance.job(0)
+    assert created.headers["location"] == f"/jobs/{first.id}" == f"/jobs/{created.json()['ingestion_id']}"
+    # Over the input's whole coverage, replacing the store, as a full refresh does.
+    assert first.status == OpenEOJobStatus.QUEUED and not first.merge_publication
+    assert first.process["process_graph"] == _graph("1991-01", "2026-01") and first.trigger_id == "derive:rain_anomaly"
+    instance.arrive(_update(2))  # before the run publishes: it waits behind it rather than being lost
+    assert instance.job(1).status == OpenEOJobStatus.CREATED and instance.job(1).merge_publication
+    fake.set(first.id, OpenEOJobStatus.FINISHED)
+    derivations.on_job_finished(fake.jobs[first.id])
+
+    narrowed = ingest("rain_anomaly", start="2025-06")
+    assert narrowed.status_code == 202
+    assert instance.job(2).process["process_graph"] == _graph("2025-06", "2026-01")
+    assert instance.job(2).merge_publication and instance.job(2).status == OpenEOJobStatus.CREATED  # behind job 1
+    for body, problem in (({"overwrite": True}, "instead of setting overwrite"), ({"publish": False}, "publishes it")):
+        assert problem in ingest("rain_anomaly", **body).json()["detail"]
+    assert "range its recipe fixes" in ingest("rain_anomaly_2020", start="2020-01").json()["detail"]
+    assert ingest("rain_anomaly_2020").status_code == 202
+    assert instance.job(3).process["process_graph"] == _graph("2020-01", "2020-12", fixed)
+    assert instance.job(3).status == OpenEOJobStatus.QUEUED and not instance.job(3).merge_publication
+    assert len(fake.jobs) == 4
+
+    # The page's form: refused before its stream opens, then followed until the job ends.
+    held.pop("rain")
+    assert client.post("/manage/ingest", data={"dataset_id": "rain_anomaly"}).status_code == 409
+    held["rain"] = ("1991-01", "2026-01")
+    monkeypatch.setattr(system_routes, "_AWAIT_POLL_SECONDS", 0.01)
+    for job in list(fake.jobs.values()):
+        fake.set(job.id, OpenEOJobStatus.FINISHED)
+    finishing = threading.Timer(0.2, lambda: fake.set(instance.job(4).id, OpenEOJobStatus.FINISHED))
+    finishing.start()
+    streamed = client.post("/manage/ingest", data={"dataset_id": "rain_anomaly"}).text
+    finishing.join()
+    assert "Queued" in streamed and '"finished": true' in streamed
+
+
 def test_a_refresh_loads_a_feature_collection_bound_by_id_at_its_current_version(
     instance: _Instance, monkeypatch: pytest.MonkeyPatch
 ) -> None:

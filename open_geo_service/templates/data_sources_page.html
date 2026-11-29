@@ -23,10 +23,14 @@
 
       <main id="content">
         <h2 id="data-sources-title" tabindex="-1">Data sources</h2>
-        <p class="lead">Data this instance can fetch from outside providers: raster, vector and table data.</p>
+        <p class="lead">
+          Data this instance can fetch from outside providers, as raster, vector and table data, and
+          datasets it derives from them.
+        </p>
         {% if sources %}
         {% set periods = sources | map(attribute="period_type") | reject("equalto", "") | unique | sort | list %}
         {% set kinds = sources | map(attribute="kind") | unique | sort | list %}
+        {% set origins = sources | map(attribute="derived") | unique | list %}
         <div data-list data-page-size="12" data-views="sources">
           <div class="toolbar">
             <label
@@ -41,6 +45,16 @@
                 <option value="raster">Raster</option>
                 <option value="vector">Vector</option>
                 <option value="table">Table</option>
+              </select>
+            </label>
+            {% endif %}
+            {% if origins | length > 1 %}
+            <label
+              >Origin
+              <select data-filter-field="origin">
+                <option value="">All</option>
+                <option value="fetched">Fetched</option>
+                <option value="derived">Derived</option>
               </select>
             </label>
             {% endif %}
@@ -68,6 +82,7 @@
               data-item
               data-period="{{ s.period_type }}"
               data-kind="{{ s.kind }}"
+              data-origin="{{ 'derived' if s.derived else 'fetched' }}"
               data-search="{{ [s.name, s.id, s.provider, s.variable] | join(' ') | lower }}"
             >
               <div class="body">
@@ -76,6 +91,7 @@
                 {% if s.description %}<p class="description clamp">{{ s.description }}</p>{% endif %}
                 <div class="meta">
                   <span class="chip">{{ s.kind }}</span>
+                  {% if s.derived %}<span class="chip">derived</span>{% endif %}
                   {% if s.level %}<span class="chip">{{ s.level }}</span>{% endif %}
                   {% if s.period_type %}<span class="chip">{{ s.period_type }}</span>{% endif %}
                   {% if s.units %}<span class="chip">{{ s.units }}</span>{% endif %}
