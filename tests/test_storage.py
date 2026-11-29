@@ -183,6 +183,8 @@ def test_an_unreachable_bucket_fails_each_write_within_seconds(tmp_path: Path, m
     writes: dict[str, Callable[[], object]] = {
         "ingest": lambda: downloader.write_to_icechunk_store(cube, layout.raster_store("rain"), commit_message="test"),
         "catalog": catalog_files.write_catalog,
+        # Not "no repository", which would drop a pending collection of a store that is there.
+        "store lookup": lambda: storage.repository_exists(layout.raster_store("rain")),
         "parquet read": lambda: pq.read_schema("catalog/vectors/d/d.parquet", filesystem=storage.parquet_filesystem()),
         "feature": lambda: feature_services.refresh_feature_collection(
             template=DISTRICTS, features={"type": "FeatureCollection", "features": [_box("D1")]}

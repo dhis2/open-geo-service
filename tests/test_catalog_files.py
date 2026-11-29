@@ -403,6 +403,12 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     assert stale.status_code == 200 and stale.content == whole
     past_the_end = client.get(f"/stac/vectors/districts/{data_file.name}", headers={"Range": f"bytes={len(whole)}-"})
     assert past_the_end.status_code == 416
+    # A range that cannot be read is never a server error. The bucket serves the whole file; the
+    # local disk's FileResponse refuses some and clamps others, which HTTP allows too.
+    for unreadable in ("bytes=--4", "bytes=0-18446744073709551615", "bytes=3-1"):
+        answered = client.get(f"/stac/vectors/districts/{data_file.name}", headers={"Range": unreadable})
+        assert answered.status_code < 500, unreadable
+        assert storage_backend == "local" or (answered.status_code, answered.content) == (200, whole), unreadable
     # A reader of a store sends a request per chunk, so a file is served without reading the records.
     with monkeypatch.context() as patched:
         patched.setattr(ingestion_services, "_load_records", lambda: pytest.fail("a file request read the records"))
