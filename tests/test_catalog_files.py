@@ -408,7 +408,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     for unreadable in ("bytes=--4", "bytes=0-18446744073709551615", "bytes=3-1", "bytes=²-"):  # noqa: RUF001
         # As a client sends it, Latin-1 bytes, which Starlette decodes back to the same text.
         answered = client.get(
-            f"/stac/vectors/districts/{data_file.name}", headers={"Range": unreadable.encode("latin-1")}
+            f"/stac/vectors/districts/{data_file.name}", headers={b"Range": unreadable.encode("latin-1")}
         )
         assert answered.status_code < 500, unreadable
         assert storage_backend == "local" or (answered.status_code, answered.content) == (200, whole), unreadable
