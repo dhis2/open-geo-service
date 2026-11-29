@@ -341,7 +341,10 @@ def _range_option(header: str | None) -> Any:
     first, _, last = header.removeprefix("bytes=").strip().partition("-")
     if not (first.isdigit() or last.isdigit()) or any(part and not part.isdigit() for part in (first, last)):
         return None  # a sign, a second dash or anything else but digits
-    numbers = [int(part) for part in (first, last) if part]
+    try:
+        numbers = [int(part) for part in (first, last) if part]
+    except ValueError:
+        return None  # digits int() does not read, such as superscripts
     if any(number >= _LARGEST_OFFSET for number in numbers):
         return None
     if not first:
