@@ -140,21 +140,28 @@ def test_a_boundary_collection_keeps_every_polygon_at_every_zoom(
     import tylertoo
 
     counts: dict[int | None, int] = {}
-    shared_borders: set[bool] = set()
+    shared_borders: dict[str, set[bool]] = {"overview": set(), "export": set()}
     real_overview = tylertoo.overview
 
     def counting_overview(*args: Any, **kwargs: Any) -> Any:
-        shared_borders.add(kwargs["no_simplification_of_shared_nodes"])
+        shared_borders["overview"].add(kwargs.get("no_simplification_of_shared_nodes", False))
         report = real_overview(*args, **kwargs)
         counts.update({level["zoom"]: level["feature_count"] for level in report["levels"]})
         return report
 
+    real_export = tylertoo.export_pmtiles
+
+    def recording_export(*args: Any, **kwargs: Any) -> Any:
+        shared_borders["export"].add(kwargs.get("no_simplification_of_shared_nodes", False))
+        return real_export(*args, **kwargs)
+
     monkeypatch.setattr(tylertoo, "overview", counting_overview)
+    monkeypatch.setattr(tylertoo, "export_pmtiles", recording_export)
 
     assert client.post("/features/districts/refresh").status_code == 200
 
     assert counts[2] == kept_at_zoom_2
-    assert shared_borders == {geometry != "point"}
+    assert shared_borders == {"overview": {geometry != "point"}, "export": {geometry != "point"}}
     if geometry != "point":
         assert set(counts.values()) == {400}
     feature_templates.reset_feature_template_caches()
