@@ -16,6 +16,10 @@ updates:
     groups:
       uv-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # The stubs follow the pandas major version; move them together with pandas itself.
+      - dependency-name: pandas-stubs
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
