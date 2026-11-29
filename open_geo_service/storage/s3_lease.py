@@ -53,6 +53,7 @@ class S3Lease:
         self._etag: str | None = None
         self._renewed = (0.0, 0.0)
         self._lost = False
+        self._released = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -73,6 +74,8 @@ class S3Lease:
         """Raise :class:`LeaseRefusedError` unless this process still holds the lease, and renewed it in time."""
         if self._lost:
             raise LeaseRefusedError("this process lost the writer lease to another writer")
+        if self._released:
+            raise LeaseRefusedError("this process released the writer lease")
         if self._since_renewed() > EXPIRY_SECONDS - MARGIN_SECONDS:
             raise LeaseRefusedError(
                 f"this process could not renew the writer lease for {EXPIRY_SECONDS - MARGIN_SECONDS:.0f} s, "
@@ -86,6 +89,7 @@ class S3Lease:
         unconditional delete could remove the lease of a writer that took it over meanwhile.
         """
         self._stop.set()
+        self._released = True  # a thread still running writes no more
         if self._thread is not None:
             self._thread.join(timeout=RENEW_SECONDS)
         if self._lost or self._since_renewed() > EXPIRY_SECONDS - MARGIN_SECONDS:

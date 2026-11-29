@@ -38,6 +38,7 @@ def seal_version(store_path: Path, branch: str = WRITE_BRANCH) -> None:
     """Mark the tip of *branch* as a complete version, in place: an empty amend that adds the mark."""
     repo = storage.open_or_create_repository(store_path)
     tip = next(iter(repo.ancestry(branch=branch)))
+    writer_lease.ensure_held()  # an amend rewrites the tip, which a writer that took over may own
     repo.writable_session(branch).amend(tip.message, metadata=COMPLETE_VERSION, allow_empty=True)
 
 

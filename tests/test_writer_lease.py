@@ -212,18 +212,18 @@ def test_one_writer_holds_a_bucket_across_machines(
         assert held.startswith("held after "), held
         return process, float(held.split()[2])
 
-    # A clean stop releases the lease, and the next writer takes it at once rather than after it expires.
-    writer_lease.ensure_held()
-    writer_lease.release_all()
-    there, waited = other_machine()
-    assert waited < 1
+    there, _waited = other_machine()
     try:
         with pytest.raises(WriterLeaseHeld, match=rf"server \(pid {there.pid} on .+\) holds the writer lease"):
             writer_lease.ensure_held()
     finally:
-        there.kill()  # a crash: nothing removes its lease, which expires
+        assert there.stdin is not None
+        there.stdin.close()  # it exits normally, releasing its lease on the way out
         there.wait()
+    # So the next writer takes it at once rather than after it expires.
+    started = time.monotonic()
     writer_lease.ensure_held()
+    assert time.monotonic() - started < 1
 
     # This writer sleeps, as a laptop does: no renewals, and a monotonic clock that stood still
     # while the wall clock went on. Its next write is refused at once on waking.
@@ -233,8 +233,10 @@ def test_one_writer_holds_a_bucket_across_machines(
         asleep.setattr(s3_lease.time, "time", lambda: woke)
         with pytest.raises(WriterLeaseHeld, match="could not renew the writer lease"):
             writer_lease.ensure_held()
-    # Meanwhile the other machine took over: the write is refused rather than made beside it.
-    there, _waited = other_machine()
+    # Meanwhile the other machine took over the lease it stopped renewing, as after a crash: the
+    # write is refused rather than made beside it.
+    there, waited = other_machine()
+    assert waited >= _QUICK_LEASE["EXPIRY_SECONDS"], "a lease no longer renewed is taken once it expires"
     try:
         with pytest.raises(WriterLeaseHeld, match="could not renew the writer lease"):
             refresh_feature_collection(

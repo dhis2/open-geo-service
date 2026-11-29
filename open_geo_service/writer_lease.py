@@ -14,6 +14,7 @@ run (:func:`hold`). A read-only server refuses every write (:func:`refuse_writes
 
 from __future__ import annotations
 
+import atexit
 import json
 import logging
 import os
@@ -218,6 +219,21 @@ def _forget_after_fork() -> None:
     _held.clear()
     _dataset_locks = {}
     _dataset_locks_mutex = threading.Lock()
+
+
+def _release_buckets_at_exit() -> None:
+    """Release the leases in buckets when the process exits, so the next writer need not wait for them to expire.
+
+    Run after Python has joined the threads that are not daemons, the job workers among them; a
+    daemon thread still running is refused its next write by the released lease. The file lock
+    needs nothing: the operating system releases it.
+    """
+    for hold in list(_held.values()):
+        if hold.bucket is not None:
+            hold.bucket.release()
+
+
+atexit.register(_release_buckets_at_exit)
 
 
 if hasattr(os, "register_at_fork"):  # not on Windows, which has no fork
