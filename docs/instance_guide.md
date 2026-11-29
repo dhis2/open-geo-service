@@ -544,3 +544,21 @@ The lock is only seen by processes that share the data folder's filesystem:
   Docker Compose stops the old container before starting the new one. Versions before the
   writer lease do not take it, so when upgrading from one, stop the old server before starting
   the new one.
+
+With `catalog/` in an S3 bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)), the
+writer also holds a lease in the bucket, so writers on other machines with data folders of their
+own see it:
+
+- **The lease is `writer.json` under the bucket prefix**, beside `catalog/`. The writer renews it
+  every 20 s, each time with a write the bucket accepts only if the lease is still the one it
+  last wrote.
+- **A second writer waits to see it renewed, then stops** with an error naming the holder. That
+  takes up to about 20 s.
+- **A crashed writer's lease expires after 60 s.** The next writer watches it, and takes it over
+  once it has not changed for that long, so its start waits up to a minute after a crash. No
+  time is compared between machines: each watches on its own clock.
+- **A writer that could not renew for 50 s stops writing**, as a laptop that slept or a frozen
+  process, since another may have taken the lease meanwhile. Every write checks first: a commit,
+  a branch move, a record and every file. A pause between that check and the write is not
+  covered. A raster commit is still refused there by Icechunk if the other writer moved the
+  branch; a record write is not.

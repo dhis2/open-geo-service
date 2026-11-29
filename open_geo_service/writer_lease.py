@@ -1,8 +1,10 @@
 """The writer lease: one process per instance writes to its data folder.
 
 The rule and what runs beside the writer are in the instance guide (`docs/instance_guide.md`,
-"One writer per instance"). The lease is a file lock, so the operating system releases it
-when its process exits and a crashed writer never blocks the next one.
+"One writer per instance"). The lease is a file lock in the data folder, so the operating system
+releases it when its process exits and a crashed writer never blocks the next one. With
+`catalog/` in a bucket, the writer also holds a lease object there, which writers on other
+machines see (`storage.s3_lease`); it expires a minute after a crashed writer stopped renewing it.
 
 The writing server takes it at startup, and every write to a store or a record checks it
 (:func:`ensure_held`), so a script or notebook that writes without taking it first still cannot
@@ -17,14 +19,19 @@ import logging
 import os
 import socket
 import threading
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import portalocker
 
 from open_geo_service import config as api_config
+
+if TYPE_CHECKING:
+    from open_geo_service.storage.s3_lease import S3Lease
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +39,17 @@ LOCK_NAME = "writer.lock"
 # Beside the lock rather than in it: on Windows another process cannot read a locked file.
 HOLDER_NAME = "writer.json"
 
+
+@dataclass
+class _Hold:
+    """The writer lease this process holds on one data folder: its file lock, and its lease in the bucket."""
+
+    lock: portalocker.Lock
+    bucket: S3Lease | None = None
+
+
 # The leases this process holds, by data folder. Several only in tests, which switch instances.
-_held: dict[Path, portalocker.Lock] = {}
+_held: dict[Path, _Hold] = {}
 _held_mutex = threading.Lock()
 # Set by a read-only server, which must never become the writer, not even when none is running.
 _read_only = False
@@ -79,6 +95,8 @@ def ensure_held(role: str = "a script or notebook") -> None:
         # runs, the server refuses to start.
         level = logging.INFO if role == "server" else logging.WARNING
         logger.log(level, "Took the writer lease of %s for this process, as %s", data_root, role)
+        return
+    _check_bucket(data_root)
 
 
 def dataset_lock(dataset_id: str) -> threading.Lock:
@@ -133,19 +151,55 @@ def _acquire(data_root: Path, role: str) -> bool:
         try:
             # Not atomic: a refused process that reads it half-written names "another process".
             (data_root / HOLDER_NAME).write_text(json.dumps(holder), encoding="utf-8")
+            bucket = _acquire_bucket(holder)
         except BaseException:
+            (data_root / HOLDER_NAME).unlink(missing_ok=True)
             lock.release()
             raise
-        _held[data_root] = lock
+        _held[data_root] = _Hold(lock, bucket)
         return True
+
+
+def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
+    """Take the lease in the bucket `catalog/` is in, or None when it is on the local disk."""
+    from open_geo_service import storage
+    from open_geo_service.storage import s3_lease
+
+    settings = storage.backend_settings()
+    if settings is None:
+        return None
+    lease = s3_lease.S3Lease(storage.s3.store(settings), holder)
+    try:
+        lease.acquire()
+    except s3_lease.LeaseRefusedError as exc:
+        raise WriterLeaseHeld(
+            f"{exc}, in bucket {settings.bucket}. One process per instance writes: stop it first, "
+            "or, to run a second server beside it, set read_only: true."
+        ) from exc
+    return lease
+
+
+def _check_bucket(data_root: Path) -> None:
+    """Refuse a write once this process may have lost its lease in the bucket."""
+    from open_geo_service.storage import s3_lease
+
+    hold = _held.get(data_root)
+    if hold is None or hold.bucket is None:
+        return
+    try:
+        hold.bucket.check()
+    except s3_lease.LeaseRefusedError as exc:
+        raise WriterLeaseHeld(f"Refusing to write to {data_root}: {exc}.") from exc
 
 
 def _release(data_root: Path) -> None:
     with _held_mutex:
-        lock = _held.pop(data_root, None)
-        if lock is not None:
+        hold = _held.pop(data_root, None)
+        if hold is not None:
+            if hold.bucket is not None:
+                hold.bucket.release()
             (data_root / HOLDER_NAME).unlink(missing_ok=True)
-            lock.release()
+            hold.lock.release()
 
 
 def _forget_after_fork() -> None:
@@ -157,9 +211,10 @@ def _forget_after_fork() -> None:
     """
     global _held_mutex, _dataset_locks, _dataset_locks_mutex
     _held_mutex = threading.Lock()  # another thread may have held it at the fork
-    for lock in _held.values():
-        if lock.fh is not None:
-            lock.fh.close()
+    for hold in _held.values():
+        if hold.lock.fh is not None:
+            hold.lock.fh.close()
+        # The bucket lease stays its parent's: the child never renews nor removes it.
     _held.clear()
     _dataset_locks = {}
     _dataset_locks_mutex = threading.Lock()

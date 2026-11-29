@@ -29,7 +29,7 @@ import numpy as np
 import xarray as xr
 import zarr
 
-from open_geo_service import storage
+from open_geo_service import storage, writer_lease
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
@@ -438,6 +438,7 @@ async def run_streaming_ingest(
                 # touches array content for the new period.
                 write_geozarr_attrs(session.store, spec=spec, bbox=bbox)
                 kind = "refresh" if refresh_at is not None else "ingest"
+                writer_lease.ensure_held()  # a long ingest checks before each commit, not only at its start
                 if run_start is None:
                     session.commit(f"{kind}: {period_id}")
                     run_start = period_id
@@ -471,6 +472,7 @@ async def run_streaming_ingest(
             # However the run ends, undo the empty periods at its end, the way ingestions/services.py
             # rolls back a failed sync, so a later sync fetches them again.
             assert before_empty_tail is not None
+            writer_lease.ensure_held()
             repo.reset_branch(branch, before_empty_tail)
         tasks_to_cancel = [task for _, task in in_flight if not task.done()]
         for task in tasks_to_cancel:
@@ -614,6 +616,7 @@ def run_static_ingest_sync(
             session = storage.open_or_create_repository(store_path).writable_session(branch)
             ds.to_zarr(session.store, mode="w", zarr_format=3)
             write_geozarr_attrs(session.store, spec=spec, bbox=bbox)
+            writer_lease.ensure_held()
             session.commit("ingest: static")
         finally:
             ds.close()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -23,6 +24,7 @@ from open_geo_service.main import app
 from open_geo_service.openeo.jobs import reset_openeo_job_service
 from open_geo_service.pipelines.store import delete_record as delete_pipeline_record
 from open_geo_service.shared.time import utc_now
+from open_geo_service.storage import s3_lease
 from open_geo_service.tables.store import write_rows
 from open_geo_service.writer_lease import WriterLeaseHeld
 
@@ -158,3 +160,72 @@ def test_opening_a_store_drops_only_the_concurrent_commits_warning(tmp_path: Pat
     assert "conditional PUT is enabled" in opened.stderr, "Icechunk's other warnings still show"
     assert "concurrent commits" not in opened.stderr
     assert "WARNING" not in opened.stderr, "importing GeoService leaves the root logger to the application"
+
+
+_WRITE_TO_THE_BUCKET = """
+import json, sys
+from pathlib import Path
+from open_geo_service import config, writer_lease
+from open_geo_service.storage import s3_lease
+
+config.get_data_root = lambda: Path(sys.argv[1])
+config.get_storage = lambda: json.loads(sys.argv[2])
+for name, seconds in json.loads(sys.argv[3]).items():
+    setattr(s3_lease, name, seconds)
+writer_lease.ensure_held("server")
+print("held", flush=True)
+sys.stdin.read()
+"""
+
+_QUICK_LEASE = {"EXPIRY_SECONDS": 3.0, "RENEW_SECONDS": 0.5, "MARGIN_SECONDS": 1.0, "WATCH_SECONDS": 0.1}
+
+
+def test_one_writer_holds_a_bucket_across_machines(
+    s3_backend: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two writers with a data folder each, as on two machines, sharing one bucket: only the lease there decides."""
+    for name, seconds in _QUICK_LEASE.items():
+        monkeypatch.setattr(s3_lease, name, seconds)
+    here = tmp_path / "here"
+    monkeypatch.setattr(api_config, "get_data_root", lambda: here)
+    writer_lease.release_all()
+
+    def other_machine() -> subprocess.Popen[str]:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                _WRITE_TO_THE_BUCKET,
+                str(tmp_path / "there"),
+                json.dumps(s3_backend),
+                json.dumps(_QUICK_LEASE),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert process.stdout is not None and process.stdout.readline() == "held\n"
+        return process
+
+    there = other_machine()
+    try:
+        with pytest.raises(WriterLeaseHeld, match=rf"server \(pid {there.pid} on .+\) holds the writer lease"):
+            writer_lease.ensure_held()
+    finally:
+        there.kill()  # a crash: nothing removes its lease, which expires
+        there.wait()
+    writer_lease.ensure_held()
+
+    # This writer stops renewing, as a laptop that went to sleep, and the other takes over:
+    # its next write is refused rather than made beside the new writer.
+    writer_lease._held[here].bucket._stop.set()  # pyright: ignore[reportOptionalMemberAccess, reportPrivateUsage]
+    there = other_machine()
+    try:
+        with pytest.raises(WriterLeaseHeld, match="could not renew the writer lease"):
+            refresh_feature_collection(
+                template={"id": "districts", "name": "Districts"},
+                features={"type": "FeatureCollection", "features": []},
+            )
+    finally:
+        there.kill()
+        there.wait()
