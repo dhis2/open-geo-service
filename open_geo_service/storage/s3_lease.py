@@ -91,7 +91,8 @@ class S3Lease:
         self._stop.set()
         self._released = True  # a thread still running writes no more
         if self._thread is not None:
-            self._thread.join(timeout=RENEW_SECONDS)
+            # Unbounded: a renewal in flight sets the ETag the release needs, and S3's timeouts bound it.
+            self._thread.join()
         if self._lost or self._since_renewed() > EXPIRY_SECONDS - MARGIN_SECONDS:
             return  # another writer may hold it now; it expires if not
         try:
