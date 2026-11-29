@@ -51,7 +51,7 @@ class S3Lease:
         self._store = store
         self._holder = dict(holder)
         self._etag: str | None = None
-        self._renewed = 0.0
+        self._renewed = (0.0, 0.0)
         self._lost = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -59,8 +59,8 @@ class S3Lease:
     def acquire(self) -> None:
         """Take the lease, waiting until a lease left by a stopped writer expires; refused while another renews.
 
-        Raises :class:`LeaseRefusedError` naming the holder when its lease changes while this
-        process watches it.
+        A lease its holder released is taken at once. Raises :class:`LeaseRefusedError` naming
+        the holder when its lease changes while this process watches it.
         """
         try:
             self._put("create")
@@ -73,64 +73,90 @@ class S3Lease:
         """Raise :class:`LeaseRefusedError` unless this process still holds the lease, and renewed it in time."""
         if self._lost:
             raise LeaseRefusedError("this process lost the writer lease to another writer")
-        if time.monotonic() - self._renewed > EXPIRY_SECONDS - MARGIN_SECONDS:
+        if self._since_renewed() > EXPIRY_SECONDS - MARGIN_SECONDS:
             raise LeaseRefusedError(
                 f"this process could not renew the writer lease for {EXPIRY_SECONDS - MARGIN_SECONDS:.0f} s, "
                 "so another writer may have taken it"
             )
 
     def release(self) -> None:
-        """Stop renewing and remove the lease, unless another writer took it."""
+        """Stop renewing and mark the lease released, so the next writer takes it at once.
+
+        Marked with a write that succeeds only while the lease is still this process's: an
+        unconditional delete could remove the lease of a writer that took it over meanwhile.
+        """
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=RENEW_SECONDS)
-        if not self._lost:
-            try:
-                obstore.delete(self._store, KEY)
-            except obstore.exceptions.BaseError:
-                logger.warning("Could not remove the writer lease; the next writer takes it once it expires")
+        if self._lost or self._since_renewed() > EXPIRY_SECONDS - MARGIN_SECONDS:
+            return  # another writer may hold it now; it expires if not
+        try:
+            self._put({"e_tag": self._etag}, released=True)
+        except obstore.exceptions.PreconditionError:
+            pass  # taken over meanwhile: it is the other writer's
+        except obstore.exceptions.BaseError:
+            logger.warning("Could not release the writer lease; the next writer takes it once it expires")
+
+    def _since_renewed(self) -> float:
+        """Seconds since the last renewal was sent, by whichever clock says longer.
+
+        The monotonic clock stops while a laptop sleeps, on Linux and macOS; the wall clock does
+        not, so a writer that slept through a takeover stops writing when it wakes. The wall clock
+        set back cannot hide it either, as the larger of the two counts.
+        """
+        monotonic, wall = self._renewed
+        return max(time.monotonic() - monotonic, time.time() - wall)
 
     def _take_over(self) -> None:
-        etag, holder = self._read()
-        logger.warning(
-            "The writer lease is held by %s; waiting up to %.0f s to see whether it is still renewed",
-            holder,
-            EXPIRY_SECONDS,
-        )
-        unchanged_since = time.monotonic()
-        while time.monotonic() - unchanged_since < EXPIRY_SECONDS:
-            time.sleep(WATCH_SECONDS)
-            current, holder = self._read()
-            if current is None:  # released meanwhile
-                self._put("create")
-                return
-            if current != etag:
-                raise LeaseRefusedError(f"{holder} holds the writer lease and is renewing it")
+        etag, holder, released = self._read()
+        if not released:
+            logger.warning(
+                "The writer lease is held by %s; waiting up to %.0f s to see whether it is still renewed",
+                holder,
+                EXPIRY_SECONDS,
+            )
+            unchanged_since = time.monotonic()
+            while time.monotonic() - unchanged_since < EXPIRY_SECONDS:
+                time.sleep(WATCH_SECONDS)
+                current, holder, released = self._read()
+                if current is None:  # removed meanwhile
+                    self._put("create")
+                    return
+                if released:
+                    etag = current
+                    break
+                if current != etag:
+                    raise LeaseRefusedError(f"{holder} holds the writer lease and is renewing it")
         try:
             self._put({"e_tag": etag})
         except obstore.exceptions.PreconditionError as exc:
-            raise LeaseRefusedError("another writer took the expired writer lease first") from exc
-        logger.warning("Took over the writer lease of %s, which was not renewed for %.0f s", holder, EXPIRY_SECONDS)
+            raise LeaseRefusedError("another writer took the writer lease first") from exc
+        if not released:
+            logger.warning("Took over the writer lease of %s, which was not renewed for %.0f s", holder, EXPIRY_SECONDS)
 
-    def _read(self) -> tuple[str | None, str]:
+    def _read(self) -> tuple[str | None, str, bool]:
+        """The lease's ETag, who holds it, and whether its holder released it."""
         try:
             result = obstore.get(self._store, KEY)
         except FileNotFoundError:
-            return None, "nobody"
+            return None, "nobody", True
         etag = result.meta.get("e_tag")
         try:
             held = json.loads(bytes(result.bytes()))
             holder = f"{held['role']} (pid {held['pid']} on {held['host']}, since {held['since']})"
-        except (ValueError, KeyError, TypeError):
-            holder = "another process"
-        return (str(etag) if etag else None), holder
+            released = bool(held.get("released"))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            holder, released = "another process", False
+        return (str(etag) if etag else None), holder, released
 
-    def _put(self, mode: Any) -> None:
+    def _put(self, mode: Any, *, released: bool = False) -> None:
         # A new nonce on every write: an ETag may be the content's hash, and a renewal must change it.
-        body = json.dumps({**self._holder, "renewal": uuid.uuid4().hex}).encode()
+        body = json.dumps({**self._holder, "renewal": uuid.uuid4().hex, "released": released}).encode()
+        # Timed from before the request: a slow reply must not stretch the window past a contender's.
+        sent = (time.monotonic(), time.time())
         result = obstore.put(self._store, KEY, body, mode=mode)
         self._etag = result.get("e_tag")
-        self._renewed = time.monotonic()
+        self._renewed = sent
 
     def _renew_until_stopped(self) -> None:
         while not self._stop.wait(RENEW_SECONDS):

@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Generator
 from pathlib import Path
 
@@ -163,7 +164,7 @@ def test_opening_a_store_drops_only_the_concurrent_commits_warning(tmp_path: Pat
 
 
 _WRITE_TO_THE_BUCKET = """
-import json, sys
+import json, sys, time
 from pathlib import Path
 from open_geo_service import config, writer_lease
 from open_geo_service.storage import s3_lease
@@ -172,8 +173,9 @@ config.get_data_root = lambda: Path(sys.argv[1])
 config.get_storage = lambda: json.loads(sys.argv[2])
 for name, seconds in json.loads(sys.argv[3]).items():
     setattr(s3_lease, name, seconds)
+started = time.monotonic()
 writer_lease.ensure_held("server")
-print("held", flush=True)
+print(f"held after {time.monotonic() - started:.1f} s", flush=True)
 sys.stdin.read()
 """
 
@@ -190,7 +192,8 @@ def test_one_writer_holds_a_bucket_across_machines(
     monkeypatch.setattr(api_config, "get_data_root", lambda: here)
     writer_lease.release_all()
 
-    def other_machine() -> subprocess.Popen[str]:
+    def other_machine() -> tuple[subprocess.Popen[str], float]:
+        """Another writer of the bucket, and how long it waited for the lease."""
         process = subprocess.Popen(
             [
                 sys.executable,
@@ -204,10 +207,16 @@ def test_one_writer_holds_a_bucket_across_machines(
             stdout=subprocess.PIPE,
             text=True,
         )
-        assert process.stdout is not None and process.stdout.readline() == "held\n"
-        return process
+        assert process.stdout is not None
+        held = process.stdout.readline()
+        assert held.startswith("held after "), held
+        return process, float(held.split()[2])
 
-    there = other_machine()
+    # A clean stop releases the lease, and the next writer takes it at once rather than after it expires.
+    writer_lease.ensure_held()
+    writer_lease.release_all()
+    there, waited = other_machine()
+    assert waited < 1
     try:
         with pytest.raises(WriterLeaseHeld, match=rf"server \(pid {there.pid} on .+\) holds the writer lease"):
             writer_lease.ensure_held()
@@ -216,10 +225,16 @@ def test_one_writer_holds_a_bucket_across_machines(
         there.wait()
     writer_lease.ensure_held()
 
-    # This writer stops renewing, as a laptop that went to sleep, and the other takes over:
-    # its next write is refused rather than made beside the new writer.
+    # This writer sleeps, as a laptop does: no renewals, and a monotonic clock that stood still
+    # while the wall clock went on. Its next write is refused at once on waking.
     writer_lease._held[here].bucket._stop.set()  # pyright: ignore[reportOptionalMemberAccess, reportPrivateUsage]
-    there = other_machine()
+    woke = time.time() + 120
+    with monkeypatch.context() as asleep:
+        asleep.setattr(s3_lease.time, "time", lambda: woke)
+        with pytest.raises(WriterLeaseHeld, match="could not renew the writer lease"):
+            writer_lease.ensure_held()
+    # Meanwhile the other machine took over: the write is refused rather than made beside it.
+    there, _waited = other_machine()
     try:
         with pytest.raises(WriterLeaseHeld, match="could not renew the writer lease"):
             refresh_feature_collection(

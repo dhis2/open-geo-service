@@ -468,18 +468,21 @@ async def run_streaming_ingest(
                 store_path,
             )
     finally:
-        if empty_tail:
-            # However the run ends, undo the empty periods at its end, the way ingestions/services.py
-            # rolls back a failed sync, so a later sync fetches them again.
-            assert before_empty_tail is not None
-            writer_lease.ensure_held()
-            repo.reset_branch(branch, before_empty_tail)
-        tasks_to_cancel = [task for _, task in in_flight if not task.done()]
-        for task in tasks_to_cancel:
-            task.cancel()
-        if tasks_to_cancel:
-            await asyncio.gather(*tasks_to_cancel, return_exceptions=True)
-        close_ingestion_plugin(plugin)
+        try:
+            if empty_tail:
+                # However the run ends, undo the empty periods at its end, the way ingestions/services.py
+                # rolls back a failed sync, so a later sync fetches them again. A writer that lost its
+                # lease refuses it, and still releases what it holds below.
+                assert before_empty_tail is not None
+                writer_lease.ensure_held()
+                repo.reset_branch(branch, before_empty_tail)
+        finally:
+            tasks_to_cancel = [task for _, task in in_flight if not task.done()]
+            for task in tasks_to_cancel:
+                task.cancel()
+            if tasks_to_cancel:
+                await asyncio.gather(*tasks_to_cancel, return_exceptions=True)
+            close_ingestion_plugin(plugin)
 
     return StreamingIngestResult(
         store_path=store_path,
