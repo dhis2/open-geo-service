@@ -95,10 +95,12 @@
               <p class="note">{{ sign_in_note(mount, "compute data here") }}</p>
               {% elif read_only %}
               <p class="note">This instance is read-only, so data cannot be computed here.</p>
-              {% elif recipe.input and not recipe.input_held %}
+              {% elif recipe.missing %}
               <p class="note">
-                Ingest <a href="{{ mount }}/data-sources/{{ recipe.input }}">{{ recipe.input }}</a> first: this
-                dataset is computed from it.
+                This dataset is computed from
+                {% for m in recipe.missing %}<a href="{{ mount }}/data-sources/{{ m }}">{{ m }}</a>{{ ", " if not loop.last }}{% endfor %},
+                which this instance does not hold yet. Ingest or create {{ "it" if recipe.missing | length == 1 else "them" }}
+                first.
               </p>
               {% endif %}
               {% endif %}

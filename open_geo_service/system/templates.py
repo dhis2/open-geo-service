@@ -893,6 +893,7 @@ def _recipe_view(
     posts. ``workflow`` is the registered record, or None when it is not registered.
     """
     from open_geo_service.data_registry import recipes
+    from open_geo_service.derivations.service import missing_inputs
     from open_geo_service.pipelines import workflow as binding
 
     workflow_id = producing_workflow(template)
@@ -936,7 +937,7 @@ def _recipe_view(
         **view,
         "runnable": True,
         "input": recipe.input,
-        "input_held": source is not None,
+        "missing": missing_inputs(recipe, template_ids, held.__contains__),
         "fields": fields,
     }
 
@@ -1064,8 +1065,7 @@ def _data_source_page_context(
         "can_ingest": ingestable and recipe is None and not read_only and has_extent,
         "recipe": recipe,
         # Computed from datasets this instance holds, so the extent is not needed here.
-        "can_run": bool(recipe and recipe["runnable"] and (recipe["input"] is None or recipe["input_held"]))
-        and not read_only,
+        "can_run": bool(recipe and recipe["runnable"] and not recipe["missing"]) and not read_only,
         "read_only": read_only,
         "has_extent": has_extent,
         "defaults": _ingest_defaults(template, today),

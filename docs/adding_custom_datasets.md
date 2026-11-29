@@ -318,8 +318,10 @@ A template with a recipe is listed as ingestable, and an operator creates its da
 fetched one is ingested: from its data source page, or with `POST /ingestions` and the template's
 id. Open Geo Service runs the recipe as an openEO batch job and answers `202` with the job in the
 `Location` header. A recipe with `refresh_on` runs over its input's whole coverage and replaces
-the dataset; a `start` or `end` narrows the range, and only those periods are rewritten. The input
-must have been ingested first. A recipe with a fixed range takes neither. `overwrite` and
+the dataset; a `start` or `end` narrows the range, and only those periods are rewritten. Every
+data source the recipe names must be held first, such as the normal an anomaly compares with as
+well as its input; otherwise the request is refused with `409`. A recipe with a fixed range takes
+neither. `overwrite` and
 `publish: false` are refused: running over the whole coverage replaces the dataset, and the
 workflow always publishes. Running it again later computes it again the same way.
 

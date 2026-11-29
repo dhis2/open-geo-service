@@ -25,6 +25,7 @@ accepts the recipe is checked once workflows are registered (`derivations.valida
 
 from __future__ import annotations
 
+from collections.abc import Container, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,10 +52,27 @@ class Recipe:
         """The dataset whose updates refresh this one, or None when only an operator runs it."""
         return str(self.arguments[self.refresh_on]) if self.refresh_on is not None else None
 
+    def datasets(self, known: Container[str]) -> list[str]:
+        """The datasets in ``known`` its arguments name, in order and once each: what it reads."""
+        return list(dict.fromkeys(_named(self.arguments, known)))
+
     @property
     def digest(self) -> str:
         """Identifies what the recipe computes, so a changed recipe is never taken as already run."""
         return json_digest({"workflow": self.workflow, "arguments": self.arguments, "refresh_on": self.refresh_on})
+
+
+def _named(value: Any, known: Container[str]) -> Iterator[str]:
+    """Each string in an argument, however nested, that is one of ``known``."""
+    if isinstance(value, str):
+        if value in known:
+            yield value
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from _named(item, known)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _named(item, known)
 
 
 def parse(produced_by: object, *, dataset_id: str) -> tuple[str, Recipe | None]:

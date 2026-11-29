@@ -67,8 +67,9 @@ page shows; a start or end computes only those periods, for example to test, and
 A recipe with a fixed range, such as a 1991–2020 normal, shows that range among the fixed
 parameters. **Create dataset** runs the workflow as a job and follows it on the page, then opens
 the dataset; once the dataset exists the button reads **Rerun**. From then on each update of the
-input computes it again. The button is offered once the input has been ingested, and the page
-says which input to ingest first. A derived data source whose template names only its workflow,
+input computes it again. The button is offered once every data source the recipe reads is held,
+the normal as well as the input for an anomaly, and the page lists the ones to ingest or create
+first. A derived data source whose template names only its workflow,
 with no recipe, cannot be created from its page, and the page says how to run the workflow
 instead.
 

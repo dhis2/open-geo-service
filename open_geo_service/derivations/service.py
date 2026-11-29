@@ -36,6 +36,7 @@ waiting, such as one queued behind a refresh that failed, without reading the lo
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Container
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -400,19 +401,20 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
         return created
 
 
+def missing_inputs(recipe: Recipe, known: Container[str], is_held: Callable[[str], bool]) -> list[str]:
+    """The data sources in ``known`` the recipe reads that this instance does not hold.
+
+    Only whether each is held: whether it covers the range the recipe needs is found when the
+    workflow loads it.
+    """
+    return [dataset_id for dataset_id in recipe.datasets(known) if not is_held(dataset_id)]
+
+
 def _input_coverage(recipe: Recipe) -> list[str]:
-    """The first and last period of the dataset the recipe follows; 409 while it has none."""
+    """The first and last period of the dataset the recipe follows, which `run` checked is held."""
     from open_geo_service.ingestions.services import get_latest_artifact_for_dataset_or_404
 
-    try:
-        temporal = get_latest_artifact_for_dataset_or_404(str(recipe.input)).coverage.temporal
-    except HTTPException as exc:
-        if exc.status_code != 404:
-            raise
-        raise HTTPException(
-            status_code=409,
-            detail=f"'{recipe.output}' is computed from '{recipe.input}', which has not been ingested; ingest it first",
-        ) from exc
+    temporal = get_latest_artifact_for_dataset_or_404(str(recipe.input)).coverage.temporal
     if temporal.start is None or temporal.end is None:
         raise HTTPException(
             status_code=409, detail=f"'{recipe.input}' has no time range for '{recipe.output}' to follow"
@@ -430,13 +432,23 @@ def run(recipe: Recipe, *, start: str | None = None, end: str | None = None) -> 
 
     The job is one of the dataset's refreshes: it waits behind one already running, and once it
     is created, updates of the input refresh the dataset (`consume`). Raises an HTTPException
-    the caller can pass on: 400 for a range the recipe fixes, 409 while the input has no data.
+    the caller can pass on: 400 for a range the recipe fixes, 409 while a data source it reads
+    (its input, or another such as the normal an anomaly compares with) is not held.
     """
     from uuid import uuid4
 
     from open_geo_service.openeo.jobs import store_get_job
     from open_geo_service.shared.persistence import index_lock
 
+    missing = missing_inputs(recipe, {str(template["id"]) for template in _templates()}, _exists)
+    if missing:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"'{recipe.output}' is computed from {', '.join(repr(m) for m in missing)}, which this instance "
+                "does not hold yet; ingest or create them first"
+            ),
+        )
     interval: list[str] | None = None
     span = _FULL
     if recipe.input is None:

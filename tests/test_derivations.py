@@ -319,13 +319,19 @@ def test_an_operator_creates_and_reruns_a_derived_dataset_by_ingesting_it(
         return SimpleNamespace(coverage=SimpleNamespace(temporal=SimpleNamespace(start=start, end=end)))
 
     monkeypatch.setattr(ingestion_services, "get_latest_artifact_for_dataset_or_404", latest)
+    monkeypatch.setattr(derivations, "_templates", lambda: [{"id": i} for i in ("rain", "rain_normal", *templates)])
+    monkeypatch.setattr(derivations, "_exists", lambda dataset_id: dataset_id in held or dataset_id in instance.created)
 
     def ingest(dataset_id: str, **body: Any) -> Any:
         return client.post("/ingestions", json={"dataset_id": dataset_id, **body})
 
+    # Every data source it reads must be held, the normal it compares with as much as its input.
     refused = ingest("rain_anomaly")
-    assert refused.status_code == 409 and "has not been ingested" in refused.json()["detail"]
+    assert refused.status_code == 409 and "from 'rain', 'rain_normal', which" in refused.json()["detail"]
     held["rain"] = ("1991-01", "2026-01")
+    assert "from 'rain_normal', which" in ingest("rain_anomaly").json()["detail"]
+    assert fake.jobs == {}
+    held["rain_normal"] = ("1", "12")
     created = ingest("rain_anomaly")
     assert created.status_code == 202, created.text
     first = instance.job(0)

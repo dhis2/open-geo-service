@@ -420,9 +420,15 @@ def test_a_derived_source_page_shows_its_recipe_and_runs_it_once_its_input_is_he
     assert 'href="/data-sources/era5land_precipitation_monthly_normal_1991_2020"' in waiting
     assert "<dd>tp</dd>" in waiting and "<dd>absolute (default)</dd>" in waiting
     assert 'id="ingest-form"' not in waiting and "Set when the dataset is computed" in waiting
-    assert "first: this" in " ".join(_visible_text(waiting).split())
+    missing = (
+        "computed from era5land_precipitation_monthly, era5land_precipitation_monthly_normal_1991_2020, "
+        "which this instance does not hold yet"
+    )
+    assert missing in " ".join(_visible_text(waiting).replace(" ,", ",").split())
 
     held.append(_record("era5land_precipitation_monthly"))
+    assert 'id="ingest-form"' not in page(), "the normal it compares with is not held yet"
+    held.append(_record("era5land_precipitation_monthly_normal_1991_2020"))
     ready = page()
     form = ready.split('id="ingest-form"', 1)[1].split("</form>", 1)[0]
     assert 'action="/manage/ingest"' in ready and "Create dataset" in form
@@ -459,7 +465,10 @@ def test_a_derived_source_page_shows_its_recipe_and_runs_it_once_its_input_is_he
     values = {field["name"]: (field.get("value"), field.get("href")) for field in context["recipe"]["fields"]}
     assert values["temporal_extent"] == ("2020-01 – 2020-12", None)
     assert values["observed_dataset_id"] == ("rain", "/data-sources/rain")
-    assert not any("inputs" in field for field in context["recipe"]["fields"]) and context["can_run"]
+    assert not any("inputs" in field for field in context["recipe"]["fields"])
+    # A fixed range has no input to follow, yet still reads one: no button until it is held.
+    assert context["recipe"]["missing"] == ["rain"] and not context["can_run"]
+    assert _source_context(fixed, workflow=get_workflow("climate_anomaly"), datasets=[_record("rain")])["can_run"]
 
 
 def test_a_template_neither_fetched_nor_derived_has_no_page_but_still_has_json(
