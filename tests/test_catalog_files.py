@@ -23,6 +23,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
+from open_geo_service import storage
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.features import services as feature_services
 from open_geo_service.features import templates as feature_templates
@@ -369,7 +370,9 @@ def test_the_zarr_asset_and_the_style_follow_the_configured_address(
     assert namespace["values"].shape == (2, 2, 2)
 
 
-def test_stac_serves_the_folder_as_a_static_host_would(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stac_serves_the_folder_as_a_static_host_would(
+    storage_backend: str, data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     feature_services.refresh_feature_collection(
         template={**DISTRICTS, "id": "regions", "name": "Regions"},
         features={"type": "FeatureCollection", "features": [_box("R1")]},
@@ -378,16 +381,16 @@ def test_stac_serves_the_folder_as_a_static_host_would(data: Path, monkeypatch: 
     client = TestClient(app)  # not the fixture that writes the catalog before each request
 
     served = client.get("/stac/vectors/districts/collection.json")
-    assert served.content == (data / "catalog" / "vectors" / "districts" / "collection.json").read_bytes()
+    assert served.content == storage.read(data / "catalog" / "vectors" / "districts" / "collection.json")
     # A document and a store's `repo` change in place, so they are revalidated; a chunk never changes.
     assert served.headers["cache-control"] == "no-cache"
     assert client.get("/stac/rasters/rain/rain.icechunk/repo").headers["cache-control"] == "no-cache"
-    snapshot = next((data / "catalog" / "rasters" / "rain" / "rain.icechunk" / "snapshots").iterdir())
+    snapshot = storage.files(data / "catalog" / "rasters" / "rain" / "rain.icechunk" / "snapshots", "")[0]
     immutable = client.get(f"/stac/rasters/rain/rain.icechunk/snapshots/{snapshot.name}")
     assert immutable.headers["cache-control"] == "max-age=31536000, immutable"
     assert client.head("/stac/README.md").headers["content-type"].startswith("text/markdown")
     assert client.head("/stac/vectors/districts/styles/default.json").headers["content-type"] == STYLE_MEDIA_TYPE
-    data_file = next((data / "catalog" / "vectors" / "districts").glob("*.parquet"))
+    data_file = storage.files(data / "catalog" / "vectors" / "districts", ".parquet")[0]
     ranged = client.get(f"/stac/vectors/districts/{data_file.name}", headers={"Range": "bytes=0-3"})
     assert ranged.status_code == 206 and ranged.content == b"PAR1"
     # A reader of a store sends a request per chunk, so a file is served without reading the records.
@@ -396,17 +399,19 @@ def test_stac_serves_the_folder_as_a_static_host_would(data: Path, monkeypatch: 
         assert client.get(f"/stac/vectors/districts/{data_file.name}").status_code == 200
 
     # Not served before it is published, as `/zarr` and `/icechunk` serve no unpublished store.
-    unpublished = next((data / "catalog" / "vectors" / "regions").glob("*.parquet"))
+    unpublished = storage.files(data / "catalog" / "vectors" / "regions", ".parquet")[0]
     assert client.get(f"/stac/vectors/regions/{unpublished.name}").status_code == 404
     assert client.get("/stac/vectors/regions/collection.json").status_code == 404
     feature_services.refresh_feature_collection(
         template={**DISTRICTS, "id": "regions", "name": "Regions"},
         features={"type": "FeatureCollection", "features": [_box("R1")]},
     )
-    published = next((data / "catalog" / "vectors" / "regions").glob("*.parquet"))
+    published = storage.files(data / "catalog" / "vectors" / "regions", ".parquet")[0]
     assert client.get(f"/stac/vectors/regions/{published.name}").status_code == 200
     assert client.get("/stac/../artifacts/records.json").status_code == 404
     assert client.get("/stac/rasters/%2E%2E/%2E%2E/artifacts/records.json").status_code == 404
+    if storage_backend == "s3":
+        return
     # A kind folder on another disk, linked into the catalog, is served as any other.
     elsewhere = data.parent / "big-disk" / "rasters"
     elsewhere.parent.mkdir()
