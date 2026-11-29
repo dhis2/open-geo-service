@@ -1861,16 +1861,22 @@ def _mark_collection_pending(store_path: Path, *, at: datetime | None = None) ->
 
 
 def _move_collection_after_writes(store_path: Path) -> None:
-    """Move a pending collection of *store_path* to its newest write, when that is later than the marker."""
+    """Move a pending collection of *store_path* to its newest update, when that is later than the marker.
+
+    The newest update is the first entry of Icechunk's operations log, a commit, reset or branch
+    change. Its time is written by GeoService, so it compares with the marker's on one clock; an
+    object's last-modified time comes from the storage's clock, which on S3 is the bucket's.
+    """
     marker = _collection_marker(store_path)
     try:
         marked = datetime.fromisoformat(marker.read_text().strip())
     except (OSError, ValueError):
         return  # none pending, or unreadable, which `collect_pending_garbage` collects at once
-    times = [listed.modified for listed in storage.scan(store_path)]
-    newest = max(times) if times else None
-    if newest is not None and newest > marked:
-        _mark_collection_pending(store_path, at=newest)
+    if not storage.repository_exists(store_path):
+        return
+    newest = next(iter(storage.open_repository(store_path).ops_log()), None)
+    if newest is not None and newest.updated_at > marked:
+        _mark_collection_pending(store_path, at=newest.updated_at)
 
 
 def collect_pending_garbage(store_path: Path) -> bool:
