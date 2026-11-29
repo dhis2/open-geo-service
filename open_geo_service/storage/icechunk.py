@@ -55,6 +55,7 @@ def _bucket_of(store: str | Path) -> tuple[s3.S3Settings | None, str]:
     """The bucket *store* is in and its key there, or None for a store on the local disk."""
     from open_geo_service import storage
 
+    storage.backend_settings()  # a malformed `storage` block raises here, not as "outside the data folder"
     try:
         objects, key = storage.locate(store)
     except ValueError:

@@ -1304,4 +1304,4 @@ def test_refresh_rejects_padded_id_property_before_writing(
     with pytest.raises(ValueError, match="leading or trailing whitespace"):
         feature_services.refresh_feature_collection(template=template, features=_collection())
 
-    assert [found for found in storage.scan(feature_store_root / "catalog") if found.key.endswith(".parquet")] == []
+    assert [found for found in storage.scan(feature_store_root) if found.key.endswith(".parquet")] == []
