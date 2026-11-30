@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import dask.array as da
 import numpy as np
@@ -10,7 +11,9 @@ import pandas as pd
 import pytest
 import xarray as xr
 
+from open_geo_service.data_accessor.services import accessor
 from open_geo_service.data_manager.services import downloader
+from open_geo_service.shared import statistics
 from open_geo_service.shared.statistics import measure_statistics, statistics_of
 
 
@@ -77,6 +80,34 @@ def test_statistics_are_measured_over_the_whole_stored_variable(
     else:
         assert measured is not None
         assert (measured.min, measured.max, measured.mean) == pytest.approx(expected)
+
+
+def recording_opens(monkeypatch: pytest.MonkeyPatch) -> list[xr.Dataset]:
+    """Every dataset `open_icechunk_dataset` returns from here on, to see how it was chunked."""
+    opened: list[xr.Dataset] = []
+    real_open = accessor.open_icechunk_dataset
+
+    def recording_open(*args: Any, **kwargs: Any) -> xr.Dataset:
+        opened.append(real_open(*args, **kwargs))
+        return opened[-1]
+
+    monkeypatch.setattr(accessor, "open_icechunk_dataset", recording_open)
+    return opened
+
+
+def test_a_long_store_is_measured_from_a_sample_and_reads_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With room for two periods, the first and the last: the middle one's -4 and 5 are left out.
+    One period per chunk, so the middle one is not read either (CLIM-2086)."""
+    monkeypatch.setattr(statistics, "SAMPLE_PERIODS", 2)
+    opened = recording_opens(monkeypatch)
+
+    measured = measure_statistics(_store(tmp_path, _daily(), t_dim="t"), "precip")
+
+    assert measured is not None
+    assert (measured.min, measured.max, measured.mean) == pytest.approx((0.0, 6.5, 13.5 / 6))
+    assert [ds["precip"].chunksizes["t"] for ds in opened] == [(1, 1, 1)]
 
 
 def test_percentiles_stay_close_across_chunks_that_differ() -> None:

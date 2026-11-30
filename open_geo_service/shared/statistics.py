@@ -1,14 +1,16 @@
 """Measure the statistics of a stored raster (CLIM-1439).
 
 Measured once, when an ingest, sync or openEO publish has finished writing, and recorded on the
-artifact as `statistics`, like `size_bytes`. Never measured on a request: a full reduction reads
-every chunk, and a store holds one time step per chunk, so a few years of daily data takes
-seconds however small the grid.
+artifact as `statistics`, like `size_bytes`. Never measured on a request.
 
-Measured over the whole store on every run rather than combined with the previous run's figures,
-because a sync can replace periods (CHIRPS preliminary by final) as well as append them, and a
-replaced extreme would otherwise never leave the range. Measured on the full-resolution data, a
-pyramid's level 0: coarser levels are averaged and understate the extremes.
+Measured from at most `SAMPLE_PERIODS` periods spread evenly over the whole record, so a sync
+reads the same amount however long the store has grown: over every period, a one-day sync of
+ten years of daily data read the whole store (CLIM-2086). The statistics describe the sample,
+so the minimum and maximum can miss an extreme in a period left out; the percentiles that set
+the display range move little. Sampled afresh on every run rather than combined with the
+previous run's figures, because a sync can replace periods (CHIRPS preliminary by final) as well
+as append them. Measured on the full-resolution data, a pyramid's level 0: coarser levels are
+averaged and understate the extremes.
 
 Percentiles come from `dask.array.percentile`, in the same single pass as the exact minimum,
 maximum and mean. It summarises each chunk by its own percentiles and merges the summaries, so it
@@ -35,6 +37,9 @@ logger = logging.getLogger(__name__)
 _PERCENTILE_STATS = {name: float(name[1:]) for name in ArtifactStatistics.model_fields if name[0] == "p"}
 _PERCENTILE_SAMPLE_AT = np.linspace(0.0, 100.0, 1001)
 
+SAMPLE_PERIODS = 32
+"""The most periods a measurement reads, the first and the last among them."""
+
 
 def measure_statistics(
     store_path: str | Path, variable: str, *, branch: str = WRITE_BRANCH
@@ -42,6 +47,7 @@ def measure_statistics(
     """The statistics of *variable* at *branch* of the Icechunk store at *store_path*, or None.
 
     The write branch by default: a writer measures what it just committed, before publishing it.
+    A store with more than `SAMPLE_PERIODS` periods is measured from a sample of them.
 
     Missing and infinite cells are skipped; the store's fill value is already decoded to NaN on open. None
     when the variable is absent or has no finite value. **Never raises**: statistics feed the
@@ -51,14 +57,30 @@ def measure_statistics(
     try:
         from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset
 
-        with closing(open_icechunk_dataset(store_path, branch=branch)) as ds:
+        # One period per dask chunk, so the periods left out of the sample are never read.
+        with closing(open_icechunk_dataset(store_path, branch=branch, merge_time=False)) as ds:
             if variable not in ds.data_vars:
                 logger.warning("No variable '%s' in %s to measure statistics from", variable, store_path)
                 return None
-            return statistics_of(ds[variable].data)
+            return statistics_of(_sample(ds[variable]).data)
     except Exception:
         logger.exception("Could not measure statistics of '%s' in %s", variable, store_path)
         return None
+
+
+def _sample(values: Any) -> Any:
+    """*values* at most `SAMPLE_PERIODS` periods of its leading dimension, spread evenly from first to last.
+
+    Published stores are ``(non-spatial..., y, x)``, as the thumbnail assumes; a grid with no
+    leading dimension is returned whole.
+    """
+    if values.ndim <= 2:
+        return values
+    dim = values.dims[0]
+    count = values.sizes[dim]
+    if count <= SAMPLE_PERIODS:
+        return values
+    return values.isel({dim: np.unique(np.linspace(0, count - 1, SAMPLE_PERIODS).round().astype(int))})
 
 
 def statistics_of(values: Any) -> ArtifactStatistics | None:
