@@ -387,6 +387,8 @@ authenticated tier, and the subjects listed in `operators` the operator tier, in
 with a bearer token and in their batch jobs. `GET /me` names a person `oidc:<issuer>#<subject>`,
 with a name to show: the part after `#` is the subject to list (for DHIS2, the username). Treat the
 id as opaque otherwise. The list is read at startup, so a change takes effect at the next restart.
+Remove a person from `operators` when their account is removed or renamed: for DHIS2 the subject is
+the username, so a new account that later takes the same username would otherwise be an operator.
 Their batch jobs and stored process graphs are theirs and the operators', as a token's are:
 the owner and anyone with the operator tier can read, change and delete them, and others cannot
 see them.

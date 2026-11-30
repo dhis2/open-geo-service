@@ -173,9 +173,9 @@ A person is the principal `oidc:<issuer>#<subject>`, the same whether they arriv
 token or sign in to the web interface, where the authorization code flow with PKCE, tied to the
 browser that started it by a short-lived cookie, ends in the same session cookie as a token's
 sign-in. A person gets the authenticated tier, or the operator tier when the provider's
-`operators` lists their subject. The grant is read from the configuration on every request and
-whenever one of their batch jobs runs, so removing it takes effect at the next restart, for a job
-recovered then too. A provider's role or authority claims grant nothing: the DHIS2 2.43 tokens we
+`operators` lists their subject. The list is read at startup and checked on every request and
+whenever one of their batch jobs runs, so removing a subject takes effect at the next restart, for
+a job recovered then too. A provider's role or authority claims grant nothing: the DHIS2 2.43 tokens we
 tested carry none, and an explicit list is the simplest rule an operator can check. The id is opaque to
 callers; CHAP should agree on the same form before either service stores OIDC owners.
 
