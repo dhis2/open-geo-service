@@ -4,7 +4,8 @@ The rule and what runs beside the writer are in the instance guide (`docs/instan
 "One writer per instance"). The lease is a file lock in the data folder, so the operating system
 releases it when its process exits and a crashed writer never blocks the next one. With
 `catalog/` in a bucket, the writer also holds a lease object there, which writers on other
-machines see (`storage.s3_lease`); it expires a minute after a crashed writer stopped renewing it.
+machines see (`storage.s3_lease`); a writer takes it only with the records its last holder left,
+or when :data:`TAKE_OVER_ENV` is set.
 
 The writing server takes it at startup, and every write to a store or a record checks it
 (:func:`ensure_held`), so a script or notebook that writes without taking it first still cannot
@@ -39,6 +40,8 @@ logger = logging.getLogger(__name__)
 LOCK_NAME = "writer.lock"
 # Beside the lock rather than in it: on Windows another process cannot read a locked file.
 HOLDER_NAME = "writer.json"
+TAKE_OVER_ENV = "GEOSERVICE_TAKE_OVER_WRITER_LEASE"
+"""Set to 1 for one start, to take over a bucket's lease its holder did not release."""
 
 
 @dataclass
@@ -170,13 +173,20 @@ def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
         return None
     lease = s3_lease.S3Lease(storage.s3.store(settings), holder)
     try:
-        lease.acquire()
+        lease.acquire(_records_digest(), force=os.environ.get(TAKE_OVER_ENV) == "1")
     except s3_lease.LeaseRefusedError as exc:
         raise WriterLeaseHeld(
-            f"{exc}, in bucket {settings.bucket}. One process per instance writes: stop it first, "
-            "or, to run a second server beside it, set read_only: true."
+            f"{exc}, in bucket {settings.bucket}. One process per instance writes: to run a second server "
+            "beside the writer, set read_only: true. To replace the writer, stop it and start this one with "
+            f"its data_dir; once that is done, {TAKE_OVER_ENV}=1 takes over a lease it did not release."
         ) from exc
     return lease
+
+
+def _records_digest() -> str:
+    from open_geo_service.ingestions.services import records_digest
+
+    return records_digest()
 
 
 def _check_bucket(data_root: Path) -> None:
@@ -197,7 +207,7 @@ def _release(data_root: Path) -> None:
         hold = _held.pop(data_root, None)
         if hold is not None:
             if hold.bucket is not None:
-                hold.bucket.release()
+                hold.bucket.release(_records_digest())
             (data_root / HOLDER_NAME).unlink(missing_ok=True)
             hold.lock.release()
 
@@ -221,7 +231,7 @@ def _forget_after_fork() -> None:
 
 
 def _release_buckets_at_exit() -> None:
-    """Release the leases in buckets when the process exits, so the next writer need not wait for them to expire.
+    """Release the leases in buckets when the process exits, so the next writer with these records takes them.
 
     Run after Python has joined the threads that are not daemons, the job workers among them; a
     daemon thread still running is refused its next write by the released lease. The file lock
@@ -229,7 +239,7 @@ def _release_buckets_at_exit() -> None:
     """
     for hold in list(_held.values()):
         if hold.bucket is not None:
-            hold.bucket.release()
+            hold.bucket.release(_records_digest())
 
 
 atexit.register(_release_buckets_at_exit)

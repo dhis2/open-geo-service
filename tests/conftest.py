@@ -211,7 +211,7 @@ def _catalog_caught_up() -> Generator[None]:
     catalog_files._behind.clear()
 
 
-LEASE_TIMINGS = {"EXPIRY_SECONDS": 8.0, "RENEW_SECONDS": 1.0, "MARGIN_SECONDS": 2.0, "WATCH_SECONDS": 0.2}
+LEASE_TIMINGS = {"RENEW_SECONDS": 1.0, "STOP_SECONDS": 6.0}
 
 RUSTFS_IMAGE = "rustfs/rustfs:1.0.7"
 """The S3-compatible server the S3 backend is tested against, chosen by its conditional writes (CLIM-1331)."""

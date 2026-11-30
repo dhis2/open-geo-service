@@ -559,19 +559,21 @@ own see it:
 - **The lease is `writer.json` under the bucket prefix**, beside `catalog/`. The writer renews it
   every 20 s, each time with a write the bucket accepts only if the lease is still the one it
   last wrote.
-- **A second writer waits to see it renewed, then stops** with an error naming the holder. That
-  takes up to about 20 s.
-- **A crashed writer's lease expires after 60 s.** The next writer watches it, and takes it over
-  once it has not changed for that long, so its start waits up to a minute after a crash. No
-  time is compared between machines: each watches on its own clock.
+- **A second writer stops at once** with an error naming the holder.
+- **The lease hands on the records.** The writer rewrites `catalog/` from the records in its own
+  `data_dir`, so a writer with an empty or older `data_dir` would remove published datasets from
+  the catalog. A writer that exits releases the lease with a digest of its records, and the next
+  writer starts only with the same records, or on a prefix with no catalog yet.
+- **A lease that was never released is taken over only when asked**, as after a crash or a
+  killed process. Once the old writer has stopped and its `data_dir` is in place, start the new
+  one once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The bucket cannot tell whether the old
+  writer has stopped, or whether a write it sent has landed, so nothing takes it over unattended.
 - **A writer that could not renew for 50 s stops writing**, as a laptop that slept or a frozen
   process, since another may have taken the lease meanwhile. Every write checks first: a commit,
   a branch move, a record and every file. A pause between that check and the write is not
   covered. A raster commit is still refused there by Icechunk if the other writer moved the
   branch; a record write is not.
 
-The lease moves the right to write, not the writer's state. Records, job state and schedules
-stay in the writer's `data_dir`, and a writer rewrites `catalog/` from its own records at
-startup, so a replacement started with an empty or older `data_dir` would describe, and clean
-up, the bucket from those. To move the writer to another machine, stop the old one, move its
-`data_dir` (or restore it from its backup), then start the new one with it.
+To move the writer to another machine, stop the old one, move its `data_dir`, then start the new one
+with it. Records, job state and schedules stay in
+`data_dir`; only the records are checked.

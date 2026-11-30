@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import mimetypes
@@ -2857,6 +2858,14 @@ def _encode_records(records: list[ArtifactRecord]) -> str:
     """Serialize records for disk, with store paths in their data-root-relative form."""
     payload = [encode_record_paths(record.model_dump(mode="json")) for record in records]
     return f"{json.dumps(payload, indent=2)}\n"
+
+
+def records_digest() -> str:
+    """A digest of the stored records, handed to the next writer by the lease in a bucket (`storage.s3_lease`)."""
+    try:
+        return hashlib.sha256(ARTIFACTS_INDEX_PATH.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return "none"
 
 
 def _load_records() -> list[ArtifactRecord]:

@@ -2,16 +2,19 @@
 
 The lease is one object, `writer.json` beside `catalog/` under the bucket's prefix, which the
 holder rewrites every :data:`RENEW_SECONDS` with a put that only succeeds while the object is
-the one it last wrote (its ETag). A contender never reads a time from it: it watches the ETag
-on its own clock, and takes the lease over only once the ETag has not changed for
-:data:`EXPIRY_SECONDS`, so no decision compares two machines' clocks. A holder whose renewal is
-refused has lost the lease to another writer; one that could not renew for
-:data:`EXPIRY_SECONDS` minus :data:`MARGIN_SECONDS` may have. Either way it writes no more
+the one it last wrote (its ETag). A holder whose renewal is refused has lost the lease; one that
+could not renew for :data:`STOP_SECONDS` may have. Either way it writes no more
 (:meth:`S3Lease.check`).
 
-What this cannot cover: a pause between that check and the write after it. A raster commit is
-still guarded there by Icechunk's conditional commit; a record write is not, which the instance
-guide names.
+The writer rewrites `catalog/` from the records in its own data folder, so the lease also hands
+those records on: a writer that exits releases the lease with a digest of its records, and the
+next writer takes it only with the same records. A lease never released, or a catalog with no
+lease, is taken over only when asked (`force`): whether the old writer has stopped, and whether
+its last writes have landed, is known to the operator, not to the bucket.
+
+What this cannot cover: a pause between :meth:`S3Lease.check` and the write after it. A raster
+commit is still guarded there by Icechunk's conditional commit; a record write is not, which the
+instance guide names.
 """
 
 from __future__ import annotations
@@ -31,13 +34,11 @@ from obstore.store import S3Store
 logger = logging.getLogger(__name__)
 
 KEY = "writer.json"
-EXPIRY_SECONDS = 60.0
-"""How long a lease whose ETag does not change is taken to be held; then a contender takes it over."""
+CATALOG_KEY = "catalog/catalog.json"
+"""Written by every writer's start, so a prefix without it has no catalog to describe wrongly."""
 RENEW_SECONDS = 20.0
-MARGIN_SECONDS = 10.0
-"""How long before expiry a holder that could not renew stops writing."""
-WATCH_SECONDS = 2.0
-"""How often a contender looks at the ETag of a lease it found held."""
+STOP_SECONDS = 50.0
+"""How long a holder that could not renew keeps writing; then another may have taken the lease."""
 
 
 class LeaseRefusedError(RuntimeError):
@@ -57,16 +58,31 @@ class S3Lease:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def acquire(self) -> None:
-        """Take the lease, waiting until a lease left by a stopped writer expires; refused while another renews.
+    def acquire(self, records: str, *, force: bool = False) -> None:
+        """Take the lease if its last holder released it with *records*, the digest of this writer's records.
 
-        A lease its holder released is taken at once. Raises :class:`LeaseRefusedError` naming
-        the holder when its lease changes while this process watches it.
+        Also taken in a prefix with neither a lease nor a catalog. Otherwise, and when another
+        writer takes it first, raises :class:`LeaseRefusedError` naming the holder, unless
+        *force*, which takes it whatever it holds.
         """
+        etag, holder, released, left = self._read()
+        if not force:
+            if etag is None and self._catalog_exists():
+                raise LeaseRefusedError(
+                    "the bucket holds a catalog but no writer lease, so no records are known to match it"
+                )
+            if etag is not None and not released:
+                raise LeaseRefusedError(f"{holder} holds the writer lease and has not released it")
+            if etag is not None and left != records:
+                raise LeaseRefusedError(
+                    f"this data_dir's records are not those {holder} left when it released the writer lease"
+                )
         try:
-            self._put("create")
-        except obstore.exceptions.AlreadyExistsError:
-            self._take_over()
+            self._put("create" if etag is None else {"e_tag": etag})
+        except (obstore.exceptions.AlreadyExistsError, obstore.exceptions.PreconditionError) as exc:
+            raise LeaseRefusedError("another writer took the writer lease first") from exc
+        if force:
+            logger.warning("Took over the writer lease of %s, as asked", holder)
         self._thread = threading.Thread(target=self._renew_until_stopped, name="writer-lease", daemon=True)
         self._thread.start()
 
@@ -76,31 +92,31 @@ class S3Lease:
             raise LeaseRefusedError("this process lost the writer lease to another writer")
         if self._released:
             raise LeaseRefusedError("this process released the writer lease")
-        if self._since_renewed() > EXPIRY_SECONDS - MARGIN_SECONDS:
+        if self._since_renewed() > STOP_SECONDS:
             raise LeaseRefusedError(
-                f"this process could not renew the writer lease for {EXPIRY_SECONDS - MARGIN_SECONDS:.0f} s, "
+                f"this process could not renew the writer lease for {STOP_SECONDS:.0f} s, "
                 "so another writer may have taken it"
             )
 
-    def release(self) -> None:
-        """Stop renewing and mark the lease released, so the next writer takes it at once.
+    def release(self, records: str) -> None:
+        """Stop renewing and release the lease with *records*, the digest of the records this writer leaves.
 
-        Marked with a write that succeeds only while the lease is still this process's: an
-        unconditional delete could remove the lease of a writer that took it over meanwhile.
+        Released with a write that succeeds only while the lease is still this process's: an
+        unconditional one could overwrite the lease of a writer that took it over meanwhile.
         """
         self._stop.set()
         self._released = True  # a thread still running writes no more
         if self._thread is not None:
             # Unbounded: a renewal in flight sets the ETag the release needs, and S3's timeouts bound it.
             self._thread.join()
-        if self._lost or self._since_renewed() > EXPIRY_SECONDS - MARGIN_SECONDS:
-            return  # another writer may hold it now; it expires if not
+        if self._lost or self._since_renewed() > STOP_SECONDS:
+            return  # another writer may hold it now
         try:
-            self._put({"e_tag": self._etag}, released=True)
+            self._put({"e_tag": self._etag}, released=records)
         except obstore.exceptions.PreconditionError:
             pass  # taken over meanwhile: it is the other writer's
         except obstore.exceptions.BaseError:
-            logger.warning("Could not release the writer lease; the next writer takes it once it expires")
+            logger.warning("Could not release the writer lease; the next writer has to take it over")
 
     def _since_renewed(self) -> float:
         """Seconds since the last renewal was sent, by whichever clock says longer.
@@ -112,51 +128,31 @@ class S3Lease:
         monotonic, wall = self._renewed
         return max(time.monotonic() - monotonic, time.time() - wall)
 
-    def _take_over(self) -> None:
-        etag, holder, released = self._read()
-        if not released:
-            logger.warning(
-                "The writer lease is held by %s; waiting up to %.0f s to see whether it is still renewed",
-                holder,
-                EXPIRY_SECONDS,
-            )
-            unchanged_since = time.monotonic()
-            while time.monotonic() - unchanged_since < EXPIRY_SECONDS:
-                time.sleep(WATCH_SECONDS)
-                current, holder, released = self._read()
-                if current is None:  # removed meanwhile
-                    self._put("create")
-                    return
-                if released:
-                    etag = current
-                    break
-                if current != etag:
-                    raise LeaseRefusedError(f"{holder} holds the writer lease and is renewing it")
+    def _catalog_exists(self) -> bool:
         try:
-            self._put({"e_tag": etag})
-        except obstore.exceptions.PreconditionError as exc:
-            raise LeaseRefusedError("another writer took the writer lease first") from exc
-        if not released:
-            logger.warning("Took over the writer lease of %s, which was not renewed for %.0f s", holder, EXPIRY_SECONDS)
+            obstore.head(self._store, CATALOG_KEY)
+        except FileNotFoundError:
+            return False
+        return True
 
-    def _read(self) -> tuple[str | None, str, bool]:
-        """The lease's ETag, who holds it, and whether its holder released it."""
+    def _read(self) -> tuple[str | None, str, bool, str | None]:
+        """The lease's ETag, who holds it, whether its holder released it, and the records it left then."""
         try:
             result = obstore.get(self._store, KEY)
         except FileNotFoundError:
-            return None, "nobody", True
+            return None, "nobody", False, None
         etag = result.meta.get("e_tag")
         try:
             held = json.loads(bytes(result.bytes()))
             holder = f"{held['role']} (pid {held['pid']} on {held['host']}, since {held['since']})"
-            released = bool(held.get("released"))
+            left = held.get("released_records")
         except (ValueError, KeyError, TypeError, AttributeError):
-            holder, released = "another process", False
-        return (str(etag) if etag else None), holder, released
+            holder, left = "another process", None
+        return (str(etag) if etag else None), holder, left is not None, (str(left) if left is not None else None)
 
-    def _put(self, mode: Any, *, released: bool = False) -> None:
+    def _put(self, mode: Any, *, released: str | None = None) -> None:
         # A new nonce on every write: an ETag may be the content's hash, and a renewal must change it.
-        body = json.dumps({**self._holder, "renewal": uuid.uuid4().hex, "released": released}).encode()
+        body = json.dumps({**self._holder, "renewal": uuid.uuid4().hex, "released_records": released}).encode()
         # Timed from before the request: a slow reply must not stretch the window past a contender's.
         sent = (time.monotonic(), time.time())
         result = obstore.put(self._store, KEY, body, mode=mode)
