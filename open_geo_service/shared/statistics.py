@@ -72,14 +72,22 @@ def measure_statistics(
 
 
 def _sample(values: Any) -> Any:
-    """*values* at the `sampled_periods` of its leading dimension.
+    """*values* at the `sampled_periods` of its time dimension.
 
-    Published stores are ``(non-spatial..., y, x)``, as the thumbnail assumes; a grid with no
-    leading dimension is returned whole.
+    The time dimension need not lead: an openEO publication stores a multi-band or merged
+    result as ``(bands, t, y, x)`` or ``(__cubes__, t, y, x)``. Without one, as for a
+    climatology's ``dayofyear``, the leading dimension; a grid with neither is returned whole.
     """
+    from open_geo_service.data_manager.services.utils import get_time_dim
+
     if values.ndim <= 2:
         return values
-    dim = values.dims[0]
+    try:
+        dim = get_time_dim(values)
+    except ValueError:
+        dim = values.dims[0]
+    if dim not in values.dims:  # a scalar time coordinate
+        dim = values.dims[0]
     return values.isel({dim: sampled_periods(values.sizes[dim])})
 
 

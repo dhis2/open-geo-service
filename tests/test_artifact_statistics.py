@@ -95,18 +95,25 @@ def recording_opens(monkeypatch: pytest.MonkeyPatch) -> list[xr.Dataset]:
     return opened
 
 
+def _bands_first() -> xr.Dataset:
+    """`_daily` as an openEO publication stores a multi-band result: ``(bands, t, y, x)``."""
+    precip = _daily()["precip"]
+    return xr.concat([precip, precip * 2], dim=pd.Index(["a", "b"], name="bands")).to_dataset()
+
+
+@pytest.mark.parametrize("ds", [_daily(), _bands_first()], ids=["time-first", "bands-first"])
 def test_a_long_store_is_measured_from_a_sample_and_reads_nothing_else(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ds: xr.Dataset
 ) -> None:
     """With room for two of three periods, the one left out does not count, and one period per
-    chunk, so it is not read either (CLIM-2086)."""
+    chunk, so it is not read either (CLIM-2086). Sampled along time, wherever it is."""
     monkeypatch.setattr(statistics, "SAMPLE_PERIODS", 2)
     opened = recording_opens(monkeypatch)
     sampled = statistics.sampled_periods(3)
 
-    measured = measure_statistics(_store(tmp_path, _daily(), t_dim="t"), "precip")
+    measured = measure_statistics(_store(tmp_path, ds, t_dim="t"), "precip")
 
-    expected = statistics_of(_daily()["precip"].isel(t=sampled).data)
+    expected = statistics_of(ds["precip"].isel(t=sampled).data)
     assert len(sampled) == 2
     assert measured is not None and expected is not None
     # The exact three; the percentiles are merged per chunk, so they depend on the chunking.
