@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from starlette.responses import Response
 from zarr.abc.store import ByteRequest, RangeByteRequest
 from zarr.core.buffer import default_buffer_prototype
@@ -2864,7 +2865,15 @@ def _load_records() -> list[ArtifactRecord]:
         raw = ARTIFACTS_INDEX_PATH.read_text(encoding="utf-8")
     except FileNotFoundError:
         return []
-    return [_decode_record(item) for item in json.loads(raw or "[]")]
+    records: list[ArtifactRecord] = []
+    for item in json.loads(raw or "[]"):
+        try:
+            records.append(_decode_record(item))
+        except ValidationError as exc:
+            # One unreadable record fails every listing, so say which one.
+            named = item.get("artifact_id")
+            raise ValueError(f"cannot read record {named!r} in {ARTIFACTS_INDEX_PATH}: {exc}") from exc
+    return records
 
 
 def _save_records(records: list[ArtifactRecord]) -> None:
