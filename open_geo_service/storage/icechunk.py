@@ -33,14 +33,6 @@ def repository_exists(store: str | Path) -> bool:
     if Path(store).is_file():
         return False
     return bool(icechunk.Repository.exists(icechunk_storage(store)))
-    except icechunk.StorageError:
-=======
-    A file at *store* holds none; a location that cannot be read raises, rather than read as empty.
-    """
-    if Path(store).is_file():
->>>>>>> chore/clim-2073-remove-netcdf-and-plain-zarr
-        return False
-    return bool(icechunk.Repository.exists(icechunk_storage(store)))
 
 
 def open_repository(store: str | Path) -> icechunk.Repository:
