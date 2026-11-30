@@ -585,9 +585,8 @@ With `catalog/` in a bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bu
 instance is two parts: the bucket, and the writer with its `data_dir`.
 
 **Where the writer runs.** One virtual machine with a persistent block volume for `data_dir`,
-running the same Docker image as on a laptop: EC2 with EBS, or the same at a European provider
-or on a country's own infrastructure. On Kubernetes, a StatefulSet with one replica and a
-persistent volume.
+running the same Docker image as on a laptop: EC2 with EBS, or the same on a country's own
+infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent volume.
 
 - **One long-running process.** It holds the writer lease, runs the scheduler and ingests that
   take minutes to hours, so serverless functions do not fit.
