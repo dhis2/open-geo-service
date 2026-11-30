@@ -577,3 +577,56 @@ own see it:
 To move the writer to another machine, stop the old one, move its `data_dir`, then start the new one
 with it. Records, job state and schedules stay in
 `data_dir`; only the records are checked.
+
+### On an S3 bucket
+
+With `catalog/` in a bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)), the
+instance is two parts: the bucket, and the writer with its `data_dir`.
+
+**Where the writer runs.** One virtual machine with a persistent block volume for `data_dir`,
+running the same Docker image as on a laptop: EC2 with EBS, or the same at a European provider
+or on a country's own infrastructure. On Kubernetes, a StatefulSet with one replica and a
+persistent volume.
+
+- **One long-running process.** It holds the writer lease, runs the scheduler and ingests that
+  take minutes to hours, so serverless functions do not fit.
+- **A local disk for `data_dir`.** It holds the records, job state, the download cache and
+  `tmp/`. Network file storage such as EFS is not suitable.
+- **It serves the reads as well.** `catalog/` holds datasets that are not published, so the
+  bucket stays private and every read goes through GeoService, which reads from the bucket.
+  Read-only servers on other machines have no records to serve from yet. Size the machine and
+  its outgoing traffic for the readers.
+
+**Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
+is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
+volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
+else in `data_dir` is needed.
+
+**Restoring** after the writer's volume is lost, from the bucket and the latest snapshot:
+
+1. Put the snapshot's `data_dir` on the new writer's volume.
+2. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
+   the lost writer's, so it is refused without the setting.
+3. Run a sync of every vector and table dataset updated after the snapshot. Its record names a
+   file that a later version replaced and removed. Raster records are brought into step with
+   their stores at startup.
+
+**Providers.** The writer lease needs a bucket that refuses a create-only write when the object
+exists and a write whose ETag no longer matches. These passed the S3 tests:
+
+| Provider | Version or region | Endpoint |
+| -------- | ----------------- | -------- |
+| RustFS | 1.0.7 (CI) | self-hosted |
+| AWS S3 | `eu-west-2` | none (the default) |
+
+To test another provider, create an empty bucket with a rule that expires objects after a
+day, as the tests leave their prefixes behind. Set these in `.env`, then run
+`make test-s3-hosted`:
+
+```bash
+GEOSERVICE_TEST_S3_BUCKET=
+GEOSERVICE_TEST_S3_ENDPOINT=          # empty for AWS S3
+GEOSERVICE_TEST_S3_REGION=
+GEOSERVICE_TEST_S3_ACCESS_KEY_ID=
+GEOSERVICE_TEST_S3_SECRET_ACCESS_KEY=
+```
