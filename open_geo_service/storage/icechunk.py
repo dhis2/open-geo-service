@@ -24,16 +24,23 @@ def icechunk_storage(store: str | Path) -> icechunk.Storage:
 def repository_exists(store: str | Path) -> bool:
     """Whether an Icechunk repository is at *store*, as Icechunk itself decides it.
 
-    On the local disk, a location Icechunk cannot read as a folder, such as a file, holds none.
+    A file at *store* holds none; a location that cannot be read raises, rather than read as empty,
+    on the local disk as in a bucket.
     """
     settings, _key = _bucket_of(store)
     if settings is not None:
-        # In a bucket, a timeout or a refused request is not "no repository": it propagates.
         return bool(icechunk.Repository.exists(icechunk_storage(store), s3.icechunk_settings(settings)))
-    try:
-        return bool(icechunk.Repository.exists(icechunk_storage(store)))
-    except icechunk.StorageError:
+    if Path(store).is_file():
         return False
+    return bool(icechunk.Repository.exists(icechunk_storage(store)))
+    except icechunk.StorageError:
+=======
+    A file at *store* holds none; a location that cannot be read raises, rather than read as empty.
+    """
+    if Path(store).is_file():
+>>>>>>> chore/clim-2073-remove-netcdf-and-plain-zarr
+        return False
+    return bool(icechunk.Repository.exists(icechunk_storage(store)))
 
 
 def open_repository(store: str | Path) -> icechunk.Repository:
