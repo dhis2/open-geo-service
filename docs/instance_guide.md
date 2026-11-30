@@ -608,9 +608,9 @@ else in `data_dir` is needed.
 1. Put the snapshot's `data_dir` on the new writer's volume.
 2. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
    the lost writer's, so it is refused without the setting.
-3. Run a sync of every vector and table dataset updated after the snapshot. Its record names a
-   file that a later version replaced and removed. Raster records are brought into step with
-   their stores at startup.
+3. Fetch again every vector and table dataset updated after the snapshot. Its record names a
+   file that a later version replaced and removed, so it is left out of the listings and the
+   catalog until then. Raster records are brought into step with their stores at startup.
 
 **Providers.** The writer lease needs a bucket that refuses a create-only write when the object
 exists and a write whose ETag no longer matches. These passed the S3 tests:

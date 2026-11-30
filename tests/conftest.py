@@ -300,7 +300,7 @@ def _rustfs() -> Generator[dict[str, Any]]:
 
 @pytest.fixture
 def s3_backend(s3_bucket: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Put `catalog/` in the test bucket (`s3_bucket`), under a prefix of the test's own; returns the `storage` block."""
+    """Put `catalog/` in the `s3_bucket` test bucket, under a prefix of the test's own; returns the `storage` block."""
     block = {
         "backend": "s3",
         **s3_bucket,
