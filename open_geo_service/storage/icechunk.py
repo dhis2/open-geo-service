@@ -17,12 +17,11 @@ def icechunk_storage(store: str | Path) -> icechunk.Storage:
 def repository_exists(store: str | Path) -> bool:
     """Whether an Icechunk repository is at *store*, as Icechunk itself decides it.
 
-    A location Icechunk cannot read as a folder, such as a file, holds none.
+    A file at *store* holds none; a location that cannot be read raises, rather than read as empty.
     """
-    try:
-        return bool(icechunk.Repository.exists(icechunk_storage(store)))
-    except icechunk.StorageError:
+    if Path(store).is_file():
         return False
+    return bool(icechunk.Repository.exists(icechunk_storage(store)))
 
 
 def open_repository(store: str | Path) -> icechunk.Repository:
