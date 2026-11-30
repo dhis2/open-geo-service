@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +27,7 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.openeo import execution as openeo_execution
+from open_geo_service.shared import layout
 from open_geo_service.stac import services as stac_services
 
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -64,7 +64,8 @@ def _feature_artifact(
     status: PublicationStatus = PublicationStatus.PUBLISHED,
     path: str | None = None,
 ) -> ArtifactRecord:
-    artifact_path = path if path is not None else str(Path(tempfile.gettempdir()) / f"{dataset_id}.parquet")
+    default = layout.dataset_dir(layout.Kind.VECTOR, dataset_id) / f"{dataset_id}.parquet"
+    artifact_path = path if path is not None else str(default)
     return ArtifactRecord(
         artifact_id=artifact_id,
         dataset_id=dataset_id,
@@ -287,7 +288,9 @@ def _tmp_record_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     artifacts_dir = tmp_path / "artifacts"
     monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
     monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
-    store_path = tmp_path / "districts.parquet"
+    # In the data folder, the only place a feature collection is read from.
+    store_path = layout.dataset_dir(layout.Kind.VECTOR, "districts") / "districts.parquet"
+    store_path.parent.mkdir(parents=True, exist_ok=True)
     gpd.GeoDataFrame({"orgUnitCode": ["SL-W"]}, geometry=[Point(-13.5, 6.9)], crs="EPSG:4326").to_parquet(store_path)
     return store_path
 
@@ -548,8 +551,7 @@ def test_create_feature_artifact_refuses_a_store_path_with_no_file(
     guard the collection would be published and then absent, with a stale-artifact warning as
     the only trace.
     """
-    _tmp_record_store(monkeypatch, tmp_path)
-    missing = tmp_path / "never-written.parquet"
+    missing = _tmp_record_store(monkeypatch, tmp_path).with_name("never-written.parquet")
 
     with pytest.raises(ValueError, match="no GeoParquet file at"):
         services.create_feature_artifact(
@@ -566,8 +568,7 @@ def test_create_feature_artifact_refuses_a_directory_in_place_of_the_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """One GeoParquet file; the partitioned form is not what this release writes or reads."""
-    _tmp_record_store(monkeypatch, tmp_path)
-    partitioned = tmp_path / "districts.parquet.d"
+    partitioned = _tmp_record_store(monkeypatch, tmp_path).with_name("districts.parquet.d")
     partitioned.mkdir()
 
     with pytest.raises(ValueError, match="no GeoParquet file at"):
@@ -921,49 +922,6 @@ def test_raster_sync_refuses_a_feature_collection(monkeypatch: pytest.MonkeyPatc
 
     assert excinfo.value.status_code == 409
     assert "feature collection" in excinfo.value.detail
-
-
-@pytest.mark.parametrize(
-    "refused",
-    [fmt for fmt in ArtifactFormat if fmt is not ArtifactFormat.NETCDF],
-    ids=lambda fmt: str(fmt),
-)
-def test_download_route_refuses_every_format_it_cannot_describe(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, refused: ArtifactFormat
-) -> None:
-    """The allowlist itself, not just the format that exposed it.
-
-    GeoParquet is what broke the old denylist — Parquet bytes came back as
-    application/x-netcdf named .nc — but the fix was to name the one format the response is
-    built for, so this enumerates `ArtifactFormat` and holds every other member to a refusal.
-    Adding a format to the enum without a branch here fails this test rather than shipping a
-    wrong media type.
-    """
-    artifact = _feature_artifact() if refused is ArtifactFormat.GEOPARQUET else _raster_artifact()
-    artifact.format = refused
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
-
-    response = client.get(f"/datasets/{services.managed_dataset_id_for(artifact)}/download")
-
-    assert response.status_code == 409
-    assert str(refused) in response.json()["detail"]
-
-
-def test_download_route_still_serves_a_netcdf_artifact(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The one format the response is actually built for keeps working."""
-    stored = tmp_path / "legacy.nc"
-    stored.write_bytes(b"CDF\x01")
-    netcdf = _raster_artifact(artifact_id="n1", dataset_id="legacy_netcdf")
-    netcdf.format = ArtifactFormat.NETCDF
-    netcdf.path = str(stored)
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[netcdf]))
-
-    response = client.get("/datasets/legacy_netcdf/download")
-
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "application/x-netcdf"
 
 
 # --- itemType on the dataset record -------------------------------------------------------

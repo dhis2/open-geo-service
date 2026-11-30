@@ -139,6 +139,7 @@ plugins_dir: ./plugins/
 | `extent.name` | No | Human-readable label shown in API responses |
 | `extent.country_code` | No | ISO 3166-1 alpha-3 — required for WorldPop downloads |
 | `data_dir` | Yes | Directory for downloaded files and Zarr stores, resolved relative to the config file |
+| `storage` | No | Where `catalog/` is: in `data_dir` without it, or in an S3-compatible bucket with `backend: s3` — see [In an S3 bucket](data_folder_layout.md#in-an-s3-bucket). The rest of `data_dir` stays on the local disk |
 | `plugins_dir` | No | Directory containing `rasters/`, `vectors/`, `processes/` and `workflows/` plugin subdirectories |
 | `snapshot_retention_days` | No | How long a raster store keeps the versions it replaced, for rollback and for readers still on them. One snapshot per sync; about 1.8 MB a day for an appending daily store, so tens of MB per dataset at the default. `0` keeps only the current version. Defaults to `30` |
 | `read_only` | No | Set `true` to refuse all state-changing requests — see [Read-only instances](#read-only-instances). Defaults to `false` |
@@ -377,14 +378,21 @@ authentication:
       scopes: [openid, profile]                   # optional; shown with its default
       openeo_client_id: openeo                    # optional: the client openEO clients sign in with
       openeo_grant_types: [authorization_code+pkce, refresh_token]
+      operators: [admin, jane]                    # optional: subjects granted the operator tier
 ```
 
 Register Open Geo Service with the provider as a client whose redirect URI is
 `<public origin>/sign-in/oidc/<id>/callback`. **Sign in** then offers *Sign in with DHIS2*, and
 the person comes back signed in for the same 8 hours as with a token. People who sign in get the
-authenticated tier; operators keep using named tokens until provider roles map to tiers
-(CLIM-1481). `GET /me` names a person `oidc:<issuer>#<subject>`, with a name to show; treat the id
-as opaque. Their batch jobs and stored process graphs are theirs alone, as a token's are.
+authenticated tier, and the subjects listed in `operators` the operator tier, in the web interface,
+with a bearer token and in their batch jobs. `GET /me` names a person `oidc:<issuer>#<subject>`,
+with a name to show: the part after `#` is the subject to list (for DHIS2, the username). Treat the
+id as opaque otherwise. The list is read at startup, so a change takes effect at the next restart.
+Remove a person from `operators` when their account is removed or renamed: for DHIS2 the subject is
+the username, so a new account that later takes the same username would otherwise be an operator.
+Their batch jobs and stored process graphs are theirs and the operators', as a token's are:
+the owner and anyone with the operator tier can read, change and delete them, and others cannot
+see them.
 
 `scopes` sets what Open Geo Service requests at browser sign-in and advertises to openEO clients.
 The default is `[openid, profile]`. Include `openid` in any explicit list and register the requested

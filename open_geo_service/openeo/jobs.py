@@ -1473,11 +1473,9 @@ def _netcdf_safe_attrs(ds: Any) -> Any:
 
 def store_head(store_path: Path) -> str | None:
     """The tip of an Icechunk store's write branch, or None when there is no store yet."""
-    import icechunk
-
-    if not store_path.exists():
+    if not storage.repository_exists(store_path):
         return None
-    repo = icechunk.Repository.open(storage.icechunk_storage(str(store_path)))
+    repo = storage.open_repository(store_path)
     return str(repo.lookup_branch(WRITE_BRANCH))
 
 
@@ -1489,11 +1487,9 @@ def committed_snapshot(store_path: Path, commit_message: str, base_snapshot_id: 
     ``commit_message``. A head that merely differs from the base proves nothing: another
     writer may have committed since, so only this attempt's own message counts.
     """
-    import icechunk
-
-    if not store_path.exists():
+    if not storage.repository_exists(store_path):
         return None
-    repo = icechunk.Repository.open(storage.icechunk_storage(str(store_path)))
+    repo = storage.open_repository(store_path)
     for snapshot in repo.ancestry(branch=WRITE_BRANCH):
         if base_snapshot_id is not None and snapshot.id == base_snapshot_id:
             return None
@@ -1769,7 +1765,6 @@ def _write_managed_zarr(
     coverage = _derive_coverage(ds, x_dim, y_dim, t_dim, crs)
     period_type: str | None = _derive_period_type(ds, options, source_template, t_dim)
     store_path = layout.raster_store(dataset_id)
-    store_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Validate the complete record before crossing the store commit's point of no return.
     # Only its measured byte size depends on the committed store and is filled in afterwards.
@@ -2328,7 +2323,6 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
         # step with the collection's own asset.
         try:
             from open_geo_service.ingestions import services as _ingestion_services
-            from open_geo_service.ingestions.schemas import ArtifactFormat
             from open_geo_service.stac.services import collection_path
 
             artifact = _ingestion_services.latest_published_raster_artifacts_by_dataset().get(dataset_id)
@@ -2344,7 +2338,7 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 # unlike the STAC side — a job-result read is rare enough not to warrant one.
                 store_path = artifact.path or (artifact.asset_paths[0] if artifact.asset_paths else None)
                 if store_path:
-                    media_type = zarr_media_type(store_path, icechunk=artifact.format == ArtifactFormat.ICECHUNK)
+                    media_type = zarr_media_type(store_path)
                     assets["zarr"]["type"] = media_type
                     assets["zarr"]["xarray:open_kwargs"] = {
                         **assets["zarr"]["xarray:open_kwargs"],

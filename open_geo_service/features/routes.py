@@ -1,8 +1,9 @@
 """FastAPI routes for registered feature collections."""
 
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
+from open_geo_service import storage
 from open_geo_service.features import services
 from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord
 from open_geo_service.features.tiles import PMTILES_MEDIA_TYPE, STYLE_MEDIA_TYPE
@@ -79,7 +80,7 @@ def refresh_feature_collection(
 # HEAD as well, for a client that sizes the file before reading ranges of it. Kept out of the
 # OpenAPI schema so the operation is listed once.
 @router.head("/{collection_id}/data.parquet", response_class=FileResponse, include_in_schema=False)
-def download_feature_collection(collection_id: str) -> FileResponse:
+def download_feature_collection(collection_id: str) -> Response:
     """Serve the GeoParquet a published collection is stored as.
 
     The href its STAC collection advertises as the `data` asset, so a client that reads the
@@ -89,14 +90,14 @@ def download_feature_collection(collection_id: str) -> FileResponse:
     The path comes from the registered record — see `published_collection_file_or_404`.
     """
     path = services.published_collection_file_or_404(collection_id)
-    return FileResponse(path, media_type=PARQUET_MEDIA_TYPE, filename=f"{collection_id}.parquet")
+    return storage.file_response(path, media_type=PARQUET_MEDIA_TYPE, filename=f"{collection_id}.parquet")
 
 
 @router.get("/{collection_id}/data.pmtiles", response_class=FileResponse)
 # HEAD as well, for a client that sizes the archive before reading ranges of it. Kept out of the
 # OpenAPI schema so the operation is listed once.
 @router.head("/{collection_id}/data.pmtiles", response_class=FileResponse, include_in_schema=False)
-def download_feature_tiles(collection_id: str) -> FileResponse:
+def download_feature_tiles(collection_id: str) -> Response:
     """Serve the PMTiles archive the map viewer draws a published collection from.
 
     Range requests are answered by `FileResponse`, which is all a PMTiles reader needs: it
@@ -104,7 +105,7 @@ def download_feature_tiles(collection_id: str) -> FileResponse:
     collection's `tiles` STAC asset whenever it exists.
     """
     path = services.published_collection_tiles_or_404(collection_id)
-    return FileResponse(path, media_type=PMTILES_MEDIA_TYPE, filename=f"{collection_id}.pmtiles")
+    return storage.file_response(path, media_type=PMTILES_MEDIA_TYPE, filename=f"{collection_id}.pmtiles")
 
 
 @router.get("/{collection_id}/styles/default.json")

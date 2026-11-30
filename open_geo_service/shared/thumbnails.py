@@ -419,7 +419,6 @@ def _publish_thumbnail(kind: layout.Kind, dataset_id: str, render: Callable[[Pat
     import os
 
     published = layout.thumbnail(kind, dataset_id)
-    published.parent.mkdir(parents=True, exist_ok=True)
     # `.png` last: matplotlib picks the output format from the extension, so a plain `.tmp`
     # suffix would be rejected rather than written.
     pending = layout.staging_dir() / f"{dataset_id}.{os.getpid()}.tmp.png"
@@ -526,7 +525,7 @@ def write_feature_thumbnail(collection_path: str | Path, collection_id: str) -> 
     try:
         import geopandas as gpd
 
-        frame = gpd.read_parquet(collection_path, filesystem=storage.parquet_filesystem())
+        frame = gpd.read_parquet(storage.key(collection_path), filesystem=storage.parquet_filesystem())
         frame = frame[frame.geometry.notna() & ~frame.geometry.is_empty]
         if frame.empty:
             logger.warning("Feature collection '%s' has no geometry to draw; no thumbnail", collection_id)

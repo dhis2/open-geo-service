@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from icechunk.store import IcechunkStore
 
 from open_geo_service import config as api_config
+from open_geo_service import storage
 from open_geo_service.ingestions import services
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
@@ -28,6 +29,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.plugins.rasters.chirps3 import CHIRPS3DailyPlugin
 from open_geo_service.publications.services import managed_dataset_id_for
+from open_geo_service.shared import layout
 from open_geo_service.shared.time import daily_period_ids
 
 
@@ -191,19 +193,15 @@ def test_dataset_links_include_stac_for_published_icechunk() -> None:
     )
 
 
-def test_dataset_links_omit_catalogue_links_for_unpublished_or_netcdf() -> None:
+def test_dataset_links_omit_catalogue_links_for_unpublished() -> None:
     unpublished = _artifact(artifact_id="a1")
     unpublished.publication.status = PublicationStatus.UNPUBLISHED
-    netcdf = _artifact(artifact_id="a2")
-    netcdf.format = ArtifactFormat.NETCDF
 
     # `published=None` is what "this dataset has no published artifact" looks like, which is the
     # state an unpublished-only dataset is actually in.
-    unpublished_links = services._dataset_links("chirps3_precipitation_daily", unpublished, published=None)
-    netcdf_links = services._dataset_links("chirps3_precipitation_daily", netcdf, published=netcdf)
+    links = services._dataset_links("chirps3_precipitation_daily", unpublished, published=None)
 
-    for links in (unpublished_links, netcdf_links):
-        assert all(link.rel not in {"zarr", "stac"} for link in links)
+    assert all(link.rel not in {"zarr", "stac"} for link in links)
 
 
 def test_dataset_links_include_zarr_and_stac_for_icechunk() -> None:
@@ -524,7 +522,9 @@ def test_zarr_route_keeps_an_icechunk_store_open_and_follows_new_commits(
     opens: list[object] = []
     sessions: list[object] = []
     open_repository, open_session = icechunk.Repository.open, icechunk.Repository.readonly_session
-    monkeypatch.setattr(icechunk.Repository, "open", lambda storage: opens.append(storage) or open_repository(storage))
+    monkeypatch.setattr(
+        icechunk.Repository, "open", lambda storage, *args: opens.append(storage) or open_repository(storage, *args)
+    )
     monkeypatch.setattr(
         icechunk.Repository,
         "readonly_session",
@@ -559,10 +559,10 @@ def test_parallel_first_chunk_requests_open_a_store_once(tmp_path: Path, monkeyp
     sessions: list[object] = []
     open_repository, open_session = icechunk.Repository.open, icechunk.Repository.readonly_session
 
-    def slow_open(storage: object) -> icechunk.Repository:
+    def slow_open(storage: object, *args: object) -> icechunk.Repository:
         opens.append(storage)
         time.sleep(0.05)  # Long enough for every request to reach the cache before the first open ends.
-        return open_repository(storage)  # type: ignore[arg-type]
+        return open_repository(storage, *args)  # type: ignore[arg-type]
 
     monkeypatch.setattr(icechunk.Repository, "open", slow_open)
     monkeypatch.setattr(
@@ -662,7 +662,7 @@ def test_zarr_route_answers_an_unreadable_icechunk_chunk_as_a_server_error(
 def test_icechunk_route_lets_browsers_keep_files_named_by_id_and_revalidate_the_rest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
-    store_path = tmp_path / "cached.icechunk"
+    store_path = layout.raster_store("chirps3_precipitation_daily")
     # Large enough that Icechunk writes the chunk as a file rather than inline in the manifest.
     _published_icechunk_store(store_path, monkeypatch, [float(i) for i in range(1000)])
     files = {path.relative_to(store_path).parts[0]: path for path in store_path.rglob("*") if path.is_file()}
@@ -1489,7 +1489,7 @@ def test_create_artifact_appends_a_contiguous_union_and_preserves_request_proven
         "read_committed_period_ids_ordered",
         lambda *_args, **_kwargs: ["2026-01-01"],
     )
-    monkeypatch.setattr(services, "open_or_create_repo", lambda _: transaction_repo)
+    monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "_maybe_build_pyramid",
@@ -1568,7 +1568,7 @@ def test_create_artifact_rolls_back_append_when_pyramid_rebuild_fails(
             has_committed_periods=True,
         ),
     )
-    monkeypatch.setattr(services, "open_or_create_repo", lambda _: transaction_repo)
+    monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "run_streaming_ingest_sync",
@@ -1632,7 +1632,7 @@ def test_create_artifact_preserves_partial_append_when_fetch_fails(
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: _PeriodsPlugin(["2026-01-02"]))
     monkeypatch.setattr(services.downloader, "get_icechunk_path", lambda _: store_path)
     monkeypatch.setattr(services, "read_committed_period_ids_ordered", lambda *args, **kwargs: ["2026-01-01"])
-    monkeypatch.setattr(services, "open_or_create_repo", lambda _: transaction_repo)
+    monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "run_streaming_ingest_sync",
