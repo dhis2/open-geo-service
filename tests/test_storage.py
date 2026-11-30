@@ -210,8 +210,11 @@ def test_a_storage_block_that_cannot_reach_a_bucket_is_refused_naming_the_key(mo
         ({"backend": "azure"}, "must be local or s3"),
     ]:
         monkeypatch.setattr(storage.api_config, "get_storage", lambda block=block: block)
-        with pytest.raises(ValueError, match=message):
-            storage.backend_settings()
+        # At startup, by a writer and a read-only server alike, rather than by the first request.
+        for read_only in (False, True):
+            monkeypatch.setattr(storage.api_config, "is_read_only", lambda read_only=read_only: read_only)
+            with pytest.raises(ValueError, match=message), TestClient(app):
+                pass
         # Not taken for a store outside the data folder, which would open it on the local disk.
         with pytest.raises(ValueError, match=message):
             storage.icechunk_storage(storage.api_config.get_data_root() / "catalog" / "rasters" / "a" / "a.icechunk")
