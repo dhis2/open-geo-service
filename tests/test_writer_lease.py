@@ -215,13 +215,27 @@ def test_one_writer_holds_a_bucket_across_machines(
         assert process.stdout.readline().startswith("held after ")
         return process
 
-    there = other_machine()
+    # A server elsewhere, run as a deployment runs it, and stopped as `docker stop` stops it.
+    config = tmp_path / "there.yaml"
+    config.write_text(
+        json.dumps({"extent": {"bbox": [-13.5, 6.9, -10.1, 10.0]}, "data_dir": "there", "storage": s3_backend})
+    )
+    there = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "open_geo_service.main:app", "--port", "0"],
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "GEOSERVICE_CONFIG": str(config)},
+    )
     try:
+        assert there.stderr is not None
+        while "Application startup complete" not in (line := there.stderr.readline()):
+            assert line, "the server stopped before it started"
         with pytest.raises(WriterLeaseHeld, match=rf"server \(pid {there.pid} on .+\) holds the writer lease"):
             writer_lease.ensure_held()
     finally:
-        assert there.stdin is not None
-        there.stdin.close()  # it exits normally, releasing its lease with its records (none)
+        # SIGTERM: uvicorn shuts down, then raises the signal again, so the process ends with no
+        # `atexit`. Its lease is released with its records (none) when its services stop.
+        there.terminate()
         there.wait()
     # So the next writer with the same records takes it at once.
     writer_lease.ensure_held()

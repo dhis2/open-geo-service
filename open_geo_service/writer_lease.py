@@ -230,19 +230,20 @@ def _forget_after_fork() -> None:
     _dataset_locks_mutex = threading.Lock()
 
 
-def _release_buckets_at_exit() -> None:
-    """Release the leases in buckets when the process exits, so the next writer with these records takes them.
+def release_buckets() -> None:
+    """Release the leases in buckets, so the next writer with these records takes them.
 
-    Run after Python has joined the threads that are not daemons, the job workers among them; a
-    daemon thread still running is refused its next write by the released lease. The file lock
-    needs nothing: the operating system releases it.
+    Called when the server's services stop and again at exit, for a script. At exit it runs
+    after Python has joined the threads that are not daemons, the job workers among them. A
+    thread still running after a release is refused its next write. The file lock is kept:
+    the operating system releases it when the process exits.
     """
     for hold in list(_held.values()):
         if hold.bucket is not None:
             hold.bucket.release(_records_digest())
 
 
-atexit.register(_release_buckets_at_exit)
+atexit.register(release_buckets)
 
 
 if hasattr(os, "register_at_fork"):  # not on Windows, which has no fork
