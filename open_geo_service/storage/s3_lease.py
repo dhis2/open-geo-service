@@ -103,7 +103,10 @@ class S3Lease:
 
         Released with a write that succeeds only while the lease is still this process's: an
         unconditional one could overwrite the lease of a writer that took it over meanwhile.
+        Released once; a later call does nothing.
         """
+        if self._released:
+            return
         self._stop.set()
         self._released = True  # a thread still running writes no more
         if self._thread is not None:
