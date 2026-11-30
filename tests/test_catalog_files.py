@@ -7,6 +7,7 @@ rather than the `client` fixture writing it before a `/stac` request.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -23,6 +24,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
+from open_geo_service import storage
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.features import services as feature_services
 from open_geo_service.features import templates as feature_templates
@@ -394,6 +396,11 @@ def test_stac_serves_the_folder_as_a_static_host_would(data: Path, monkeypatch: 
     with monkeypatch.context() as patched:
         patched.setattr(ingestion_services, "_load_records", lambda: pytest.fail("a file request read the records"))
         assert client.get(f"/stac/vectors/districts/{data_file.name}").status_code == 200
+    # A read writes nothing, so a data folder mounted read-only serves it without `tmp/`.
+    shutil.rmtree(data / "tmp", ignore_errors=True)
+    storage._objects_at.cache_clear()  # pyright: ignore[reportPrivateUsage]
+    assert client.get("/features/districts/data.parquet").status_code == 200
+    assert not (data / "tmp").exists()
 
     # Not served before it is published, as `/zarr` and `/icechunk` serve no unpublished store.
     unpublished = next((data / "catalog" / "vectors" / "regions").glob("*.parquet"))

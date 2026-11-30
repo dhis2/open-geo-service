@@ -41,16 +41,16 @@ __all__ = [
 
 
 def objects() -> Objects:
-    """The data folder's objects, staged in its `tmp/` folder (`layout.staging_dir`)."""
-    return _objects_at(api_config.get_data_root())
+    """The data folder's objects, staged in its `tmp/` folder (`layout.STAGING`), created by the first write."""
+    from open_geo_service.shared import layout
+
+    return _objects_at(api_config.get_data_root(), layout.STAGING)
 
 
 @functools.cache
-def _objects_at(root: Path) -> Objects:
+def _objects_at(root: Path, staging: str) -> Objects:
     # One per data folder, so a read does not build obstore's store again.
-    from open_geo_service.shared import layout
-
-    return Objects(root, staging=layout.staging_dir())
+    return Objects(root, staging=root / staging)
 
 
 def locate(path: Path | str) -> tuple[Objects, str]:
