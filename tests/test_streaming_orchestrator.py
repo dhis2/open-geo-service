@@ -708,7 +708,7 @@ def test_orchestrator_drops_attrs_no_netcdf_export_could_write(monkeypatch: pyte
     store_path = tmp_path / "streaming-store.zarr"
     repo = _FakeRepo(str(store_path))
 
-    monkeypatch.setattr(streaming_orchestrator, "open_or_create_repo", lambda path: repo)
+    monkeypatch.setattr(storage, "open_or_create_repository", lambda path: repo)
     monkeypatch.setattr(
         streaming_orchestrator,
         "read_committed_period_ids",
