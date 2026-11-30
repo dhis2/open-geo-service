@@ -30,12 +30,6 @@ TEST_DATA_ROOT = _TEST_INSTANCE / "data"
 # The caller's own value, restored when a session ends, so a process that runs pytest and then
 # carries on (an IDE calling pytest.main(), a notebook) is not left pointing at the test instance.
 _CALLERS_CONFIG = os.environ.get("GEOSERVICE_CONFIG")
-# A hosted bucket for the S3 tests, read before `.env` is loaded, so that a bucket kept in
-# `.env` is used only by `make test-s3-hosted`, which loads it, and never by a plain run.
-_HOSTED_S3 = {
-    key: os.environ.get(f"GEOSERVICE_TEST_S3_{key.upper()}") or None
-    for key in ("bucket", "endpoint", "region", "access_key_id", "secret_access_key")
-}
 
 
 def _use_test_instance() -> None:
@@ -103,6 +97,24 @@ def _guarded_connect(self: socket.socket, address: Any) -> None:
 def _guarded_connect_ex(self: socket.socket, address: Any) -> int:
     _local_only(address)
     return _connect_ex(self, address)
+
+
+_HOSTED_S3_KEYS = ("bucket", "endpoint", "region", "access_key_id", "secret_access_key")
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    # An option rather than the variables alone: `.env` is loaded into every run, and its
+    # environment reaches the xdist workers, so the variables cannot tell a run to use them.
+    parser.addoption(
+        "--s3-hosted",
+        action="store_true",
+        help="run the S3 tests against the bucket named by GEOSERVICE_TEST_S3_* (in .env), not RustFS",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if config.getoption("--s3-hosted") and not os.environ.get("GEOSERVICE_TEST_S3_BUCKET"):
+        raise pytest.UsageError("--s3-hosted needs GEOSERVICE_TEST_S3_BUCKET, set in .env or the environment")
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -235,15 +247,17 @@ _RUSTFS_KEY, _RUSTFS_SECRET, _RUSTFS_BUCKET = "geoservice", "geoservice-secret",
 
 
 @pytest.fixture(scope="session")
-def s3_bucket() -> Generator[dict[str, Any]]:
+def s3_bucket(request: pytest.FixtureRequest) -> Generator[dict[str, Any]]:
     """The bucket the S3 tests write to, as `storage` block keys.
 
-    A hosted bucket named by the `GEOSERVICE_TEST_S3_*` variables (`make test-s3-hosted`), or
-    else an empty one on RustFS in Docker, skipped without Docker. Test prefixes are not
-    removed; a hosted test bucket needs a rule that expires its objects.
+    With `--s3-hosted` (`make test-s3-hosted`), the hosted bucket named by the
+    `GEOSERVICE_TEST_S3_*` variables; otherwise an empty one on RustFS in Docker, skipped
+    without Docker. Test prefixes are not removed; a hosted test bucket needs a rule that
+    expires its objects.
     """
-    if _HOSTED_S3["bucket"]:
-        yield {key: value for key, value in _HOSTED_S3.items() if value}
+    if request.config.getoption("--s3-hosted"):
+        hosted = {key: os.environ.get(f"GEOSERVICE_TEST_S3_{key.upper()}") for key in _HOSTED_S3_KEYS}
+        yield {key: value for key, value in hosted.items() if value}
         return
     yield from _rustfs()
 
