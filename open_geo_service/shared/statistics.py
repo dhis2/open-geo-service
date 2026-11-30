@@ -3,9 +3,12 @@
 Measured once, when an ingest, sync or openEO publish has finished writing, and recorded on the
 artifact as `statistics`, like `size_bytes`. Never measured on a request.
 
-Measured from at most `SAMPLE_PERIODS` periods spread evenly over the whole record, so a sync
-reads the same amount however long the store has grown: over every period, a one-day sync of
-ten years of daily data read the whole store (CLIM-2086). The statistics describe the sample,
+Measured from at most `SAMPLE_PERIODS` periods spread over the whole record, so a sync reads
+the same amount however long the store has grown: over every period, a one-day sync of ten
+years of daily data read the whole store (CLIM-2086). One period is drawn from each of
+`SAMPLE_PERIODS` equal stretches of the record, not at an even stride, which can fall on the
+same month every time: 32 evenly spaced months of 1981 to 2012 are all Januaries, and a wet
+season left out collapses a `[0, p98]` range. The statistics describe the sample,
 so the minimum and maximum can miss an extreme in a period left out; the percentiles that set
 the display range move little. Sampled afresh on every run rather than combined with the
 previous run's figures, because a sync can replace periods (CHIRPS preliminary by final) as well
@@ -38,7 +41,7 @@ _PERCENTILE_STATS = {name: float(name[1:]) for name in ArtifactStatistics.model_
 _PERCENTILE_SAMPLE_AT = np.linspace(0.0, 100.0, 1001)
 
 SAMPLE_PERIODS = 32
-"""The most periods a measurement reads, the first and the last among them."""
+"""The most periods a measurement reads."""
 
 
 def measure_statistics(
@@ -69,7 +72,7 @@ def measure_statistics(
 
 
 def _sample(values: Any) -> Any:
-    """*values* at most `SAMPLE_PERIODS` periods of its leading dimension, spread evenly from first to last.
+    """*values* at the `sampled_periods` of its leading dimension.
 
     Published stores are ``(non-spatial..., y, x)``, as the thumbnail assumes; a grid with no
     leading dimension is returned whole.
@@ -77,10 +80,20 @@ def _sample(values: Any) -> Any:
     if values.ndim <= 2:
         return values
     dim = values.dims[0]
-    count = values.sizes[dim]
+    return values.isel({dim: sampled_periods(values.sizes[dim])})
+
+
+def sampled_periods(count: int) -> list[int]:
+    """The indexes of the periods measured out of *count*.
+
+    All of them, or one drawn from each of `SAMPLE_PERIODS` equal stretches. Drawn from a
+    generator seeded by *count*, so a store of the same length is measured from the same periods.
+    """
     if count <= SAMPLE_PERIODS:
-        return values
-    return values.isel({dim: np.unique(np.linspace(0, count - 1, SAMPLE_PERIODS).round().astype(int))})
+        return list(range(count))
+    edges = np.linspace(0, count, SAMPLE_PERIODS + 1).astype(int)
+    draw = np.random.default_rng(count)
+    return [int(draw.integers(low, high)) for low, high in zip(edges[:-1], edges[1:], strict=True)]
 
 
 def statistics_of(values: Any) -> ArtifactStatistics | None:

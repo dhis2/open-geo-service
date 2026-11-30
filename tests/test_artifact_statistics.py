@@ -98,16 +98,37 @@ def recording_opens(monkeypatch: pytest.MonkeyPatch) -> list[xr.Dataset]:
 def test_a_long_store_is_measured_from_a_sample_and_reads_nothing_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With room for two periods, the first and the last: the middle one's -4 and 5 are left out.
-    One period per chunk, so the middle one is not read either (CLIM-2086)."""
+    """With room for two of three periods, the one left out does not count, and one period per
+    chunk, so it is not read either (CLIM-2086)."""
     monkeypatch.setattr(statistics, "SAMPLE_PERIODS", 2)
     opened = recording_opens(monkeypatch)
+    sampled = statistics.sampled_periods(3)
 
     measured = measure_statistics(_store(tmp_path, _daily(), t_dim="t"), "precip")
 
-    assert measured is not None
-    assert (measured.min, measured.max, measured.mean) == pytest.approx((0.0, 6.5, 13.5 / 6))
+    expected = statistics_of(_daily()["precip"].isel(t=sampled).data)
+    assert len(sampled) == 2
+    assert measured is not None and expected is not None
+    # The exact three; the percentiles are merged per chunk, so they depend on the chunking.
+    assert (measured.min, measured.max, measured.mean) == pytest.approx((expected.min, expected.max, expected.mean))
     assert [ds["precip"].chunksizes["t"] for ds in opened] == [(1, 1, 1)]
+
+
+def test_a_sample_of_a_long_monthly_store_sees_every_season(tmp_path: Path) -> None:
+    """January 1981 to January 2012, dry but for every July: 32 months at an even stride are
+    all Januaries and put p98 at 0, which collapses a `[0, p98]` range."""
+    months = pd.date_range("1981-01-01", "2012-01-01", freq="MS")
+    rain = np.where(months.month == 7, 10.0, 0.0).astype("float32")
+    ds = xr.Dataset(
+        {"precip": (("t", "y", "x"), np.broadcast_to(rain[:, None, None], (len(months), 2, 2)).copy())},
+        coords={"t": months, "y": [1.5, 0.5], "x": [10.5, 11.5]},
+    )
+
+    measured = measure_statistics(_store(tmp_path, ds, t_dim="t"), "precip")
+
+    assert len(months) == 373
+    assert measured is not None
+    assert measured.p98 == 10.0
 
 
 def test_percentiles_stay_close_across_chunks_that_differ() -> None:

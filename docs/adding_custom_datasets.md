@@ -524,8 +524,8 @@ The following parameters control how the datasets are displayed visually and in 
 
 The statistics a range can name are `min`, `max`, `mean`, and the percentiles `p2`, `p5`, `p25`,
 `p50`, `p75`, `p95` and `p98`, all measured at the end of every sync. A dataset of more than 32
-periods is measured from 32 of them, spread from the first to the last, so a sync of a long
-record costs the same as of a short one. `min` and `max` can then miss a rare extreme; the
+periods is measured from 32 of them, one from each of 32 equal stretches of the record, so a
+sync of a long record costs the same as of a short one. `min` and `max` can then miss a rare extreme; the
 percentiles move little. A dataset written before a statistic was measured gets it in the
 background the next time the service starts.
 
