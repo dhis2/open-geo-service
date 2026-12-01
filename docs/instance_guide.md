@@ -482,6 +482,34 @@ as plain images, which carry no credential, so they stay blank until signed URLs
 `Cache-Control: private`, so a caching proxy in front does not serve one caller's answer to
 another. Open Geo Service refuses to start with `require_for_read` and neither a token nor a provider.
 
+#### Restricting a dataset
+
+An operator restricts one dataset to named readers. Set it before the first ingestion, so no
+version is ever public:
+
+```bash
+curl -X PUT https://geoservice.example.org/datasets/facility_cases/access \
+  -H "Authorization: Bearer $OPERATOR_TOKEN" -H "Content-Type: application/json" \
+  -d '{"mode": "restricted", "readers": ["oidc:https://dhis2.example.org/#jane", "token:caps"]}'
+```
+
+Readers are the ids `GET /me` reports. Remove a reader when their account is removed or renamed:
+for DHIS2 the id ends in the username, so a new account that later takes the same username would
+otherwise read the dataset. An empty list leaves the dataset to operators; `{"mode":
+"unrestricted"}` lifts the restriction, and `GET /datasets/{id}/access` shows it. Anyone else
+sees its id and title, in the catalog and the listings, and gets `401` or `403` for everything
+else, so do not put anything sensitive in a restricted dataset's id or title. Results computed
+from it are held to its readers, including results made before it was restricted, and cannot be
+published to another dataset or delivered through an export or a pipeline. So a derived dataset
+whose `produced_by` recipe loads a restricted dataset fails on every sync, even when it is
+restricted to the same readers (CLIM-2095). A restriction needs
+authentication: it is refused while authentication is off, and an instance with restricted
+datasets will not start without it. While any dataset is restricted, serve `catalog/` only
+through Open Geo Service, never from a static host or bucket, which would serve its files to
+anyone. With `catalog/` in an S3 bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)),
+keep the bucket private and its credentials with the writer alone: anyone who can read the
+bucket reads a restricted dataset's files past these checks.
+
 The design and the later steps are in [Authentication and authorization](authentication.md).
 
 ### Read-only instances
@@ -563,17 +591,23 @@ own see it:
 - **The lease hands on the records.** The writer rewrites `catalog/` from the records in its own
   `data_dir`, so a writer with an empty or older `data_dir` would remove published datasets from
   the catalog. A writer that stops, as with `docker stop` or Ctrl-C, or a script that ends,
-  releases the lease with a digest of its records, and the next writer starts only with the
-  same records, or on a prefix with no catalog yet.
+  refuses further writes, waits for a record write in flight, and releases the lease with a
+  digest of its records. The next writer starts only with the same records, or on a prefix with
+  no catalog yet; the takeover setting below does not change that.
 - **A lease that was never released is taken over only when asked**, as after a crash or a
   killed process. Once the old writer has stopped and its `data_dir` is in place, start the new
   one once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The bucket cannot tell whether the old
   writer has stopped, or whether a write it sent has landed, so nothing takes it over unattended.
 - **A writer that could not renew for 50 s stops writing**, as a laptop that slept or a frozen
   process, since another may have taken the lease meanwhile. Every write checks first: a commit,
-  a branch move, a record and every file. A pause between that check and the write is not
-  covered. A raster commit is still refused there by Icechunk if the other writer moved the
-  branch; a record write is not.
+  a branch move, a record and every file. A writer that stops waits up to 5 s for its file
+  writes in flight before it releases the lease, and leaves it unreleased if they have not
+  finished. A crash or a lost lease between the check and the write is not covered. A raster
+  commit is still refused there by Icechunk if the other writer moved the branch; a file write
+  is not.
+- **To roll the catalog back to an older `data_dir` on purpose**, stop the writer, delete
+  `writer.json` beside `catalog/` in the bucket, then start the writer with the older `data_dir`
+  and `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`.
 
 To move the writer to another machine, stop the old one, move its `data_dir`, then start the new one
 with it. Records, job state and schedules stay in
@@ -596,6 +630,13 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
   bucket stays private and every read goes through GeoService, which reads from the bucket.
   Read-only servers on other machines have no records to serve from yet. Size the machine and
   its outgoing traffic for the readers.
+- **Time to stop.** A stopping writer releases the lease only after its open requests have
+  finished, which can take longer than the 10 s Docker waits by default (30 s on Kubernetes)
+  before it kills the process. Set `stop_grace_period: 60s` on the service in the compose
+  file, or `terminationGracePeriodSeconds: 60` on Kubernetes. A writer killed before the
+  release leaves the lease unreleased, so the next start needs
+  `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. An ingest started from the Data sources page streams
+  its progress until it ends, and the stop waits for it.
 
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
@@ -606,7 +647,10 @@ else in `data_dir` is needed.
 
 1. Put the snapshot's `data_dir` on the new writer's volume.
 2. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
-   the lost writer's, so it is refused without the setting.
+   the lost writer's, so it is refused without the setting. If the lost writer had stopped
+   cleanly, its lease holds a digest of its newer records, which the setting never overrides:
+   delete `writer.json` under the bucket's prefix first, the deliberate choice to start from
+   the snapshot's records.
 3. Fetch again every vector and table dataset updated after the snapshot. Its record names a
    file that a later version replaced and removed, so it is left out of the listings and the
    catalog until then. Raster records are brought into step with their stores at startup.
