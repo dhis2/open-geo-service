@@ -184,10 +184,12 @@ sign-in in the same browser goes through as the same person without a password, 
 shared computer makes the next person the previous one. The session keeps the ID token from
 sign-in, and sign-out sends the browser to the provider's `end_session_endpoint` with it (OpenID
 Connect RP-Initiated Logout), using the provider entry the person signed in through, whose client
-the token was issued to. A provider's `sign_out_url` replaces the advertised endpoint, for DHIS2
-2.43, whose `/connect/logout` fails; the browser goes there as it is, without the token, since that
-page ends the browser's session and needs none. A provider with neither keeps its session. A person
-signed in to the provider in another tab is signed out there too.
+the token was issued to. A provider's `sign_out_url` replaces the advertised endpoint. Use
+it when the provider's endpoint fails, as in DHIS2 2.43.2. The browser goes to the configured
+URL as written, without the ID token.
+A provider with neither endpoint keeps its session. Ending the provider session also signs the
+person out in their other tabs on that provider. Setup is in the
+[instance guide](instance_guide.md#authentication). [DHIS2-22635](https://dhis2.atlassian.net/browse/DHIS2-22635)
 
 | Deployment | Identity |
 | --- | --- |

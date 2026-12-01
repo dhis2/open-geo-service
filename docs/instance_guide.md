@@ -382,18 +382,19 @@ authentication:
       sign_out_url: https://dhis2.example.org/dhis-web-commons-security/logout.action  # optional, see below
 ```
 
-Register Open Geo Service with the provider as a client whose redirect URI is
-`<public origin>/sign-in/oidc/<id>/callback`, and whose post-logout redirect URI is
-`<public origin>/`. **Sign in** then offers *Sign in with DHIS2*, and the person comes back
-signed in for the same 8 hours as with a token. **Sign out** ends the session at the provider
-too, so the next sign-in asks for a password again, also on a shared computer, and signs the
-person out of the provider in their other tabs. It sends the browser to the
-`end_session_endpoint` the provider advertises, or to `sign_out_url` as it is when that is set. A provider
-with neither is left signed in, so the person signs out there themselves. People who sign in get the
-authenticated tier, and the subjects listed in `operators` the operator tier, in the web interface,
-with a bearer token and in their batch jobs. `GET /me` names a person `oidc:<issuer>#<subject>`,
-with a name to show: the part after `#` is the subject to list (for DHIS2, the username). Treat the
-id as opaque otherwise. The list is read at startup, so a change takes effect at the next restart.
+Register `<public base URL>/sign-in/oidc/<id>/callback` as the client's sign-in redirect URI.
+For a provider that supports OIDC logout, also register `<public base URL>/` as the
+post-logout redirect URI. Include any deployment prefix in the public base URL. **Sign in** then
+offers *Sign in with DHIS2*, and the person comes back signed in for the same 8 hours as with a
+token. When the provider advertises a logout endpoint or has a configured `sign_out_url`,
+**Sign out** ends the provider session too, which signs the person out in their other tabs on
+that provider. See [how provider sign-out works](authentication.md#people-oidc).
+
+People who sign in get the authenticated tier. Subjects listed in `operators` get the operator
+tier in the web interface, with a bearer token and in their batch jobs. `GET /me` returns a
+display name and a user ID of the form `oidc:<issuer>#<subject>`. For `operators`, use the part
+after `#`, which is the username on DHIS2. Treat the ID as opaque otherwise. The list is read
+at startup, so a change takes effect at the next restart.
 Remove a person from `operators` when their account is removed or renamed: for DHIS2 the subject is
 the username, so a new account that later takes the same username would otherwise be an operator.
 Their batch jobs and stored process graphs are theirs and the operators', as a token's are:
@@ -445,6 +446,7 @@ openEO client's bearer token give the same DHIS2 user the same id):
   the post-logout redirect URI registered (`postLogoutRedirectUris` on the client). So set
   `sign_out_url` to `<DHIS2 address>/dhis-web-commons-security/logout.action`. That ends the DHIS2
   session and shows DHIS2's sign-in page rather than returning to Open Geo Service.
+  [DHIS2-22635](https://dhis2.atlassian.net/browse/DHIS2-22635)
 
 A private instance can gate reads too:
 

@@ -364,8 +364,10 @@ def end_session_url(provider: OidcProvider, *, id_token: str, post_logout_redire
     OpenID Connect RP-Initiated Logout 1.0: the provider's `end_session_endpoint`, with the ID token
     the person signed in with, so the provider can tell whose session to end without asking, and
     the address to return to, which must be registered with the provider. The provider's
-    `sign_out_url`, for a provider whose own endpoint fails (DHIS2 2.43), is returned as it is:
-    it ends the browser's session without the token, which is then kept out of its logs.
+    `sign_out_url` is returned as configured. DHIS2 2.43.2 needs this override until its
+    `/connect/logout` endpoint works (DHIS2-22635). DHIS2's `logout.action` uses the browser's
+    cookie to end the session. The redirect omits the ID token, keeping it out of the
+    provider's logs.
     """
     if provider.sign_out_url:
         return provider.sign_out_url
