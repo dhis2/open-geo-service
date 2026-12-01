@@ -8,7 +8,7 @@ import io
 import math
 import os
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -458,6 +458,16 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> 
     again = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert store.read_rows(again).to_pylist() == rows
 
+    # Sent again by a recovered delivery whose earlier attempt wrote them and stopped before its
+    # update was kept: the table moved on since the attempt's marker, so the update is recorded now.
+    from open_geo_service.exports.delivery import JobDeliveryContext
+
+    cursor = {"delivery_checkpoints": {"table_update_planned": {"record": None}}}
+    recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda: cursor)
+    assert plugin.send(rendered.content, "tables", context=recovered).outcome == "success"
+    period = store.period_label(date(2026, 1, 1), again.period_type)
+    assert [event.data["changes"] for event in recovered.events] == [[{"start": period, "end": period}]]
+
 
 def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_report(
     stores: Path, monkeypatch: pytest.MonkeyPatch
@@ -790,6 +800,11 @@ def test_a_filter_that_matches_nothing_returns_no_rows(client: TestClient) -> No
 )
 def test_a_period_ends_on_its_last_day(period_type: str | None, start: date, end: date | None) -> None:
     assert store.end_of_period(start, period_type) == end
+    # So an update event lists a period and the one after it as one range, quarters included.
+    if end is not None:
+        following = end + timedelta(days=1)
+        labels = (store.period_label(start, period_type), store.period_label(following, period_type))
+        assert store.period_ranges([following, start], period_type) == [labels]
 
 
 @pytest.mark.parametrize(

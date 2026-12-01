@@ -114,7 +114,7 @@ def write_rows(
     collection_version: str | None = None,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
-    on_changed: Callable[[ArtifactRecord, list[str]], None] | None = None,
+    on_changed: Callable[[ArtifactRecord, list[tuple[str, str]]], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -198,7 +198,7 @@ def write_rows(
             raise
         versions.remove_unneeded(storage.files(_dataset_root(dataset_id), ".parquet"), registered)
         if changed is not None and on_changed is not None:
-            on_changed(registered, changed)
+            on_changed(registered, period_ranges(changed, period_type))
         return registered
 
 
@@ -589,10 +589,26 @@ def _merged(
     return table.replace_schema_metadata(_metadata(declared, period_type))
 
 
+def period_ranges(starts: Iterable[date], period_type: str | None) -> list[tuple[str, str]]:
+    """The periods starting on *starts* as ranges of labels: each run of consecutive periods as one, first and last.
+
+    An update event's ``changes`` (docs/workflow_automation.md). Built from the periods' first days,
+    so every period type a table can have, quarters and dekads included, is stepped the same way.
+    """
+    ranges: list[tuple[date, date]] = []
+    for start in sorted(set(starts)):
+        last = end_of_period(ranges[-1][1], period_type) if ranges else None
+        if last is not None and last + timedelta(days=1) == start:
+            ranges[-1] = (ranges[-1][0], start)
+        else:
+            ranges.append((start, start))
+    return [(period_label(first, period_type), period_label(final, period_type)) for first, final in ranges]
+
+
 def _changed_periods(
     before: pa.Table | None, after: pa.Table, declared: TableSchema, period_type: str | None
-) -> list[str] | None:
-    """The periods whose values differ between *before* and *after*, by key; None when no value does.
+) -> list[date] | None:
+    """The first days of the periods whose values differ between *before* and *after*, by key; None when none do.
 
     Only the values count: a row that took a later `computed_at` or kept its `written_at` is unchanged.
     """
@@ -613,7 +629,7 @@ def _changed_periods(
     period_column = declared.represented_by("period_start")
     if period_column is None:
         return []
-    return sorted({period_label(row[period_column], period_type) for row in differing})
+    return sorted({row[period_column] for row in differing})
 
 
 def _computed_later(stored: Mapping[str, Any], written: Mapping[str, Any]) -> bool:
