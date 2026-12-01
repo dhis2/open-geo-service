@@ -50,7 +50,14 @@ from open_geo_service.ingestions.schemas import (
 from open_geo_service.shared import layout, versions
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION
 from open_geo_service.shared.urls import require_segment_safe_id
-from open_geo_service.tables.schemas import DEFAULT_SCHEMA, WRITTEN_AT, TableSchema, declared_schema, get_schema
+from open_geo_service.tables.schemas import (
+    COMPUTED_AT,
+    DEFAULT_SCHEMA,
+    WRITTEN_AT,
+    TableSchema,
+    declared_schema,
+    get_schema,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +112,7 @@ def write_rows(
     publish: bool = True,
     complete_periods: Collection[str] = (),
     collection_version: str | None = None,
+    computed_at: datetime | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -129,6 +137,7 @@ def write_rows(
             written_at=stamp,
             provenance=provenance,
             collection_version=collection_version,
+            computed_at=computed_at,
         )
         existing = latest_record(dataset_id)
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
@@ -233,6 +242,7 @@ def check_rows(
     provenance: ArtifactProvenance | None = None,
     collection_version: str | None = None,
     check_writer: bool = True,
+    computed_at: datetime | None = None,
 ) -> pa.Table:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
@@ -240,8 +250,10 @@ def check_rows(
     schema: *schema* names it for a new dataset, the default one when None, and a dataset keeps
     the one it was first written with. A row names every `required` column, no undeclared one,
     and a value of each column's type; a missing value is None (NaN is read as None). Every row
-    shares one `written_at`, now unless given. Rows that repeat a key are refused, and so is a
-    dataset id a raster or feature collection already holds, so the two never share a listing.
+    shares one `written_at`, now unless given, and one `computed_at`: when the computation that
+    produced the rows started, None for rows no computation produced. Rows that repeat a key are
+    refused, and so is a dataset id a raster or feature collection already holds, so the two never
+    share a listing.
 
     What the schema's columns represent adds rules (docs/managed_data_api_guide.md, Table schemas):
 
@@ -291,6 +303,7 @@ def check_rows(
     feature_column, unit_column = declared.represented_by("feature_id"), declared.represented_by("unit")
     unit = existing.units if existing else None
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
+    computed = _utc(computed_at, "computed_at") if computed_at is not None else None
     columns: dict[str, list[Any]] = {name: [] for name in declared.names}
     seen: set[tuple[Any, ...]] = set()
     for index, row in enumerate(rows):
@@ -309,6 +322,7 @@ def check_rows(
                 )
             unit = clean[unit_column]
         clean[WRITTEN_AT] = stamp
+        clean[COMPUTED_AT] = computed
         key = tuple(clean.get(name) for name in declared.key)
         if key in seen:
             raise ValueError(f"row {index}: another row in this write has the same key")
@@ -510,11 +524,16 @@ def _merged(
 ) -> pa.Table:
     """The dataset's rows with *new* merged in: one row per key, the written one where they meet.
 
-    A written row equal to the stored one in everything but `written_at` keeps the stored row, so
-    sending the same values again changes nothing. With a column representing `collection_version`, when every
-    written row names one version of the collection, the collection's rows of any other version
-    are dropped, so values for two boundary versions never mix. A stored row of one of
-    *complete_periods* that *new* lacks is dropped.
+    A stored row a later computation wrote, by `computed_at`, is left alone, so a result
+    delivered late never replaces a newer one. A row with no `computed_at`, from a data source or
+    written before the column existed, is never later, so it neither blocks nor is protected.
+    A written row equal to the stored one in its values keeps the stored row and its `written_at`,
+    taking only the written `computed_at`, so sending the same values again changes nothing.
+
+    With a column representing `collection_version`, when every written row names one version of
+    the collection, the collection's rows of any other version are dropped, so values for two
+    boundary versions never mix. A stored row of one of *complete_periods* that *new* lacks is
+    dropped.
     """
     stored = existing.to_pylist() if existing is not None else []
     period_column = declared.represented_by("period_start")
@@ -537,14 +556,26 @@ def _merged(
                 row for row in stored if row[collection_column] != collection_id or row[version_column] == version
             ]
     rows = {tuple(row[name] for name in declared.key): row for row in stored}
-    compared = [name for name in declared.names if name != WRITTEN_AT]
+    compared = [name for name in declared.names if name not in (WRITTEN_AT, COMPUTED_AT)]
     for row in new.to_pylist():
         key = tuple(row[name] for name in declared.key)
         current = rows.get(key)
         if current is None or any(current[name] != row[name] for name in compared):
-            rows[key] = row
+            if current is None or not _computed_later(current, row):
+                rows[key] = row
+        elif not _computed_later(current, row):
+            rows[key] = {**current, COMPUTED_AT: row[COMPUTED_AT]}
     table = pa.Table.from_pylist(list(rows.values()), schema=declared.arrow).sort_by(_order(declared))
     return table.replace_schema_metadata(_metadata(declared, period_type))
+
+
+def _computed_later(stored: Mapping[str, Any], written: Mapping[str, Any]) -> bool:
+    """Whether *stored* came from a later computation than *written*; a row with no `computed_at` is never later."""
+    return (
+        stored[COMPUTED_AT] is not None
+        and written[COMPUTED_AT] is not None
+        and stored[COMPUTED_AT] > written[COMPUTED_AT]
+    )
 
 
 def _write_file(folder: Path, table: pa.Table, stamp: datetime) -> Path:

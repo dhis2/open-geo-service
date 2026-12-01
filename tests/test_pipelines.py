@@ -3612,6 +3612,23 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         # The revised values replace the first ones: still one row per feature and period.
         assert len(revised) == 4
 
+        # The first run's result delivered again, after the revised one: the revised values stay,
+        # because a later computation wrote them.
+        computed = {row["computed_at"] for row in client.get("/tables/rain_districts/rows").json()["items"]}
+        late = client.post(
+            "/exports/rain-to-table", json={"job_id": polled["job_id"]}, headers={"Idempotency-Key": "late"}
+        )
+        assert late.status_code == 202, late.text
+        delivery = native.get_job_or_404(late.json()["delivery_job_id"])
+        while delivery.status not in {JobStatus.SUCCESSFUL, JobStatus.FAILED, JobStatus.CANCELLED}:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+            delivery = native.get_job_or_404(late.json()["delivery_job_id"])
+        assert delivery.status == JobStatus.SUCCESSFUL, delivery.error
+        assert current() == revised
+        assert {row["computed_at"] for row in client.get("/tables/rain_districts/rows").json()["items"]} == computed
+        assert len(computed) == 1 and None not in computed
+
         # One writer per table: the pipeline that wrote it. Another naming it is refused when
         # saved, also once the writer is deleted, and the store refuses a write from it anyway.
         stored = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"]
