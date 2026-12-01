@@ -3468,12 +3468,14 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     from open_geo_service.features import services as feature_services
     from open_geo_service.features import store as feature_store
     from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.ingestions.schemas import ArtifactProvenance
     from open_geo_service.jobs import service as job_service_module
     from open_geo_service.jobs.models import JobStatus
     from open_geo_service.openeo import execution
     from open_geo_service.openeo import jobs as openeo_jobs
     from open_geo_service.shared.provenance import record_source
     from open_geo_service.shared.time import stamp_cadence
+    from open_geo_service.tables import store as table_store
 
     # A real registered collection and record index, so the rows are checked against its ids.
     monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", tmp_path / "data" / "artifacts")
@@ -3609,6 +3611,25 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         assert [value for _, _, value in revised] == [value * 10 for _, _, value in first]
         # The revised values replace the first ones: still one row per feature and period.
         assert len(revised) == 4
+
+        # One writer per table: the pipeline that wrote it. Another naming it is refused when
+        # saved, also once the writer is deleted, and the store refuses a write from it anyway.
+        stored = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"]
+        assert stored.provenance is not None and stored.provenance.pipeline_id == "rain-to-table"
+        refused = client.post("/pipelines", json={**_TABLE_SPEC, "id": "rain-again"})
+        assert refused.status_code == 422
+        (check,) = [item for item in refused.json()["detail"]["checks"]["checks"] if item["id"] == "table_dataset"]
+        assert check["status"] == "fail" and "pipeline 'rain-to-table' writes" in check["message"]
+        assert client.delete("/pipelines/rain-to-table").status_code == 204
+        refused = client.post("/pipelines", json={**_TABLE_SPEC, "id": "rain-again"})
+        assert refused.status_code == 422 and "written by pipeline 'rain-to-table'" in refused.text
+        with pytest.raises(ValueError, match="written by pipeline 'rain-to-table'"):
+            table_store.write_rows(
+                dataset_id="rain_districts",
+                collection_id="districts",
+                rows=[],
+                provenance=ArtifactProvenance(producer_job_id="job-2", pipeline_id="rain-again"),
+            )
     finally:
         job_service.shutdown()
         job_service_module.reset_job_service()
