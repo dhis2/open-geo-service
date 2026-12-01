@@ -113,6 +113,7 @@ def write_rows(
     complete_periods: Collection[str] = (),
     collection_version: str | None = None,
     computed_at: datetime | None = None,
+    pipeline_id: str | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -120,7 +121,8 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed.
+    row of one of them that *rows* lack is removed. *pipeline_id* is the pipeline writing the rows,
+    None for a table template's ingest (`require_writer`).
     """
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
@@ -138,6 +140,7 @@ def write_rows(
             provenance=provenance,
             collection_version=collection_version,
             computed_at=computed_at,
+            pipeline_id=pipeline_id,
         )
         existing = latest_record(dataset_id)
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
@@ -243,6 +246,7 @@ def check_rows(
     collection_version: str | None = None,
     check_writer: bool = True,
     computed_at: datetime | None = None,
+    pipeline_id: str | None = None,
 ) -> pa.Table:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
@@ -271,14 +275,15 @@ def check_rows(
 
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
     refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
-    (`require_writer`), unless *check_writer* is False for rows whose writer is not known yet.
+    (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
+    *check_writer* is False for rows whose writer is not known yet.
     """
     require_segment_safe_id(dataset_id, "table dataset id")
     require_table_id(dataset_id)
     existing = latest_record(dataset_id)
     declared = _dataset_schema(dataset_id, existing, schema)
     if check_writer:
-        require_writer(dataset_id, provenance.pipeline_id if provenance else None, existing)
+        require_writer(dataset_id, pipeline_id, existing)
     _require_same_sources(dataset_id, existing, provenance)
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):
