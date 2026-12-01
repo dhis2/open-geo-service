@@ -188,7 +188,7 @@ def test_a_refreshed_period_is_rewritten_on_every_level(
     _assert_same_store(synced, _rebuild(state, tmp_path, "2026-01-03"), fetched_at_from_level_0=True)
 
 
-def test_mode_levels_are_resampled_from_native_on_append(pyramid_sync: dict[str, Any], tmp_path: Path) -> None:
+def test_mode_levels_are_extended_on_append(pyramid_sync: dict[str, Any], tmp_path: Path) -> None:
     state = pyramid_sync
     state["plugin"] = _GridPlugin(categorical=True)
     state["dataset"]["ingestion"]["resampling"] = "mode"
@@ -206,11 +206,7 @@ def test_mode_levels_are_resampled_from_native_on_append(pyramid_sync: dict[str,
 def test_a_changed_resampling_method_rebuilds(
     pyramid_sync: dict[str, Any], tmp_path: Path, before: str | None, after: str
 ) -> None:
-    """Levels reduced with one method must not be extended with another.
-
-    `mode` builds pass `max` to topozarr as a placeholder, so the two are told apart only
-    because the build records the method it actually used.
-    """
+    """Levels reduced with one method must not be extended with another."""
     state = pyramid_sync
     state["plugin"] = _GridPlugin(categorical=True)
     if before is not None:
