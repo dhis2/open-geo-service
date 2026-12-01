@@ -122,8 +122,9 @@ def write_rows(
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
     row of one of them that *rows* lack is removed. A write that would store exactly what is
-    stored writes nothing and returns the current record. *pipeline_id* is the pipeline writing the rows,
-    None for a table template's ingest (`require_writer`).
+    stored, under the same name and schema, writes nothing and returns the current record.
+    *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
+    (`require_writer`).
     """
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
@@ -148,10 +149,23 @@ def write_rows(
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
         merged = _merged(stored, table, declared, collection_id, period_type, complete_periods)
-        if existing is not None and stored is not None and merged.equals(stored):
+        name = dataset_name or (existing.dataset_name if existing else dataset_id)
+        same_rows = existing is not None and stored is not None and merged.equals(stored)
+        if (
+            same_rows
+            and existing is not None
+            and (name, declared.declaration)
+            == (
+                existing.dataset_name,
+                existing.table_schema,
+            )
+        ):
             # Nothing to store, not even a later `computed_at`: every row a later computation wrote
             # stays, and so does the record, whose provenance names that computation.
             return existing
+        # The same rows under a new name or schema description: the record still names what computed them.
+        kept = existing.provenance if existing else None
+        provenance = kept if same_rows else (provenance or kept)
         written = _write_file(_dataset_root(dataset_id), merged, stamp)
         try:
             unit_column = declared.represented_by("unit")
@@ -159,7 +173,7 @@ def write_rows(
             record = ArtifactRecord(
                 artifact_id=str(uuid4()),
                 dataset_id=dataset_id,
-                dataset_name=dataset_name or (existing.dataset_name if existing else dataset_id),
+                dataset_name=name,
                 period_type=period_type,
                 format=ArtifactFormat.PARQUET,
                 path=str(_dataset_root(dataset_id)),
@@ -170,7 +184,7 @@ def write_rows(
                 request_scope=ArtifactRequestScope(),
                 coverage=_coverage(merged, declared, period_type),
                 created_at=datetime.now(UTC),
-                provenance=provenance or (existing.provenance if existing else None),
+                provenance=provenance,
                 replaced_files=versions.replaced_files(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),

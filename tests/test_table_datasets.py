@@ -162,6 +162,16 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
     assert rows["D1"]["value"] == 10.0 and (rows["D1"]["written_at"], rows["D1"]["computed_at"]) == (FIRST, LATER)
     assert rows["D2"]["value"] == 21.0 and (rows["D2"]["written_at"], rows["D2"]["computed_at"]) == (LATER, LATER)
 
+    # The same rows again change nothing, but a new name for them is still taken.
+    same = [_row("D1", 10.0), _row("D2", 21.0)]
+    assert _write(same, written_at=LATER, computed_at=LATER).artifact_id == record.artifact_id
+    renamed = store.write_rows(
+        dataset_id="precip_districts", collection_id="districts", rows=same, dataset_name="Rain", computed_at=LATER
+    )
+    assert (
+        renamed.dataset_name == "Rain" and store.read_rows(renamed).to_pylist() == store.read_rows(record).to_pylist()
+    )
+
 
 def test_a_new_collection_version_replaces_the_collections_rows_and_refuses_rows_for_the_old_one() -> None:
     """Values for two boundary versions never mix: a feature the new version dropped goes too."""
