@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -10,6 +11,7 @@ import xarray as xr
 import xvec  # type: ignore[import-untyped]  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 from open_geo_service.process import process
+from open_geo_service.tables.schemas import TableSchema
 
 
 @process(
@@ -37,7 +39,9 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
 
     The table must hold one value per feature and period: a table with a class, a second reducer
     or another key column that varies is refused. A feature the table reports on must be among
-    *geometries*; a feature without values for a period is missing (NaN) there.
+    *geometries*; a feature without values for a period is missing (NaN) there. Only values for
+    the feature collection's current version are read: after a boundary refresh, the values for
+    the earlier boundaries are out of date until the table's pipeline has written new ones.
     """
     from open_geo_service.ingestions.services import published_table_artifacts_by_dataset
     from open_geo_service.shared.provenance import record_features, record_source, record_spatial_aggregation
@@ -56,7 +60,7 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
         )
     value_column = declared.values[0]
     start, end = _bounds(temporal_extent, record.period_type)
-    rows = store.read_rows(record, start=start, end=end).to_pylist()
+    rows = _current_version_rows(store.read_rows(record, start=start, end=end).to_pylist(), declared)
 
     record_features(geometries)
     frame = geometries_to_frame(geometries)
@@ -96,8 +100,8 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
         name=value_column,
     ).xvec.set_geom_indexes("geometry", crs=frame.crs)
     cube = attach_feature_ids(cube, ids, "geometry")
-    if record.units:
-        cube.attrs["units"] = record.units
+    if unit := store.unit_of(record, value_column):
+        cube.attrs["units"] = unit
     # The aggregation schema's `reducer`: the statistic each value was aggregated with.
     reducers = {row["reducer"] for row in rows} if declared.column("reducer") is not None else set()
     if len(reducers) == 1 and (reducer := next(iter(reducers))) is not None:
@@ -109,20 +113,52 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
     return cube
 
 
+def _current_version_rows(rows: list[dict[str, Any]], declared: TableSchema) -> list[dict[str, Any]]:
+    """The *rows* computed for their feature collection's current version; all of them without a version column."""
+    from open_geo_service.features.bindings import version_instant
+    from open_geo_service.features.services import registered_collections
+
+    version_column, collection_column = (
+        declared.represented_by("collection_version"),
+        declared.represented_by("collection_id"),
+    )
+    if version_column is None or collection_column is None:
+        return rows
+    collections = registered_collections()
+
+    def current(row: dict[str, Any]) -> bool:
+        record = collections.get(str(row[collection_column]))
+        version = row[version_column]
+        return record is None or version is None or version_instant(version) == version_instant(record.created_at)
+
+    return [row for row in rows if current(row)]
+
+
+_QUARTER = re.compile(r"(?P<year>\d{4})-Q(?P<quarter>[1-4])")
+
+
 def _bounds(temporal_extent: Any, period_type: str | None) -> tuple[date | None, date | None]:
-    """The first and last period starts to load, from an openEO temporal extent; None for an open end."""
+    """The first and last period starts to load, from an openEO temporal extent; None for an open end.
+
+    Each bound is a date or a period as the table names it (`2026-01`, `2026-W02`, `2026-Q2`).
+    """
+    from open_geo_service.openeo.execution import _temporal_to_list
     from open_geo_service.shared.time import parse_period_string_to_datetime
     from open_geo_service.tables.store import start_of_period
 
-    if temporal_extent is None:
+    # The openEO parser hands a temporal interval over as an object, not a list.
+    extent = _temporal_to_list(list(temporal_extent) if isinstance(temporal_extent, tuple) else temporal_extent)
+    if extent is None:
         return None, None
-    if not isinstance(temporal_extent, (list, tuple)) or len(temporal_extent) != 2:
+    if len(extent) != 2:
         raise ValueError("load_table: temporal_extent must be [start, end]")
     bounds: list[date | None] = []
-    for value in temporal_extent:
+    for value in extent:
         if value is None:
             bounds.append(None)
+        elif quarter := _QUARTER.fullmatch(value):
+            bounds.append(date(int(quarter["year"]), 3 * int(quarter["quarter"]) - 2, 1))
         else:
-            day = parse_period_string_to_datetime(str(value)).date()
+            day = parse_period_string_to_datetime(value).date()
             bounds.append(start_of_period(day, period_type))
     return bounds[0], bounds[1]

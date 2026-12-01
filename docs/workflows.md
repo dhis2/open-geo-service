@@ -77,8 +77,8 @@ Open Geo Service ships with ready-to-use workflows for aggregating **any publish
 `values_from_table` sends values a pipeline with the `table` destination stored, to DHIS2 for
 example, without aggregating again. It calls `load_table`, which reads a published table dataset
 over a range of periods and returns the vector cube an aggregation returns, over the feature
-collection the table reports on; a table with more than one value per feature and period (per
-class, say) is refused. A pipeline on the table runs after each delivery that changed its rows,
+collection the table reports on, reading only the values for the collection's current version; a
+table with more than one value per feature and period (per class, say) is refused. A pipeline on the table runs after each delivery that changed its rows,
 over the periods that changed ([Dataset-update automation](workflow_automation.md)). A value that
 leaves the table is not deleted in DHIS2.
 

@@ -543,6 +543,25 @@ def test_a_per_class_result_is_one_row_per_feature_period_and_class() -> None:
         load_table("precip_districts", collection)
 
 
+def test_load_table_reads_the_current_values_as_a_cube() -> None:
+    """As a pipeline run calls it: the interval as the openEO parser passes it, or as periods."""
+    from types import SimpleNamespace
+
+    from open_geo_service.plugins.processes.load_table import load_table
+
+    _write([_row("D1", 1.0, unit="mm"), _row("D2", 2.0, unit="mm")])
+    collection = {
+        "type": "FeatureCollection",
+        "features": [{**_box(code, 30, -2), "id": code} for code in ("D1", "D2")],
+    }
+    cube = load_table("precip_districts", collection, SimpleNamespace(root=["2026-01-01", "2026-12-31"]))
+    assert cube.values.tolist() == [[1.0, 2.0]] and cube.attrs["units"] == "mm"
+    assert load_table("precip_districts", collection, ["2026-Q1", "2026-Q1"]).sizes["t"] == 1
+    # New boundaries: the values for the earlier ones are out of date until the table is written again.
+    _register_districts(_box("D1", 30, -2.5), _box("D2", 31, -1))
+    assert load_table("precip_districts", collection).sizes["t"] == 0
+
+
 def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() -> None:
     from open_geo_service.exports.base import DestinationContext
     from open_geo_service.exports.table import plugin
