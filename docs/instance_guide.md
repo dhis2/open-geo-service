@@ -379,11 +379,17 @@ authentication:
       openeo_client_id: openeo                    # optional: the client openEO clients sign in with
       openeo_grant_types: [authorization_code+pkce, refresh_token]
       operators: [admin, jane]                    # optional: subjects granted the operator tier
+      sign_out_url: https://dhis2.example.org/dhis-web-commons-security/logout.action  # optional, see below
 ```
 
 Register Open Geo Service with the provider as a client whose redirect URI is
-`<public origin>/sign-in/oidc/<id>/callback`. **Sign in** then offers *Sign in with DHIS2*, and
-the person comes back signed in for the same 8 hours as with a token. People who sign in get the
+`<public origin>/sign-in/oidc/<id>/callback`, and whose post-logout redirect URI is
+`<public origin>/`. **Sign in** then offers *Sign in with DHIS2*, and the person comes back
+signed in for the same 8 hours as with a token. **Sign out** ends the session at the provider
+too, so the next sign-in asks for a password again, also on a shared computer, and signs the
+person out of the provider in their other tabs. It sends the browser to the
+`end_session_endpoint` the provider advertises, or to `sign_out_url` as it is when that is set. A provider
+with neither is left signed in, so the person signs out there themselves. People who sign in get the
 authenticated tier, and the subjects listed in `operators` the operator tier, in the web interface,
 with a bearer token and in their batch jobs. `GET /me` names a person `oidc:<issuer>#<subject>`,
 with a name to show: the part after `#` is the subject to list (for DHIS2, the username). Treat the
@@ -435,6 +441,10 @@ openEO client's bearer token give the same DHIS2 user the same id):
   token carries the client it was issued to as its audience.
 - DHIS2 2.43 allows only `authorization_code` and `refresh_token` on a client, so it has no device
   flow: a script or headless openEO client keeps using a named token.
+- DHIS2 2.43.2 advertises `/connect/logout`, but it answers 400 and keeps the session, even with
+  the post-logout redirect URI registered (`postLogoutRedirectUris` on the client). So set
+  `sign_out_url` to `<DHIS2 address>/dhis-web-commons-security/logout.action`. That ends the DHIS2
+  session and shows DHIS2's sign-in page rather than returning to Open Geo Service.
 
 A private instance can gate reads too:
 
