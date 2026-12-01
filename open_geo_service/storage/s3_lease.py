@@ -8,9 +8,10 @@ could not renew for :data:`STOP_SECONDS` may have. Either way it writes no more
 
 The writer rewrites `catalog/` from the records in its own data folder, so the lease also hands
 those records on: a writer that exits releases the lease with a digest of its records, and the
-next writer takes it only with the same records. A lease never released, or a catalog with no
-lease, is taken over only when asked (`force`): whether the old writer has stopped, and whether
-its last writes have landed, is known to the operator, not to the bucket.
+next writer takes it only with the same records, asked or not: other records are known to
+differ. A lease never released, or a catalog with no lease, is taken over only when asked
+(`force`): whether the old writer has stopped, and whether its last writes have landed, is known
+to the operator, not to the bucket.
 
 What this cannot cover: a pause between :meth:`S3Lease.check` and the write after it. A raster
 commit is still guarded there by Icechunk's conditional commit; a record write is not, which the
@@ -55,6 +56,7 @@ class S3Lease:
         self._renewed = (0.0, 0.0)
         self._lost = False
         self._released = False
+        self._refusing = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -62,10 +64,16 @@ class S3Lease:
         """Take the lease if its last holder released it with *records*, the digest of this writer's records.
 
         Also taken in a prefix with neither a lease nor a catalog. Otherwise, and when another
-        writer takes it first, raises :class:`LeaseRefusedError` naming the holder, unless
-        *force*, which takes it whatever it holds.
+        writer takes it first, raises :class:`LeaseRefusedError` naming the holder. *force* takes
+        a lease never released, or a prefix with a catalog but no lease; never one released
+        with other records.
         """
         etag, holder, released, left = self._read()
+        if etag is not None and released and left != records:
+            raise LeaseRefusedError(
+                f"this data_dir's records are not those {holder} left when it released the writer lease; "
+                "the takeover setting does not override this"
+            )
         if not force:
             if etag is None and self._catalog_exists():
                 raise LeaseRefusedError(
@@ -73,10 +81,6 @@ class S3Lease:
                 )
             if etag is not None and not released:
                 raise LeaseRefusedError(f"{holder} holds the writer lease and has not released it")
-            if etag is not None and left != records:
-                raise LeaseRefusedError(
-                    f"this data_dir's records are not those {holder} left when it released the writer lease"
-                )
         try:
             self._put("create" if etag is None else {"e_tag": etag})
         except (obstore.exceptions.AlreadyExistsError, obstore.exceptions.PreconditionError) as exc:
@@ -90,13 +94,17 @@ class S3Lease:
         """Raise :class:`LeaseRefusedError` unless this process still holds the lease, and renewed it in time."""
         if self._lost:
             raise LeaseRefusedError("this process lost the writer lease to another writer")
-        if self._released:
-            raise LeaseRefusedError("this process released the writer lease")
+        if self._released or self._refusing:
+            raise LeaseRefusedError("this process is releasing the writer lease")
         if self._since_renewed() > STOP_SECONDS:
             raise LeaseRefusedError(
                 f"this process could not renew the writer lease for {STOP_SECONDS:.0f} s, "
                 "so another writer may have taken it"
             )
+
+    def refuse_writes(self) -> None:
+        """Refuse every write from now on, before the records' digest is taken for :meth:`release`."""
+        self._refusing = True
 
     def release(self, records: str) -> None:
         """Stop renewing and release the lease with *records*, the digest of the records this writer leaves.

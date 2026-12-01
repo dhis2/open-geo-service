@@ -189,6 +189,16 @@ def _records_digest() -> str:
     return records_digest()
 
 
+def _release_bucket(bucket: S3Lease) -> None:
+    """Release *bucket* with the digest of the records as this writer leaves them.
+
+    Writes are refused first, so none lands after the digest. Taken under the records lock, so a
+    record write already holding it finishes first; one waiting for it is refused once it has it.
+    """
+    bucket.refuse_writes()
+    bucket.release(_records_digest())
+
+
 def _check_bucket(data_root: Path) -> None:
     """Refuse a write once this process may have lost its lease in the bucket."""
     from open_geo_service.storage import s3_lease
@@ -207,7 +217,7 @@ def _release(data_root: Path) -> None:
         hold = _held.pop(data_root, None)
         if hold is not None:
             if hold.bucket is not None:
-                hold.bucket.release(_records_digest())
+                _release_bucket(hold.bucket)
             (data_root / HOLDER_NAME).unlink(missing_ok=True)
             hold.lock.release()
 
@@ -240,7 +250,7 @@ def release_buckets() -> None:
     """
     for hold in list(_held.values()):
         if hold.bucket is not None:
-            hold.bucket.release(_records_digest())
+            _release_bucket(hold.bucket)
 
 
 atexit.register(release_buckets)

@@ -75,7 +75,7 @@ from open_geo_service.shared.branches import PUBLISHED_BRANCH, WRITE_BRANCH
 from open_geo_service.shared.compute import get_job_slots
 from open_geo_service.shared.crs import transform_bbox
 from open_geo_service.shared.licences import DatasetLicence, declared_providers
-from open_geo_service.shared.persistence import index_lock
+from open_geo_service.shared.persistence import exclusive_lock, index_lock
 from open_geo_service.shared.provisional import provisional_periods, refresh_after_from_template
 from open_geo_service.shared.raster_contract import TIME_ALIASES
 from open_geo_service.shared.statistics import measure_statistics
@@ -2861,11 +2861,15 @@ def _encode_records(records: list[ArtifactRecord]) -> str:
 
 
 def records_digest() -> str:
-    """A digest of the stored records, handed to the next writer by the lease in a bucket (`storage.s3_lease`)."""
-    try:
-        return hashlib.sha256(ARTIFACTS_INDEX_PATH.read_bytes()).hexdigest()
-    except FileNotFoundError:
-        return "none"
+    """A digest of the stored records, handed to the next writer by the lease in a bucket (`storage.s3_lease`).
+
+    Under the records' lock, so a write in flight is in it or not at all.
+    """
+    with exclusive_lock(ARTIFACTS_INDEX_PATH):
+        try:
+            return hashlib.sha256(ARTIFACTS_INDEX_PATH.read_bytes()).hexdigest()
+        except FileNotFoundError:
+            return "none"
 
 
 def _load_records() -> list[ArtifactRecord]:

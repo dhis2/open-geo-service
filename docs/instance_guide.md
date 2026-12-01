@@ -563,8 +563,9 @@ own see it:
 - **The lease hands on the records.** The writer rewrites `catalog/` from the records in its own
   `data_dir`, so a writer with an empty or older `data_dir` would remove published datasets from
   the catalog. A writer that stops, as with `docker stop` or Ctrl-C, or a script that ends,
-  releases the lease with a digest of its records, and the next writer starts only with the
-  same records, or on a prefix with no catalog yet.
+  refuses further writes, waits for a record write in flight, and releases the lease with a
+  digest of its records. The next writer starts only with the same records, or on a prefix with
+  no catalog yet; the takeover setting below does not change that.
 - **A lease that was never released is taken over only when asked**, as after a crash or a
   killed process. Once the old writer has stopped and its `data_dir` is in place, start the new
   one once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The bucket cannot tell whether the old
@@ -606,7 +607,10 @@ else in `data_dir` is needed.
 
 1. Put the snapshot's `data_dir` on the new writer's volume.
 2. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
-   the lost writer's, so it is refused without the setting.
+   the lost writer's, so it is refused without the setting. If the lost writer had stopped
+   cleanly, its lease holds a digest of its newer records, which the setting never overrides:
+   delete `writer.json` under the bucket's prefix first, the deliberate choice to start from
+   the snapshot's records.
 3. Fetch again every vector and table dataset updated after the snapshot. Its record names a
    file that a later version replaced and removed, so it is left out of the listings and the
    catalog until then. Raster records are brought into step with their stores at startup.
