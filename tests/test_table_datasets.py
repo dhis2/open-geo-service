@@ -526,6 +526,11 @@ def test_a_per_class_result_is_one_row_per_feature_period_and_class() -> None:
     assert shares[("D1", "0")] == pytest.approx(1.0) and shares[("D1", "1")] == pytest.approx(0.0)
     # A share is a fraction, not in the unit the mapping took from the source.
     assert {(row["reducer"], row["unit"]) for row in rows} == {("share", None)}
+    # Read back as a cube, a value per class does not fit one value per feature and period.
+    from open_geo_service.plugins.processes.load_table import load_table
+
+    with pytest.raises(ValueError, match=r"varies by \['class'"):
+        load_table("precip_districts", collection)
 
 
 def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() -> None:
