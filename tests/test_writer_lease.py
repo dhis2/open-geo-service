@@ -6,10 +6,12 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Generator
 from pathlib import Path
 
+import obstore
 import pytest
 from fastapi.testclient import TestClient
 
@@ -24,6 +26,7 @@ from open_geo_service.jobs.service import reset_job_service
 from open_geo_service.main import app
 from open_geo_service.openeo.jobs import reset_openeo_job_service
 from open_geo_service.pipelines.store import delete_record as delete_pipeline_record
+from open_geo_service.shared.persistence import index_lock
 from open_geo_service.shared.time import utc_now
 from open_geo_service.stac.catalog_files import write_catalog
 from open_geo_service.storage import s3_lease
@@ -177,8 +180,11 @@ from pathlib import Path
 from open_geo_service import config, writer_lease
 from open_geo_service.storage import s3_lease
 
+from open_geo_service.ingestions import services
+
 config.get_data_root = lambda: Path(sys.argv[1])
 config.get_storage = lambda: json.loads(sys.argv[2])
+services.ARTIFACTS_INDEX_PATH = Path(sys.argv[1]) / "artifacts" / "records.json"
 for name, seconds in json.loads(sys.argv[3]).items():
     setattr(s3_lease, name, seconds)
 started = time.monotonic()
@@ -244,19 +250,57 @@ def test_one_writer_holds_a_bucket_across_machines(
         features={"type": "FeatureCollection", "features": [_FEATURE]},
     )
     write_catalog()  # after every records write in a writer; turned off in the tests
+
+    # A record write in flight when the writer stops lands before the digest it releases with,
+    # so the next start from this data_dir matches; a write after that is refused.
+    records = ingestion_services.ARTIFACTS_INDEX_PATH
+    inside, finish = threading.Event(), threading.Event()
+
+    def write_in_flight() -> None:
+        with index_lock(records):
+            inside.set()
+            finish.wait()
+            records.write_bytes(records.read_bytes() + b"\n")
+
+    writing = threading.Thread(target=write_in_flight)
+    writing.start()
+    inside.wait()
+    releasing = threading.Thread(target=writer_lease.release_buckets)
+    try:
+        releasing.start()
+        while not writer_lease._held[here].bucket._refusing:  # pyright: ignore[reportOptionalMemberAccess, reportPrivateUsage]
+            time.sleep(0.01)
+    finally:
+        finish.set()  # never leave the write waiting, or the session cannot end
+        writing.join()
+        releasing.join()
+    settings = storage.backend_settings()
+    assert settings is not None
+    lease = json.loads(bytes(obstore.get(storage.s3.store(settings), s3_lease.KEY).bytes()))
+    assert lease["released_records"] == ingestion_services.records_digest()
+    with pytest.raises(WriterLeaseHeld, match="releasing the writer lease"), index_lock(records):
+        pass
     writer_lease.release_all()
 
     # A replacement with an empty data_dir is refused at startup, before it rewrites the catalog
-    # from no records and so removes the dataset from it.
+    # from no records and so removes the dataset from it; asking for a takeover changes nothing,
+    # as its records are known to differ.
     empty = tmp_path / "empty"
     monkeypatch.setattr(api_config, "get_data_root", lambda: empty)
     monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", empty / "artifacts" / "records.json")
     with pytest.raises(WriterLeaseHeld, match="records are not those"), TestClient(app):
         pass
+    with monkeypatch.context() as asking:
+        asking.setenv(writer_lease.TAKE_OVER_ENV, "1")
+        with pytest.raises(WriterLeaseHeld, match="does not override"), TestClient(app):
+            pass
     assert storage.exists(empty / "catalog" / "vectors" / "districts" / "collection.json")
 
-    # A lease never released, as after a crash, is taken over only when asked.
-    there = other_machine(**{writer_lease.TAKE_OVER_ENV: "1"})
+    # A lease never released, as after a crash, is taken over only when asked. The crashed
+    # writer started with the records the last one left, as a writer moved between machines does.
+    (tmp_path / "there" / "artifacts").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "there" / "artifacts" / "records.json").write_bytes(records.read_bytes())
+    there = other_machine()
     there.kill()
     there.wait()
     with pytest.raises(WriterLeaseHeld, match="has not released it"):
