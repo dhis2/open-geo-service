@@ -13,9 +13,11 @@ differ. A lease never released, or a catalog with no lease, is taken over only w
 (`force`): whether the old writer has stopped, and whether its last writes have landed, is known
 to the operator, not to the bucket.
 
-What this cannot cover: a pause between :meth:`S3Lease.check` and the write after it. A raster
-commit is still guarded there by Icechunk's conditional commit; a record write is not, which the
-instance guide names.
+A writer that releases the lease first waits for its bucket writes in flight (:meth:`S3Lease.writing`),
+and leaves the lease unreleased if they do not finish within :data:`DRAIN_SECONDS`. What this
+cannot cover is a crash, or a lost lease, between :meth:`S3Lease.check` and the write after it. A
+raster commit is still guarded there by Icechunk's conditional commit; a file write is not, which
+the instance guide names.
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
 import obstore
@@ -40,6 +43,8 @@ CATALOG_KEY = "catalog/catalog.json"
 RENEW_SECONDS = 20.0
 STOP_SECONDS = 50.0
 """How long a holder that could not renew keeps writing; then another may have taken the lease."""
+DRAIN_SECONDS = 5.0
+"""How long a release waits for bucket writes in flight; within `docker stop`'s 10 s grace."""
 
 
 class LeaseRefusedError(RuntimeError):
@@ -57,6 +62,8 @@ class S3Lease:
         self._lost = False
         self._released = False
         self._refusing = False
+        self._writes = 0
+        self._writes_changed = threading.Condition()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -105,6 +112,23 @@ class S3Lease:
     def refuse_writes(self) -> None:
         """Refuse every write from now on, before the records' digest is taken for :meth:`release`."""
         self._refusing = True
+
+    @contextmanager
+    def writing(self) -> Generator[None]:
+        """Count a bucket write in flight, from before its :meth:`check` until it has landed or failed."""
+        with self._writes_changed:
+            self._writes += 1
+        try:
+            yield
+        finally:
+            with self._writes_changed:
+                self._writes -= 1
+                self._writes_changed.notify_all()
+
+    def drain(self) -> bool:
+        """Wait up to :data:`DRAIN_SECONDS` for the writes in flight; whether they all finished."""
+        with self._writes_changed:
+            return self._writes_changed.wait_for(lambda: self._writes == 0, DRAIN_SECONDS)
 
     def release(self, records: str) -> None:
         """Stop renewing and release the lease with *records*, the digest of the records this writer leaves.

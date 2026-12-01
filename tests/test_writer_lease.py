@@ -251,10 +251,21 @@ def test_one_writer_holds_a_bucket_across_machines(
     )
     write_catalog()  # after every records write in a writer; turned off in the tests
 
-    # A record write in flight when the writer stops lands before the digest it releases with,
-    # so the next start from this data_dir matches; a write after that is refused.
+    # Writes in flight when the writer stops: a bucket write past its lease check, and a record
+    # write. A release that cannot wait for the bucket write leaves the lease unreleased; the one
+    # at exit releases it once both have landed, with the digest of the records as they are then.
     records = ingestion_services.ARTIFACTS_INDEX_PATH
+    settings = storage.backend_settings()
+    assert settings is not None
     inside, finish = threading.Event(), threading.Event()
+    put_inside, finish_put = threading.Event(), threading.Event()
+    put = obstore.put
+
+    def paused_put(store: object, key: str, *args: object, **kwargs: object) -> object:
+        if key.endswith("paused.json"):
+            put_inside.set()
+            finish_put.wait()
+        return put(store, key, *args, **kwargs)  # pyright: ignore[reportArgumentType, reportCallIssue, reportUnknownVariableType]
 
     def write_in_flight() -> None:
         with index_lock(records):
@@ -262,22 +273,36 @@ def test_one_writer_holds_a_bucket_across_machines(
             finish.wait()
             records.write_bytes(records.read_bytes() + b"\n")
 
+    def lease_left() -> dict[str, object]:
+        return json.loads(bytes(obstore.get(storage.s3.store(settings), s3_lease.KEY).bytes()))
+
+    monkeypatch.setattr(storage.s3.obstore, "put", paused_put)
     writing = threading.Thread(target=write_in_flight)
-    writing.start()
-    inside.wait()
+    putting = threading.Thread(target=storage.objects().put, args=("catalog/paused.json", b"{}"))
+    stopping = threading.Thread(target=writer_lease.release_buckets)
     releasing = threading.Thread(target=writer_lease.release_buckets)
     try:
-        releasing.start()
-        while not writer_lease._held[here].bucket._refusing:  # pyright: ignore[reportOptionalMemberAccess, reportPrivateUsage]
-            time.sleep(0.01)
+        writing.start()
+        putting.start()
+        inside.wait()
+        put_inside.wait()
+        with monkeypatch.context() as hurried:
+            hurried.setattr(s3_lease, "DRAIN_SECONDS", 0.2)
+            stopping.start()
+            stopping.join(timeout=5)  # one that went on to the digest would wait for the record write
+        assert not stopping.is_alive(), "the release did not wait for the bucket write"
+        assert lease_left()["released_records"] is None
+        finish_put.set()
+        putting.join()
+        releasing.start()  # as at exit
     finally:
-        finish.set()  # never leave the write waiting, or the session cannot end
-        writing.join()
-        releasing.join()
-    settings = storage.backend_settings()
-    assert settings is not None
-    lease = json.loads(bytes(obstore.get(storage.s3.store(settings), s3_lease.KEY).bytes()))
-    assert lease["released_records"] == ingestion_services.records_digest()
+        finish_put.set()  # never leave a write waiting, or the session cannot end
+        finish.set()
+        for thread in (putting, writing, stopping, releasing):
+            if thread.ident is not None:
+                thread.join()
+    assert storage.exists(here / "catalog" / "paused.json")
+    assert lease_left()["released_records"] == ingestion_services.records_digest()
     with pytest.raises(WriterLeaseHeld, match="releasing the writer lease"), index_lock(records):
         pass
     writer_lease.release_all()

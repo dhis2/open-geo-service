@@ -196,7 +196,28 @@ def _release_bucket(bucket: S3Lease) -> None:
     record write already holding it finishes first; one waiting for it is refused once it has it.
     """
     bucket.refuse_writes()
+    if not bucket.drain():
+        # Still renewed while the write runs; released at exit if it has finished by then.
+        logger.warning("A bucket write is still in flight, so the writer lease is not released yet")
+        return
     bucket.release(_records_digest())
+
+
+@contextmanager
+def bucket_write() -> Generator[None]:
+    """A write to the bucket: refused unless this process holds the lease, and waited for by a release.
+
+    Counted before the check, so a release that refuses writes either refuses this one or waits for it.
+    """
+    ensure_held()
+    data_root = api_config.get_data_root()
+    hold = _held.get(data_root)
+    if hold is None or hold.bucket is None:
+        yield
+        return
+    with hold.bucket.writing():
+        _check_bucket(data_root)
+        yield
 
 
 def _check_bucket(data_root: Path) -> None:
