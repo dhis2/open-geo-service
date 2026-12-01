@@ -600,9 +600,14 @@ own see it:
   writer has stopped, or whether a write it sent has landed, so nothing takes it over unattended.
 - **A writer that could not renew for 50 s stops writing**, as a laptop that slept or a frozen
   process, since another may have taken the lease meanwhile. Every write checks first: a commit,
-  a branch move, a record and every file. A pause between that check and the write is not
-  covered. A raster commit is still refused there by Icechunk if the other writer moved the
-  branch; a record write is not.
+  a branch move, a record and every file. A writer that stops waits up to 5 s for its file
+  writes in flight before it releases the lease, and leaves it unreleased if they have not
+  finished. A crash or a lost lease between the check and the write is not covered. A raster
+  commit is still refused there by Icechunk if the other writer moved the branch; a file write
+  is not.
+- **To roll the catalog back to an older `data_dir` on purpose**, stop the writer, delete
+  `writer.json` beside `catalog/` in the bucket, then start the writer with the older `data_dir`
+  and `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`.
 
 To move the writer to another machine, stop the old one, move its `data_dir`, then start the new one
 with it. Records, job state and schedules stay in

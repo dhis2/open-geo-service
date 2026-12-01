@@ -117,9 +117,9 @@ class S3Objects:
 
     def put(self, key: str, data: bytes, *, create: bool = False) -> None:
         """Write *data* at *key*."""
-        writer_lease.ensure_held()
         try:
-            obstore.put(self.store, key, data, mode="create" if create else "overwrite")
+            with writer_lease.bucket_write():
+                obstore.put(self.store, key, data, mode="create" if create else "overwrite")
         except obstore.exceptions.AlreadyExistsError as exc:
             raise FileExistsError(key) from exc
 
@@ -129,8 +129,8 @@ class S3Objects:
         A large file goes up in parts, and the object appears only once the last part is in, so
         a reader never sees part of it.
         """
-        writer_lease.ensure_held()
-        obstore.put(self.store, key, source)
+        with writer_lease.bucket_write():
+            obstore.put(self.store, key, source)
         source.unlink(missing_ok=True)
 
     def stat(self, key: str) -> Listed | None:
@@ -147,9 +147,9 @@ class S3Objects:
 
     def delete(self, key: str) -> None:
         """Remove *key*; nothing happens when it is already gone. A failure is an `OSError`, as on a file."""
-        writer_lease.ensure_held()
         try:
-            obstore.delete(self.store, key)
+            with writer_lease.bucket_write():
+                obstore.delete(self.store, key)
         except obstore.exceptions.BaseError as exc:
             raise OSError(f"could not remove '{key}': {exc}") from exc
 
