@@ -3588,6 +3588,9 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         produced = listed["provenance"]
         assert produced["producer_job_id"] == polled["job_id"], produced
         assert produced["process_sha256"] and [item["dataset_id"] for item in produced["inputs"]] == ["rain_monthly"]
+        # The table's own pipeline still dry-runs against it, as it must after changing its bindings.
+        again = client.post("/pipelines/rain-to-table/dry-run", json={"start": "2025-01-01", "end": "2025-02-28"})
+        assert again.json()["error"] is None and again.json()["report"]["outcome"] == "dry_run", again.json()
 
         # The source is revised: the update runs the pipeline again, and the revised values are current.
         scale[0] = 10.0
@@ -3629,6 +3632,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
                 collection_id="districts",
                 rows=[],
                 provenance=ArtifactProvenance(producer_job_id="job-2", pipeline_id="rain-again"),
+                pipeline_id="rain-again",
             )
     finally:
         job_service.shutdown()
