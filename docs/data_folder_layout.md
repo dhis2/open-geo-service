@@ -93,7 +93,9 @@ which the tests run against, does. GeoService still serves `/stac`, `/zarr`, `/i
 the file downloads from the bucket.
 
 Each file GeoService writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
-sends for it, so a client reading the bucket directly gets the same. Icechunk writes its own
+sends for it, so a client reading the bucket directly gets the same. The headers are set when an
+object is written: an object already in the bucket keeps the ones it was written with until it
+is replaced, and data files are never rewritten. Icechunk writes its own
 objects without them: a CDN in front of the bucket should mark an Icechunk store's `chunks/`,
 `manifests/`, `snapshots/` and `transactions/` immutable and revalidate the rest.
 

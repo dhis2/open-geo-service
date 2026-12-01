@@ -445,7 +445,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
             assert isinstance(store, S3Objects)
             stored = obstore.get(store.store, key).attributes
             sent = client.head(f"/stac/{path}").headers
-            expected = (sent["content-type"].split(";")[0], sent["cache-control"])
+            expected = (sent["content-type"], sent["cache-control"])
             assert (stored.get("Content-Type"), stored.get("Cache-Control")) == expected, path
         return
     # A kind folder on another disk, linked into the catalog, is served as any other.

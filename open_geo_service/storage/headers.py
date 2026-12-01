@@ -18,13 +18,14 @@ pystac still ships `application/x-parquet`, an older unregistered spelling.
 PMTILES_MEDIA_TYPE = "application/vnd.pmtiles"
 STYLE_MEDIA_TYPE = "application/vnd.mapbox.style+json"
 MARKDOWN_MEDIA_TYPE = "text/markdown"
+"""As a STAC link names it; a response or object adds the charset RFC 7763 requires."""
 
 STYLES_FOLDER = "styles"
 """The folder of a feature collection's MapLibre styles, whose JSON files are styles."""
 
 _MEDIA_TYPES = {
     ".json": "application/json",
-    ".md": MARKDOWN_MEDIA_TYPE,
+    ".md": f"{MARKDOWN_MEDIA_TYPE}; charset=utf-8",
     ".parquet": PARQUET_MEDIA_TYPE,
     ".pmtiles": PMTILES_MEDIA_TYPE,
     ".png": "image/png",
