@@ -29,6 +29,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from open_geo_service import storage
 from open_geo_service.auth.tokens import ANONYMOUS, Principal, Tier, authentication_on
+from open_geo_service.ingestions.schemas import ArtifactRecord
+from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared.persistence import index_lock
 
 ACCESS_FILE = "access.json"
@@ -195,6 +197,11 @@ def may_read(dataset_id: str, principal: Principal | None) -> bool:
 def readable(dataset_id: str) -> bool:
     """Whether the current reader may read the dataset."""
     return may_read(dataset_id, current_reader())
+
+
+def readable_records(records: Iterable[ArtifactRecord]) -> list[ArtifactRecord]:
+    """The records of datasets the current reader may read; the read check refuses the others first."""
+    return [record for record in records if readable(managed_dataset_id_for(record))]
 
 
 def refusal(dataset_id: str, principal: Principal | None) -> int | None:

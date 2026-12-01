@@ -226,12 +226,7 @@ ARTIFACTS_INDEX_PATH = ARTIFACTS_DIR / "records.json"
 
 def list_artifacts() -> ArtifactListResponse:
     """Return the stored artifacts of every dataset the current reader may read (`access.py`)."""
-    return ArtifactListResponse(items=_readable(_materialized_records(_load_records())))
-
-
-def _readable(records: list[ArtifactRecord]) -> list[ArtifactRecord]:
-    """The records of datasets the current reader may read; the read check (`access.py`) refuses the others first."""
-    return [record for record in records if access.readable(managed_dataset_id_for(record))]
+    return ArtifactListResponse(items=access.readable_records(_materialized_records(_load_records())))
 
 
 def group_datasets() -> dict[str, list[ArtifactRecord]]:
@@ -378,16 +373,15 @@ def published_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
 def list_ingestions() -> IngestionListResponse:
     """Return ingestion run records for operational/admin use."""
-    records = sorted(
-        _readable(_materialized_records(_load_records())), key=lambda record: record.created_at, reverse=True
-    )
+    readable = access.readable_records(_materialized_records(_load_records()))
+    records = sorted(readable, key=lambda record: record.created_at, reverse=True)
     items = [_build_ingestion_response(record) for record in records]
     return IngestionListResponse(items=items)
 
 
 def get_artifact_or_404(artifact_id: str) -> ArtifactRecord:
     """Return a single artifact or raise 404."""
-    for record in _readable(_materialized_records(_load_records())):
+    for record in access.readable_records(_materialized_records(_load_records())):
         if record.artifact_id == artifact_id:
             return record
     raise HTTPException(status_code=404, detail=f"Artifact '{artifact_id}' not found")
