@@ -26,7 +26,8 @@ from open_geo_service.exports.base import (
     SettingsFormField,
 )
 from open_geo_service.exports.report import ExportOutcome, ExportReport
-from open_geo_service.ingestions.schemas import ArtifactProvenance
+from open_geo_service.ingestions.schemas import ArtifactProvenance, ArtifactRecord
+from open_geo_service.jobs.models import JobEventDraft
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
 from open_geo_service.shared.urls import ID_RULE, SEGMENT_SAFE_ID_PATTERN, require_segment_safe_id
 from open_geo_service.shared.vectors import GEOMETRY_FIELD, SPATIAL_REDUCER_ATTR
@@ -298,7 +299,13 @@ class TableExportPlugin(BaseExportPlugin):
                 store.check_rows(**arguments, period_type=period_type, provenance=_provenance(context))
             else:
                 store.write_rows(
-                    **arguments, dataset_name=name, period_type=period_type, provenance=_provenance(context)
+                    **arguments,
+                    dataset_name=name,
+                    period_type=period_type,
+                    provenance=_provenance(context),
+                    on_changed=(lambda record, periods: context.record_event(_update_event(record, periods)))
+                    if context is not None
+                    else None,
                 )
         except ValueError as exc:
             outcome, message = ExportOutcome.REJECTED, str(exc)
@@ -346,6 +353,26 @@ def _require_no_other_pipeline(dataset_id: str, pipeline_id: str) -> None:
                 f"pipeline '{record.spec.id}' writes table dataset '{dataset_id}'; "
                 "give each pipeline its own table dataset"
             )
+
+
+TABLE_WRITE_EVENT_ACTION = "merge"
+"""`action` of the update event a delivery to a table dataset emits: its rows were merged in."""
+
+
+def _update_event(record: ArtifactRecord, periods: list[str]) -> JobEventDraft:
+    """The `dataset.updated` event for a delivery that changed the rows of *periods* (docs/workflow_automation.md)."""
+    from open_geo_service.ingestions.processes import dataset_update_event, period_ranges
+
+    temporal = record.coverage.temporal
+    return dataset_update_event(
+        dataset_id=record.dataset_id,
+        artifact_id=record.artifact_id,
+        action=TABLE_WRITE_EVENT_ACTION,
+        changes=period_ranges(periods, record.period_type),
+        coverage_start=temporal.start,
+        coverage_end=temporal.end,
+        producer_job_id=record.provenance.producer_job_id if record.provenance else None,
+    )
 
 
 def _computed_at(context: DeliveryContext | None) -> datetime | None:

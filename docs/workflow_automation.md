@@ -1,7 +1,7 @@
 # Dataset-update automation
 
-When a successful ingestion or sync changes stored data, Open Geo Service records a durable `dataset.updated`
-event. Two things act on it, each with its own page:
+When a successful ingestion, sync or pipeline delivery to a table dataset changes stored data, Open
+Geo Service records a durable `dataset.updated` event. Two things act on it, each with its own page:
 
 - **Keep a derived dataset current.** An anomaly, a normal or another dataset a workflow
   produces is computed again when the dataset it derives from updates. Give its dataset
@@ -22,10 +22,11 @@ and save through a pipeline's named export with `save_result(..., options={"expo
 
 ## When an update is announced
 
-An update is recorded only after a successful ingestion, sync or openEO publication has
-persisted it. Failed, cancelled and no-op runs announce nothing, and neither does re-ingesting
-a dataset that is already current, or a run whose new periods were all held back for having no
-values yet (see [Empty periods at the end of a run are not stored](architecture.md#empty-periods-at-the-end-of-a-run-are-not-stored)).
+An update is recorded only after a successful ingestion, sync, openEO publication or delivery
+to a table dataset has persisted it. Failed, cancelled and no-op runs announce nothing, and
+neither does re-ingesting a dataset that is already current, a delivery that changed no stored
+value (the same values sent again, or rows a later computation wrote), or a run whose new
+periods were all held back for having no values yet (see [Empty periods at the end of a run are not stored](architecture.md#empty-periods-at-the-end-of-a-run-are-not-stored)).
 Ingestion and sync, whether queued, scheduled, run inline,
 or started from the admin pages, all use the same path. Work run inline is recorded as a
 completed job under `/ingestions/jobs`, because that record is what makes its event durable
@@ -39,11 +40,13 @@ the recovered job finds the data current and still emits the event it owed, exac
 
 The event says what changed: `dataset_id`, `artifact_id`, `action` (`ingest`, the sync
 planner's `append` or `rematerialize`, `full_rewrite` for a dataset an openEO job
-published, or `refresh` for a feature collection's [new boundaries](#new-boundaries)), `changes` (the ranges of periods the update wrote, each `{"start", "end"}` with
+published, `refresh` for a feature collection's [new boundaries](#new-boundaries), or `merge` for
+rows a pipeline delivered to a table dataset), `changes` (the ranges of periods the update wrote, each `{"start", "end"}` with
 both ends inclusive), and `coverage_start` and `coverage_end` (the coverage after it). An append
 lists the periods it added; a sync that also replaced preliminary periods with final values
 lists those as a range of their own, so the periods between are not included; a new or
-rewritten store lists its whole coverage. Ranges never overlap, and two that touch are not
+rewritten store lists its whole coverage; a delivery to a table dataset lists the periods whose
+rows it added, revised or removed, consecutive ones as one range. Ranges never overlap, and two that touch are not
 joined. A pipeline runs each range; a recipe always recomputes the whole coverage.
 
 ## Updates from derived datasets

@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -113,6 +113,7 @@ def write_rows(
     complete_periods: Collection[str] = (),
     collection_version: str | None = None,
     computed_at: datetime | None = None,
+    on_changed: Callable[[ArtifactRecord, list[str]], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -121,6 +122,11 @@ def write_rows(
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
     row of one of them that *rows* lack is removed.
+
+    *on_changed* is called once the write is registered, when it changed any stored value: with
+    the record and the labels of the periods whose rows it added, revised or removed (none for a
+    table without a period column). A write that changed nothing, such as the same values sent
+    again, does not call it.
     """
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
@@ -142,7 +148,9 @@ def write_rows(
         existing = latest_record(dataset_id)
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
-        merged = _merged(_read_file(existing, declared), table, declared, collection_id, period_type, complete_periods)
+        stored = _read_file(existing, declared)
+        merged = _merged(stored, table, declared, collection_id, period_type, complete_periods)
+        changed = _changed_periods(stored, merged, declared, period_type)
         written = _write_file(_dataset_root(dataset_id), merged, stamp)
         try:
             unit_column = declared.represented_by("unit")
@@ -181,6 +189,8 @@ def write_rows(
             storage.remove(written)
             raise
         versions.remove_unneeded(storage.files(_dataset_root(dataset_id), ".parquet"), registered)
+        if changed is not None and on_changed is not None:
+            on_changed(registered, changed)
         return registered
 
 
@@ -567,6 +577,33 @@ def _merged(
             rows[key] = {**current, COMPUTED_AT: row[COMPUTED_AT]}
     table = pa.Table.from_pylist(list(rows.values()), schema=declared.arrow).sort_by(_order(declared))
     return table.replace_schema_metadata(_metadata(declared, period_type))
+
+
+def _changed_periods(
+    before: pa.Table | None, after: pa.Table, declared: TableSchema, period_type: str | None
+) -> list[str] | None:
+    """The periods whose values differ between *before* and *after*, by key; None when no value does.
+
+    Only the values count: a row that took a later `computed_at` or kept its `written_at` is unchanged.
+    """
+    compared = [name for name in declared.names if name not in (WRITTEN_AT, COMPUTED_AT)]
+
+    def by_key(table: pa.Table | None) -> dict[tuple[Any, ...], dict[str, Any]]:
+        rows = table.to_pylist() if table is not None else []
+        return {tuple(row[name] for name in declared.key): row for row in rows}
+
+    old, new = by_key(before), by_key(after)
+    differing = [
+        old.get(key) or new[key]
+        for key in old.keys() | new.keys()
+        if key not in old or key not in new or any(old[key][name] != new[key][name] for name in compared)
+    ]
+    if not differing:
+        return None
+    period_column = declared.represented_by("period_start")
+    if period_column is None:
+        return []
+    return sorted({period_label(row[period_column], period_type) for row in differing})
 
 
 def _computed_later(stored: Mapping[str, Any], written: Mapping[str, Any]) -> bool:
