@@ -114,7 +114,7 @@ def write_rows(
     collection_version: str | None = None,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
-    on_changed: Callable[[ArtifactRecord, list[tuple[str, str]]], None] | None = None,
+    on_write_planned: Callable[[list[tuple[str, str]] | None], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -123,13 +123,13 @@ def write_rows(
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
     row of one of them that *rows* lack is removed. A write that would store exactly what is
-    stored writes nothing and returns the current record. *pipeline_id* is the pipeline writing
-    the rows, None for a table template's ingest (`require_writer`).
+    stored, under the same name and schema, writes nothing and returns the current record.
+    *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
+    (`require_writer`).
 
-    *on_changed* is called once the write is registered, when it changed any stored value: with
-    the record and the ranges of periods whose rows it added, revised or removed (none for a
-    table without a period column). A write that changed nothing, such as the same values sent
-    again, does not call it.
+    *on_write_planned* is called before anything is written, when the write will store something:
+    with the ranges of periods whose values it adds, revises or removes (none for a table without
+    a period column), or None when no value changes (only a later `computed_at`, or a new name).
     """
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
@@ -154,11 +154,26 @@ def write_rows(
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
         merged = _merged(stored, table, declared, collection_id, period_type, complete_periods)
-        if existing is not None and stored is not None and merged.equals(stored):
+        name = dataset_name or (existing.dataset_name if existing else dataset_id)
+        same_rows = existing is not None and stored is not None and merged.equals(stored)
+        if (
+            same_rows
+            and existing is not None
+            and (name, declared.declaration)
+            == (
+                existing.dataset_name,
+                existing.table_schema,
+            )
+        ):
             # Nothing to store, not even a later `computed_at`: every row a later computation wrote
             # stays, and so does the record, whose provenance names that computation.
             return existing
+        # The same rows under a new name or schema description: the record still names what computed them.
+        kept = existing.provenance if existing else None
+        provenance = kept if same_rows else (provenance or kept)
         changed = _changed_periods(stored, merged, declared, period_type)
+        if on_write_planned is not None:
+            on_write_planned(period_ranges(changed, period_type) if changed is not None else None)
         written = _write_file(_dataset_root(dataset_id), merged, stamp)
         try:
             unit_column = declared.represented_by("unit")
@@ -166,7 +181,7 @@ def write_rows(
             record = ArtifactRecord(
                 artifact_id=str(uuid4()),
                 dataset_id=dataset_id,
-                dataset_name=dataset_name or (existing.dataset_name if existing else dataset_id),
+                dataset_name=name,
                 period_type=period_type,
                 format=ArtifactFormat.PARQUET,
                 path=str(_dataset_root(dataset_id)),
@@ -177,7 +192,7 @@ def write_rows(
                 request_scope=ArtifactRequestScope(),
                 coverage=_coverage(merged, declared, period_type),
                 created_at=datetime.now(UTC),
-                provenance=provenance or (existing.provenance if existing else None),
+                provenance=provenance,
                 replaced_files=versions.replaced_files(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
@@ -197,8 +212,6 @@ def write_rows(
             storage.remove(written)
             raise
         versions.remove_unneeded(storage.files(_dataset_root(dataset_id), ".parquet"), registered)
-        if changed is not None and on_changed is not None:
-            on_changed(registered, period_ranges(changed, period_type))
         return registered
 
 
