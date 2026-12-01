@@ -3631,6 +3631,9 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         assert current() == revised
         assert {row["computed_at"] for row in client.get("/tables/rain_districts/rows").json()["items"]} == computed
         assert len(computed) == 1 and None not in computed
+        # And the record still names the revision's run, which computed the values it holds.
+        provenance = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].provenance
+        assert provenance is not None and provenance.producer_job_id == automatic.job_id
 
         # One writer per table: the pipeline that wrote it. Another naming it is refused when
         # saved, also once the writer is deleted, and the store refuses a write from it anyway.

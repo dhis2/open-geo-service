@@ -121,7 +121,8 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed. *pipeline_id* is the pipeline writing the rows,
+    row of one of them that *rows* lack is removed. A write that would store exactly what is
+    stored writes nothing and returns the current record. *pipeline_id* is the pipeline writing the rows,
     None for a table template's ingest (`require_writer`).
     """
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
@@ -145,7 +146,12 @@ def write_rows(
         existing = latest_record(dataset_id)
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
-        merged = _merged(_read_file(existing, declared), table, declared, collection_id, period_type, complete_periods)
+        stored = _read_file(existing, declared)
+        merged = _merged(stored, table, declared, collection_id, period_type, complete_periods)
+        if existing is not None and stored is not None and merged.equals(stored):
+            # Nothing to store, not even a later `computed_at`: every row a later computation wrote
+            # stays, and so does the record, whose provenance names that computation.
+            return existing
         written = _write_file(_dataset_root(dataset_id), merged, stamp)
         try:
             unit_column = declared.represented_by("unit")
