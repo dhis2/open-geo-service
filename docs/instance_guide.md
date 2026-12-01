@@ -607,7 +607,10 @@ else in `data_dir` is needed.
 
 1. Put the snapshot's `data_dir` on the new writer's volume.
 2. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
-   the lost writer's, so it is refused without the setting.
+   the lost writer's, so it is refused without the setting. If the lost writer had stopped
+   cleanly, its lease holds a digest of its newer records, which the setting never overrides:
+   delete `writer.json` under the bucket's prefix first, the deliberate choice to start from
+   the snapshot's records.
 3. Fetch again every vector and table dataset updated after the snapshot. Its record names a
    file that a later version replaced and removed, so it is left out of the listings and the
    catalog until then. Raster records are brought into step with their stores at startup.
