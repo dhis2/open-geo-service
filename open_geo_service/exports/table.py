@@ -296,13 +296,19 @@ class TableExportPlugin(BaseExportPlugin):
             arguments["collection_version"] = _version_read(context, collection_id) or rendered_for
             arguments["computed_at"] = _computed_at(context)
             if dry_run:
-                store.check_rows(**arguments, period_type=period_type, provenance=_provenance(context))
+                store.check_rows(
+                    **arguments,
+                    period_type=period_type,
+                    provenance=_provenance(context),
+                    pipeline_id=context.export_id if context else None,
+                )
             else:
                 store.write_rows(
                     **arguments,
                     dataset_name=name,
                     period_type=period_type,
                     provenance=_provenance(context),
+                    pipeline_id=context.export_id if context else None,
                     on_changed=(lambda record, periods: context.record_event(_update_event(record, periods)))
                     if context is not None
                     else None,

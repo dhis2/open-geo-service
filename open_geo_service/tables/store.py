@@ -113,6 +113,7 @@ def write_rows(
     complete_periods: Collection[str] = (),
     collection_version: str | None = None,
     computed_at: datetime | None = None,
+    pipeline_id: str | None = None,
     on_changed: Callable[[ArtifactRecord, list[str]], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
@@ -121,10 +122,12 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed.
+    row of one of them that *rows* lack is removed. A write that would store exactly what is
+    stored writes nothing and returns the current record. *pipeline_id* is the pipeline writing
+    the rows, None for a table template's ingest (`require_writer`).
 
     *on_changed* is called once the write is registered, when it changed any stored value: with
-    the record and the labels of the periods whose rows it added, revised or removed (none for a
+    the record and the ranges of periods whose rows it added, revised or removed (none for a
     table without a period column). A write that changed nothing, such as the same values sent
     again, does not call it.
     """
@@ -144,12 +147,17 @@ def write_rows(
             provenance=provenance,
             collection_version=collection_version,
             computed_at=computed_at,
+            pipeline_id=pipeline_id,
         )
         existing = latest_record(dataset_id)
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
         merged = _merged(stored, table, declared, collection_id, period_type, complete_periods)
+        if existing is not None and stored is not None and merged.equals(stored):
+            # Nothing to store, not even a later `computed_at`: every row a later computation wrote
+            # stays, and so does the record, whose provenance names that computation.
+            return existing
         changed = _changed_periods(stored, merged, declared, period_type)
         written = _write_file(_dataset_root(dataset_id), merged, stamp)
         try:
@@ -253,6 +261,7 @@ def check_rows(
     collection_version: str | None = None,
     check_writer: bool = True,
     computed_at: datetime | None = None,
+    pipeline_id: str | None = None,
 ) -> pa.Table:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
@@ -281,14 +290,15 @@ def check_rows(
 
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
     refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
-    (`require_writer`), unless *check_writer* is False for rows whose writer is not known yet.
+    (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
+    *check_writer* is False for rows whose writer is not known yet.
     """
     require_segment_safe_id(dataset_id, "table dataset id")
     require_table_id(dataset_id)
     existing = latest_record(dataset_id)
     declared = _dataset_schema(dataset_id, existing, schema)
     if check_writer:
-        require_writer(dataset_id, provenance.pipeline_id if provenance else None, existing)
+        require_writer(dataset_id, pipeline_id, existing)
     _require_same_sources(dataset_id, existing, provenance)
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):
