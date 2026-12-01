@@ -159,6 +159,14 @@ def test_refresh_fetches_the_collection_synchronously_and_announces_only_a_new_v
     assert client.post("/features/demo_regions/refresh").status_code == 200
     assert registered_collections()["demo_regions"].created_at == version
     assert updates() == [("demo_regions", "refresh")]
+    # Unless an earlier attempt of the same job wrote the version and died before its event was kept.
+    from open_geo_service.features.refresh_jobs import execute_feature_refresh
+
+    recovered = execute_feature_refresh(
+        collection_id="demo_regions", load_cursor=lambda: {"feature_version_planned": True}
+    )
+    assert [event.data["action"] for event in recovered.events] == ["refresh"]
+    assert registered_collections()["demo_regions"].created_at == version
 
     def moved(**_: Any) -> dict[str, Any]:
         collection = _fake_provider()

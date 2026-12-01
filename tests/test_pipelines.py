@@ -3604,6 +3604,9 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         produced = listed["provenance"]
         assert produced["producer_job_id"] == polled["job_id"], produced
         assert produced["process_sha256"] and [item["dataset_id"] for item in produced["inputs"]] == ["rain_monthly"]
+        # The table's own pipeline still dry-runs against it, as it must after changing its bindings.
+        again = client.post("/pipelines/rain-to-table/dry-run", json={"start": "2025-01-01", "end": "2025-02-28"})
+        assert again.json()["error"] is None and again.json()["report"]["outcome"] == "dry_run", again.json()
 
         # A DHIS2 pipeline on the table sends its stored values, after each delivery that changed them.
         sent: list[dict[str, Any]] = []
@@ -3686,6 +3689,9 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         assert table_updates() == [("merge", [{"start": "2025-01", "end": "2025-02"}])] * 2
         assert {row["computed_at"] for row in client.get("/tables/rain_districts/rows").json()["items"]} == computed
         assert len(computed) == 1 and None not in computed
+        # And the record still names the revision's run, which computed the values it holds.
+        provenance = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].provenance
+        assert provenance is not None and provenance.producer_job_id == automatic.job_id
 
         # One writer per table: the pipeline that wrote it. Another naming it is refused when
         # saved, also once the writer is deleted, and the store refuses a write from it anyway.
@@ -3704,6 +3710,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
                 collection_id="districts",
                 rows=[],
                 provenance=ArtifactProvenance(producer_job_id="job-2", pipeline_id="rain-again"),
+                pipeline_id="rain-again",
             )
     finally:
         job_service.shutdown()

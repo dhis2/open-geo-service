@@ -147,17 +147,6 @@ def period_range(first: str | None, last: str | None) -> list[tuple[str, str]]:
     return [(first, last)] if first is not None and last is not None else []
 
 
-def period_ranges(periods: list[str], period_type: str | None) -> list[tuple[str, str]]:
-    """``changes`` for the sorted ``periods`` a write changed: each run of consecutive periods as one range."""
-    ranges: list[tuple[str, str]] = []
-    for period in periods:
-        if ranges and period_type is not None and next_period_string(ranges[-1][1], period_type) == period:
-            ranges[-1] = (ranges[-1][0], period)
-        else:
-            ranges.append((period, period))
-    return ranges
-
-
 def added_range(first: str | None, previous_end: str | None, stored_end: str | None) -> list[tuple[str, str]]:
     """``changes`` holding the new periods a write stored, from ``first`` to ``stored_end``.
 

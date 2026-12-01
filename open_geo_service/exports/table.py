@@ -292,21 +292,28 @@ class TableExportPlugin(BaseExportPlugin):
         }
         outcome = ExportOutcome.DRY_RUN if dry_run else ExportOutcome.SUCCESS
         message: str | None = None
+        update = None if dry_run or context is None else _Update(context, str(arguments["dataset_id"]))
         try:
             arguments["collection_version"] = _version_read(context, collection_id) or rendered_for
             arguments["computed_at"] = _computed_at(context)
             if dry_run:
-                store.check_rows(**arguments, period_type=period_type, provenance=_provenance(context))
+                store.check_rows(
+                    **arguments,
+                    period_type=period_type,
+                    provenance=_provenance(context),
+                    pipeline_id=context.export_id if context else None,
+                )
             else:
                 store.write_rows(
                     **arguments,
                     dataset_name=name,
                     period_type=period_type,
                     provenance=_provenance(context),
-                    on_changed=(lambda record, periods: context.record_event(_update_event(record, periods)))
-                    if context is not None
-                    else None,
+                    pipeline_id=context.export_id if context else None,
+                    on_changed=update.changed if update else None,
                 )
+                if update:
+                    update.owed_by_earlier_attempt(table.column("period_start").to_pylist())
         except ValueError as exc:
             outcome, message = ExportOutcome.REJECTED, str(exc)
         accepted = len(rows) if outcome is not ExportOutcome.REJECTED else 0
@@ -359,16 +366,55 @@ TABLE_WRITE_EVENT_ACTION = "merge"
 """`action` of the update event a delivery to a table dataset emits: its rows were merged in."""
 
 
-def _update_event(record: ArtifactRecord, periods: list[str]) -> JobEventDraft:
-    """The `dataset.updated` event for a delivery that changed the rows of *periods* (docs/workflow_automation.md)."""
-    from open_geo_service.ingestions.processes import dataset_update_event, period_ranges
+_UPDATE_MARKER = "table_update_planned"
+"""Checkpoint key recording the table's record before a delivery's write.
+
+Saved before the write. A recovered delivery whose earlier attempt wrote the rows and died before
+its event was kept finds them stored, so its write changes nothing; the marker shows the table
+moved on since, and the event is recorded then, as `ingestions.processes` guards for ingestion.
+"""
+
+
+class _Update:
+    """The `dataset.updated` event one delivery owes the table, recorded on its context."""
+
+    def __init__(self, context: DeliveryContext, dataset_id: str) -> None:
+        from open_geo_service.tables import store
+
+        self.context, self.dataset_id, self.recorded = context, dataset_id, False
+        self.earlier = context.load_checkpoint(_UPDATE_MARKER)
+        if self.earlier is None:
+            before = store.latest_record(dataset_id)
+            context.save_checkpoint(_UPDATE_MARKER, {"record": before.artifact_id if before else None})
+
+    def changed(self, record: ArtifactRecord, changes: list[tuple[str, str]]) -> None:
+        self.context.record_event(_update_event(record, changes))
+        self.recorded = True
+
+    def owed_by_earlier_attempt(self, period_starts: list[date]) -> None:
+        """Record the event an earlier attempt's write owed, if it wrote and this one found nothing to change.
+
+        Its periods are the payload's, every one the earlier write may have changed.
+        """
+        from open_geo_service.tables import store
+
+        current = store.latest_record(self.dataset_id)
+        if self.recorded or self.earlier is None or current is None:
+            return
+        if current.artifact_id != self.earlier.get("record"):
+            self.changed(current, store.period_ranges(period_starts, current.period_type))
+
+
+def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]]) -> JobEventDraft:
+    """The `dataset.updated` event for a delivery that changed the rows of *changes* (docs/workflow_automation.md)."""
+    from open_geo_service.ingestions.processes import dataset_update_event
 
     temporal = record.coverage.temporal
     return dataset_update_event(
         dataset_id=record.dataset_id,
         artifact_id=record.artifact_id,
         action=TABLE_WRITE_EVENT_ACTION,
-        changes=period_ranges(periods, record.period_type),
+        changes=changes,
         coverage_start=temporal.start,
         coverage_end=temporal.end,
         producer_job_id=record.provenance.producer_job_id if record.provenance else None,
