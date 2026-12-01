@@ -469,14 +469,16 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> 
     assert store.read_rows(again).to_pylist() == rows
 
     # Sent again by a recovered delivery whose earlier attempt wrote them and stopped before its
-    # update was kept: the table moved on since the attempt's marker, so the update is recorded now.
+    # update was kept: the table moved on since the attempt's marker, so the changes it planned
+    # are recorded now. An earlier attempt that planned no value change owes nothing.
     from open_geo_service.exports.delivery import JobDeliveryContext
 
-    cursor = {"delivery_checkpoints": {"table_update_planned": {"record": None}}}
-    recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda: cursor)
-    assert plugin.send(rendered.content, "tables", context=recovered).outcome == "success"
     period = store.period_label(date(2026, 1, 1), again.period_type)
-    assert [event.data["changes"] for event in recovered.events] == [[{"start": period, "end": period}]]
+    for planned, owed in (([[period, period]], [[{"start": period, "end": period}]]), ([], [])):
+        cursor = {"delivery_checkpoints": {"table_update_planned": {"record": None, "changes": planned}}}
+        recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda cursor=cursor: cursor)
+        assert plugin.send(rendered.content, "tables", context=recovered).outcome == "success"
+        assert [event.data["changes"] for event in recovered.events] == owed
 
 
 def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_report(

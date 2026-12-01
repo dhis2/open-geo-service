@@ -310,10 +310,10 @@ class TableExportPlugin(BaseExportPlugin):
                     period_type=period_type,
                     provenance=_provenance(context),
                     pipeline_id=context.export_id if context else None,
-                    on_changed=update.changed if update else None,
+                    on_write_planned=update.planned if update else None,
                 )
                 if update:
-                    update.owed_by_earlier_attempt(table.column("period_start").to_pylist())
+                    update.finish()
         except ValueError as exc:
             outcome, message = ExportOutcome.REJECTED, str(exc)
         accepted = len(rows) if outcome is not ExportOutcome.REJECTED else 0
@@ -367,42 +367,42 @@ TABLE_WRITE_EVENT_ACTION = "merge"
 
 
 _UPDATE_MARKER = "table_update_planned"
-"""Checkpoint key recording the table's record before a delivery's write.
+"""Checkpoint key holding when the table was last written before a delivery's first attempt, and the changes it planned.
 
 Saved before the write. A recovered delivery whose earlier attempt wrote the rows and died before
-its event was kept finds them stored, so its write changes nothing; the marker shows the table
-moved on since, and the event is recorded then, as `ingestions.processes` guards for ingestion.
+its event was kept finds them stored, so its own write changes nothing; the marker still holds
+what the earlier write changed, as `ingestions.processes` guards for ingestion.
 """
 
 
 class _Update:
-    """The `dataset.updated` event one delivery owes the table, recorded on its context."""
+    """The `dataset.updated` event one delivery owes the table, over every attempt, recorded on its context."""
 
     def __init__(self, context: DeliveryContext, dataset_id: str) -> None:
         from open_geo_service.tables import store
 
-        self.context, self.dataset_id, self.recorded = context, dataset_id, False
-        self.earlier = context.load_checkpoint(_UPDATE_MARKER)
-        if self.earlier is None:
+        self.context, self.dataset_id = context, dataset_id
+        earlier = context.load_checkpoint(_UPDATE_MARKER) or {}
+        # A write keeps the record's artifact id; its `created_at` is what changes.
+        if "record" in earlier:
+            self.record = earlier["record"]
+        else:
             before = store.latest_record(dataset_id)
-            context.save_checkpoint(_UPDATE_MARKER, {"record": before.artifact_id if before else None})
+            self.record = before.created_at.isoformat() if before else None
+        self.changes: list[tuple[str, str]] = [(str(start), str(end)) for start, end in earlier.get("changes", [])]
 
-    def changed(self, record: ArtifactRecord, changes: list[tuple[str, str]]) -> None:
-        self.context.record_event(_update_event(record, changes))
-        self.recorded = True
+    def planned(self, changes: list[tuple[str, str]] | None) -> None:
+        """Note what a write is about to change, before it writes (`tables.store.write_rows`)."""
+        self.changes = sorted({*self.changes, *(changes or [])})
+        self.context.save_checkpoint(_UPDATE_MARKER, {"record": self.record, "changes": self.changes})
 
-    def owed_by_earlier_attempt(self, period_starts: list[date]) -> None:
-        """Record the event an earlier attempt's write owed, if it wrote and this one found nothing to change.
-
-        Its periods are the payload's, every one the earlier write may have changed.
-        """
+    def finish(self) -> None:
+        """Record the event when an attempt wrote changed values and the table has moved on since."""
         from open_geo_service.tables import store
 
         current = store.latest_record(self.dataset_id)
-        if self.recorded or self.earlier is None or current is None:
-            return
-        if current.artifact_id != self.earlier.get("record"):
-            self.changed(current, store.period_ranges(period_starts, current.period_type))
+        if self.changes and current is not None and current.created_at.isoformat() != self.record:
+            self.context.record_event(_update_event(current, self.changes))
 
 
 def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]]) -> JobEventDraft:
