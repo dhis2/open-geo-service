@@ -625,6 +625,13 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
   bucket stays private and every read goes through GeoService, which reads from the bucket.
   Read-only servers on other machines have no records to serve from yet. Size the machine and
   its outgoing traffic for the readers.
+- **Time to stop.** A stopping writer releases the lease only after its open requests have
+  finished, which can take longer than the 10 s Docker waits by default (30 s on Kubernetes)
+  before it kills the process. Set `stop_grace_period: 60s` on the service in the compose
+  file, or `terminationGracePeriodSeconds: 60` on Kubernetes. A writer killed before the
+  release leaves the lease unreleased, so the next start needs
+  `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. An ingest started from the Data sources page streams
+  its progress until it ends, and the stop waits for it.
 
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
