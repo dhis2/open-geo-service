@@ -3637,6 +3637,12 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         }
         created = client.post("/pipelines", json=to_dhis2)
         assert created.status_code == 201, created.text
+        # New boundaries do not run it: its values for them come with the table's own update.
+        boundaries = _update_event("evt-boundaries", dataset_id="districts")
+        boundaries.data.update({"action": "refresh", "changes": [], "coverage_start": None, "coverage_end": None})
+        runner.consume([boundaries])
+        following = store.get_record("table-to-dhis2")
+        assert following is not None and not following.runs and not following.events.skipped
 
         # The source is revised: the update runs the pipeline again, and the revised values are current.
         scale[0] = 10.0
