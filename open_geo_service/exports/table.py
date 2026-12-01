@@ -367,7 +367,7 @@ TABLE_WRITE_EVENT_ACTION = "merge"
 
 
 _UPDATE_MARKER = "table_update_planned"
-"""Checkpoint key holding when the table was last written before a delivery's first attempt, and the changes it planned.
+"""Checkpoint key holding when the table was last written before a delivery's first attempt, and the periods it planned.
 
 Saved before the write. A recovered delivery whose earlier attempt wrote the rows and died before
 its event was kept finds them stored, so its own write changes nothing; the marker still holds
@@ -389,20 +389,25 @@ class _Update:
         else:
             before = store.latest_record(dataset_id)
             self.record = before.created_at.isoformat() if before else None
-        self.changes: list[tuple[str, str]] = [(str(start), str(end)) for start, end in earlier.get("changes", [])]
+        # The first days of the periods every attempt planned to change, as ISO dates.
+        self.periods: set[str] = {str(day) for day in earlier.get("periods", [])}
 
-    def planned(self, changes: list[tuple[str, str]] | None) -> None:
+    def planned(self, periods: list[date] | None) -> None:
         """Note what a write is about to change, before it writes (`tables.store.write_rows`)."""
-        self.changes = sorted({*self.changes, *(changes or [])})
-        self.context.save_checkpoint(_UPDATE_MARKER, {"record": self.record, "changes": self.changes})
+        self.periods |= {day.isoformat() for day in periods or []}
+        self.context.save_checkpoint(_UPDATE_MARKER, {"record": self.record, "periods": sorted(self.periods)})
 
     def finish(self) -> None:
-        """Record the event when an attempt wrote changed values and the table has moved on since."""
+        """Record the event when an attempt wrote changed values and the table has moved on since.
+
+        Periods planned by an earlier attempt and by this one are one set, so the ranges never overlap.
+        """
         from open_geo_service.tables import store
 
         current = store.latest_record(self.dataset_id)
-        if self.changes and current is not None and current.created_at.isoformat() != self.record:
-            self.context.record_event(_update_event(current, self.changes))
+        if self.periods and current is not None and current.created_at.isoformat() != self.record:
+            starts = [date.fromisoformat(day) for day in self.periods]
+            self.context.record_event(_update_event(current, store.period_ranges(starts, current.period_type)))
 
 
 def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]]) -> JobEventDraft:

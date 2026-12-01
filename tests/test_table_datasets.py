@@ -474,8 +474,8 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> 
     from open_geo_service.exports.delivery import JobDeliveryContext
 
     period = store.period_label(date(2026, 1, 1), again.period_type)
-    for planned, owed in (([[period, period]], [[{"start": period, "end": period}]]), ([], [])):
-        cursor = {"delivery_checkpoints": {"table_update_planned": {"record": None, "changes": planned}}}
+    for planned, owed in ((["2026-01-01"], [[{"start": period, "end": period}]]), ([], [])):
+        cursor = {"delivery_checkpoints": {"table_update_planned": {"record": None, "periods": planned}}}
         recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda cursor=cursor: cursor)
         assert plugin.send(rendered.content, "tables", context=recovered).outcome == "success"
         assert [event.data["changes"] for event in recovered.events] == owed

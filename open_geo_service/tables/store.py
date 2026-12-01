@@ -114,7 +114,7 @@ def write_rows(
     collection_version: str | None = None,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
-    on_write_planned: Callable[[list[tuple[str, str]] | None], None] | None = None,
+    on_write_planned: Callable[[list[date] | None], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -128,8 +128,9 @@ def write_rows(
     (`require_writer`).
 
     *on_write_planned* is called before anything is written, when the write will store something:
-    with the ranges of periods whose values it adds, revises or removes (none for a table without
-    a period column), or None when no value changes (only a later `computed_at`, or a new name).
+    with the first days of the periods whose values it adds, revises or removes (none for a table
+    without a period column), or None when no value changes (only a later `computed_at`, or a new
+    name). `period_ranges` turns them into an update event's ranges.
     """
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
@@ -171,9 +172,9 @@ def write_rows(
         # The same rows under a new name or schema description: the record still names what computed them.
         kept = existing.provenance if existing else None
         provenance = kept if same_rows else (provenance or kept)
-        changed = _changed_periods(stored, merged, declared, period_type)
         if on_write_planned is not None:
-            on_write_planned(period_ranges(changed, period_type) if changed is not None else None)
+            # Compared only for a caller that asked: it reads the whole table twice over.
+            on_write_planned(_changed_periods(stored, merged, declared, period_type))
         written = _write_file(_dataset_root(dataset_id), merged, stamp)
         try:
             unit_column = declared.represented_by("unit")
