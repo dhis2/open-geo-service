@@ -643,17 +643,32 @@ is in it. Back up the writer's volume with the platform's snapshots (EBS snapsho
 volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
 else in `data_dir` is needed.
 
+The bucket holds the only copy of the data, so turn on its versioning too (S3 Versioning, with a
+lifecycle rule that expires noncurrent versions after a few weeks), or the provider's object
+backups. A version overwritten or removed by mistake, or by a restore, can then be recovered.
+
 **Restoring** after the writer's volume is lost, from the bucket and the latest snapshot:
 
 1. Put the snapshot's `data_dir` on the new writer's volume.
-2. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
+2. Set every dataset restriction made after the snapshot again, before the writer starts.
+   They are in `artifacts/access.json` ([Private data](authentication.md#private-data)), so the
+   snapshot's file has the older ones, and a dataset restricted later would be served to
+   everyone. Until the restored writer starts, the bucket's `catalog/` is the newer one: on an
+   instance that does not require sign-in for every read, a restricted dataset's collection
+   marks its assets with `auth:refs`. Add an entry for each one missing from `access.json`,
+   `"<dataset id>": {"mode": "restricted", "readers": []}`, which admits operators only, and
+   set the readers with `PUT /datasets/{id}/access` once the writer runs.
+3. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
    the lost writer's, so it is refused without the setting. If the lost writer had stopped
    cleanly, its lease holds a digest of its newer records, which the setting never overrides:
    delete `writer.json` under the bucket's prefix first, the deliberate choice to start from
    the snapshot's records.
-3. Fetch again every vector and table dataset updated after the snapshot. Its record names a
+4. Fetch again every vector and table dataset updated after the snapshot. Its record names a
    file that a later version replaced and removed, so it is left out of the listings and the
    catalog until then. Raster records are brought into step with their stores at startup.
+   A start with the takeover setting keeps the newer files no restored record names, the only
+   copy of data the provider may no longer serve; restart without the setting only after the
+   fetches, as that start removes them.
 
 **Providers.** The writer lease needs a bucket that refuses a create-only write when the object
 exists and a write whose ETag no longer matches. These passed the S3 tests:
