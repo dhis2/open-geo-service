@@ -134,12 +134,41 @@ def test_a_read_only_instance_shows_the_page_without_the_form_and_refuses_fetchi
 # --- fetching ------------------------------------------------------------------------------
 
 
-def test_refresh_fetches_the_collection_synchronously(client: TestClient) -> None:
+def test_refresh_fetches_the_collection_synchronously_and_announces_only_a_new_version(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from open_geo_service.features.services import registered_collections
+    from open_geo_service.jobs.events import read_event_log
+
+    earlier = {event.event_id for event in read_event_log().events}
+
+    def updates() -> list[tuple[str, str]]:
+        """This test's updates: the job store outlives a test."""
+        events = [event for event in read_event_log().events if event.event_id not in earlier]
+        return [(event.data["dataset_id"], event.data["action"]) for event in events]
+
     response = client.post("/features/demo_regions/refresh")
 
     assert response.status_code == 200
     assert response.json()["id"] == "demo_regions"
     assert "demo_regions" in _collection_ids(client)
+    assert updates() == [("demo_regions", "refresh")]
+    version = registered_collections()["demo_regions"].created_at
+
+    # The same boundaries again: the same version, and nothing for pipelines to rerun.
+    assert client.post("/features/demo_regions/refresh").status_code == 200
+    assert registered_collections()["demo_regions"].created_at == version
+    assert updates() == [("demo_regions", "refresh")]
+
+    def moved(**_: Any) -> dict[str, Any]:
+        collection = _fake_provider()
+        collection["features"][0]["geometry"]["coordinates"][0][2] = [1.0, 2.0]
+        return collection
+
+    monkeypatch.setattr(feature_providers, "load_feature_providers", lambda: {"fake": moved})
+    assert client.post("/manage/features/refresh", data={"collection_id": "demo_regions"}).status_code == 200
+    assert registered_collections()["demo_regions"].created_at > version
+    assert updates() == [("demo_regions", "refresh")] * 2
 
 
 def test_refresh_can_run_as_a_background_job(client: TestClient) -> None:
