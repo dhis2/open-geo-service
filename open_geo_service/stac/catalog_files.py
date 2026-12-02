@@ -295,10 +295,23 @@ def _catalog_request() -> Request:
 def _localizer(key: str, base: str, files: dict[str, str]) -> Callable[[str], str | None]:
     """Where an href of the document at *key* points in the catalog, relative to it; None to drop it.
 
-    The configured address stays absolute for the routes a static host cannot serve.
+    The configured address stays absolute for the routes a static host cannot serve, and, while
+    the bucket is open to public reads, for another dataset's files that only its readers may read.
     """
     here = posixpath.dirname(key) or "."
     keep_base = bool(configured_base())
+    settings = storage.backend_settings()
+    # Read from the bucket, a relative link to a restricted dataset reaches a 403 that no sign-in
+    # opens, so it names the dataset on the instance instead, which knows its readers.
+    bucket_is_public = settings is not None and settings.public_reads and not auth_required_for_read()
+
+    def behind_sign_in(target: str) -> bool:
+        folder = PurePosixPath(target).parts[:3]
+        return (
+            len(folder) == 3
+            and PurePosixPath(here).parts[:2] != folder[:2]
+            and not bucket_reads.readable_by_anyone(folder[1])
+        )
 
     def localize(href: str) -> str | None:
         if not href.startswith(f"{base}/") and href != base:
@@ -307,6 +320,8 @@ def _localizer(key: str, base: str, files: dict[str, str]) -> Callable[[str], st
         target = route.removeprefix("/stac/") if route.startswith("/stac/") else files.get(route)
         if target is None:
             return href if keep_base and _served_by_the_instance_only(route) else None
+        if keep_base and bucket_is_public and behind_sign_in(target):
+            return f"{base}/stac/{target}{hash_}{fragment}"
         relative = posixpath.relpath(target.rstrip("/"), here) + ("/" if target.endswith("/") else "")
         return ("" if relative.startswith("..") else "./") + relative + hash_ + fragment
 

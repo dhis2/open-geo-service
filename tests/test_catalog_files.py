@@ -555,6 +555,11 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         links = TestClient(app).get(f"/datasets/{dataset_id}").json()["links"]
         return next(link["href"] for link in links if link["rel"] == "stac")
 
+    def children() -> dict[str, str]:
+        """The `child` links of the vector sub-catalog read from the bucket, by the collection they name."""
+        links = httpx.get(f"{catalog}/vectors/catalog.json").json()["links"]
+        return {link["href"].split("/")[-2]: link["href"] for link in links if link["rel"] == "child"}
+
     def parquet(dataset_id: str) -> str:
         folder = f"catalog/vectors/{dataset_id}"
         return f"{folder}/{storage.files(data / folder, '.parquet')[0].name}"
@@ -648,10 +653,15 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         assert anonymous(parquet("regions"), 403)
         assert anonymous("catalog/vectors/regions/collection.json", 403)
         assert anonymous(parquet("districts"), 200)
+        # The catalog read from the bucket names it on GeoService, which takes the readers' sign-in.
+        on_geoservice = f"{PUBLIC}/stac/vectors/regions/collection.json"
+        assert children()["regions"] == on_geoservice and children()["districts"] == "./districts/collection.json"
+        assert f"({on_geoservice})" in httpx.get(f"{catalog}/vectors/README.md").text
         data_href = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
         assert data_href == f"{PUBLIC}/features/regions/data.parquet"
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
     assert anonymous(parquet("regions"), 200)
+    assert children()["regions"] == "./regions/collection.json"
 
     # A policy the bucket refuses, as one past its size limit, leaves nothing open rather than the old one.
     boto = bucket_policy._client(settings)  # pyright: ignore[reportPrivateUsage]

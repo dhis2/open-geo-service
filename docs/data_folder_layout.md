@@ -108,7 +108,9 @@ published dataset straight from the bucket, without GeoService. The writer keeps
 in the bucket policy that allows it, rewritten with the catalog, so it follows every publication
 and every change to a dataset's readers. A restricted dataset, a dataset not yet published, the
 writer's lease and everything outside `catalog/` stay private, and nothing is public while every
-read needs sign-in. A policy the bucket refuses is not left as it was: the statement is removed,
+read needs sign-in. As the bucket takes no sign-in, the catalog's links to a restricted dataset
+name it on GeoService, at `GEOSERVICE_BASE_URL`; without that setting they stay relative, and a
+client reading from the bucket cannot follow them. A policy the bucket refuses is not left as it was: the statement is removed,
 so the bucket is read through GeoService until a write succeeds. The instance guide has the
 setup ("Public reads").
 
