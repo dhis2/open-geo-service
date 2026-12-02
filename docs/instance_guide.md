@@ -672,6 +672,9 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
   credentials lost the policy permissions, the bucket may still let anyone read a dataset
   restricted since. Restricting a dataset then answers 503, the writer does not start, and a
   running writer keeps trying.
+- AWS applies a policy change after a delay, usually under a second but at times several. For
+  that long a newly published dataset may refuse anonymous reads, and a dataset just restricted
+  can still be read by anyone.
 - A published raster's folder includes its store's write branch, so its unpublished commits are
   readable by naming that branch.
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google

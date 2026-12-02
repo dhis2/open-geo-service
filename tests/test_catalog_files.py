@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -535,9 +536,20 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     settings = public_bucket
     catalog = str(settings.public_url)
 
-    def anonymous(key: str) -> int:
-        """The status of a read of *key*, a data folder key, from the bucket without credentials."""
-        return httpx.get(f"{catalog}/{key.removeprefix('catalog/')}").status_code
+    def answers(url: str, status: int) -> bool:
+        """Whether a read of *url* without credentials answers *status* within 30 s.
+
+        AWS applies a bucket policy change after a delay, usually under a second but at times
+        several; RustFS applies it at once.
+        """
+        deadline = time.monotonic() + 30
+        while (code := httpx.get(url).status_code) != status and time.monotonic() < deadline:
+            time.sleep(0.5)
+        return code == status
+
+    def anonymous(key: str, status: int) -> bool:
+        """Whether a read of *key*, a data folder key, from the bucket without credentials answers *status*."""
+        return answers(f"{catalog}/{key.removeprefix('catalog/')}", status)
 
     def stac_link(dataset_id: str) -> str:
         links = TestClient(app).get(f"/datasets/{dataset_id}").json()["links"]
@@ -568,27 +580,27 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         publish=False,
     )
     for key in ("catalog/catalog.json", "catalog/vectors/catalog.json", parquet("districts")):
-        assert anonymous(key) == 200, key
-    assert anonymous("catalog/rasters/rain/rain.icechunk/repo") == 200
+        assert anonymous(key, 200), key
+    assert anonymous("catalog/rasters/rain/rain.icechunk/repo", 200)
     # Not a dataset before it is published.
-    assert anonymous(parquet("regions")) == 403
+    assert anonymous(parquet("regions"), 403)
     feature_services.refresh_feature_collection(
         template={**DISTRICTS, "id": "regions", "name": "Regions"},
         features={"type": "FeatureCollection", "features": [_box("R1")]},
     )
-    assert anonymous(parquet("regions")) == 200
+    assert anonymous(parquet("regions"), 200)
 
     # The API sends clients there, and a style read from there names its tiles there too.
     assert stac_link("districts") == f"{catalog}/vectors/districts/collection.json"
-    assert httpx.get(stac_link("districts")).status_code == 200
+    assert answers(stac_link("districts"), 200)
     assets = TestClient(app).get("/collections/districts").json()["assets"]
     for name in ("data", "tiles", "style"):
         assert assets[name]["href"].startswith(f"{catalog}/vectors/districts/"), name
-        assert httpx.get(assets[name]["href"]).status_code == 200, name
+        assert answers(assets[name]["href"], 200), name
     (source,) = httpx.get(assets["style"]["href"]).json()["sources"].values()
     assert source["url"] == f"pmtiles://{assets['tiles']['href']}"
     icechunk = TestClient(app).get("/collections/rain").json()["assets"]["icechunk"]["href"]
-    assert icechunk.startswith(f"{catalog}/rasters/rain/") and httpx.get(f"{icechunk}repo").status_code == 200
+    assert icechunk.startswith(f"{catalog}/rasters/rain/") and answers(f"{icechunk}repo", 200)
 
     # Not before the catalog's documents for a dataset are in the bucket, nor for one left out of it.
     def data_href(dataset_id: str) -> str:
@@ -633,13 +645,13 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     client = TestClient(app)
     for body in ({"mode": "restricted", "readers": []}, {"mode": "restricted", "readers": ["token:notebook"]}):
         assert client.put("/datasets/regions/access", json=body, headers=OPERATOR).status_code == 200
-        assert anonymous(parquet("regions")) == 403
-        assert anonymous("catalog/vectors/regions/collection.json") == 403
-        assert anonymous(parquet("districts")) == 200
+        assert anonymous(parquet("regions"), 403)
+        assert anonymous("catalog/vectors/regions/collection.json", 403)
+        assert anonymous(parquet("districts"), 200)
         data_href = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
         assert data_href == f"{PUBLIC}/features/regions/data.parquet"
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
-    assert anonymous(parquet("regions")) == 200
+    assert anonymous(parquet("regions"), 200)
 
     # A policy the bucket refuses, as one past its size limit, leaves nothing open rather than the old one.
     boto = bucket_policy._client(settings)  # pyright: ignore[reportPrivateUsage]
@@ -657,7 +669,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     restrict = {"mode": "restricted", "readers": []}
     refusals[:] = [too_large]
     assert client.put("/datasets/regions/access", json=restrict, headers=OPERATOR).status_code == 200
-    assert anonymous(parquet("regions")) == 403 and anonymous(parquet("districts")) == 403
+    assert anonymous(parquet("regions"), 403) and anonymous(parquet("districts"), 403)
     assert stac_link("districts") == "/stac/vectors/districts/collection.json"
     (source,) = client.get("/stac/vectors/districts/styles/default.json").json()["sources"].values()
     assert source["url"].startswith(f"pmtiles://{PUBLIC}/")
@@ -665,22 +677,22 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     refusals[:] = [too_large]
     assert client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
     assert not refusals and not catalog_files.catalog_behind()
-    assert anonymous(parquet("districts")) == 403
+    assert anonymous(parquet("districts"), 403)
     catalog_files.write_catalog()
-    assert anonymous(parquet("districts")) == 200
+    assert anonymous(parquet("districts"), 200)
 
     # A statement that can be neither rewritten nor removed may still open a restricted dataset:
     # the restriction answers 503, and the retry closes it once the bucket takes the policy.
     refusals[:] = [denied, denied]
     assert client.put("/datasets/regions/access", json=restrict, headers=OPERATOR).status_code == 503
-    assert anonymous(parquet("regions")) == 200 and catalog_files.catalog_behind()
+    assert anonymous(parquet("regions"), 200) and catalog_files.catalog_behind()
     # A records write meanwhile only logs it, as its record is written: a table keeps its new file.
     refusals[:] = [denied, denied]
     rows = [{"feature_id": "D1", "period_start": "2026-01-02", "value": 3.0, "reducer": "mean"}]
     table_store.write_rows(dataset_id="rain_districts", collection_id="districts", rows=rows)
     assert len(client.get("/tables/rain_districts/rows", headers=OPERATOR).json()["items"]) == 2
     catalog_files.retry_catalog_if_behind()
-    assert anonymous(parquet("regions")) == 403
+    assert anonymous(parquet("regions"), 403)
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
 
     # As does a catalog that cannot be built, as the policy is not written either.
@@ -690,16 +702,16 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     with monkeypatch.context() as patched:
         patched.setattr(catalog_files, "catalog_documents", unbuildable)
         assert client.put("/datasets/regions/access", json=restrict, headers=OPERATOR).status_code == 503
-    assert anonymous(parquet("regions")) == 200
+    assert anonymous(parquet("regions"), 200)
     catalog_files.retry_catalog_if_behind()
-    assert anonymous(parquet("regions")) == 403
+    assert anonymous(parquet("regions"), 403)
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
 
     # Nothing while every read needs sign-in, from the writer's start.
     _turn_on(monkeypatch, require_for_read=True)
     restart_writer()
-    assert anonymous("catalog/catalog.json") == 403
-    assert anonymous(parquet("districts")) == 403
+    assert anonymous("catalog/catalog.json", 403)
+    assert anonymous(parquet("districts"), 403)
     sids = [statement.get("Sid") for statement in _statements(_bucket_policy(settings))]
     assert bucket_policy.statement_id(settings) not in sids and bucket_policy.statement_id(elsewhere) in sids
     # A stopped writer writes no policy, as it writes nothing else to the bucket.
@@ -711,7 +723,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     writer_lease.release_all()  # each start as a new process
     restart_writer()
     writer_lease.release_all()
-    assert anonymous(parquet("districts")) == 200
+    assert anonymous(parquet("districts"), 200)
     _turn_on(monkeypatch, require_for_read=True)
     refusals[:] = [denied, denied]
     with pytest.raises(bucket_policy.PublicReadsNotClosed):
