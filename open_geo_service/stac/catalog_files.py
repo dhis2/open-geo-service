@@ -292,7 +292,7 @@ def _catalog_request() -> Request:
     )
 
 
-def _localizer(key: str, base: str, files: dict[str, str]) -> Callable[[str], str | None]:
+def _localizer(key: str, base: str, files: dict[str, str], written: set[str]) -> Callable[[str], str | None]:
     """Where an href of the document at *key* points in the catalog, relative to it; None to drop it.
 
     The configured address stays absolute for the routes a static host cannot serve, and, while
@@ -320,7 +320,9 @@ def _localizer(key: str, base: str, files: dict[str, str]) -> Callable[[str], st
         target = route.removeprefix("/stac/") if route.startswith("/stac/") else files.get(route)
         if target is None:
             return href if keep_base and _served_by_the_instance_only(route) else None
-        if keep_base and bucket_is_public and behind_sign_in(target):
+        # A document left out of the catalog stays relative, so the callers drop the link to it.
+        written_or_file = not target.endswith(".json") or target in written
+        if keep_base and bucket_is_public and written_or_file and behind_sign_in(target):
             return f"{base}/stac/{target}{hash_}{fragment}"
         relative = posixpath.relpath(target.rstrip("/"), here) + ("/" if target.endswith("/") else "")
         return ("" if relative.startswith("..") else "./") + relative + hash_ + fragment
@@ -339,7 +341,7 @@ def _served_by_the_instance_only(route: str) -> bool:
 def _localized_json(
     document: dict[str, Any], key: str, base: str, files: dict[str, str], written: set[str]
 ) -> dict[str, Any]:
-    localize = _localizer(key, base, files)
+    localize = _localizer(key, base, files, written)
     here = posixpath.dirname(key)
     links: list[dict[str, Any]] = []
     for link in document.get("links", []):
@@ -400,7 +402,7 @@ def _localized_markdown(text: str, key: str, base: str, files: dict[str, str], w
 
     A line linking a document that is not written, a collection left out, is dropped, as its JSON link is.
     """
-    localize = _localizer(key, base, files)
+    localize = _localizer(key, base, files, written)
 
     def replace(match: re.Match[str]) -> str:
         # Punctuation that ends the sentence a URL closes is not part of it.

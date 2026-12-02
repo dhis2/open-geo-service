@@ -659,6 +659,19 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         assert f"({on_geoservice})" in httpx.get(f"{catalog}/vectors/README.md").text
         data_href = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
         assert data_href == f"{PUBLIC}/features/regions/data.parquet"
+    # Nor at all once it is left out of the catalog, as a collection that cannot be described is.
+    readme = catalog_files.documents.collection_readme
+
+    def no_readme_for_regions(kind: layout.Kind, dataset_id: str, request: Any) -> str:
+        if dataset_id == "regions":
+            raise RuntimeError("an unreadable footer")
+        return readme(kind, dataset_id, request)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(catalog_files.documents, "collection_readme", no_readme_for_regions)
+        catalog_files.write_catalog()
+        assert "regions" not in children()
+        assert "vectors/regions/" not in httpx.get(f"{catalog}/vectors/README.md").text
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
     assert anonymous(parquet("regions"), 200)
     assert children()["regions"] == "./regions/collection.json"
