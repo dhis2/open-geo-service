@@ -188,14 +188,18 @@ At each start, the writer checks these rows in order:
 
 A read-only server reads only a database at this release's version, and fails readiness otherwise.
 
-Rolling back is simple until the new writer has written anything: run the previous release,
-rename the files back, and remove `state.sqlite3` and `state.initialized`, so a later start of the
-new release imports again. With a bucket, also delete `writer.json` under its prefix: the new writer
-released the lease with its SQLite digest, which the previous release cannot match, and the
-takeover setting does not override a released lease. A catalog with no lease still needs the
-setting, so start the previous release once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. After
-that, restoring the copy of `data_dir` works when `catalog/` is on disk. With a bucket, fix
-forward instead. The release note says so.
+Rolling back depends on whether the new writer has written anything since the move:
+
+- **Before its first write:** run the previous release, rename the files back, and remove
+  `state.sqlite3` and `state.initialized`, so a later start of the new release imports again. With
+  a bucket, also delete `writer.json` under its prefix, then start the previous release once with
+  `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`: the new writer released the lease with its SQLite digest,
+  which the previous release cannot match, and a catalog with no lease needs the setting.
+- **After it:** with `catalog/` on disk, restore the copy of `data_dir`, which loses everything
+  written since. With a bucket, the bucket has moved on, including mutable Icechunk metadata, so
+  fix forward instead.
+
+The release note says so.
 
 ## Bucket writer lease
 
@@ -219,6 +223,9 @@ leaves the lease unreleased, and the next start needs the takeover setting. It c
 database only after the release. A writer started on an empty volume, such as a pod whose volume
 was not mounted, creates an empty database; the lease refuses it, because its digest differs from
 the released one, and the catalog is left alone.
+
+This covers a clean stop only. A writer that crashed or was killed released nothing, so its
+next start still needs the takeover setting until CLIM-2082.
 
 ## Plan
 
@@ -267,6 +274,7 @@ the released one, and the catalog is left alone.
 | Journal | Rollback journal (`DELETE` mode), so readers need no WAL files | WAL on a local volume | In `DELETE` mode, a commit blocks readers, and a crashed writer's hot journal blocks a read-only server. |
 | Migration | An offline command with a dry run, a cutover marker, a SQLite backup and S3 version inventories | Import on first start, with `user_version` as the receipt | There is no backward-compatibility promise yet, the stores are small, and a copy of `data_dir` gives the same way back. |
 
-## Open questions
+## Follow-ups
 
-- Is job history pruned, and after how long?
+- Pruning job history, and after how long. It does not block this: once a progress write no
+  longer grows with history, pruning is about the database's size, not write cost.
