@@ -379,15 +379,22 @@ authentication:
       openeo_client_id: openeo                    # optional: the client openEO clients sign in with
       openeo_grant_types: [authorization_code+pkce, refresh_token]
       operators: [admin, jane]                    # optional: subjects granted the operator tier
+      sign_out_url: https://dhis2.example.org/dhis-web-commons-security/logout.action  # optional, see below
 ```
 
-Register Open Geo Service with the provider as a client whose redirect URI is
-`<public origin>/sign-in/oidc/<id>/callback`. **Sign in** then offers *Sign in with DHIS2*, and
-the person comes back signed in for the same 8 hours as with a token. People who sign in get the
-authenticated tier, and the subjects listed in `operators` the operator tier, in the web interface,
-with a bearer token and in their batch jobs. `GET /me` names a person `oidc:<issuer>#<subject>`,
-with a name to show: the part after `#` is the subject to list (for DHIS2, the username). Treat the
-id as opaque otherwise. The list is read at startup, so a change takes effect at the next restart.
+Register `<public base URL>/sign-in/oidc/<id>/callback` as the client's sign-in redirect URI.
+For a provider that supports OIDC logout, also register `<public base URL>/` as the
+post-logout redirect URI. Include any deployment prefix in the public base URL. **Sign in** then
+offers *Sign in with DHIS2*, and the person comes back signed in for the same 8 hours as with a
+token. When the provider advertises a logout endpoint or has a configured `sign_out_url`,
+**Sign out** ends the provider session too, which signs the person out in their other tabs on
+that provider. See [how provider sign-out works](authentication.md#people-oidc).
+
+People who sign in get the authenticated tier. Subjects listed in `operators` get the operator
+tier in the web interface, with a bearer token and in their batch jobs. `GET /me` returns a
+display name and a user ID of the form `oidc:<issuer>#<subject>`. For `operators`, use the part
+after `#`, which is the username on DHIS2. Treat the ID as opaque otherwise. The list is read
+at startup, so a change takes effect at the next restart.
 Remove a person from `operators` when their account is removed or renamed: for DHIS2 the subject is
 the username, so a new account that later takes the same username would otherwise be an operator.
 Their batch jobs and stored process graphs are theirs and the operators', as a token's are:
@@ -435,6 +442,11 @@ openEO client's bearer token give the same DHIS2 user the same id):
   token carries the client it was issued to as its audience.
 - DHIS2 2.43 allows only `authorization_code` and `refresh_token` on a client, so it has no device
   flow: a script or headless openEO client keeps using a named token.
+- DHIS2 2.43.2 advertises `/connect/logout`, but it answers 400 and keeps the session, even with
+  the post-logout redirect URI registered (`postLogoutRedirectUris` on the client). So set
+  `sign_out_url` to `<DHIS2 address>/dhis-web-commons-security/logout.action`. That ends the DHIS2
+  session and shows DHIS2's sign-in page rather than returning to Open Geo Service.
+  [DHIS2-22635](https://dhis2.atlassian.net/browse/DHIS2-22635)
 
 A private instance can gate reads too:
 
@@ -481,6 +493,34 @@ as plain images, which carry no credential, so they stay blank until signed URLs
 (CLIM-1482); a collection's own page shows its thumbnail. Every response is marked
 `Cache-Control: private`, so a caching proxy in front does not serve one caller's answer to
 another. Open Geo Service refuses to start with `require_for_read` and neither a token nor a provider.
+
+#### Restricting a dataset
+
+An operator restricts one dataset to named readers. Set it before the first ingestion, so no
+version is ever public:
+
+```bash
+curl -X PUT https://geoservice.example.org/datasets/facility_cases/access \
+  -H "Authorization: Bearer $OPERATOR_TOKEN" -H "Content-Type: application/json" \
+  -d '{"mode": "restricted", "readers": ["oidc:https://dhis2.example.org/#jane", "token:caps"]}'
+```
+
+Readers are the ids `GET /me` reports. Remove a reader when their account is removed or renamed:
+for DHIS2 the id ends in the username, so a new account that later takes the same username would
+otherwise read the dataset. An empty list leaves the dataset to operators; `{"mode":
+"unrestricted"}` lifts the restriction, and `GET /datasets/{id}/access` shows it. Anyone else
+sees its id and title, in the catalog and the listings, and gets `401` or `403` for everything
+else, so do not put anything sensitive in a restricted dataset's id or title. Results computed
+from it are held to its readers, including results made before it was restricted, and cannot be
+published to another dataset or delivered through an export or a pipeline. So a derived dataset
+whose `produced_by` recipe loads a restricted dataset fails on every sync, even when it is
+restricted to the same readers (CLIM-2095). A restriction needs
+authentication: it is refused while authentication is off, and an instance with restricted
+datasets will not start without it. While any dataset is restricted, serve `catalog/` only
+through Open Geo Service, never from a static host or bucket, which would serve its files to
+anyone. With `catalog/` in an S3 bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)),
+keep the bucket private and its credentials with the writer alone: anyone who can read the
+bucket reads a restricted dataset's files past these checks.
 
 The design and the later steps are in [Authentication and authorization](authentication.md).
 
@@ -551,3 +591,36 @@ The lock is only seen by processes that share the data folder's filesystem:
   Docker Compose stops the old container before starting the new one. Versions before the
   writer lease do not take it, so when upgrading from one, stop the old server before starting
   the new one.
+
+With `catalog/` in an S3 bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)), the
+writer also holds a lease in the bucket, so writers on other machines with data folders of their
+own see it:
+
+- **The lease is `writer.json` under the bucket prefix**, beside `catalog/`. The writer renews it
+  every 20 s, each time with a write the bucket accepts only if the lease is still the one it
+  last wrote.
+- **A second writer stops at once** with an error naming the holder.
+- **The lease hands on the records.** The writer rewrites `catalog/` from the records in its own
+  `data_dir`, so a writer with an empty or older `data_dir` would remove published datasets from
+  the catalog. A writer that stops, as with `docker stop` or Ctrl-C, or a script that ends,
+  refuses further writes, waits for a record write in flight, and releases the lease with a
+  digest of its records. The next writer starts only with the same records, or on a prefix with
+  no catalog yet; the takeover setting below does not change that.
+- **A lease that was never released is taken over only when asked**, as after a crash or a
+  killed process. Once the old writer has stopped and its `data_dir` is in place, start the new
+  one once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The bucket cannot tell whether the old
+  writer has stopped, or whether a write it sent has landed, so nothing takes it over unattended.
+- **A writer that could not renew for 50 s stops writing**, as a laptop that slept or a frozen
+  process, since another may have taken the lease meanwhile. Every write checks first: a commit,
+  a branch move, a record and every file. A writer that stops waits up to 5 s for its file
+  writes in flight before it releases the lease, and leaves it unreleased if they have not
+  finished. A crash or a lost lease between the check and the write is not covered. A raster
+  commit is still refused there by Icechunk if the other writer moved the branch; a file write
+  is not.
+- **To roll the catalog back to an older `data_dir` on purpose**, stop the writer, delete
+  `writer.json` beside `catalog/` in the bucket, then start the writer with the older `data_dir`
+  and `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`.
+
+To move the writer to another machine, stop the old one, move its `data_dir`, then start the new one
+with it. Records, job state and schedules stay in
+`data_dir`; only the records are checked.

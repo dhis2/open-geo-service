@@ -9,10 +9,12 @@ version and announces nothing.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from open_geo_service.features import services
 from open_geo_service.features.schemas import FeatureCollectionRecord
+from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.jobs.models import JobEventDraft, JobExecutionResult
 
 REFRESH_EVENT_ACTION = "refresh"
@@ -20,11 +22,12 @@ REFRESH_EVENT_ACTION = "refresh"
 
 
 _VERSION_MARKER = "feature_version_planned"
-"""Cursor key recording that an attempt of this job was about to write a new version.
+"""Cursor key naming the file an attempt of this job wrote for a new version, before a record named it.
 
-Written under the collection lock before the version is. A recovered job whose earlier attempt
-wrote the version and died before completing finds the same boundaries, so without this marker it
-would complete without the event it owes, as `ingestions.processes` guards for ingestion.
+A recovered job whose earlier attempt committed that version and died before its event was kept
+owes the event. A record that names the file, as its own or one it replaced, shows the version
+committed, so the event is recorded without asking the provider again. Without such a record the
+attempt did not commit, and the job refreshes as any other, announcing only what it writes.
 """
 
 
@@ -42,31 +45,38 @@ def refresh_collection(
     template = services.refreshable_feature_template_or_error(collection_id)
     if on_progress is not None:
         on_progress(None, None, f"Fetching {template.get('name') or collection_id}")
-    cursor = load_cursor() if load_cursor is not None else None
-    planned = isinstance(cursor, dict) and bool(cursor.get(_VERSION_MARKER))
+    from open_geo_service import storage
+    from open_geo_service.shared.versions import needed_keys
 
-    def new_version() -> None:
-        nonlocal planned
-        planned = True
+    def event(record: ArtifactRecord) -> JobEventDraft:
+        return dataset_update_event(
+            dataset_id=collection_id,
+            artifact_id=record.artifact_id,
+            action=REFRESH_EVENT_ACTION,
+            changes=[],
+            coverage_start=None,
+            coverage_end=None,
+        )
+
+    cursor = load_cursor() if load_cursor is not None else None
+    earlier = cursor.get(_VERSION_MARKER) if isinstance(cursor, dict) else None
+    if isinstance(earlier, dict) and isinstance(file := earlier.get("file"), str):
+        current = services.registered_collections().get(collection_id)
+        if current is not None and storage.key(file) in needed_keys(current):
+            return services.get_feature_collection_or_404(collection_id), [event(current)]
+
+    written: Path | None = None
+
+    def new_version(path: Path) -> None:
+        nonlocal written
+        written = path
         if save_cursor is not None:
-            save_cursor({**(cursor or {}), _VERSION_MARKER: True})
+            save_cursor({**(cursor or {}), _VERSION_MARKER: {"file": str(path)}})
 
     record = services.refresh_feature_collection_from_provider(
         collection_id, publish=publish, on_new_version=new_version
     )
-    events: list[JobEventDraft] = []
-    if planned:
-        events.append(
-            dataset_update_event(
-                dataset_id=collection_id,
-                artifact_id=record.artifact_id,
-                action=REFRESH_EVENT_ACTION,
-                changes=[],
-                coverage_start=None,
-                coverage_end=None,
-            )
-        )
-    return services.get_feature_collection_or_404(collection_id), events
+    return services.get_feature_collection_or_404(collection_id), [event(record)] if written else []
 
 
 def refresh_inline(
