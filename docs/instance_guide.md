@@ -653,7 +653,8 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
 volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
-else in `data_dir` is needed.
+else in `data_dir` is needed. Also copy `artifacts/access.json` somewhere outside the volume
+whenever it changes, as a snapshot's copy may grant a reader removed since.
 
 The bucket holds the only copy of the data, so turn on its versioning too (S3 Versioning, with a
 lifecycle rule that expires noncurrent versions after a few weeks), or the provider's object
@@ -662,14 +663,15 @@ backups. A version overwritten or removed by mistake, or by a restore, can then 
 **Restoring** after the writer's volume is lost, from the bucket and the latest snapshot:
 
 1. Put the snapshot's `data_dir` on the new writer's volume.
-2. Set every dataset restriction made after the snapshot again, before the writer starts.
-   They are in `artifacts/access.json` ([Private data](authentication.md#private-data)), so the
-   snapshot's file has the older ones, and a dataset restricted later would be served to
-   everyone. Until the restored writer starts, the bucket's `catalog/` is the newer one: on an
-   instance that does not require sign-in for every read, a restricted dataset's collection
-   marks its assets with `auth:refs`. Add an entry for each one missing from `access.json`,
-   `"<dataset id>": {"mode": "restricted", "readers": []}`, which admits operators only, and
-   set the readers with `PUT /datasets/{id}/access` once the writer runs.
+2. Put back the dataset restrictions as they were when the writer was lost, before it starts.
+   They are in `artifacts/access.json` ([Private data](authentication.md#private-data)), and
+   the snapshot's copy is as old as the snapshot: a reader removed since would read again, and
+   a dataset restricted since would be served to everyone. Replace it with the copy kept
+   outside the volume (see Backups). Without a current copy, restrict every dataset to
+   operators: write an entry for each dataset folder under the bucket's `catalog/<kind>/`,
+   `"<dataset id>": {"mode": "restricted", "readers": []}`. Keep the writer off public traffic
+   until each dataset is set again with `PUT /datasets/{id}/access`: its readers, or
+   `{"mode": "unrestricted"}` for a public one.
 3. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
    the lost writer's, so it is refused without the setting. If the lost writer had stopped
    cleanly, its lease holds a digest of its newer records, which the setting never overrides:
