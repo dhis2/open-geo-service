@@ -60,15 +60,24 @@ def write_catalog() -> None:
 def _write() -> None:
     writer_lease.ensure_held()
     sink = _CatalogSink(storage.objects())
-    written = catalog_documents()
     settings = storage.backend_settings()
     opened: set[str] = set()
-    # First, so a dataset restricted since is closed even if a document then fails to write.
-    if settings is not None and settings.public_reads:
-        keys = _public_keys(written)
+    if settings is None or not settings.public_reads:
+        written = catalog_documents()
+    else:
+        # Until the policy is written, a failure may leave open a dataset restricted since.
+        try:
+            written = catalog_documents()
+            keys = _public_keys(written)
+        except Exception as exc:
+            bucket_reads.record_open(opened, opened)
+            raise bucket_policy.PublicReadsNotClosed(
+                f"Cannot build the catalog, so the bucket policy is not updated: {exc}"
+            ) from exc
         opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
         # Until its documents are in the bucket, the API sends clients there only for what stays open.
         bucket_reads.narrow_open(opened, _styled(written))
+        # First, so a dataset restricted since is closed even if a document then fails to write.
         if not bucket_policy.allow_public_reads(settings, keys):
             opened = set()
             bucket_reads.record_open(opened, opened)
