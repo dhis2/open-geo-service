@@ -37,9 +37,10 @@ that update event cannot be recovered automatically.
 An ingestion job notes in its checkpoint that it is about to change stored data, before
 fetching anything. If Open Geo Service stops after the data is committed but before the job completes,
 the recovered job finds the data current and still emits the event it owed, exactly once.
-A delivery to a table dataset notes in its checkpoint, before it writes, the periods its write
-will change, so a recovered delivery whose earlier attempt wrote the rows still records the
-update, with those periods.
+A delivery to a table dataset notes in its checkpoint, before its new file is recorded, that
+file and the periods its write changes. A recovered delivery whose earlier attempt committed (a
+record names the file) still records the update, with those periods; one whose earlier attempt
+stopped before committing owes nothing.
 
 The event says what changed: `dataset_id`, `artifact_id`, `action` (`ingest`, the sync
 planner's `append` or `rematerialize`, `full_rewrite` for a dataset an openEO job

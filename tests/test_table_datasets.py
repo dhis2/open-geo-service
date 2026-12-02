@@ -468,14 +468,17 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> 
     again = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert store.read_rows(again).to_pylist() == rows
 
-    # Sent again by a recovered delivery whose earlier attempt wrote them and stopped before its
-    # update was kept: the table moved on since the attempt's marker, so the changes it planned
-    # are recorded now. An earlier attempt that planned no value change owes nothing.
+    # Sent again by a recovered delivery. An earlier attempt that committed the rows and stopped
+    # before its update was kept owes its periods: a record names the file it wrote. One that
+    # stopped before committing owes nothing, though the table has been written since.
     from open_geo_service.exports.delivery import JobDeliveryContext
 
     period = store.period_label(date(2026, 1, 1), again.period_type)
-    for planned, owed in ((["2026-01-01"], [[{"start": period, "end": period}]]), ([], [])):
-        cursor = {"delivery_checkpoints": {"table_update_planned": {"record": None, "periods": planned}}}
+    committed = again.asset_paths[0]
+    uncommitted = str(Path(committed).with_name("never-registered.parquet"))
+    for file, owed in ((committed, [[{"start": period, "end": period}]]), (uncommitted, [])):
+        writes = [{"file": file, "periods": ["2026-01-01"]}]
+        cursor = {"delivery_checkpoints": {"table_update_planned": {"writes": writes}}}
         recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda cursor=cursor: cursor)
         assert plugin.send(rendered.content, "tables", context=recovered).outcome == "success"
         assert [event.data["changes"] for event in recovered.events] == owed
