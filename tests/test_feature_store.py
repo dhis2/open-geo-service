@@ -517,8 +517,8 @@ def test_the_written_file_carries_the_row_group_bounds_a_pushdown_needs() -> Non
     """What makes a windowed read skip row groups rather than decode and discard them.
 
     The returned rows would look the same either way, so the structural claim is checked here:
-    GeoParquet 2.0's native geometry statistics, which the reader's bbox argument uses, and the
-    `covering.bbox` column Portolan recommends beside them.
+    the `covering.bbox` column the reader's bbox argument filters on, and GeoParquet 2.0's native
+    geometry statistics beside it, which other readers skip by.
     """
     import json
 

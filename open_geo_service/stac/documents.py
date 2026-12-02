@@ -71,7 +71,7 @@ _READING: dict[layout.Kind, str] = {
     '**asset["xarray:open_kwargs"])`. Each asset\'s `xarray:open_kwargs` name the full-resolution group of a '
     "multiscale store.",
     layout.Kind.VECTOR: "A **vector** collection has a `data` asset: one GeoParquet 2.0 file with a `bbox` covering "
-    "column, readable with DuckDB, GeoPandas or any Parquet reader. Its `AGENTS.md` link says how.",
+    "column, readable with DuckDB or GeoPandas. Its `AGENTS.md` link says how.",
     layout.Kind.TABLE: "A **table** collection has a `data` asset: one Parquet file, whose columns `table:columns` "
     "describes. Its `README.md` link says how to read it and what it joins to.",
 }
