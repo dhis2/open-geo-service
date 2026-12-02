@@ -374,7 +374,12 @@ Saved with the file written and before a record names it. A recovered delivery w
 attempt committed and died before its event was kept owes that attempt's periods; a record that
 names the file, as its own or one it replaced, shows it committed. A file no record names was
 never committed, so it owes nothing, whatever wrote the table since.
+
+A replaced file is named only for the grace period (`versions.needed_keys`): a delivery recovered
+after a later write's grace period ran out takes its committed attempt for an uncommitted one.
 """
+# Closed once records live in the state database with the jobs (CLIM-1329): the record and its
+# event are then written in one transaction, and nothing is left to recover.
 
 
 class _Update:
@@ -412,11 +417,16 @@ class _Update:
         current = store.latest_record(self.dataset_id)
         if periods and current is not None:
             starts = [date.fromisoformat(day) for day in periods]
-            self.context.record_event(_update_event(current, store.period_ranges(starts, current.period_type)))
+            ranges = store.period_ranges(starts, current.period_type)
+            self.context.record_event(_update_event(current, ranges, self.context.source_job_id))
 
 
-def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]]) -> JobEventDraft:
-    """The `dataset.updated` event for a delivery that changed the rows of *changes* (docs/workflow_automation.md)."""
+def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]], producer_job_id: str | None) -> JobEventDraft:
+    """The `dataset.updated` event for a delivery that changed the rows of *changes* (docs/workflow_automation.md).
+
+    *producer_job_id* is the job whose result the delivery wrote. The record's own producer is the
+    latest write's, which, for a recovered delivery, may be a later one's.
+    """
     from open_geo_service.ingestions.processes import dataset_update_event
 
     temporal = record.coverage.temporal
@@ -427,7 +437,7 @@ def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]]) -> Job
         changes=changes,
         coverage_start=temporal.start,
         coverage_end=temporal.end,
-        producer_job_id=record.provenance.producer_job_id if record.provenance else None,
+        producer_job_id=producer_job_id or (record.provenance.producer_job_id if record.provenance else None),
     )
 
 

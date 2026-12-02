@@ -40,7 +40,9 @@ the recovered job finds the data current and still emits the event it owed, exac
 A delivery to a table dataset notes in its checkpoint, before its new file is recorded, that
 file and the periods its write changes. A recovered delivery whose earlier attempt committed (a
 record names the file) still records the update, with those periods; one whose earlier attempt
-stopped before committing owes nothing.
+stopped before committing owes nothing. A record keeps a file it replaced for about a minute, so
+a delivery recovered later than that, after another delivery wrote the table, cannot tell that
+its earlier attempt committed, and its update is not recorded.
 
 The event says what changed: `dataset_id`, `artifact_id`, `action` (`ingest`, the sync
 planner's `append` or `rematerialize`, `full_rewrite` for a dataset an openEO job

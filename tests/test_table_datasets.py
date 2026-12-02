@@ -482,6 +482,8 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> 
         recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda cursor=cursor: cursor)
         assert plugin.send(rendered.content, "tables", context=recovered).outcome == "success"
         assert [event.data["changes"] for event in recovered.events] == owed
+        # Named for the delivered job, not whichever wrote the table last.
+        assert all(event.data["producer_job_id"] == "job-1" for event in recovered.events)
 
 
 def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_report(
