@@ -100,7 +100,8 @@ sends for it, so a client reading the bucket directly gets the same. The headers
 object is written: an object already in the bucket keeps the ones it was written with until it
 is replaced, and data files are never rewritten. Icechunk writes its own
 objects without them: a CDN in front of the bucket should mark an Icechunk store's `chunks/`,
-`manifests/`, `snapshots/` and `transactions/` immutable and revalidate the rest.
+`manifests/`, `snapshots/` and `transactions/` immutable and revalidate the rest (the instance
+guide's "A CDN in front" has the setup, and CORS for browsers).
 
 With `public_reads: true`, anyone can read the catalog's own documents and the folder of every
 published dataset straight from the bucket, without GeoService. The writer keeps one statement

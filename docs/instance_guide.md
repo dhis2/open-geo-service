@@ -656,7 +656,7 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
 - Set `public_url` to where clients read `catalog/` from, and the API sends them there:
   `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/catalog` on AWS, or a CDN's address. It
   has to be reachable from clients, so not an endpoint on the server's own network. Browser
-  clients, such as the map viewer, also need the bucket's CORS to allow their origin.
+  clients, such as the map viewer, also need the bucket's CORS to allow their origin (below).
 - The writer's credentials need `s3:GetBucketPolicy`, `s3:PutBucketPolicy` and
   `s3:DeleteBucketPolicy` on the bucket. On AWS, turn off Block Public Access's
   `BlockPublicPolicy` and `RestrictPublicBuckets` for the bucket, or the policy is refused.
@@ -676,6 +676,55 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
   readable by naming that branch.
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
   Cloud Storage's S3 interface have none: keep `public_reads` off there.
+
+**Browser clients.** A web page reads the bucket only if the bucket's CORS allows the page's
+origin: the map viewer at the instance's own address, DHIS2's Maps app at the DHIS2 instance's,
+and GeoLibre on the web. Without it the browser refuses every read, and RustFS, like AWS S3, sends
+no CORS headers until a rule is set. Readers fetch parts of files, so the rule allows the `Range`
+header and exposes `Content-Range` and `ETag`:
+
+```json
+{
+  "CORSRules": [
+    {
+      "AllowedOrigins": ["https://geoservice.example.org", "https://dhis2.example.org"],
+      "AllowedMethods": ["GET", "HEAD"],
+      "AllowedHeaders": ["*"],
+      "ExposeHeaders": ["Content-Range", "Content-Length", "ETag"],
+      "MaxAgeSeconds": 3600
+    }
+  ]
+}
+```
+
+Set it with `aws s3api put-bucket-cors --bucket <bucket> --cors-configuration file://cors.json`,
+adding `--endpoint-url` for a bucket outside AWS. Clients outside a browser (GDAL, Python,
+QGIS) need no CORS.
+
+**A CDN in front.** The bucket's owner pays for what clients read from it, so a busy instance can
+put a CDN in front and set `public_url` to the CDN's address. Three rules keep it correct:
+
+- **Read the bucket as anyone does.** Point the CDN at the bucket's public address, without
+  credentials of its own (on CloudFront, no origin access control). The bucket policy then
+  decides what the CDN can serve. A CDN with its own access to the bucket would serve unpublished
+  and restricted datasets too.
+- **Keep what the bucket says, and nothing it does not.** GeoService stores each file it writes
+  with a `Cache-Control` header: revalidate for the catalog's documents and data files. Icechunk
+  stores its objects with none, and its `repo` file, which says where each branch is, changes with
+  every commit. So the CDN follows the object's `Cache-Control` and caches an object without one
+  for no time at all. A CDN that caches it for its default time, often a day, serves a dataset
+  as it was a day earlier. A CDN that sends CORS headers itself, or passes on the bucket's, needs
+  the `Origin` header in its cache key.
+- **Keep Icechunk's write-once objects for good.** Files in an Icechunk store's `chunks/`,
+  `manifests/`, `snapshots/` and `transactions/` folders are named by their content's id and never
+  rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/icechunk`
+  does.
+
+A cached object outlives a change to the policy. Restricting a dataset stops new reads from the
+bucket at once, but the CDN serves what it has kept until it expires, which for Icechunk's
+write-once objects is a year. When restricting a published dataset, also clear the CDN's copy of
+its folder, `rasters/`, `vectors/` or `tables/` and its id below the CDN's address, for example
+`aws cloudfront create-invalidation --distribution-id <id> --paths "/rasters/<dataset_id>/*"`.
 
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
