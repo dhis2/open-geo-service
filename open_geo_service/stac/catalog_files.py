@@ -60,11 +60,20 @@ def write_catalog() -> None:
 def _write() -> None:
     writer_lease.ensure_held()
     sink = _CatalogSink(storage.objects())
-    written = catalog_documents()
     settings = storage.backend_settings()
-    # First, so a dataset restricted since is closed even if a document then fails to write.
-    if settings is not None and settings.public_reads:
-        bucket_policy.allow_public_reads(settings, _public_keys(written))
+    if settings is None or not settings.public_reads:
+        written = catalog_documents()
+    else:
+        # Until the policy is written, a failure may leave open a dataset restricted since.
+        try:
+            written = catalog_documents()
+            keys = _public_keys(written)
+        except Exception as exc:
+            raise bucket_policy.PublicReadsNotClosed(
+                f"Cannot build the catalog, so the bucket policy is not updated: {exc}"
+            ) from exc
+        # First, so a dataset restricted since is closed even if a document then fails to write.
+        bucket_policy.allow_public_reads(settings, keys)
     operations = portolan.plan(written, portolan.managed_keys(sink.documents()))
     portolan.apply(operations, sink)
 
