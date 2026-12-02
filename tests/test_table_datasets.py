@@ -574,10 +574,12 @@ def test_load_table_reads_the_current_values_as_a_cube() -> None:
     cube = load_table("precip_districts", collection, SimpleNamespace(root=["2026-01-01", "2026-12-31"]))
     assert cube.values.tolist() == [[1.0, 2.0]] and cube.attrs["units"] == "mm"
     assert load_table("precip_districts", collection, ["2026-Q1", "2026-Q1"]).sizes["t"] == 1
-    # Geometries a job loaded from another registered collection, with the same feature ids, are
-    # refused: the values were computed for the districts' shapes, not these.
+    # Two registered collections with the same feature ids, both read in one execution: the
+    # geometries handed to load_table must be the districts', whose shapes the values were computed
+    # for. The other collection's are refused though the districts were read too.
     from open_geo_service.features.services import registered_collections
-    from open_geo_service.shared.provenance import capture_execution, record_source
+    from open_geo_service.plugins.processes.load_features import load_feature_record
+    from open_geo_service.shared.provenance import capture_execution
 
     path, _count, geometry = feature_store.write_feature_collection(
         dataset_id="regions", features=collection, id_property="orgUnitCode"
@@ -589,18 +591,25 @@ def test_load_table_reads_the_current_values_as_a_cube() -> None:
         crs=feature_store.WGS84,
         primary_geometry=geometry,
     )
-    for loaded in ("districts", "regions"):
-        with capture_execution({}):
-            record_source(loaded, registered_collections()[loaded])
-            if loaded == "districts":
-                assert load_table("precip_districts", collection).sizes["t"] == 1
-            else:
-                with pytest.raises(ValueError, match=r"reports on \['districts'\], but the geometries are from"):
-                    load_table("precip_districts", collection)
+    with capture_execution({}):
+        districts, regions = (
+            load_feature_record(key, registered_collections()[key]) for key in ("districts", "regions")
+        )
+        assert load_table("precip_districts", districts).sizes["t"] == 1
+        with pytest.raises(ValueError, match=r"reports on \['districts'\], but the geometries are from 'regions'"):
+            load_table("precip_districts", regions)
 
     # New boundaries: the values for the earlier ones are out of date until the table is written again.
     _register_districts(_box("D1", 30, -2.5), _box("D2", 31, -1))
     assert load_table("precip_districts", collection).sizes["t"] == 0
+    assert (
+        load_table("precip_districts", load_feature_record("districts", registered_collections()["districts"])).sizes[
+            "t"
+        ]
+        == 0
+    )
+    # The earlier read's geometries are the boundaries the values were computed for.
+    assert load_table("precip_districts", districts).sizes["t"] == 1
 
 
 def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() -> None:

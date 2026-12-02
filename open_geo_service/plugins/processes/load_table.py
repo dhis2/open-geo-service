@@ -39,9 +39,11 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
 
     The table must hold one value per feature and period: a table with a class, a second reducer
     or another key column that varies is refused. A feature the table reports on must be among
-    *geometries*; a feature without values for a period is missing (NaN) there. Only values for
-    the feature collection's current version are read: after a boundary refresh, the values for
-    the earlier boundaries are out of date until the table's pipeline has written new ones.
+    *geometries*; a feature without values for a period is missing (NaN) there. Geometries
+    `load_features` read must be from the collection the table reports on, and only values for
+    that read's version are loaded; for inline GeoJSON, the collection's current version. After a
+    boundary refresh, the values for the earlier boundaries are out of date until the table's
+    pipeline has written new ones.
     """
     from open_geo_service.ingestions import access
     from open_geo_service.ingestions.services import published_table_artifacts_by_dataset
@@ -64,9 +66,8 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
         )
     value_column = declared.values[0]
     start, end = _bounds(temporal_extent, record.period_type)
-    rows = _current_version_rows(store.read_rows(record, start=start, end=end).to_pylist(), declared)
-
-    _require_bound_collection(id, rows, declared)
+    rows = store.read_rows(record, start=start, end=end).to_pylist()
+    rows = _rows_for_geometries(id, rows, declared, _source_of(geometries))
     record_features(geometries)
     frame = geometries_to_frame(geometries)
     ids = [str(label) for label in frame.index]
@@ -118,46 +119,48 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
     return cube
 
 
-def _require_bound_collection(table_id: str, rows: list[dict[str, Any]], declared: TableSchema) -> None:
-    """Refuse geometries from a registered collection other than the one the table's rows report on.
+def _source_of(geometries: Any) -> tuple[str, str] | None:
+    """The collection id and version `load_features` stamped on *geometries*; None for others, as inline GeoJSON."""
+    from open_geo_service.plugins.processes.load_features import SOURCE_MEMBER
 
-    A collection with the same feature ids but other shapes would pass the id check and give the
-    rows shapes they were not computed for. The collections this execution loaded (`load_features`)
-    say which one the geometries are; inline GeoJSON names none, so it is checked by id alone.
+    source = geometries.get(SOURCE_MEMBER) if isinstance(geometries, dict) else None
+    if isinstance(source, dict) and isinstance(source.get("id"), str) and isinstance(source.get("version"), str):
+        return source["id"], source["version"]
+    return None
+
+
+def _rows_for_geometries(
+    table_id: str, rows: list[dict[str, Any]], declared: TableSchema, source: tuple[str, str] | None
+) -> list[dict[str, Any]]:
+    """The *rows* computed for the geometries: their collection's version, the current one when unknown.
+
+    Geometries a registered collection's read gave (*source*) must be the collection the rows
+    report on: another with the same feature ids but other shapes would pass the id check and give
+    the rows shapes they were not computed for. Geometries that name no collection, as inline
+    GeoJSON, are checked by feature id alone. Without a collection or version column, all rows.
     """
-    from open_geo_service.features.services import registered_collections
-    from open_geo_service.shared.provenance import observed_sources
-
-    collection_column = declared.represented_by("collection_id")
-    if collection_column is None or not rows:
-        return
-    registered = registered_collections()
-    loaded = {str(source["collection_id"]) for source in observed_sources()} & set(registered)
-    reported = {str(row[collection_column]) for row in rows}
-    if loaded and not reported <= loaded:
-        raise ValueError(
-            f"load_table: table dataset '{table_id}' reports on {sorted(reported)}, but the geometries are "
-            f"from {sorted(loaded)}; bind the feature collection the table was computed for"
-        )
-
-
-def _current_version_rows(rows: list[dict[str, Any]], declared: TableSchema) -> list[dict[str, Any]]:
-    """The *rows* computed for their feature collection's current version; all of them without a version column."""
     from open_geo_service.features.bindings import version_instant
     from open_geo_service.features.services import registered_collections
 
-    version_column, collection_column = (
-        declared.represented_by("collection_version"),
-        declared.represented_by("collection_id"),
-    )
-    if version_column is None or collection_column is None:
+    collection_column = declared.represented_by("collection_id")
+    version_column = declared.represented_by("collection_version")
+    if collection_column is None:
         return rows
-    collections = registered_collections()
+    if source is not None and (reported := sorted({str(row[collection_column]) for row in rows} - {source[0]})):
+        raise ValueError(
+            f"load_table: table dataset '{table_id}' reports on {reported}, but the geometries are from "
+            f"'{source[0]}'; bind the feature collection the table was computed for"
+        )
+    if version_column is None:
+        return rows
+    if source is not None:
+        versions = {source[0]: version_instant(source[1])}
+    else:
+        versions = {key: version_instant(record.created_at) for key, record in registered_collections().items()}
 
     def current(row: dict[str, Any]) -> bool:
-        record = collections.get(str(row[collection_column]))
-        version = row[version_column]
-        return record is None or version is None or version_instant(version) == version_instant(record.created_at)
+        version = versions.get(str(row[collection_column]))
+        return version is None or row[version_column] is None or version_instant(row[version_column]) == version
 
     return [row for row in rows if current(row)]
 

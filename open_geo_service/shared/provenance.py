@@ -102,12 +102,6 @@ def record_snapshot(path: str, snapshot_id: str) -> None:
         evidence.snapshots[str(Path(path).resolve())] = snapshot_id
 
 
-def observed_sources() -> list[dict[str, Any]]:
-    """The inputs the current execution has loaded so far, as `record_source` noted them; none outside one."""
-    evidence = _current.get()
-    return [dict(source) for source in evidence.sources] if evidence is not None else []
-
-
 def record_source(collection_id: str, artifact: Any) -> None:
     """Record a successfully opened artifact without copying paths or credentials."""
     evidence = _current.get()
