@@ -43,12 +43,16 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
     the feature collection's current version are read: after a boundary refresh, the values for
     the earlier boundaries are out of date until the table's pipeline has written new ones.
     """
+    from open_geo_service.ingestions import access
     from open_geo_service.ingestions.services import published_table_artifacts_by_dataset
     from open_geo_service.shared.provenance import record_features, record_source, record_spatial_aggregation
     from open_geo_service.shared.time import stamp_cadence
     from open_geo_service.shared.vectors import SPATIAL_REDUCER_ATTR, attach_feature_ids, geometries_to_frame
     from open_geo_service.tables import store
 
+    # Refused for a reader the table is restricted against, and noted as an input either way, so a
+    # result is held to the table's policy, now and if it is restricted later (CLIM-1482).
+    access.load(id)
     record = published_table_artifacts_by_dataset().get(id)
     if record is None:
         raise ValueError(f"load_table: '{id}' is not a published table dataset")
@@ -62,6 +66,7 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
     start, end = _bounds(temporal_extent, record.period_type)
     rows = _current_version_rows(store.read_rows(record, start=start, end=end).to_pylist(), declared)
 
+    _require_bound_collection(id, rows, declared)
     record_features(geometries)
     frame = geometries_to_frame(geometries)
     ids = [str(label) for label in frame.index]
@@ -111,6 +116,29 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
     record_source(id, record)
     stamp_cadence(cube, record.period_type)
     return cube
+
+
+def _require_bound_collection(table_id: str, rows: list[dict[str, Any]], declared: TableSchema) -> None:
+    """Refuse geometries from a registered collection other than the one the table's rows report on.
+
+    A collection with the same feature ids but other shapes would pass the id check and give the
+    rows shapes they were not computed for. The collections this execution loaded (`load_features`)
+    say which one the geometries are; inline GeoJSON names none, so it is checked by id alone.
+    """
+    from open_geo_service.features.services import registered_collections
+    from open_geo_service.shared.provenance import observed_sources
+
+    collection_column = declared.represented_by("collection_id")
+    if collection_column is None or not rows:
+        return
+    registered = registered_collections()
+    loaded = {str(source["collection_id"]) for source in observed_sources()} & set(registered)
+    reported = {str(row[collection_column]) for row in rows}
+    if loaded and not reported <= loaded:
+        raise ValueError(
+            f"load_table: table dataset '{table_id}' reports on {sorted(reported)}, but the geometries are "
+            f"from {sorted(loaded)}; bind the feature collection the table was computed for"
+        )
 
 
 def _current_version_rows(rows: list[dict[str, Any]], declared: TableSchema) -> list[dict[str, Any]]:

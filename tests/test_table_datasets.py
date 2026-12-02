@@ -572,6 +572,30 @@ def test_load_table_reads_the_current_values_as_a_cube() -> None:
     cube = load_table("precip_districts", collection, SimpleNamespace(root=["2026-01-01", "2026-12-31"]))
     assert cube.values.tolist() == [[1.0, 2.0]] and cube.attrs["units"] == "mm"
     assert load_table("precip_districts", collection, ["2026-Q1", "2026-Q1"]).sizes["t"] == 1
+    # Geometries a job loaded from another registered collection, with the same feature ids, are
+    # refused: the values were computed for the districts' shapes, not these.
+    from open_geo_service.features.services import registered_collections
+    from open_geo_service.shared.provenance import capture_execution, record_source
+
+    path, _count, geometry = feature_store.write_feature_collection(
+        dataset_id="regions", features=collection, id_property="orgUnitCode"
+    )
+    ingestion_services.create_feature_artifact(
+        template={"id": "regions", "name": "Regions", "id_property": "orgUnitCode"},
+        features=collection,
+        store_path=path,
+        crs=feature_store.WGS84,
+        primary_geometry=geometry,
+    )
+    for loaded in ("districts", "regions"):
+        with capture_execution({}):
+            record_source(loaded, registered_collections()[loaded])
+            if loaded == "districts":
+                assert load_table("precip_districts", collection).sizes["t"] == 1
+            else:
+                with pytest.raises(ValueError, match=r"reports on \['districts'\], but the geometries are from"):
+                    load_table("precip_districts", collection)
+
     # New boundaries: the values for the earlier ones are out of date until the table is written again.
     _register_districts(_box("D1", 30, -2.5), _box("D2", 31, -1))
     assert load_table("precip_districts", collection).sizes["t"] == 0
