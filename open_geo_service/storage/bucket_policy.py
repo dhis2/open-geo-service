@@ -50,7 +50,6 @@ def allow_public_reads(settings: S3Settings, keys: Iterable[str]) -> None:
     the refusal is only logged. Raises :class:`PublicReadsNotClosed` when the policy cannot be read,
     or the statement cannot be removed.
     """
-    client = _client(settings)
     sid = statement_id(settings)
     resources = sorted(
         f"arn:aws:s3:::{settings.bucket}/{settings.under_prefix(key)}{'*' if key.endswith('/') else ''}" for key in keys
@@ -58,10 +57,13 @@ def allow_public_reads(settings: S3Settings, keys: Iterable[str]) -> None:
     # A write to the bucket like any other, so a writer releasing its lease waits for it.
     with writer_lease.bucket_write():
         try:
+            client = _client(settings)  # finds the credentials, which can fail as a read does
             policy = _policy(client, settings.bucket)
         except _ERRORS as exc:
             raise PublicReadsNotClosed(f"Cannot read the policy of bucket {settings.bucket}: {exc}") from exc
-        current: list[dict[str, Any]] = policy.get("Statement", [])
+        statements = policy.get("Statement", [])
+        # A policy may hold one statement as an object rather than a list of one.
+        current: list[dict[str, Any]] = [statements] if isinstance(statements, dict) else statements
         others = [statement for statement in current if statement.get("Sid") != sid]
         ours = {"Sid": sid, "Effect": "Allow", "Principal": "*", "Action": "s3:GetObject", "Resource": resources}
         wanted = [*others, ours] if resources else others
