@@ -159,13 +159,23 @@ def test_refresh_fetches_the_collection_synchronously_and_announces_only_a_new_v
     assert client.post("/features/demo_regions/refresh").status_code == 200
     assert registered_collections()["demo_regions"].created_at == version
     assert updates() == [("demo_regions", "refresh")]
-    # Unless an earlier attempt of the same job wrote the version and died before its event was kept.
+    # Unless an earlier attempt of the same job committed the version and died before its event
+    # was kept: a record names the file it wrote, so the event is owed, without asking the
+    # provider again (here it is down). A file no record names was never committed: the job
+    # refreshes as any other, and the same boundaries announce nothing.
     from open_geo_service.features.refresh_jobs import execute_feature_refresh
 
-    recovered = execute_feature_refresh(
-        collection_id="demo_regions", load_cursor=lambda: {"feature_version_planned": True}
-    )
+    def down(**_: Any) -> dict[str, Any]:
+        raise ConnectionError("provider down")
+
+    committed = {"feature_version_planned": {"file": str(registered_collections()["demo_regions"].path)}}
+    with monkeypatch.context() as patched:
+        patched.setattr(feature_providers, "load_feature_providers", lambda: {"fake": down})
+        recovered = execute_feature_refresh(collection_id="demo_regions", load_cursor=lambda: committed)
     assert [event.data["action"] for event in recovered.events] == ["refresh"]
+    unregistered = Path(str(registered_collections()["demo_regions"].path)).with_name("never-registered.parquet")
+    uncommitted = {"feature_version_planned": {"file": str(unregistered)}}
+    assert execute_feature_refresh(collection_id="demo_regions", load_cursor=lambda: uncommitted).events == []
     assert registered_collections()["demo_regions"].created_at == version
 
     def moved(**_: Any) -> dict[str, Any]:

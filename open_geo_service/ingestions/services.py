@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import mimetypes
 import os
 import threading
-from collections.abc import AsyncIterator, Callable, Coroutine, Generator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine, Generator, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -32,6 +33,7 @@ from open_geo_service.data_manager.services import downloader
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.extents.services import get_extent
 from open_geo_service.features import templates as feature_templates
+from open_geo_service.ingestions import access
 from open_geo_service.ingestions.artifact_paths import decode_record_paths, encode_record_paths
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
@@ -60,6 +62,7 @@ from open_geo_service.ingestions.schemas import (
     ProvisionalPeriod,
     PublicationStatus,
     ReplacedFile,
+    RestrictedDataset,
     SyncAction,
     SyncDetail,
     SyncKind,
@@ -74,7 +77,7 @@ from open_geo_service.shared.branches import PUBLISHED_BRANCH, WRITE_BRANCH
 from open_geo_service.shared.compute import get_job_slots
 from open_geo_service.shared.crs import transform_bbox
 from open_geo_service.shared.licences import DatasetLicence, declared_providers
-from open_geo_service.shared.persistence import index_lock
+from open_geo_service.shared.persistence import exclusive_lock, index_lock
 from open_geo_service.shared.provisional import provisional_periods, refresh_after_from_template
 from open_geo_service.shared.raster_contract import TIME_ALIASES
 from open_geo_service.shared.statistics import measure_statistics
@@ -223,8 +226,8 @@ ARTIFACTS_INDEX_PATH = ARTIFACTS_DIR / "records.json"
 
 
 def list_artifacts() -> ArtifactListResponse:
-    """Return all stored artifacts."""
-    return ArtifactListResponse(items=_materialized_records(_load_records()))
+    """Return the stored artifacts of every dataset the current reader may read (`access.py`)."""
+    return ArtifactListResponse(items=access.readable_records(_materialized_records(_load_records())))
 
 
 def group_datasets() -> dict[str, list[ArtifactRecord]]:
@@ -371,14 +374,15 @@ def published_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
 def list_ingestions() -> IngestionListResponse:
     """Return ingestion run records for operational/admin use."""
-    records = sorted(_materialized_records(_load_records()), key=lambda record: record.created_at, reverse=True)
+    readable = access.readable_records(_materialized_records(_load_records()))
+    records = sorted(readable, key=lambda record: record.created_at, reverse=True)
     items = [_build_ingestion_response(record) for record in records]
     return IngestionListResponse(items=items)
 
 
 def get_artifact_or_404(artifact_id: str) -> ArtifactRecord:
     """Return a single artifact or raise 404."""
-    for record in _materialized_records(_load_records()):
+    for record in access.readable_records(_materialized_records(_load_records())):
         if record.artifact_id == artifact_id:
             return record
     raise HTTPException(status_code=404, detail=f"Artifact '{artifact_id}' not found")
@@ -406,10 +410,31 @@ def get_ingestion_or_404(artifact_id: str) -> IngestionResponse:
 
 
 def list_datasets() -> DatasetListResponse:
-    """Return managed datasets grouped by stable dataset id."""
+    """Return managed datasets grouped by stable dataset id, and the restricted ones the reader may only name."""
     grouped = group_datasets()
     items = [_build_dataset_record(dataset_id, artifacts) for dataset_id, artifacts in sorted(grouped.items())]
-    return DatasetListResponse(items=items)
+    return DatasetListResponse(items=items, restricted=unreadable_datasets())
+
+
+def unreadable_datasets(formats: Set[ArtifactFormat] | None = None) -> list[RestrictedDataset]:
+    """The restricted datasets the current reader may not read, by id and title, for a listing to name.
+
+    A restricted dataset's id and title are public, as in the catalog (`access.py`); *formats*
+    narrows the list to the kinds a listing holds.
+    """
+    restricted = access.restricted_datasets()
+    if not restricted:
+        return []
+    with access.reading_as(None):
+        grouped = group_datasets()
+    named: list[RestrictedDataset] = []
+    for dataset_id, artifacts in sorted(grouped.items()):
+        if dataset_id not in restricted or access.readable(dataset_id):
+            continue
+        latest = max(artifacts, key=lambda artifact: artifact.created_at)
+        if formats is None or latest.format in formats:
+            named.append(RestrictedDataset(id=dataset_id, title=latest.dataset_name))
+    return named
 
 
 def get_dataset_or_404(dataset_id: str) -> DatasetDetailRecord:
@@ -1567,6 +1592,7 @@ def _create_streaming_artifact(
             # The write branch moves from the old version to the complete new one in one step.
             # Nothing else moves it meanwhile: the writer lease keeps other processes out and the
             # store lock other ingests, which is also what lets a failure reset it below.
+            writer_lease.ensure_held()
             repo.reset_branch(WRITE_BRANCH, repo.lookup_branch(replacement_branch))
         if (
             storage.repository_exists(store_path)
@@ -1625,6 +1651,7 @@ def _create_streaming_artifact(
                 # Readers go back to the version the record still describes, also after a NO_OP
                 # that re-registered the store and so has no rollback of the write branch.
                 try:
+                    writer_lease.ensure_held()
                     storage.open_or_create_repository(store_path).reset_branch(PUBLISHED_BRANCH, published_before)
                 except Exception:
                     logger.error(
@@ -1637,6 +1664,7 @@ def _create_streaming_artifact(
                 rolled_back = not store_committed and ingest_completed
                 if rolled_back:
                     try:
+                        writer_lease.ensure_held()
                         repo.reset_branch(WRITE_BRANCH, rollback_snapshot)
                     except Exception as exc:
                         rollback_error = exc
@@ -1708,6 +1736,7 @@ def _keep_for_restore(repo: Any, branch: str | None, snapshot: str) -> str | Non
     """
     kept = f"{_RESTORE_BRANCH_PREFIX}{uuid4().hex}"
     try:
+        writer_lease.ensure_held()
         repo.create_branch(kept, snapshot)
     except Exception:
         logger.error("Could not keep snapshot '%s' on a branch of its own", snapshot, exc_info=True)
@@ -1724,6 +1753,7 @@ def _delete_branch(repo: Any, branch: str, store_path: Path | None = None) -> bo
     (:func:`clean_up_interrupted_ingest`), so one failure does not stop the cleanup around it.
     """
     try:
+        writer_lease.ensure_held()
         repo.delete_branch(branch)
     except Exception as exc:
         if "ref not found" not in str(exc).lower():
@@ -1829,6 +1859,7 @@ def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
     leaves the objects for a later collection and must not mask the ingest's own outcome.
     """
     try:
+        writer_lease.ensure_held()
         summary = repo.garbage_collect(datetime.now(UTC) - _GC_RETENTION)
     except Exception:
         logger.warning("Could not collect unreachable objects in '%s'", store_path, exc_info=True)
@@ -2444,7 +2475,7 @@ def get_dataset_zarr_store_file_or_404(
     dataset_id: str, relative_path: str, range_header: str | None = None
 ) -> Response | dict[str, object]:
     """Serve a file, metadata document, or directory listing within a dataset Zarr store."""
-    artifact = _latest_published_raster_artifacts_cached().get(dataset_id)
+    artifact = _readable_store(dataset_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
     session = _open_icechunk_store_or_404(artifact)
@@ -2498,14 +2529,16 @@ def _latest_published_raster_artifacts_cached() -> dict[str, ArtifactRecord]:
     the result until the next write; serving it then fails as a missing path.
     """
     global _store_artifacts_cache
-    try:
-        stat = ARTIFACTS_INDEX_PATH.stat()
-    except OSError:
-        return latest_published_raster_artifacts_by_dataset()
-    key = (str(ARTIFACTS_INDEX_PATH), stat.st_mtime_ns, stat.st_size, _records_write_count)
-    if _store_artifacts_cache is not None and _store_artifacts_cache[0] == key:
-        return _store_artifacts_cache[1]
-    artifacts = latest_published_raster_artifacts_by_dataset()
+    # Shared by every caller, so read as the instance, and checked per caller by `_readable_store`.
+    with access.reading_as(None):
+        try:
+            stat = ARTIFACTS_INDEX_PATH.stat()
+        except OSError:
+            return latest_published_raster_artifacts_by_dataset()
+        key = (str(ARTIFACTS_INDEX_PATH), stat.st_mtime_ns, stat.st_size, _records_write_count)
+        if _store_artifacts_cache is not None and _store_artifacts_cache[0] == key:
+            return _store_artifacts_cache[1]
+        artifacts = latest_published_raster_artifacts_by_dataset()
     _store_artifacts_cache = (key, artifacts)
     # A dataset deleted and ingested again has a new store at the same path; reopen everything.
     with _open_stores_lock:
@@ -2514,10 +2547,15 @@ def _latest_published_raster_artifacts_cached() -> dict[str, ArtifactRecord]:
     return artifacts
 
 
+def _readable_store(dataset_id: str) -> ArtifactRecord | None:
+    """The published raster the current reader may read, from the records cached for every caller."""
+    artifact = _latest_published_raster_artifacts_cached().get(dataset_id)
+    return artifact if artifact is not None and access.readable(dataset_id) else None
+
+
 def _get_latest_published_icechunk_artifact(dataset_id: str) -> ArtifactRecord:
     """Return the latest published Icechunk artifact for dataset_id, or raise 404/409."""
-    artifacts = _latest_published_raster_artifacts_cached()
-    artifact = artifacts.get(dataset_id)
+    artifact = _readable_store(dataset_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
     if artifact.format != ArtifactFormat.ICECHUNK:
@@ -2854,6 +2892,18 @@ def _encode_records(records: list[ArtifactRecord]) -> str:
     """Serialize records for disk, with store paths in their data-root-relative form."""
     payload = [encode_record_paths(record.model_dump(mode="json")) for record in records]
     return f"{json.dumps(payload, indent=2)}\n"
+
+
+def records_digest() -> str:
+    """A digest of the stored records, handed to the next writer by the lease in a bucket (`storage.s3_lease`).
+
+    Under the records' lock, so a write in flight is in it or not at all.
+    """
+    with exclusive_lock(ARTIFACTS_INDEX_PATH):
+        try:
+            return hashlib.sha256(ARTIFACTS_INDEX_PATH.read_bytes()).hexdigest()
+        except FileNotFoundError:
+            return "none"
 
 
 def _load_records() -> list[ArtifactRecord]:
