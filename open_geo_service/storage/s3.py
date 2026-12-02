@@ -41,6 +41,7 @@ _KEYS = {
     "connect_timeout_seconds",
     "timeout_seconds",
     "retries",
+    "public_reads",
 }
 
 
@@ -49,7 +50,8 @@ class S3Settings:
     """Where the bucket is and how to reach it, from the `storage` block of the instance configuration.
 
     Without `access_key_id` and `secret_access_key`, each client finds credentials the usual AWS
-    way: the `AWS_*` environment variables or the machine's role.
+    way: the `AWS_*` environment variables or the machine's role. With `public_reads`, the writer
+    keeps the bucket policy open to reads of what is published (`bucket_policy.py`).
     """
 
     bucket: str
@@ -61,6 +63,7 @@ class S3Settings:
     connect_timeout_seconds: float = 5
     timeout_seconds: float = 30
     retries: int = 3
+    public_reads: bool = False
 
     @classmethod
     def from_config(cls, block: Mapping[str, Any]) -> S3Settings:
@@ -77,6 +80,9 @@ class S3Settings:
             raise ValueError(
                 f"storage.endpoint in GEOSERVICE_CONFIG must start with http:// or https://, got '{endpoint}'"
             )
+        public_reads = block.get("public_reads", False)
+        if not isinstance(public_reads, bool):
+            raise ValueError(f"storage.public_reads in GEOSERVICE_CONFIG must be true or false, got '{public_reads}'")
         return cls(
             bucket=bucket,
             prefix=str(block.get("prefix") or "").strip("/"),
@@ -87,6 +93,7 @@ class S3Settings:
             connect_timeout_seconds=float(block.get("connect_timeout_seconds", cls.connect_timeout_seconds)),
             timeout_seconds=float(block.get("timeout_seconds", cls.timeout_seconds)),
             retries=int(block.get("retries", cls.retries)),
+            public_reads=public_reads,
         )
 
     @property

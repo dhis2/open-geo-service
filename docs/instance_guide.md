@@ -639,9 +639,9 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
 - **A local disk for `data_dir`.** It holds the records, job state, the download cache and
   `tmp/`. Network file storage such as EFS is not suitable.
 - **It serves the reads as well.** `catalog/` holds datasets that are not published, so the
-  bucket stays private and every read goes through GeoService, which reads from the bucket.
-  Read-only servers on other machines have no records to serve from yet. Size the machine and
-  its outgoing traffic for the readers.
+  bucket stays private and every read goes through GeoService, which reads from the bucket,
+  unless public reads are on (below). Read-only servers on other machines have no records to
+  serve from yet. Size the machine and its outgoing traffic for the readers.
 - **Time to stop.** A stopping writer releases the lease only after its open requests have
   finished, which can take longer than the 10 s Docker waits by default (30 s on Kubernetes)
   before it kills the process. Set `stop_grace_period: 60s` on the service in the compose
@@ -649,6 +649,22 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
   release leaves the lease unreleased, so the next start needs
   `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. An ingest started from the Data sources page streams
   its progress until it ends, and the stop waits for it.
+
+**Public reads.** With `public_reads: true` in the `storage` block, clients read published,
+unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)).
+
+- The writer's credentials need `s3:GetBucketPolicy`, `s3:PutBucketPolicy` and
+  `s3:DeleteBucketPolicy` on the bucket. On AWS, turn off Block Public Access's
+  `BlockPublicPolicy` and `RestrictPublicBuckets` for the bucket, or the policy is refused.
+- The writer adds one statement, its Sid starting with `GeoServicePublicReads`, and keeps the
+  bucket's other statements. To turn public reads off, set `public_reads: false` and remove
+  that statement: the writer does not touch the policy without the setting.
+- An AWS bucket policy holds at most 20 KB, enough for a few hundred published datasets. Past
+  that the statement is removed and every read goes through GeoService; the writer logs it.
+- A published raster's folder includes its store's write branch, so its unpublished commits are
+  readable by naming that branch.
+- RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
+  Cloud Storage's S3 interface have none: keep `public_reads` off there.
 
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's

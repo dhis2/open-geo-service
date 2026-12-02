@@ -25,6 +25,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from open_geo_service import storage, writer_lease
+from open_geo_service.auth.tokens import ANONYMOUS, auth_required_for_read
 from open_geo_service.features import services as features_services
 from open_geo_service.features import tiles
 from open_geo_service.ingestions import access
@@ -34,7 +35,7 @@ from open_geo_service.shared import layout
 from open_geo_service.shared.urls import absolute_base, configured_base, configured_root_path
 from open_geo_service.stac import documents, portolan
 from open_geo_service.stac import services as stac_services
-from open_geo_service.storage import headers
+from open_geo_service.storage import bucket_policy, headers
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +60,31 @@ def write_catalog() -> None:
 def _write() -> None:
     writer_lease.ensure_held()
     sink = _CatalogSink(storage.objects())
-    operations = portolan.plan(catalog_documents(), portolan.managed_keys(sink.documents()))
+    written = catalog_documents()
+    settings = storage.backend_settings()
+    # First, so a dataset restricted since is closed even if a document then fails to write.
+    if settings is not None and settings.public_reads:
+        bucket_policy.allow_public_reads(settings, _public_keys(written))
+    operations = portolan.plan(written, portolan.managed_keys(sink.documents()))
     portolan.apply(operations, sink)
+
+
+def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
+    """The catalog's own documents and the folder of every dataset anyone may read, as data folder keys.
+
+    A dataset's folder is public while the catalog has its `collection.json`, from its publication,
+    and `access` lets an anonymous caller read it; nothing is while every read needs sign-in.
+    """
+    if auth_required_for_read():
+        return []
+    keys: list[str] = []
+    for key in written:
+        parts = PurePosixPath(key).parts
+        if len(parts) <= 2:
+            keys.append(f"{layout.CATALOG}/{key}")
+        elif parts[2:] == ("collection.json",) and access.refusal(parts[1], ANONYMOUS) is None:
+            keys.append(f"{layout.CATALOG}/{parts[0]}/{parts[1]}/")
+    return keys
 
 
 class _CatalogSink:

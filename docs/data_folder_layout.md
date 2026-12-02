@@ -82,6 +82,7 @@ storage:
   connect_timeout_seconds: 5    # the defaults
   timeout_seconds: 30
   retries: 3
+  public_reads: false           # true: anyone reads what is published from the bucket
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores
@@ -98,6 +99,15 @@ object is written: an object already in the bucket keeps the ones it was written
 is replaced, and data files are never rewritten. Icechunk writes its own
 objects without them: a CDN in front of the bucket should mark an Icechunk store's `chunks/`,
 `manifests/`, `snapshots/` and `transactions/` immutable and revalidate the rest.
+
+With `public_reads: true`, anyone can read the catalog's own documents and the folder of every
+published dataset straight from the bucket, without GeoService. The writer keeps one statement
+in the bucket policy that allows it, rewritten with the catalog, so it follows every publication
+and every change to a dataset's readers. A restricted dataset, a dataset not yet published, the
+writer's lease and everything outside `catalog/` stay private, and nothing is public while every
+read needs sign-in. A policy the bucket refuses is not left as it was: the statement is removed,
+so the bucket is read through GeoService until a write succeeds. The instance guide has the
+setup ("Public reads").
 
 One writer per bucket holds across machines: the writer also holds a lease object,
 `writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per
