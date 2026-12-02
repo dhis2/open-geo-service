@@ -64,21 +64,30 @@ timestamps are UTC at a fixed precision, so they sort as text.
 | --- | --- | --- | --- |
 | `records` | `artifact_id` | `dataset_id`, `seq` (tie-breaker), `published`, `created_at` | `artifacts/records.json` |
 | `dataset_access` | `dataset_id` | | `artifacts/access.json` |
-| `jobs` | `job_id` | `status`, `created_at` | `jobs/jobs.json` |
-| `openeo_jobs` | `job_id` | `owner`, `status`, `created_at` | `openeo_jobs/jobs.json` |
+| `jobs` | `job_id` | `seq`, `status`, `created_at` | `jobs/jobs.json` |
+| `openeo_jobs` | `job_id` | `seq`, `owner`, `status`, `created_at` | `openeo_jobs/jobs.json` |
 | `pipelines` | pipeline id | | `pipelines/<id>.json` |
-| `process_graphs` | process graph id | `owner` | `process_graphs/process_graphs.json` |
+| `process_graphs` | process graph id | `seq`, `owner` | `process_graphs/process_graphs.json` |
 | `schedules` | `dataset_id` | | `schedules.json` |
-| `schedule_results` | schedule id, plus one row for the clock's heartbeat | | `schedule_results.json` |
+| `schedule_results` | `dataset_id`, referencing `schedules` | | `schedule_results.json`, its results |
+| `schedule_clock` | one row | | `schedule_results.json`, its heartbeat |
 | `notification_state` | one row | | `notifications.json` |
-| `delivery_reservations` | idempotency key | | `exports/delivery_reservations.json` |
+| `delivery_reservations` | idempotency key | `delivery_job_id`, unique | `exports/delivery_reservations.json` |
 | `gc_pending` | `dataset_id` | | `gc-pending/<id>` |
+| `state_meta` | name | | nothing: the import's receipt (when, and the records digest) |
 
 - Nested state stays inside its record, as today: a job's events and checkpoints, and a
   pipeline's runs, validation and checkpoint. A pipeline keeps only its newest runs.
 - `dataset_access` is independent of the artifact rows, so a dataset can be restricted before its
   first ingestion and keeps its policy when its artifacts are recreated (see
   [Private data](authentication.md#private-data)).
+- `seq` keeps the order the files listed their entries in, which listings show. SQLite's own row
+  ids cannot carry it, as a `VACUUM` may renumber them.
+- A schedule's last result is keyed by its dataset and references the schedule, so deleting the
+  schedule deletes its result in the same statement (`PRAGMA foreign_keys=ON` on every
+  connection). The import leaves out results whose schedule is already gone.
+- A delivery reservation names one job, and no two name the same one. It has no foreign key to
+  `jobs`, as the reservation is written before its job.
 - `gc_pending` holds the time from which a raster store's unreachable data may be collected. It
   is written after the rollback or replacement that left the data, under the store's write lock,
   as the marker file is today.
@@ -162,20 +171,26 @@ serves requests or recovers jobs. A file that fails validation stops startup and
 An absent file is an empty store. The same transaction sets `PRAGMA user_version` to 1, and
 stores the digest of `artifacts/records.json` for the bucket lease.
 
-The imported files are then renamed `<name>.imported`. They mark that the instance has moved, so
-keep them.
+The imported files are then renamed `<name>.imported`, and the writer writes `state.initialized`
+beside the database, as it also does when it creates one for a new instance. That marker says the
+instance has a database, so keep it.
 
 At each start, the writer checks these rows in order:
 
-| `state.sqlite3` | `.imported` files | Old files | The writer |
+| `state.sqlite3` | `state.initialized` | Old files | The writer |
 | --- | --- | --- | --- |
-| version 1 or later | any | any | opens it and never imports again |
-| missing, or version 0 | present | any | refuses to start: restore the database, or roll back |
-| missing, or version 0 | none | present | imports them. Version 0 is an import that was interrupted and rolled back |
-| missing | none | none | creates an empty database |
+| older version | any | any | upgrades it, then opens it |
+| this release's version | any | any | opens it and never imports again |
+| newer version | any | any | refuses to start: a newer release wrote it, and its version is left as it is |
+| missing, or version 0 | present | any | refuses to start: restore the database, or roll back. Remove the marker only to start again with no state |
+| missing, or version 0 | absent | present | imports them. Version 0 is an import that was interrupted and rolled back |
+| missing | absent | absent | creates an empty database |
 
-Rolling back is simple until the new writer has written anything: run the previous release and
-rename the files back. With a bucket, also delete `writer.json` under its prefix: the new writer
+A read-only server reads only a database at this release's version, and fails readiness otherwise.
+
+Rolling back is simple until the new writer has written anything: run the previous release,
+rename the files back, and remove `state.sqlite3` and `state.initialized`, so a later start of the
+new release imports again. With a bucket, also delete `writer.json` under its prefix: the new writer
 released the lease with its SQLite digest, which the previous release cannot match, and the
 takeover setting does not override a released lease. A catalog with no lease still needs the
 setting, so start the previous release once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. After
