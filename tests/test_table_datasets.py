@@ -1038,6 +1038,20 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
     rendered = plugin.render(_cube([1.0, 2.0]), mapping)
     report = plugin.send(rendered.content, "tables", context=JobDeliveryContext(source_job_id="j", export_id="p"))
     assert report.outcome == "rejected" and "written by its data source" in str(report.message)
+    # Nor can a pipeline naming it be saved.
+    spec = {
+        "id": "rain-to-template",
+        "name": "Rain to a template's table",
+        "workflow": {
+            "id": "aggregate_by_features",
+            "arguments": {"dataset_id": "rain_monthly", "geometries": {"from_features": "districts"}, "method": "mean"},
+        },
+        "destination": {"plugin": "table", "settings": {"dataset_id": "district_rainfall"}},
+    }
+    refused = client.post("/pipelines", json=spec)
+    assert refused.status_code == 422, refused.text
+    (check,) = [item for item in refused.json()["detail"]["checks"]["checks"] if item["id"] == "table_dataset"]
+    assert check["status"] == "fail" and "written by its data source" in check["message"]
 
     assert client.post("/sync/district_rainfall", json={}).json()["status"] == "up_to_date"
     with (plugins_dir / "rainfall.csv").open("a", encoding="utf-8") as csv_file:
