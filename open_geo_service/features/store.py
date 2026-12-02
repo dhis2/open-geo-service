@@ -221,6 +221,7 @@ def write_feature_collection(
             schema_version="2.0.0",
             row_group_size=ROW_GROUP_SIZE,
             compression=geoparquet.PARQUET_COMPRESSION,
+            compression_level=geoparquet.FEATURE_COMPRESSION_LEVEL,
         )
         storage.write_file(path, staging)
     finally:
