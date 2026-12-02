@@ -78,6 +78,8 @@ def connect(path: Path) -> sqlite3.Connection:
     """
     connection = sqlite3.connect(path, timeout=BUSY_TIMEOUT_SECONDS, isolation_level=None)
     connection.execute("PRAGMA journal_mode=WAL")
+    # FULL, not NORMAL: in WAL, NORMAL can lose the last commits on a power cut after they returned,
+    # and some have effects outside the database, such as a delivery posted to DHIS2.
     connection.execute("PRAGMA synchronous=FULL")
     connection.execute("PRAGMA foreign_keys=ON")  # off by default, per connection
     return connection
