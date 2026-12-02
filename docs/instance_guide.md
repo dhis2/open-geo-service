@@ -659,8 +659,15 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
 - The writer adds one statement, its Sid starting with `GeoServicePublicReads`, and keeps the
   bucket's other statements. To turn public reads off, set `public_reads: false` and remove
   that statement: the writer does not touch the policy without the setting.
+- Give each instance with public reads a bucket of its own. S3 replaces a bucket policy whole, so
+  two instances under different prefixes of one bucket can overwrite each other's statement, and
+  bring back a read the other has just closed.
 - An AWS bucket policy holds at most 20 KB, enough for a few hundred published datasets. Past
   that the statement is removed and every read goes through GeoService; the writer logs it.
+- If the writer can neither write the policy nor remove its statement, for example after its
+  credentials lost the policy permissions, the bucket may still let anyone read a dataset
+  restricted since. Restricting a dataset then answers 503, the writer does not start, and a
+  running writer keeps trying.
 - A published raster's folder includes its store's write branch, so its unpublished commits are
   readable by naming that branch.
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google

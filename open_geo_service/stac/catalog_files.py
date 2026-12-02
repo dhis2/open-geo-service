@@ -13,6 +13,7 @@ described in `docs/data_folder_layout.md`.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import posixpath
 import re
@@ -134,15 +135,19 @@ def write_catalog_after_change() -> None:
 
     A failure leaves the catalog behind the records until a rewrite succeeds: the next records
     write, or the writer's retry (`retry_catalog_if_behind`). Until then no replaced version of a
-    vector or table dataset is removed, as the catalog may still advertise it.
+    vector or table dataset is removed, as the catalog may still advertise it. Raises
+    :class:`bucket_policy.PublicReadsNotClosed`, retried all the same, as the bucket may still let
+    anyone read a dataset the records restrict or no longer publish.
     """
     # The flag is set under the write's lock, so it follows the last write, not the last to finish.
     with _writing:
         try:
             _write()
-        except Exception:
+        except Exception as exc:
             _behind.set()
             logger.exception("Could not rewrite the STAC catalog in the data folder; retrying")
+            if isinstance(exc, bucket_policy.PublicReadsNotClosed):
+                raise
         else:
             _behind.clear()
 
@@ -155,7 +160,8 @@ def catalog_behind() -> bool:
 def retry_catalog_if_behind() -> None:
     """Rewrite the catalog if the last rewrite failed. Run periodically by the writer."""
     if _behind.is_set():
-        write_catalog_after_change()
+        with contextlib.suppress(bucket_policy.PublicReadsNotClosed):  # logged, and retried next time
+            write_catalog_after_change()
 
 
 def catalog_documents() -> dict[str, portolan.Document]:
