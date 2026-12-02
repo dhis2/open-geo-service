@@ -83,6 +83,8 @@ storage:
   timeout_seconds: 30
   retries: 3
   public_reads: false           # true: anyone reads what is published from the bucket
+  public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
+                                # optional, with public_reads: where clients read catalog/ from
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores
@@ -108,6 +110,14 @@ writer's lease and everything outside `catalog/` stay private, and nothing is pu
 read needs sign-in. A policy the bucket refuses is not left as it was: the statement is removed,
 so the bucket is read through GeoService until a write succeeds. The instance guide has the
 setup ("Public reads").
+
+With `public_url` as well, the address clients read `catalog/` from (the bucket's, or a CDN's in
+front of it), the API sends them there for those datasets: the `stac` link of `/datasets`, and the
+data, tiles, style and thumbnail of `/collections/{id}`, which the map viewer reads. A file's
+address is `public_url` followed by its path in `catalog/`, so the relative links of a document
+read from there stay in the bucket. A feature collection's style in the catalog names its tiles
+there too. After the bucket refuses the policy, the API points at GeoService until a write is in
+force again; the style files in the catalog still name the bucket.
 
 One writer per bucket holds across machines: the writer also holds a lease object,
 `writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per

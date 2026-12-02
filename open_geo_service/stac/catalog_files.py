@@ -7,8 +7,9 @@ beside its `collection.json`, and a link to another GeoService route is dropped,
 stays absolute and is written only when `GEOSERVICE_BASE_URL` is set: the `zarr` asset and the
 instance's own address as a provider. A feature collection's MapLibre style is written as a file in
 its `styles/` folder, also only then, as MapLibre resolves the tiles URL in a style against the
-page rather than the style, so the style names its tiles by absolute URL. The written layout is
-described in `docs/data_folder_layout.md`.
+page rather than the style, so the style names its tiles by absolute URL. For a dataset anyone may
+read from the bucket (`bucket_reads.py`), that URL is in the bucket, and the style is written with
+or without `GEOSERVICE_BASE_URL`. The written layout is described in `docs/data_folder_layout.md`.
 """
 
 from __future__ import annotations
@@ -26,15 +27,14 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from open_geo_service import storage, writer_lease
-from open_geo_service.auth.tokens import ANONYMOUS, auth_required_for_read
+from open_geo_service.auth.tokens import auth_required_for_read
 from open_geo_service.features import services as features_services
-from open_geo_service.features import tiles
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
+from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.shared import layout
 from open_geo_service.shared.urls import absolute_base, configured_base, configured_root_path
-from open_geo_service.stac import documents, portolan
+from open_geo_service.stac import bucket_reads, documents, portolan
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import bucket_policy, headers
 
@@ -65,7 +65,11 @@ def _write() -> None:
     settings = storage.backend_settings()
     # First, so a dataset restricted since is closed even if a document then fails to write.
     if settings is not None and settings.public_reads:
-        bucket_policy.allow_public_reads(settings, _public_keys(written))
+        in_force = False
+        try:
+            in_force = bucket_policy.allow_public_reads(settings, _public_keys(written))
+        finally:
+            bucket_reads.record_policy(in_force)
     operations = portolan.plan(written, portolan.managed_keys(sink.documents()))
     portolan.apply(operations, sink)
 
@@ -83,7 +87,7 @@ def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
         parts = PurePosixPath(key).parts
         if len(parts) <= 2:
             keys.append(f"{layout.CATALOG}/{key}")
-        elif parts[2:] == ("collection.json",) and access.refusal(parts[1], ANONYMOUS) is None:
+        elif parts[2:] == ("collection.json",) and bucket_reads.readable_by_anyone(parts[1]):
             keys.append(f"{layout.CATALOG}/{parts[0]}/{parts[1]}/")
     return keys
 
@@ -187,17 +191,19 @@ def _catalog_documents(published: dict[str, ArtifactRecord]) -> dict[str, portol
     for dataset_id, artifact in published.items():
         kind = layout.kind_of(artifact.format)
         folder = layout.dataset_key(kind, dataset_id)
-        style_key = f"{folder}/{portolan.STYLES}/default.json"
+        style_key = bucket_reads.style_key(kind, dataset_id)
         try:
             collection = stac_services.build_collection_for_artifact(dataset_id, artifact, request)
             readme = documents.collection_readme(kind, dataset_id, request)
             agents = documents.collection_agents(kind, dataset_id, request)
-            data_files = _data_files(dataset_id, artifact)
+            data_files = bucket_reads.data_files(dataset_id, artifact)
             assets = collection.get("assets")
             # Not for tiles outside the dataset's folder, which the catalog does not hold.
             tiles_key = data_files.get(f"/features/{dataset_id}/data.pmtiles")
-            if configured_base() and isinstance(assets, dict) and "style" in assets and tiles_key:
-                tiles_url = f"{base}/stac/{tiles_key}"
+            # In the bucket for a dataset anyone may read, as its readers read the style from there.
+            in_bucket = bucket_reads.catalog_url(dataset_id)
+            if (in_bucket or configured_base()) and isinstance(assets, dict) and "style" in assets and tiles_key:
+                tiles_url = f"{in_bucket}/{tiles_key}" if in_bucket else f"{base}/stac/{tiles_key}"
                 styles[style_key] = features_services.published_collection_style_or_404(dataset_id, tiles_url)
                 data_files[f"/features/{dataset_id}/styles/default.json"] = style_key
         except Exception:
@@ -244,31 +250,6 @@ def _catalog_request() -> Request:
             "headers": [(b"host", _PLACEHOLDER_HOST.encode())],
         }
     )
-
-
-def _data_files(dataset_id: str, artifact: ArtifactRecord) -> dict[str, str]:
-    """The data routes of one dataset and the keys of the files in `catalog/` they serve.
-
-    A file recorded outside the dataset's folder has no key, so links to it are dropped.
-    """
-    kind = layout.kind_of(artifact.format)
-    folder = layout.dataset_dir(kind, dataset_id)
-    key = layout.dataset_key(kind, dataset_id)
-    files = {f"/datasets/{dataset_id}/thumbnail.png": f"{key}/thumbnail.png"}
-    # A table's record names its folder, and the current file as its one asset.
-    recorded = artifact.asset_paths[0] if artifact.format == ArtifactFormat.PARQUET and artifact.asset_paths else None
-    raw = recorded or artifact.path
-    path = Path(raw) if raw else None
-    if path is None or path.parent.resolve() != folder.resolve():
-        return files
-    if artifact.format == ArtifactFormat.GEOPARQUET:
-        files[f"/features/{dataset_id}/data.parquet"] = f"{key}/{path.name}"
-        files[f"/features/{dataset_id}/data.pmtiles"] = f"{key}/{tiles.archive_path(path).name}"
-    elif artifact.format == ArtifactFormat.PARQUET:
-        files[f"/tables/{dataset_id}/data.parquet"] = f"{key}/{path.name}"
-    elif artifact.format == ArtifactFormat.ICECHUNK:
-        files[f"/icechunk/{dataset_id}/"] = f"{key}/{path.name}/"
-    return files
 
 
 def _localizer(key: str, base: str, files: dict[str, str]) -> Callable[[str], str | None]:

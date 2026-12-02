@@ -653,6 +653,10 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
 **Public reads.** With `public_reads: true` in the `storage` block, clients read published,
 unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)).
 
+- Set `public_url` to where clients read `catalog/` from, and the API sends them there:
+  `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/catalog` on AWS, or a CDN's address. It
+  has to be reachable from clients, so not an endpoint on the server's own network. Browser
+  clients, such as the map viewer, also need the bucket's CORS to allow their origin.
 - The writer's credentials need `s3:GetBucketPolicy`, `s3:PutBucketPolicy` and
   `s3:DeleteBucketPolicy` on the bucket. On AWS, turn off Block Public Access's
   `BlockPublicPolicy` and `RestrictPublicBuckets` for the bucket, or the policy is refused.

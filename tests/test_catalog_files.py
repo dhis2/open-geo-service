@@ -485,8 +485,14 @@ def test_stac_serves_the_folder_as_a_static_host_would(
 
 @pytest.fixture
 def public_bucket(s3_backend: dict[str, Any]) -> Generator[S3Settings]:
-    """`catalog/` in the S3 test bucket, with `public_reads`; the bucket policy is removed after the test."""
-    s3_backend["public_reads"] = True
+    """`catalog/` in the S3 test bucket, with `public_reads` and `public_url`; the bucket policy is removed after."""
+    bucket = S3Settings.from_config(s3_backend)
+    base = (
+        f"{bucket.endpoint}/{bucket.bucket}"
+        if bucket.endpoint
+        else f"https://{bucket.bucket}.s3.{bucket.region}.amazonaws.com"
+    )
+    s3_backend |= {"public_reads": True, "public_url": f"{base}/{bucket.under_prefix('catalog')}"}
     settings = S3Settings.from_config(s3_backend)
     yield settings
     # Not through the writer, whose lease a test may have released.
@@ -497,15 +503,15 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     public_bucket: S3Settings, data: Path, monkeypatch: pytest.MonkeyPatch, restart_writer: Callable[[], None]
 ) -> None:
     settings = public_bucket
-    base = (
-        f"{settings.endpoint}/{settings.bucket}"
-        if settings.endpoint
-        else f"https://{settings.bucket}.s3.{settings.region}.amazonaws.com"
-    )
+    catalog = str(settings.public_url)
 
     def anonymous(key: str) -> int:
         """The status of a read of *key*, a data folder key, from the bucket without credentials."""
-        return httpx.get(f"{base}/{settings.under_prefix(key)}").status_code
+        return httpx.get(f"{catalog}/{key.removeprefix('catalog/')}").status_code
+
+    def stac_link(dataset_id: str) -> str:
+        links = TestClient(app).get(f"/datasets/{dataset_id}").json()["links"]
+        return next(link["href"] for link in links if link["rel"] == "stac")
 
     def parquet(dataset_id: str) -> str:
         folder = f"catalog/vectors/{dataset_id}"
@@ -530,6 +536,18 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     )
     assert anonymous(parquet("regions")) == 200
 
+    # The API sends clients there, and a style read from there names its tiles there too.
+    assert stac_link("districts") == f"{catalog}/vectors/districts/collection.json"
+    assert httpx.get(stac_link("districts")).status_code == 200
+    assets = TestClient(app).get("/collections/districts").json()["assets"]
+    for name in ("data", "tiles", "style"):
+        assert assets[name]["href"].startswith(f"{catalog}/vectors/districts/"), name
+        assert httpx.get(assets[name]["href"]).status_code == 200, name
+    (source,) = httpx.get(assets["style"]["href"]).json()["sources"].values()
+    assert source["url"] == f"pmtiles://{assets['tiles']['href']}"
+    icechunk = TestClient(app).get("/collections/rain").json()["assets"]["icechunk"]["href"]
+    assert icechunk.startswith(f"{catalog}/rasters/rain/") and httpx.get(f"{icechunk}repo").status_code == 200
+
     # Nor while it is restricted, to operators or to named readers.
     _turn_on(monkeypatch)
     client = TestClient(app)
@@ -538,6 +556,8 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         assert anonymous(parquet("regions")) == 403
         assert anonymous("catalog/vectors/regions/collection.json") == 403
         assert anonymous(parquet("districts")) == 200
+        data_href = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
+        assert data_href == f"{PUBLIC}/features/regions/data.parquet"
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
     assert anonymous(parquet("regions")) == 200
 
@@ -558,6 +578,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     refusals[:] = [too_large]
     assert client.put("/datasets/regions/access", json=restrict, headers=OPERATOR).status_code == 200
     assert anonymous(parquet("regions")) == 403 and anonymous(parquet("districts")) == 403
+    assert stac_link("districts") == "/stac/vectors/districts/collection.json"
     # With no statement left to remove, a refusal is only logged, and the documents are written.
     refusals[:] = [too_large]
     assert client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200

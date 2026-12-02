@@ -41,14 +41,15 @@ class PublicReadsNotClosed(RuntimeError):
     """The bucket policy could not be written, and this instance's statement may still open a dataset it should not."""
 
 
-def allow_public_reads(settings: S3Settings, keys: Iterable[str]) -> None:
+def allow_public_reads(settings: S3Settings, keys: Iterable[str]) -> bool:
     """Let anyone read exactly *keys*, relative to the data folder; a key ending in `/` stands for all below it.
 
     No keys removes the statement. A policy that cannot be written, too large for the bucket, say,
     is not left as it was, since it may name a dataset restricted since: the statement is removed,
     so the bucket is read through GeoService until a write succeeds. With no statement to remove,
-    the refusal is only logged. Raises :class:`PublicReadsNotClosed` when the policy cannot be read,
-    or the statement cannot be removed.
+    the refusal is only logged. Returns whether the bucket lets anyone read *keys*: False after a
+    refusal. Raises :class:`PublicReadsNotClosed` when the policy cannot be read, or the statement
+    cannot be removed.
     """
     client = _client(settings)
     sid = statement_id(settings)
@@ -66,13 +67,13 @@ def allow_public_reads(settings: S3Settings, keys: Iterable[str]) -> None:
         ours = {"Sid": sid, "Effect": "Allow", "Principal": "*", "Action": "s3:GetObject", "Resource": resources}
         wanted = [*others, ours] if resources else others
         if wanted == current:
-            return
+            return True
         try:
             _put(client, settings.bucket, policy, wanted)
         except _ERRORS as exc:
             if len(others) == len(current):
                 logger.warning("The bucket refused the public reads, so it is read through GeoService: %s", exc)
-                return
+                return False
             logger.exception("Could not write the public reads to the bucket policy; removing them")
             try:
                 _put(client, settings.bucket, policy, others)
@@ -81,6 +82,8 @@ def allow_public_reads(settings: S3Settings, keys: Iterable[str]) -> None:
                     f"Cannot write the policy of bucket {settings.bucket}, nor remove its public reads, which may "
                     f"still name a dataset restricted or unpublished since: {removal}"
                 ) from removal
+            return False
+        return True
 
 
 def _policy(client: S3Client, bucket: str) -> dict[str, Any]:
