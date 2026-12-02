@@ -14,7 +14,6 @@ or without `GEOSERVICE_BASE_URL`. The written layout is described in `docs/data_
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import posixpath
 import re
@@ -132,6 +131,8 @@ class _CatalogSink:
 
 # Set while the files lag the records after a failed rewrite; the writer retries until one succeeds.
 _behind = threading.Event()
+# Why the last rewrite could not close the bucket's public reads; None once a rewrite has.
+_unclosed: bucket_policy.PublicReadsNotClosed | None = None
 
 
 def write_catalog_after_change() -> None:
@@ -139,21 +140,33 @@ def write_catalog_after_change() -> None:
 
     A failure leaves the catalog behind the records until a rewrite succeeds: the next records
     write, or the writer's retry (`retry_catalog_if_behind`). Until then no replaced version of a
-    vector or table dataset is removed, as the catalog may still advertise it. Raises
-    :class:`bucket_policy.PublicReadsNotClosed`, retried all the same, as the bucket may still let
-    anyone read a dataset the records restrict or no longer publish.
+    vector or table dataset is removed, as the catalog may still advertise it. A caller that must
+    not report success while the bucket may still let anyone read a dataset the records restrict
+    asks `require_public_reads_closed` after it.
     """
+    global _unclosed
     # The flag is set under the write's lock, so it follows the last write, not the last to finish.
     with _writing:
         try:
             _write()
         except Exception as exc:
             _behind.set()
+            _unclosed = exc if isinstance(exc, bucket_policy.PublicReadsNotClosed) else None
             logger.exception("Could not rewrite the STAC catalog in the data folder; retrying")
-            if isinstance(exc, bucket_policy.PublicReadsNotClosed):
-                raise
         else:
             _behind.clear()
+            _unclosed = None
+
+
+def require_public_reads_closed() -> None:
+    """Raise :class:`bucket_policy.PublicReadsNotClosed` if the last rewrite could not close the bucket's public reads.
+
+    For the access route and the writer's start; a records write only logs it, as its record is
+    already written.
+    """
+    unclosed = _unclosed
+    if unclosed is not None:
+        raise unclosed
 
 
 def catalog_behind() -> bool:
@@ -164,8 +177,7 @@ def catalog_behind() -> bool:
 def retry_catalog_if_behind() -> None:
     """Rewrite the catalog if the last rewrite failed. Run periodically by the writer."""
     if _behind.is_set():
-        with contextlib.suppress(bucket_policy.PublicReadsNotClosed):  # logged, and retried next time
-            write_catalog_after_change()
+        write_catalog_after_change()
 
 
 def catalog_documents() -> dict[str, portolan.Document]:

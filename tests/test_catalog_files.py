@@ -485,7 +485,11 @@ def test_stac_serves_the_folder_as_a_static_host_would(
 
 @pytest.fixture
 def public_bucket(s3_backend: dict[str, Any]) -> Generator[S3Settings]:
-    """`catalog/` in the S3 test bucket, with `public_reads` and `public_url`; the bucket policy is removed after."""
+    """`catalog/` in the S3 test bucket, with `public_reads` and `public_url`; this test's statements are removed after.
+
+    Only its own, as a hosted test bucket is shared; and not through the writer, whose lease a test
+    may have released.
+    """
     bucket = S3Settings.from_config(s3_backend)
     base = (
         f"{bucket.endpoint}/{bucket.bucket}"
@@ -495,8 +499,34 @@ def public_bucket(s3_backend: dict[str, Any]) -> Generator[S3Settings]:
     s3_backend |= {"public_reads": True, "public_url": f"{base}/{bucket.under_prefix('catalog')}"}
     settings = S3Settings.from_config(s3_backend)
     yield settings
-    # Not through the writer, whose lease a test may have released.
-    bucket_policy._client(settings).delete_bucket_policy(Bucket=settings.bucket)  # pyright: ignore[reportPrivateUsage]
+    client = bucket_policy._client(settings)  # pyright: ignore[reportPrivateUsage]
+    ours = {bucket_policy.statement_id(dataclasses.replace(settings, prefix=p)) for p in _test_prefixes(settings)}
+    policy = _bucket_policy(settings)
+    kept = [statement for statement in _statements(policy) if statement.get("Sid") not in ours]
+    if kept:
+        client.put_bucket_policy(Bucket=settings.bucket, Policy=json.dumps({**policy, "Statement": kept}))
+    elif policy:
+        client.delete_bucket_policy(Bucket=settings.bucket)
+
+
+def _test_prefixes(settings: S3Settings) -> tuple[str, str]:
+    """This test's prefix, and the one it gives another instance in the same bucket."""
+    return settings.prefix, f"{settings.prefix}-b"
+
+
+def _bucket_policy(settings: S3Settings) -> dict[str, Any]:
+    try:
+        policy = bucket_policy._client(settings).get_bucket_policy(Bucket=settings.bucket)["Policy"]  # pyright: ignore[reportPrivateUsage]
+    except botocore.exceptions.ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "NoSuchBucketPolicy":
+            return {}
+        raise
+    return json.loads(policy)
+
+
+def _statements(policy: dict[str, Any]) -> list[dict[str, Any]]:
+    statements = policy.get("Statement", [])
+    return [statements] if isinstance(statements, dict) else statements
 
 
 def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
@@ -518,8 +548,20 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         return f"{folder}/{storage.files(data / folder, '.parquet')[0].name}"
 
     # Another instance's statement, under another prefix, is kept by every write of this one's.
-    elsewhere = dataclasses.replace(settings, prefix=f"{settings.prefix}-b")
-    bucket_policy.allow_public_reads(elsewhere, ["catalog/catalog.json"])
+    elsewhere = dataclasses.replace(settings, prefix=_test_prefixes(settings)[1])
+    if _bucket_policy(settings):
+        bucket_policy.allow_public_reads(elsewhere, ["catalog/catalog.json"])
+    else:
+        # As one statement can be written: an object, not a list of one.
+        statement = {
+            "Sid": bucket_policy.statement_id(elsewhere),
+            "Effect": "Allow",
+            "Principal": "*",
+            "Action": "s3:GetObject",
+            "Resource": f"arn:aws:s3:::{settings.bucket}/{elsewhere.under_prefix('catalog/catalog.json')}",
+        }
+        policy = json.dumps({"Version": "2012-10-17", "Statement": statement})
+        bucket_policy._client(settings).put_bucket_policy(Bucket=settings.bucket, Policy=policy)  # pyright: ignore[reportPrivateUsage]
     feature_services.refresh_feature_collection(
         template={**DISTRICTS, "id": "regions", "name": "Regions"},
         features={"type": "FeatureCollection", "features": [_box("R1")]},
@@ -592,6 +634,11 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     refusals[:] = [denied, denied]
     assert client.put("/datasets/regions/access", json=restrict, headers=OPERATOR).status_code == 503
     assert anonymous(parquet("regions")) == 200 and catalog_files.catalog_behind()
+    # A records write meanwhile only logs it, as its record is written: a table keeps its new file.
+    refusals[:] = [denied, denied]
+    rows = [{"feature_id": "D1", "period_start": "2026-01-02", "value": 3.0, "reducer": "mean"}]
+    table_store.write_rows(dataset_id="rain_districts", collection_id="districts", rows=rows)
+    assert len(client.get("/tables/rain_districts/rows", headers=OPERATOR).json()["items"]) == 2
     catalog_files.retry_catalog_if_behind()
     assert anonymous(parquet("regions")) == 403
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
@@ -601,8 +648,8 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     restart_writer()
     assert anonymous("catalog/catalog.json") == 403
     assert anonymous(parquet("districts")) == 403
-    policy = json.loads(boto.get_bucket_policy(Bucket=settings.bucket)["Policy"])
-    assert [statement["Sid"] for statement in policy["Statement"]] == [bucket_policy.statement_id(elsewhere)]
+    sids = [statement.get("Sid") for statement in _statements(_bucket_policy(settings))]
+    assert bucket_policy.statement_id(settings) not in sids and bucket_policy.statement_id(elsewhere) in sids
     # A stopped writer writes no policy, as it writes nothing else to the bucket.
     with pytest.raises(writer_lease.WriterLeaseHeld):
         bucket_policy.allow_public_reads(settings, ["catalog/catalog.json"])
