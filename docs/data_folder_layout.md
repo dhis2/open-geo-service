@@ -117,8 +117,9 @@ front of it), the API sends them there for those datasets: the `stac` link of `/
 data, tiles, style and thumbnail of `/collections/{id}`, which the map viewer reads. A file's
 address is `public_url` followed by its path in `catalog/`, so the relative links of a document
 read from there stay in the bucket. A feature collection's style in the catalog names its tiles
-there too. After the bucket refuses the policy, the API points at GeoService until a write is in
-force again; the style files in the catalog still name the bucket.
+there too. The API sends clients to the bucket for a dataset only once the catalog's documents
+for it are there. After the bucket refuses the policy, the API and the styles point at GeoService
+until a write is in force again.
 
 One writer per bucket holds across machines: the writer also holds a lease object,
 `writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per

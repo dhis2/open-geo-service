@@ -18,7 +18,7 @@ import logging
 import posixpath
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -62,15 +62,21 @@ def _write() -> None:
     sink = _CatalogSink(storage.objects())
     written = catalog_documents()
     settings = storage.backend_settings()
+    opened: set[str] = set()
     # First, so a dataset restricted since is closed even if a document then fails to write.
     if settings is not None and settings.public_reads:
-        in_force = False
-        try:
-            in_force = bucket_policy.allow_public_reads(settings, _public_keys(written))
-        finally:
-            bucket_reads.record_policy(in_force)
+        keys = _public_keys(written)
+        opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
+        # Until its documents are in the bucket, the API sends clients there only for what stays open.
+        bucket_reads.record_open(bucket_reads.open_in_bucket() & opened)
+        if not bucket_policy.allow_public_reads(settings, keys):
+            opened = set()
+            bucket_reads.record_open(opened)
+            # Read through GeoService, so the styles name their tiles there.
+            written = catalog_documents(in_bucket=opened)
     operations = portolan.plan(written, portolan.managed_keys(sink.documents()))
     portolan.apply(operations, sink)
+    bucket_reads.record_open(opened)
 
 
 def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
@@ -180,20 +186,24 @@ def retry_catalog_if_behind() -> None:
         write_catalog_after_change()
 
 
-def catalog_documents() -> dict[str, portolan.Document]:
+def catalog_documents(in_bucket: Collection[str] | None = None) -> dict[str, portolan.Document]:
     """Every document of the catalog, keyed by its path in `catalog/`, from one reading of the records.
 
     Written for every reader alike, so read as the instance: it lists a restricted dataset, marked
-    as needing sign-in, and `served_file` serves its folder to its readers only.
+    as needing sign-in, and `served_file` serves its folder to its readers only. A feature
+    collection's style names its tiles in the bucket when anyone may read it there, or only for the
+    datasets in *in_bucket* when given.
     """
     with (
         access.reading_as(None),
         ingestion_services.reading_published_records(stac_services._eligible_artifacts_by_dataset()) as published,
     ):
-        return _catalog_documents(published)
+        return _catalog_documents(published, in_bucket)
 
 
-def _catalog_documents(published: dict[str, ArtifactRecord]) -> dict[str, portolan.Document]:
+def _catalog_documents(
+    published: dict[str, ArtifactRecord], in_bucket: Collection[str] | None
+) -> dict[str, portolan.Document]:
     request = _catalog_request()
     base = absolute_base(request)
     built: dict[str, portolan.Document] = {}
@@ -213,9 +223,9 @@ def _catalog_documents(published: dict[str, ArtifactRecord]) -> dict[str, portol
             # Not for tiles outside the dataset's folder, which the catalog does not hold.
             tiles_key = data_files.get(f"/features/{dataset_id}/data.pmtiles")
             # In the bucket for a dataset anyone may read, as its readers read the style from there.
-            in_bucket = bucket_reads.catalog_url(dataset_id)
-            if (in_bucket or configured_base()) and isinstance(assets, dict) and "style" in assets and tiles_key:
-                tiles_url = f"{in_bucket}/{tiles_key}" if in_bucket else f"{base}/stac/{tiles_key}"
+            bucket = bucket_reads.catalog_url(dataset_id) if in_bucket is None or dataset_id in in_bucket else None
+            if (bucket or configured_base()) and isinstance(assets, dict) and "style" in assets and tiles_key:
+                tiles_url = f"{bucket}/{tiles_key}" if bucket else f"{base}/stac/{tiles_key}"
                 styles[style_key] = features_services.published_collection_style_or_404(dataset_id, tiles_url)
                 data_files[f"/features/{dataset_id}/styles/default.json"] = style_key
         except Exception:

@@ -9,7 +9,7 @@ resolves its relative links in the bucket too.
 
 from __future__ import annotations
 
-import threading
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +21,9 @@ from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared import layout
 from open_geo_service.stac import portolan
 
-# Whether the writer's last write of the policy is in force; not after the bucket refused it.
-_in_force = threading.Event()
+# The datasets the bucket lets anyone read and holds the written documents of, by the writer's
+# last catalog write; none after the bucket refused the policy.
+_open: frozenset[str] = frozenset()
 
 
 def readable_by_anyone(dataset_id: str) -> bool:
@@ -30,18 +31,21 @@ def readable_by_anyone(dataset_id: str) -> bool:
     return not auth_required_for_read() and access.refusal(dataset_id, ANONYMOUS) is None
 
 
-def record_policy(in_force: bool) -> None:
-    """Note whether the policy the writer last wrote is in force, so the API sends clients to it or not."""
-    if in_force:
-        _in_force.set()
-    else:
-        _in_force.clear()
+def open_in_bucket() -> frozenset[str]:
+    """The datasets the API sends clients to the bucket for."""
+    return _open
+
+
+def record_open(dataset_ids: Iterable[str]) -> None:
+    """Note the datasets the bucket lets anyone read, once the catalog writer has written their documents there."""
+    global _open
+    _open = frozenset(dataset_ids)
 
 
 def catalog_url(dataset_id: str) -> str | None:
     """Where `catalog/` is read from for a dataset anyone may read, with `public_url` set; else None.
 
-    For the written catalog, which names the bucket whether or not its policy is in force yet.
+    For the written catalog, which names the bucket for what its policy is about to open.
     """
     settings = storage.backend_settings()
     if settings is None or settings.public_url is None or not readable_by_anyone(dataset_id):
@@ -49,9 +53,14 @@ def catalog_url(dataset_id: str) -> str | None:
     return settings.public_url
 
 
+def bucket_url(dataset_id: str) -> str | None:
+    """Where a client reads `catalog/` from for the dataset: the bucket's address while it is open there; else None."""
+    return catalog_url(dataset_id) if dataset_id in _open else None
+
+
 def collection_url(kind: layout.Kind, dataset_id: str) -> str | None:
     """The dataset's `collection.json` in the bucket, for a client to read from there; else None."""
-    url = catalog_url(dataset_id) if _in_force.is_set() else None
+    url = bucket_url(dataset_id)
     return None if url is None else f"{url}/{layout.dataset_key(kind, dataset_id)}/collection.json"
 
 
@@ -61,7 +70,7 @@ def in_bucket(document: dict[str, Any], dataset_id: str, artifact: ArtifactRecor
     Unchanged unless the bucket lets anyone read the dataset. The style is the one the catalog
     writer puts in the dataset's folder, which names its tiles in the bucket too.
     """
-    url = catalog_url(dataset_id) if _in_force.is_set() else None
+    url = bucket_url(dataset_id)
     if url is None:
         return document
     files = data_files(dataset_id, artifact)

@@ -590,6 +590,27 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     icechunk = TestClient(app).get("/collections/rain").json()["assets"]["icechunk"]["href"]
     assert icechunk.startswith(f"{catalog}/rasters/rain/") and httpx.get(f"{icechunk}repo").status_code == 200
 
+    # Not before the catalog's documents for a dataset are in the bucket, nor for one left out of it.
+    def data_href(dataset_id: str) -> str:
+        return TestClient(app).get(f"/collections/{dataset_id}").json()["assets"]["data"]["href"]
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("refused")
+
+    lakes = {**DISTRICTS, "id": "lakes", "name": "Lakes"}
+    with monkeypatch.context() as patched:
+        patched.setattr(catalog_files.portolan, "apply", fail)
+        feature_services.refresh_feature_collection(
+            template=lakes, features={"type": "FeatureCollection", "features": [_box("L1")]}
+        )
+    assert data_href("lakes") == f"{PUBLIC}/features/lakes/data.parquet"
+    with monkeypatch.context() as patched:
+        patched.setattr(catalog_files.documents, "collection_readme", fail)
+        catalog_files.write_catalog()
+    assert data_href("lakes") == f"{PUBLIC}/features/lakes/data.parquet"
+    catalog_files.write_catalog()
+    assert data_href("lakes").startswith(f"{catalog}/vectors/lakes/")
+
     # Nor while it is restricted, to operators or to named readers.
     _turn_on(monkeypatch)
     client = TestClient(app)
@@ -621,6 +642,8 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     assert client.put("/datasets/regions/access", json=restrict, headers=OPERATOR).status_code == 200
     assert anonymous(parquet("regions")) == 403 and anonymous(parquet("districts")) == 403
     assert stac_link("districts") == "/stac/vectors/districts/collection.json"
+    (source,) = client.get("/stac/vectors/districts/styles/default.json").json()["sources"].values()
+    assert source["url"].startswith(f"pmtiles://{PUBLIC}/")
     # With no statement left to remove, a refusal is only logged, and the documents are written.
     refusals[:] = [too_large]
     assert client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
