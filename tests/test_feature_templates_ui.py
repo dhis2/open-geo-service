@@ -183,6 +183,21 @@ def test_refresh_fetches_the_collection_synchronously_and_announces_only_a_new_v
         collection["features"][0]["geometry"]["coordinates"][0][2] = [1.0, 2.0]
         return collection
 
+    # An attempt whose registration failed: the earlier record is restored, listing the attempt's
+    # file as replaced for readers that resolved it. That is no commit, so nothing is owed.
+    def refused(**_: Any) -> Any:
+        raise RuntimeError("registration failed")
+
+    saved: list[dict[str, Any]] = []
+    with monkeypatch.context() as patched:
+        patched.setattr(feature_providers, "load_feature_providers", lambda: {"fake": moved})
+        patched.setattr(ingestion_services, "create_feature_artifact", refused)
+        with pytest.raises(RuntimeError):
+            execute_feature_refresh(collection_id="demo_regions", save_cursor=saved.append)
+    rolled_back = saved[-1]
+    assert registered_collections()["demo_regions"].created_at == version
+    assert execute_feature_refresh(collection_id="demo_regions", load_cursor=lambda: rolled_back).events == []
+
     monkeypatch.setattr(feature_providers, "load_feature_providers", lambda: {"fake": moved})
     assert client.post("/manage/features/refresh", data={"collection_id": "demo_regions"}).status_code == 200
     assert registered_collections()["demo_regions"].created_at > version
