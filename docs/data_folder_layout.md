@@ -83,7 +83,7 @@ storage:
   timeout_seconds: 30
   retries: 3
   public_reads: false           # true: anyone reads what is published from the bucket
-  public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
+  # public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
                                 # optional, with public_reads: where clients read catalog/ from
 ```
 

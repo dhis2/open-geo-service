@@ -22,8 +22,10 @@ from open_geo_service.shared import layout
 from open_geo_service.stac import portolan
 
 # The datasets the bucket lets anyone read and holds the written documents of, by the writer's
-# last catalog write; none after the bucket refused the policy.
+# last catalog write; none after the bucket refused the policy. Of those, the ones whose style is
+# written there: a new feature collection's first write comes before its tiles, and has none.
 _open: frozenset[str] = frozenset()
+_styled: frozenset[str] = frozenset()
 
 
 def readable_by_anyone(dataset_id: str) -> bool:
@@ -31,15 +33,16 @@ def readable_by_anyone(dataset_id: str) -> bool:
     return not auth_required_for_read() and access.refusal(dataset_id, ANONYMOUS) is None
 
 
-def open_in_bucket() -> frozenset[str]:
-    """The datasets the API sends clients to the bucket for."""
-    return _open
-
-
-def record_open(dataset_ids: Iterable[str]) -> None:
-    """Note the datasets the bucket lets anyone read, once the catalog writer has written their documents there."""
-    global _open
+def record_open(dataset_ids: Iterable[str], styled: Iterable[str]) -> None:
+    """Note the datasets the bucket lets anyone read, and those with a style, once their documents are written there."""
+    global _open, _styled
     _open = frozenset(dataset_ids)
+    _styled = _open & frozenset(styled)
+
+
+def narrow_open(dataset_ids: Iterable[str], styled: Iterable[str]) -> None:
+    """Keep only what stays open, until the catalog writer has written the documents of the rest."""
+    record_open(_open & frozenset(dataset_ids), _styled & frozenset(styled))
 
 
 def catalog_url(dataset_id: str) -> str | None:
@@ -75,7 +78,7 @@ def in_bucket(document: dict[str, Any], dataset_id: str, artifact: ArtifactRecor
         return document
     files = data_files(dataset_id, artifact)
     tiles_key = files.get(f"/features/{dataset_id}/data.pmtiles")
-    if tiles_key is not None:
+    if tiles_key is not None and dataset_id in _styled:
         files[f"/features/{dataset_id}/styles/default.json"] = style_key(layout.kind_of(artifact.format), dataset_id)
 
     def located(item: dict[str, Any]) -> dict[str, Any]:

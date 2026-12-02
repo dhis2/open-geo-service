@@ -68,15 +68,24 @@ def _write() -> None:
         keys = _public_keys(written)
         opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
         # Until its documents are in the bucket, the API sends clients there only for what stays open.
-        bucket_reads.record_open(bucket_reads.open_in_bucket() & opened)
+        bucket_reads.narrow_open(opened, _styled(written))
         if not bucket_policy.allow_public_reads(settings, keys):
             opened = set()
-            bucket_reads.record_open(opened)
+            bucket_reads.record_open(opened, opened)
             # Read through GeoService, so the styles name their tiles there.
             written = catalog_documents(in_bucket=opened)
     operations = portolan.plan(written, portolan.managed_keys(sink.documents()))
     portolan.apply(operations, sink)
-    bucket_reads.record_open(opened)
+    bucket_reads.record_open(opened, _styled(written))
+
+
+def _styled(written: dict[str, portolan.Document]) -> set[str]:
+    """The datasets whose MapLibre style is among the *written* documents."""
+    return {
+        parts[1]
+        for parts in (PurePosixPath(key).parts for key in written)
+        if parts[2:] == (portolan.STYLES, "default.json")
+    }
 
 
 def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
