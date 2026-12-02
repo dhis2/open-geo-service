@@ -25,9 +25,11 @@ _VERSION_MARKER = "feature_version_planned"
 """Cursor key naming the file an attempt of this job wrote for a new version, before a record named it.
 
 A recovered job whose earlier attempt committed that version and died before its event was kept
-owes the event. A record that names the file, as its own or one it replaced, shows the version
-committed, so the event is recorded without asking the provider again. Without such a record the
-attempt did not commit, and the job refreshes as any other, announcing only what it writes.
+owes the event. The current record naming the file as its own shows the version committed, so the
+event is recorded without asking the provider again. A file the record lists as replaced is no
+proof: a failed registration restores the earlier record with the attempt's file among its
+replaced files. Otherwise the job refreshes as any other, announcing only what it writes; a later
+refresh that replaced a committed version announced its own.
 """
 
 
@@ -46,7 +48,6 @@ def refresh_collection(
     if on_progress is not None:
         on_progress(None, None, f"Fetching {template.get('name') or collection_id}")
     from open_geo_service import storage
-    from open_geo_service.shared.versions import needed_keys
 
     def event(record: ArtifactRecord) -> JobEventDraft:
         return dataset_update_event(
@@ -62,7 +63,7 @@ def refresh_collection(
     earlier = cursor.get(_VERSION_MARKER) if isinstance(cursor, dict) else None
     if isinstance(earlier, dict) and isinstance(file := earlier.get("file"), str):
         current = services.registered_collections().get(collection_id)
-        if current is not None and storage.key(file) in needed_keys(current):
+        if current is not None and storage.key(file) == storage.key(str(current.path)):
             return services.get_feature_collection_or_404(collection_id), [event(current)]
 
     written: Path | None = None
