@@ -629,7 +629,9 @@ feature collection replace that collection's rows of other versions. No history 
 a later job wrote is never replaced by an earlier job's, so a run delivered late, such as one held
 while its pipeline was paused or sent again after a failure, leaves newer values in place. The
 same value written by a later job keeps its `written_at` and takes the later `computed_at`. A value
-from a table template's data source has no `computed_at`.
+from a table template's data source has no `computed_at`. Nor has one from a job saved before
+`computed_at` existed, whose result does not record when it started: delivered now, it replaces
+the stored values, as every delivery did before. Run its pipeline again rather than delivering it.
 
 Filters: `collection`, `feature`, `start` and `end` (inclusive bounds on `period_start`), `reducer` and
 `weights`. A filter on a column the table does not have is refused with 400. Only published table datasets are served. `GET /tables/{dataset_id}/data.parquet` serves the
