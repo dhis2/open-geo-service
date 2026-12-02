@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -367,11 +368,12 @@ TABLE_WRITE_EVENT_ACTION = "merge"
 
 
 _UPDATE_MARKER = "table_update_planned"
-"""Checkpoint key holding when the table was last written before a delivery's first attempt, and the periods it planned.
+"""Checkpoint key listing each attempt's write: the file it committed and the periods it changed.
 
-Saved before the write. A recovered delivery whose earlier attempt wrote the rows and died before
-its event was kept finds them stored, so its own write changes nothing; the marker still holds
-what the earlier write changed, as `ingestions.processes` guards for ingestion.
+Saved with the file written and before a record names it. A recovered delivery whose earlier
+attempt committed and died before its event was kept owes that attempt's periods; a record that
+names the file, as its own or one it replaced, shows it committed. A file no record names was
+never committed, so it owes nothing, whatever wrote the table since.
 """
 
 
@@ -379,34 +381,37 @@ class _Update:
     """The `dataset.updated` event one delivery owes the table, over every attempt, recorded on its context."""
 
     def __init__(self, context: DeliveryContext, dataset_id: str) -> None:
+        from open_geo_service import storage
+        from open_geo_service.shared.versions import needed_keys
         from open_geo_service.tables import store
 
         self.context, self.dataset_id = context, dataset_id
         earlier = context.load_checkpoint(_UPDATE_MARKER) or {}
-        # A write keeps the record's artifact id; its `created_at` is what changes.
-        if "record" in earlier:
-            self.record = earlier["record"]
-        else:
-            before = store.latest_record(dataset_id)
-            self.record = before.created_at.isoformat() if before else None
-        # The first days of the periods every attempt planned to change, as ISO dates.
-        self.periods: set[str] = {str(day) for day in earlier.get("periods", [])}
+        self.writes: list[dict[str, Any]] = list(earlier.get("writes", []))
+        current = store.latest_record(dataset_id)
+        committed = needed_keys(current) if current is not None else set()
+        self.periods: set[str] = {
+            day for write in self.writes if storage.key(write["file"]) in committed for day in write["periods"]
+        }
+        self.written: list[str] = []
 
-    def planned(self, periods: list[date] | None) -> None:
-        """Note what a write is about to change, before it writes (`tables.store.write_rows`)."""
-        self.periods |= {day.isoformat() for day in periods or []}
-        self.context.save_checkpoint(_UPDATE_MARKER, {"record": self.record, "periods": sorted(self.periods)})
+    def planned(self, periods: list[date] | None, file: Path) -> None:
+        """Note an attempt's write, with its file written and before a record names it (`tables.store.write_rows`)."""
+        self.written = [day.isoformat() for day in periods or []]
+        self.writes.append({"file": str(file), "periods": self.written})
+        self.context.save_checkpoint(_UPDATE_MARKER, {"writes": self.writes})
 
     def finish(self) -> None:
-        """Record the event when an attempt wrote changed values and the table has moved on since.
+        """Record the event for every committed write's changed periods, this attempt's and earlier ones'.
 
-        Periods planned by an earlier attempt and by this one are one set, so the ranges never overlap.
+        Periods are one set, so the ranges never overlap.
         """
         from open_geo_service.tables import store
 
+        periods = self.periods | set(self.written)
         current = store.latest_record(self.dataset_id)
-        if self.periods and current is not None and current.created_at.isoformat() != self.record:
-            starts = [date.fromisoformat(day) for day in self.periods]
+        if periods and current is not None:
+            starts = [date.fromisoformat(day) for day in periods]
             self.context.record_event(_update_event(current, store.period_ranges(starts, current.period_type)))
 
 
