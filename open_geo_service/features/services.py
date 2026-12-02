@@ -84,13 +84,14 @@ def _refresh_feature_collection_locked(
     provider: str | None = None,
     version: ArtifactVersion | None = None,
     publish: bool = True,
-    on_new_version: Callable[[], None] | None = None,
+    on_new_version: Callable[[Path], None] | None = None,
 ) -> ArtifactRecord:
     """The write-then-register body of a refresh. Callable only with `dataset_id`'s lock held.
 
     With *on_new_version*, a refresh whose content digest matches the current record's returns
     that record and writes nothing, so the collection's version changes only with its content;
-    otherwise *on_new_version* is called, under the lock, before the new version is written.
+    otherwise *on_new_version* is called, under the lock, with the new version's file once it is
+    written and before a record names it.
 
     Split out of `refresh_feature_collection` so `refresh_feature_collection_from_provider` can
     run its ownership check and this refresh under one lock acquisition (CLIM-926): writing and
@@ -145,16 +146,25 @@ def _refresh_feature_collection_locked(
         version=version,
         publish=publish,
     )
-    if on_new_version is not None:
-        if latest is not None and latest.features is not None and latest.features.content_sha256 == digest:
-            return latest
-        on_new_version()
+    if (
+        on_new_version is not None
+        and latest is not None
+        and latest.features is not None
+        and latest.features.content_sha256 == digest
+    ):
+        return latest
     written, _count, geometry = store.write_feature_collection(
         dataset_id=dataset_id,
         features=features,
         id_property=id_property,
         store_crs=store_crs,
     )
+    if on_new_version is not None:
+        try:
+            on_new_version(written)
+        except BaseException:
+            storage.remove(written)  # no record names it yet
+            raise
     try:
         record = ingestion_services.create_feature_artifact(
             template=template,
@@ -349,15 +359,15 @@ def refresh_feature_collection_from_provider(
     store_crs: str = store.WGS84,
     bbox: Sequence[float] | None = None,
     publish: bool = True,
-    on_new_version: Callable[[], None] | None = None,
+    on_new_version: Callable[[Path], None] | None = None,
 ) -> ArtifactRecord:
     """Resolve a collection's declared provider and materialize it.
 
     The template and callable are resolved together from their registries so callers cannot
     associate an arbitrary callable with a trusted provider name. Ownership is still checked
     under the collection lock by the lower-level refresh operation. The same boundaries again
-    keep the current version; *on_new_version* is called, under the lock, before a new one is
-    written, so of two overlapping refreshes only the one that wrote it is told.
+    keep the current version; *on_new_version* is called, under the lock, with a new version's
+    file before a record names it, so of two overlapping refreshes only the one that wrote it is told.
     """
     template = feature_templates.get_feature_template(collection_id)
     if template is None:
@@ -387,7 +397,7 @@ def _refresh_feature_collection_from_provider(
     store_crs: str = store.WGS84,
     bbox: Sequence[float] | None = None,
     publish: bool = True,
-    on_new_version: Callable[[], None] | None = None,
+    on_new_version: Callable[[Path], None] | None = None,
 ) -> ArtifactRecord:
     """Materialize a collection by calling its provider, refusing to overwrite what it doesn't own.
 
@@ -444,7 +454,7 @@ def _refresh_feature_collection_from_provider(
             version=version,
             publish=publish,
             # The same boundaries again are the same version: a new one would rerun pipelines for nothing.
-            on_new_version=on_new_version or (lambda: None),
+            on_new_version=on_new_version or (lambda _written: None),
         )
 
 
