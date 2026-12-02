@@ -2106,6 +2106,7 @@ def _maybe_build_pyramid(
                 store_path,
                 t_dim=t_dim,
                 pyramid_method=downloader.resampling_method_from_template(dataset),
+                class_values=downloader.class_values_from_template(dataset),
                 commit_message="Applied GeoZarr conventions",
                 branch=branch,
                 amend=amend,

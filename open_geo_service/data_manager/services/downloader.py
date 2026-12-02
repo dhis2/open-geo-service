@@ -1,7 +1,7 @@
 """Write raster datasets to Icechunk stores with GeoZarr conventions."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,6 +17,7 @@ from xarray.backends.zarr import FillValueCoder
 from open_geo_service import storage
 from open_geo_service.shared import layout
 from open_geo_service.shared.branches import WRITE_BRANCH
+from open_geo_service.shared.classes import classification_from_template
 from open_geo_service.shared.crs import store_crs_attrs
 from open_geo_service.shared.geozarr import check_grid_description, grid_geometry, write_gdal_geotransform
 from open_geo_service.shared.provisional import FETCHED_AT
@@ -154,6 +155,18 @@ def _normalize_resampling_method(raw: object) -> str:
     return method
 
 
+def _unused_code(dtype: np.dtype[Any], class_values: Collection[int]) -> int:
+    """The highest value of an integer *dtype* that no declared class takes."""
+    taken = set(class_values)
+    info = np.iinfo(dtype)
+    code = int(info.max)
+    while code in taken:
+        code -= 1
+        if code < info.min:
+            raise ValueError(f"Every {dtype} value is a declared class, so none is left for no-data")
+    return code
+
+
 def resampling_method_from_template(template: dict[str, Any] | None) -> str:
     """Pyramid coarsening method from a dataset template's ``ingestion.resampling`` field.
 
@@ -171,6 +184,12 @@ def resampling_method_from_template(template: dict[str, Any] | None) -> str:
         # A dataset that declares classes holds codes: the most common code, never an average.
         return "mode"
     return _normalize_resampling_method(raw)
+
+
+def class_values_from_template(template: dict[str, Any] | None) -> list[int]:
+    """The class codes a dataset template declares, none for a continuous dataset."""
+    classification = classification_from_template(template)
+    return classification.values if classification is not None else []
 
 
 def _write_root_time_coordinate(zarr_store: "Path | Any", ds: xr.Dataset, *, time_dim: str) -> None:
@@ -564,6 +583,7 @@ def write_to_icechunk_store(
     *,
     crs: str | None = None,
     pyramid_method: str = "mean",
+    class_values: Collection[int] = (),
     commit_message: str = "Materialized dataset",
     before_commit: Callable[[], None] | None = None,
     branch: str = WRITE_BRANCH,
@@ -571,6 +591,9 @@ def write_to_icechunk_store(
     metadata: dict[str, Any] | None = None,
 ) -> str:
     """Write *ds* to an Icechunk store, building a multiscale pyramid when needed.
+
+    ``class_values`` are the codes a categorical dataset declares, which a ``mode`` pyramid's
+    fill value must not take.
 
     ``before_commit`` runs after every write and immediately before the single commit. If it
     raises, nothing is committed and the store keeps its previous state.
@@ -713,11 +736,17 @@ def write_to_icechunk_store(
         # across all levels); float variables already use NaN as both data and fill.
         # Only the source's own fill values are declared to readers below: 0 can be a class in
         # categorical data, so a pinned 0 stays a storage default until a template can declare
-        # its no-data code (CLIM-1450).
+        # its no-data code (CLIM-1450). `mode` skips the fill value, so there it is the highest
+        # value no class takes, or class 0 would lose every window it shares with another class.
+        # A sync reduces with the stored fill value, so both paths agree.
         declared_fill_values = dict(pyramid.fill_values)
         for var_name, var_da in ds.data_vars.items():
             if var_da.dtype.kind != "f" and pyramid.fill_values.get(str(var_name)) is None:
-                pyramid.fill_values[str(var_name)] = 0
+                pyramid.fill_values[str(var_name)] = (
+                    _unused_code(var_da.dtype, class_values)
+                    if pyramid_method == "mode" and var_da.dtype.kind in "iu"
+                    else 0
+                )
 
         pyramid.write(session.store, mode="w", max_region_bytes=_PYRAMID_MAX_REGION_BYTES)
 

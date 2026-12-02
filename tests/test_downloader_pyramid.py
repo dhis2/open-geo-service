@@ -117,11 +117,13 @@ def test_topozarr_nearest_keeps_the_top_left_cell() -> None:
 
 
 def _categorical_pyramid_cube():
-    # Pyramid-sized grid of a few land-cover-style class codes (no 0 background).
+    # Pyramid-sized grid of a few land-cover-style class codes, 0 among them, with no declared
+    # no-data value. The top-left window [0, 0, 0, 10] keeps its majority class 0.
     ny = nx = 2100
-    codes = np.array([10, 20, 30, 40, 50], dtype="uint8")
+    codes = np.array([0, 10, 20, 30, 40], dtype="uint8")
     rng = np.random.default_rng(0)
     data = codes[rng.integers(0, len(codes), size=(ny, nx))]
+    data[:2, :2] = [[0, 0], [0, 10]]
     return xr.Dataset(
         {"landcover": (("y", "x"), data)},
         coords={"y": np.linspace(-2.9, -1.0, ny), "x": np.linspace(28.8, 30.9, nx)},
@@ -144,6 +146,7 @@ def test_write_to_icechunk_store_mode_keeps_class_codes(tmp_path: Path) -> None:
     # store says how its levels were reduced.
     root = zarr.open_group(store, mode="r")
     assert root.attrs["multiscales"]["resampling_method"] == "mode"
+    assert root["1/landcover"][0, 0] == 0, "class 0 is data, not a fill value to skip"
     levels = sorted(k for k in root.group_keys() if k.isdigit() and k != "0")
     assert len(levels) >= 2
     for level in levels:
