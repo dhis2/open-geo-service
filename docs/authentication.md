@@ -228,8 +228,8 @@ A route is not the general way into Open Geo Service:
   `POST /result` requests, most of openEO and data delivery cannot be assumed to work through it.
 - **Range requests.** `Range`, `Content-Range`, `Accept-Ranges` and `Content-Length` pass through
   from 2.42.8, 2.43.4 and 2.44.0. Earlier patches on those branches, and all of 2.41 and 2.40,
-  return the whole file with status 200 and no size, which the Zarr, PMTiles, GeoParquet and Icechunk readers in
-  the map clients cannot use.
+  return the whole file with status 200 and no size, which the Zarr, PMTiles, GeoParquet and
+  Icechunk readers in the map clients cannot use.
 - **Query strings.** Versions before 2.41.12, 2.42.8, 2.43.4 and 2.44.0 decode the query string
   before forwarding it, so an encoded `+`, `&` or `#` in a value changes the request.
 - **Cost.** Each call holds a DHIS2 request thread until Open Geo Service answers, and writes an
