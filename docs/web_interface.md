@@ -372,32 +372,26 @@ Zarr store, the STAC collection and the JSON metadata.
 The same URL still returns JSON to API clients. A browser, which asks for HTML first, gets the
 page; `?f=json` and `?f=html` choose explicitly.
 
-#### Values per area
+#### Derived datasets and a table's values
 
-A published raster's page previews its values per area of a published feature collection, such
-as districts: pick the areas, a range of periods and a statistic, and the page shows one period
-as a map and a table of the areas by name, with the whole result as a CSV download. The values
-are area-weighted, as `aggregate_by_features` computes them; a categorical dataset gives the
-share of each area in each class. Nothing is stored. The page sends its process graph to
-`POST /result`, so a preview needs a signed-in user when authentication is on, as any result
-does.
+A dataset's page lists the datasets derived from it: every published dataset whose provenance
+names it as an input, such as a table a pipeline computed from a raster, or a normal or anomaly
+computed from it.
 
-Tables already computed from the dataset, by a pipeline with the `table` destination, are
-linked above the preview: they hold the same kind of values, kept up to date, and need no
-computing.
+A published table dataset's page shows its values for one period, from its stored rows
+(`/tables/{id}/rows`); nothing is computed. What it shows follows the table's schema, by what
+its columns represent rather than their names, so a pipeline's aggregates and a table template's
+rows are shown the same way:
 
-A preview runs while the page waits, and its time is set by the dataset's grid more than by the
-number of periods. Measured on a laptop over Nepal's 77 districts:
+- With a feature and a collection column, the values are drawn as a map over the collection's
+  vector tiles (areas, or circles for points) and listed as a table of the features by name. The
+  names come from the table's name column, or else from `/features/{id}/names`.
+- The other key columns, such as class, reducer or weights, become choices where the period's
+  rows hold more than one value, and so does the value column where the schema has several.
+- Without a feature column, the period's rows are listed as they are, without a map.
 
-| Dataset | Grid | One period | Twelve periods |
-| --- | --- | --- | --- |
-| CHIRPS3 precipitation, daily or monthly | 5 km | 0.5 s | 0.7 s |
-| WorldPop population, yearly | 100 m | 1.7 s | about 20 s |
-| ESA CCI land cover, class shares | 300 m, 37 classes | 10 s | about 2 min |
-
-So a preview starts with the last twelve periods of a daily to quarterly dataset, and with the
-latest period of a yearly or categorical one, whose grids are the fine ones. The range can be
-changed before running it.
+The period's rows are also linked as CSV. Computing values that are not stored, for other areas
+or periods, is running `aggregate_by_features` with a process graph or a pipeline.
 
 Data sources and Workflows together cover every data source registered on the instance:
 one that can be ingested is listed under Data sources, and one that a workflow writes is

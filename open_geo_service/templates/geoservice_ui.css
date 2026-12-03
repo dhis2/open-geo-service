@@ -768,17 +768,17 @@ td.numeric {
   border-radius: var(--radius);
   background: var(--ramp, var(--colors-grey300));
 }
-/* The dataset page's "Values per area" panel, below the two columns: the map needs the width. */
-.aggregate-preview {
+/* A table dataset page's values by period, below the two columns: the map needs the width. */
+.table-values {
   margin-top: var(--spacers-dp16);
 }
-.aggregate-map {
+.table-values-map {
   height: 420px;
   margin-top: var(--spacers-dp12);
   border-radius: var(--radius);
   overflow: hidden;
 }
-.aggregate-legend {
+.table-values-legend {
   display: grid;
   grid-template-columns: minmax(0, 240px) auto;
   align-items: center;

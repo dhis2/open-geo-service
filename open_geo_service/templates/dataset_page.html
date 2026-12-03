@@ -132,6 +132,19 @@
               </dl>
             </section>
             {% endif %}
+
+            {% if derived %}
+            <section class="panel" aria-labelledby="derived-title">
+              <h3 id="derived-title">Derived datasets</h3>
+              <p class="note">Computed from this dataset, as their provenance records it.</p>
+              <dl class="facts">
+                {% for item in derived %}
+                <dt>{{ item.kind }}</dt>
+                <dd><a href="{{ mount }}/datasets/{{ item.id | urlencode }}">{{ item.name }}</a></dd>
+                {% endfor %}
+              </dl>
+            </section>
+            {% endif %}
           </div>
 
           <div class="stack">
@@ -387,7 +400,7 @@
             </section>
           </div>
         </div>
-        {% if aggregate %}{% include "_aggregate_preview.html" %}{% endif %}
+        {% if values and published %}{% include "_table_values.html" %}{% endif %}
         {% if syncable and stored_schedule %}{% set delete_return_to = "dataset" %}{% include "_schedule_delete_dialog.html" %}{% endif %}
       </main>
     </div>
@@ -426,10 +439,10 @@
       })();
     </script>
     {% endif %}
-    {% if aggregate and aggregate.may_run and aggregate.collections %}
+    {% if values and published %}
     <link href="https://unpkg.com/maplibre-gl@6.7.0/dist/maplibre-gl.css" rel="stylesheet" />
     <script type="module">
-{{ aggregate_script | safe }}
+{{ values_script | safe }}
     </script>
     {% endif %}
   </body>
