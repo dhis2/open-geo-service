@@ -222,10 +222,10 @@ A route is not the general way into Open Geo Service:
 
 - **Methods.** From 2.41, `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `HEAD`; 2.40 only `GET`
   and `POST`.
-- **Timeouts.** The upstream must send its response headers within 5 seconds, or at most 60 with
-  the route's `responseTimeoutSeconds` (from 2.40.10 and 2.41.6), and a transfer is capped at
-  5 minutes. Synchronous sync, large `POST /result` requests, most of openEO and data delivery
-  cannot be assumed to work through it.
+- **Timeouts.** A call fails when the upstream sends nothing for 5 seconds, or at most 60 with the
+  route's `responseTimeoutSeconds` (from 2.40.10 and 2.41.6). The limit applies to every pause in
+  the response, the body included, and a transfer is capped at 5 minutes. Synchronous sync, large
+  `POST /result` requests, most of openEO and data delivery cannot be assumed to work through it.
 - **Range requests.** `Range`, `Content-Range`, `Accept-Ranges` and `Content-Length` pass through
   from 2.42.8. Earlier versions return the whole file with status 200 and no size, which the
   Zarr, PMTiles, GeoParquet and Icechunk readers in the map clients cannot use.
