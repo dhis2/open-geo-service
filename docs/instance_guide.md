@@ -672,12 +672,14 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
   credentials lost the policy permissions, the bucket may still let anyone read a dataset
   restricted since. Restricting a dataset then answers 503, the writer does not start, and a
   running writer keeps trying.
-- AWS applies a policy change after a delay, usually under a second but at times several. For
-  that long a newly published dataset may refuse anonymous reads, and a dataset just restricted
-  can still be read by anyone. While a change spreads, AWS also refuses some anonymous reads of
-  files both versions allow, the catalog's documents among them, for a second or two. The policy
-  changes only when a dataset is published or its readers change, not on a sync; clients that
-  retry a 403 once after a second read through it.
+- AWS takes about five minutes to apply a change to who may read a file, and answers anonymous
+  reads of it both ways meanwhile, more of them the new way as the minutes pass. So for about five
+  minutes after a dataset is published some reads of it are refused, and after it is restricted,
+  or its statement removed, some are still answered. Files whose access does not change, such as
+  the other published datasets, are not affected. The policy changes only when a dataset is
+  published or its readers change, not on a sync. Restrict a dataset at least five minutes before
+  its data must be private, and let a client retry a 403 on a dataset published in the last few
+  minutes.
 - A published raster's folder includes its store's write branch, so its unpublished commits are
   readable by naming that branch.
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
@@ -722,17 +724,18 @@ put a CDN in front and set `public_url` to the CDN's address. Three rules keep i
   as it was a day earlier. A CDN that sends CORS headers itself, or passes on the bucket's, needs
   the `Origin` header in its cache key. Do not cache the bucket's 403 answers either (on
   CloudFront, an error caching minimum TTL of 0 for 403, which is 10 s by default): the bucket
-  refuses some reads for a second or two after each policy change, and a cached refusal makes
-  that last.
+  refuses some reads of a dataset in the minutes after its publication, and a cached refusal
+  makes that last.
 - **Keep Icechunk's write-once objects for good.** Files in an Icechunk store's `chunks/`,
   `manifests/`, `snapshots/` and `transactions/` folders are named by their content's id and never
   rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/icechunk`
   does.
 
 A cached object outlives a change to the policy. Restricting a dataset stops new reads from the
-bucket at once, but the CDN serves what it has kept until it expires, which for Icechunk's
-write-once objects is a year. When restricting a published dataset, also clear the CDN's copy of
-its folder, `rasters/`, `vectors/` or `tables/` and its id below the CDN's address, for example
+bucket within about five minutes, but the CDN serves what it has kept until it expires, which
+for Icechunk's write-once objects is a year. When restricting a published dataset, also clear
+the CDN's copy of its folder once those five minutes have passed: `rasters/`, `vectors/` or
+`tables/` and its id below the CDN's address, for example
 `aws cloudfront create-invalidation --distribution-id <id> --paths "/rasters/<dataset_id>/*"`.
 
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what

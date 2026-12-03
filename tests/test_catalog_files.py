@@ -539,9 +539,10 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     def read(url: str, status: int = 200) -> httpx.Response:
         """A read of *url* without credentials, repeated for up to 30 s until it answers *status*.
 
-        AWS applies a bucket policy change after a delay, usually under a second but at times
-        several, and while it spreads refuses some reads of keys both versions allow; RustFS
-        applies it at once. So every anonymous read here goes through this.
+        RustFS applies a bucket policy change at once. AWS takes about five minutes to apply a
+        change to who may read a key, answering reads of it both ways meanwhile, so on AWS a
+        check passes once one read answers as the policy now says: it shows what the policy
+        names, not that every front end applies it yet.
         """
         deadline = time.monotonic() + 30
         while (response := httpx.get(url)).status_code != status and time.monotonic() < deadline:
