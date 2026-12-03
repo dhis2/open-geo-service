@@ -674,7 +674,10 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
   running writer keeps trying.
 - AWS applies a policy change after a delay, usually under a second but at times several. For
   that long a newly published dataset may refuse anonymous reads, and a dataset just restricted
-  can still be read by anyone.
+  can still be read by anyone. While a change spreads, AWS also refuses some anonymous reads of
+  files both versions allow, the catalog's documents among them, for a second or two. The policy
+  changes only when a dataset is published or its readers change, not on a sync; clients that
+  retry a 403 once after a second read through it.
 - A published raster's folder includes its store's write branch, so its unpublished commits are
   readable by naming that branch.
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
@@ -717,7 +720,10 @@ put a CDN in front and set `public_url` to the CDN's address. Three rules keep i
   every commit. So the CDN follows the object's `Cache-Control` and caches an object without one
   for no time at all. A CDN that caches it for its default time, often a day, serves a dataset
   as it was a day earlier. A CDN that sends CORS headers itself, or passes on the bucket's, needs
-  the `Origin` header in its cache key.
+  the `Origin` header in its cache key. Do not cache the bucket's 403 answers either (on
+  CloudFront, an error caching minimum TTL of 0 for 403, which is 10 s by default): the bucket
+  refuses some reads for a second or two after each policy change, and a cached refusal makes
+  that last.
 - **Keep Icechunk's write-once objects for good.** Files in an Icechunk store's `chunks/`,
   `manifests/`, `snapshots/` and `transactions/` folders are named by their content's id and never
   rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/icechunk`

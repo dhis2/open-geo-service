@@ -536,16 +536,21 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     settings = public_bucket
     catalog = str(settings.public_url)
 
-    def answers(url: str, status: int) -> bool:
-        """Whether a read of *url* without credentials answers *status* within 30 s.
+    def read(url: str, status: int = 200) -> httpx.Response:
+        """A read of *url* without credentials, repeated for up to 30 s until it answers *status*.
 
         AWS applies a bucket policy change after a delay, usually under a second but at times
-        several; RustFS applies it at once.
+        several, and while it spreads refuses some reads of keys both versions allow; RustFS
+        applies it at once. So every anonymous read here goes through this.
         """
         deadline = time.monotonic() + 30
-        while (code := httpx.get(url).status_code) != status and time.monotonic() < deadline:
+        while (response := httpx.get(url)).status_code != status and time.monotonic() < deadline:
             time.sleep(0.5)
-        return code == status
+        return response
+
+    def answers(url: str, status: int) -> bool:
+        """Whether a read of *url* without credentials answers *status* within 30 s."""
+        return read(url, status).status_code == status
 
     def anonymous(key: str, status: int) -> bool:
         """Whether a read of *key*, a data folder key, from the bucket without credentials answers *status*."""
@@ -557,7 +562,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
 
     def children() -> dict[str, str]:
         """The `child` links of the vector sub-catalog read from the bucket, by the collection they name."""
-        links = httpx.get(f"{catalog}/vectors/catalog.json").json()["links"]
+        links = read(f"{catalog}/vectors/catalog.json").json()["links"]
         return {link["href"].split("/")[-2]: link["href"] for link in links if link["rel"] == "child"}
 
     def parquet(dataset_id: str) -> str:
@@ -602,7 +607,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     for name in ("data", "tiles", "style"):
         assert assets[name]["href"].startswith(f"{catalog}/vectors/districts/"), name
         assert answers(assets[name]["href"], 200), name
-    (source,) = httpx.get(assets["style"]["href"]).json()["sources"].values()
+    (source,) = read(assets["style"]["href"]).json()["sources"].values()
     assert source["url"] == f"pmtiles://{assets['tiles']['href']}"
     icechunk = TestClient(app).get("/collections/rain").json()["assets"]["icechunk"]["href"]
     assert icechunk.startswith(f"{catalog}/rasters/rain/") and answers(f"{icechunk}repo", 200)
@@ -656,7 +661,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         # The catalog read from the bucket names it on GeoService, which takes the readers' sign-in.
         on_geoservice = f"{PUBLIC}/stac/vectors/regions/collection.json"
         assert children()["regions"] == on_geoservice and children()["districts"] == "./districts/collection.json"
-        assert f"({on_geoservice})" in httpx.get(f"{catalog}/vectors/README.md").text
+        assert f"({on_geoservice})" in read(f"{catalog}/vectors/README.md").text
         data_href = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
         assert data_href == f"{PUBLIC}/features/regions/data.parquet"
     # Nor at all once it is left out of the catalog, as a collection that cannot be described is.
@@ -671,7 +676,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         patched.setattr(catalog_files.documents, "collection_readme", no_readme_for_regions)
         catalog_files.write_catalog()
         assert "regions" not in children()
-        assert "vectors/regions/" not in httpx.get(f"{catalog}/vectors/README.md").text
+        assert "vectors/regions/" not in read(f"{catalog}/vectors/README.md").text
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
     assert anonymous(parquet("regions"), 200)
     assert children()["regions"] == "./regions/collection.json"
