@@ -227,17 +227,18 @@ A route is not the general way into Open Geo Service:
   the response, the body included, and a transfer is capped at 5 minutes. Synchronous sync, large
   `POST /result` requests, most of openEO and data delivery cannot be assumed to work through it.
 - **Range requests.** `Range`, `Content-Range`, `Accept-Ranges` and `Content-Length` pass through
-  from 2.42.8. Earlier versions return the whole file with status 200 and no size, which the
-  Zarr, PMTiles, GeoParquet and Icechunk readers in the map clients cannot use.
-- **Query strings.** Earlier versions decode the query string before forwarding it, so an
-  encoded `+`, `&` or `#` in a value changes the request. Fixed in 2.42.8, and on the 2.41 branch.
+  from 2.42.8, 2.43.4 and 2.44.0. Earlier patches on those branches, and all of 2.41 and 2.40,
+  return the whole file with status 200 and no size, which the Zarr, PMTiles, GeoParquet and Icechunk readers in
+  the map clients cannot use.
+- **Query strings.** Versions before 2.41.12, 2.42.8, 2.43.4 and 2.44.0 decode the query string
+  before forwarding it, so an encoded `+`, `&` or `#` in a value changes the request.
 - **Cost.** Each call holds a DHIS2 request thread until Open Geo Service answers, and writes an
   audit entry in DHIS2. A map view reads tens to hundreds of tiles or chunks.
 
-So tiles and chunks are read directly from Open Geo Service unless a deployment runs 2.42.8 or
-later and has measured the load. Route support will be built when the first DHIS2 app names the
-operations it needs, and scoped to those operations. Until then, a deployment that only DHIS2
-calls can keep Open Geo Service on the internal network, as CHAP does.
+So tiles and chunks are read directly from Open Geo Service unless a deployment runs a version
+with the range fix and has measured the load. Route support will be built when the first DHIS2
+app names the operations it needs, and scoped to those operations. Until then, a deployment that
+only DHIS2 calls can keep Open Geo Service on the internal network, as CHAP does.
 
 When it is built:
 
@@ -356,6 +357,6 @@ Each step ships on its own and is useful alone; no later step redoes an earlier 
 - Whether a provider's role or authority claims should grant the operator tier too, once a
   deployment's provider carries them.
 - Which DHIS2 versions the target countries run.
-- Whether a DHIS2 app should read tiles and chunks through a route once it runs 2.42.8, or keep
-  reading them directly.
+- Whether a DHIS2 app should read tiles and chunks through a route once it runs a version with
+  the range fix, or keep reading them directly.
 - Whether any kind of deployment should gate reads by default.
