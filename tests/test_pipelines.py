@@ -3537,6 +3537,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     """
     from openeo_pg_parser_networkx.process_registry import Process
 
+    from open_geo_service import storage
     from open_geo_service.exports.dhis2_renderer import Dhis2ExportPlugin
     from open_geo_service.exports.report import ExportOutcome, ExportReport
     from open_geo_service.features import services as feature_services
@@ -3544,7 +3545,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.ingestions.schemas import ArtifactProvenance
     from open_geo_service.jobs import service as job_service_module
-    from open_geo_service.jobs.models import JobStatus
+    from open_geo_service.jobs.models import JobRecord, JobStatus
     from open_geo_service.openeo import execution
     from open_geo_service.openeo import jobs as openeo_jobs
     from open_geo_service.shared.provenance import record_source
@@ -3749,18 +3750,23 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
             (feature, period.replace("-", ""), value) for feature, period, value in revised
         ]
 
+        def deliver(key: str) -> JobRecord:
+            """The first run's result delivered again through the route, once its delivery has finished."""
+            accepted = client.post(
+                "/exports/rain-to-table", json={"job_id": polled["job_id"]}, headers={"Idempotency-Key": key}
+            )
+            assert accepted.status_code == 202, accepted.text
+            job = native.get_job_or_404(accepted.json()["delivery_job_id"])
+            while job.status not in {JobStatus.SUCCESSFUL, JobStatus.FAILED, JobStatus.CANCELLED}:
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+                job = native.get_job_or_404(accepted.json()["delivery_job_id"])
+            return job
+
         # The first run's result delivered again, after the revised one: the revised values stay,
         # because a later computation wrote them.
         computed = {row["computed_at"] for row in client.get("/tables/rain_districts/rows").json()["items"]}
-        late = client.post(
-            "/exports/rain-to-table", json={"job_id": polled["job_id"]}, headers={"Idempotency-Key": "late"}
-        )
-        assert late.status_code == 202, late.text
-        delivery = native.get_job_or_404(late.json()["delivery_job_id"])
-        while delivery.status not in {JobStatus.SUCCESSFUL, JobStatus.FAILED, JobStatus.CANCELLED}:
-            assert time.monotonic() < deadline
-            time.sleep(0.05)
-            delivery = native.get_job_or_404(late.json()["delivery_job_id"])
+        delivery = deliver("late")
         assert delivery.status == JobStatus.SUCCESSFUL, delivery.error
         assert current() == revised
         # The revision announced its periods; the late delivery changed nothing and announced nothing.
@@ -3770,6 +3776,24 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         # And the record still names the revision's run, which computed the values it holds.
         provenance = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].provenance
         assert provenance is not None and provenance.producer_job_id == automatic.job_id
+
+        # The record names a file that is gone, as after restoring older records: a delivery is
+        # refused and removes nothing, rather than starting the table over (CLIM-2102). Once the
+        # file is back, the same delivery merges into the earlier rows.
+        [held] = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].asset_paths
+        content = storage.read(held)
+        storage.remove(Path(held))
+        folder = layout.dataset_dir(layout.Kind.TABLE, "rain_districts")
+        others = storage.files(folder, ".parquet")
+        refused = deliver("missing-file")
+        assert isinstance(refused.result, dict) and refused.result["outcome"] == ExportOutcome.REJECTED, refused
+        assert f"{held}, which is missing" in str(refused.result["message"])
+        assert storage.files(folder, ".parquet") == others
+        restored = tmp_path / "restored.parquet"
+        restored.write_bytes(content)
+        storage.write_file(Path(held), restored)
+        assert deliver("file-back").status == JobStatus.SUCCESSFUL
+        assert current() == revised
 
         # One writer per table: the pipeline that wrote it. Another naming it is refused when
         # saved, also once the writer is deleted, and the store refuses a write from it anyway.

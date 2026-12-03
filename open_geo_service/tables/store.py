@@ -307,10 +307,12 @@ def check_rows(
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
     refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
     (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
-    *check_writer* is False for rows whose writer is not known yet.
+    *check_writer* is False for rows whose writer is not known yet. A dataset whose newest record
+    names a missing file takes no rows until the file is back (`_require_stored_file`).
     """
     require_segment_safe_id(dataset_id, "table dataset id")
     require_table_id(dataset_id)
+    _require_stored_file(dataset_id)
     existing = latest_record(dataset_id)
     declared = _dataset_schema(dataset_id, existing, schema)
     if check_writer:
@@ -686,6 +688,30 @@ def _remove_records(dataset_id: str) -> None:
         ]
 
     ingestion_services._mutate_records(remove)
+
+
+def _require_stored_file(dataset_id: str) -> None:
+    """Refuse a write to a table dataset whose newest record names a file that is gone.
+
+    `latest_record` passes over such a record, so the write would take the table for a new one:
+    it would store only its own rows and then remove the files that hold the table's values.
+    """
+    from open_geo_service.ingestions import services as ingestion_services
+
+    records = [
+        record
+        for record in ingestion_services._load_records()
+        if record.dataset_id == dataset_id and record.format == ArtifactFormat.PARQUET
+    ]
+    if not records:
+        return
+    newest = max(records, key=lambda record: record.created_at)
+    missing = [path for path in newest.asset_paths if not storage.exists(path)]
+    if missing:
+        raise ValueError(
+            f"table dataset '{dataset_id}' is recorded in {', '.join(missing)}, which is missing; "
+            "restore the file before writing to the dataset"
+        )
 
 
 def latest_record(dataset_id: str) -> ArtifactRecord | None:

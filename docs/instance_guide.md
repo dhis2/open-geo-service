@@ -675,24 +675,23 @@ backups. A version overwritten or removed by mistake, or by a restore, can then 
 3. Copy `catalog/vectors/` and `catalog/tables/` under the bucket's prefix to another prefix,
    or note the time to find their bucket versions by. The writer can write before step 5: it
    recovers jobs at startup, and a schedule or a pipeline delivery can write to a table. A
-   write keeps only the files its new record names, and a restored record whose file is gone
-   is left out, so the write starts the table over and removes the newer file. A table fed by
-   a pipeline has no provider to fetch it from again.
+   table fed by a pipeline has no provider to fetch it from again.
 4. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
    the lost writer's, so it is refused without the setting. If the lost writer had stopped
    cleanly, its lease holds a digest of its newer records, which the setting never overrides:
    delete `writer.json` under the bucket's prefix first, the deliberate choice to start from
    the snapshot's records.
-5. Fetch again every vector and table dataset updated after the snapshot. Its record names a
-   file that a later version replaced and removed, so it is left out of the listings and the
-   catalog until then. Raster records are brought into step with their stores at startup.
-   A start with the takeover setting keeps the newer files no restored record names, the only
+5. Fetch again every vector dataset updated after the snapshot, and every table dataset once
+   step 6 has brought its file back. Its record names a file that a later version replaced and
+   removed, so it is left out of the listings and the catalog until then. Raster records are
+   brought into step with their stores at startup. A start with the takeover setting keeps the newer files no restored record names, the only
    copy of data the provider may no longer serve; restart without the setting only after the
    fetches, as that start removes them.
-6. Check each table dataset's periods (`GET /tables/{id}/rows`) against its file in the copy
-   before the restore counts as done. A table that was started over lacks the earlier periods:
-   fetch them again, or run its pipeline over them (`POST /pipelines/{id}/runs`). Keep the copy
-   until every table is whole.
+6. A table dataset whose restored record names a missing file refuses every write, its
+   fetch and its pipeline's deliveries, naming the file. Copy the newest Parquet file in the
+   table's folder, which holds its values as of the loss, to that name; the next write merges
+   into it. Then check its periods (`GET /tables/{id}/rows`) against the copy before the
+   restore counts as done, and keep the copy until every table is whole.
 
 **Providers.** The writer lease needs a bucket that refuses a create-only write when the object
 exists and a write whose ETag no longer matches. These passed the S3 tests:
