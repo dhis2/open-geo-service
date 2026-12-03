@@ -718,17 +718,23 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     assert anonymous(parquet("regions"), 403)
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
 
-    # As does a catalog that cannot be built, as the policy is not written either.
+    # As does a catalog that cannot be built, or a policy write that fails otherwise, as on a lost lease.
     def unbuildable() -> None:
         raise RuntimeError("cannot read the records")
 
-    with monkeypatch.context() as patched:
-        patched.setattr(catalog_files, "catalog_documents", unbuildable)
-        assert client.put("/datasets/regions/access", json=restrict, headers=OPERATOR).status_code == 503
-    assert anonymous(parquet("regions"), 200)
-    catalog_files.retry_catalog_if_behind()
-    assert anonymous(parquet("regions"), 403)
-    client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
+    def lease_lost(settings: S3Settings) -> None:
+        raise writer_lease.WriterLeaseHeld("the lease may be lost")
+
+    failures = ((catalog_files, "catalog_documents", unbuildable), (bucket_policy, "_client", lease_lost))
+    for module, name, failure in failures:
+        with monkeypatch.context() as patched:
+            patched.setattr(module, name, failure)
+            assert client.put("/datasets/regions/access", json=restrict, headers=OPERATOR).status_code == 503, name
+        assert anonymous(parquet("regions"), 200)
+        catalog_files.retry_catalog_if_behind()
+        assert anonymous(parquet("regions"), 403)
+        client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
+        assert anonymous(parquet("regions"), 200)
 
     # Nothing while every read needs sign-in, from the writer's start.
     _turn_on(monkeypatch, require_for_read=True)

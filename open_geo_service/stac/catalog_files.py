@@ -65,20 +65,25 @@ def _write() -> None:
     if settings is None or not settings.public_reads:
         written = catalog_documents()
     else:
-        # Until the policy is written, a failure may leave open a dataset restricted since.
+        # Until the policy is written, any failure, such as a lease lost meanwhile, may leave open
+        # a dataset restricted since.
         try:
             written = catalog_documents()
             keys = _public_keys(written)
+            opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
+            # Until its documents are in the bucket, the API sends clients there only for what stays open.
+            bucket_reads.narrow_open(opened, _styled(written))
+            # First, so a dataset restricted since is closed even if a document then fails to write.
+            allowed = bucket_policy.allow_public_reads(settings, keys)
         except Exception as exc:
+            opened = set()
             bucket_reads.record_open(opened, opened)
+            if isinstance(exc, bucket_policy.PublicReadsNotClosed):
+                raise
             raise bucket_policy.PublicReadsNotClosed(
-                f"Cannot build the catalog, so the bucket policy is not updated: {exc}"
+                f"Cannot rewrite the catalog, so the bucket policy is not updated: {exc}"
             ) from exc
-        opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
-        # Until its documents are in the bucket, the API sends clients there only for what stays open.
-        bucket_reads.narrow_open(opened, _styled(written))
-        # First, so a dataset restricted since is closed even if a document then fails to write.
-        if not bucket_policy.allow_public_reads(settings, keys):
+        if not allowed:
             opened = set()
             bucket_reads.record_open(opened, opened)
             # Read through GeoService, so the styles name their tiles there.
