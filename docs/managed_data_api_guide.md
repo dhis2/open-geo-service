@@ -34,7 +34,6 @@ Operational note:
 - `GET /features/{collection_id}`
 - `GET /features/{collection_id}/data.parquet`
 - `GET /features/{collection_id}/data.pmtiles`
-- `GET /features/{collection_id}/names`
 - `GET /features/{collection_id}/styles/default.json`
 - `GET /tables/{dataset_id}/rows`
 - `GET /tables/{dataset_id}/data.parquet`
@@ -588,11 +587,6 @@ attribution on the source. Whenever the collection has tiles, openEO's collectio
 route as its `style` asset, and the written STAC collection the same style as a file in its
 `styles/` folder (with `GEOSERVICE_BASE_URL` set); both name the archive and its layer in a
 `pmtiles` link (web-map-links extension).
-
-`GET /features/{collection_id}/names` returns each feature's display name by its id, as JSON,
-for a published collection: `{"O6uvpzGd5pu": "Bo", ...}`. The name is the `displayName` or `name`
-property; a feature with neither is left out. A result per feature names features by id only,
-so a client showing one to people reads the names from here, as the dataset page does.
 
 ## 12. Read table datasets
 

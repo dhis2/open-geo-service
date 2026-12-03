@@ -28,7 +28,7 @@ from open_geo_service.shared.display import DEFAULT_RANGE, display_midpoint, ran
 from open_geo_service.shared.time import datetime_to_period_string, has_calendar_periods
 from open_geo_service.tables.templates import is_table_template
 
-from .dataset_values import derived_datasets, table_values
+from .derived_datasets import derived_datasets
 from .schemas import Link, RootResponse
 
 
@@ -745,8 +745,6 @@ def render_dataset_page(
         nav=page_nav(mount, "datasets"),
         job_script=_read_asset("geoservice_jobs.js"),
         derived=derived_datasets(record.dataset_id),
-        values=table_values(record.dataset_id) if record.item_type == "table" else None,
-        values_script=_read_asset("geoservice_table_values.js"),
         **_actions(),
         **_dataset_page_context(record, template, refreshable, refresh_blocked),
     )

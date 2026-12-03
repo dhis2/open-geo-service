@@ -400,7 +400,6 @@
             </section>
           </div>
         </div>
-        {% if values and published %}{% include "_table_values.html" %}{% endif %}
         {% if syncable and stored_schedule %}{% set delete_return_to = "dataset" %}{% include "_schedule_delete_dialog.html" %}{% endif %}
       </main>
     </div>
@@ -437,12 +436,6 @@
             line.textContent = "Could not check the source for new data.";
           });
       })();
-    </script>
-    {% endif %}
-    {% if values and published %}
-    <link href="https://unpkg.com/maplibre-gl@6.7.0/dist/maplibre-gl.css" rel="stylesheet" />
-    <script type="module">
-{{ values_script | safe }}
     </script>
     {% endif %}
   </body>

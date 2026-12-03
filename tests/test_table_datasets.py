@@ -413,41 +413,14 @@ def test_an_unknown_or_unpublished_table_is_not_served(client: TestClient) -> No
     assert client.get("/tables/districts/rows").status_code == 404
 
 
-def _values_panel(page: str) -> dict[str, Any]:
-    """What a table dataset's page tells its script about the table's columns (system/dataset_values.py)."""
-    import json
-
-    found = re.search(r"<script type=\"application/json\" data-columns>(.*?)</script>", page, re.S)
-    assert found is not None, "the page shows no values by period"
-    return json.loads(found.group(1))
-
-
 def test_the_dataset_pages_render_a_table_dataset(client: TestClient) -> None:
-    _write([_row("D1", 1.0), _row("D2", 2.0, period_start="2026-02-01")])
+    _write([_row("D1", 1.0)])
     listing = client.get("/datasets", params={"f": "html"})
     assert listing.status_code == 200
     assert 'data-kind="table"' in listing.text
     assert client.get("/datasets/precip_districts").json()["itemType"] == "table"
-    page = client.get("/datasets/precip_districts", params={"f": "html"})
-    assert page.status_code == 200
+    assert client.get("/datasets/precip_districts", params={"f": "html"}).status_code == 200
     assert client.get("/", headers={"Accept": "text/html"}).status_code == 200
-
-    # The values by period: the latest period first, and the columns as the schema names them.
-    assert re.search(
-        r'<option value="2026-02-01">2026-02</option>\s*<option value="2026-01-01">2026-01</option>', page.text
-    )
-    described = _values_panel(page.text)
-    assert {key: described["columns"][key] for key in ("feature", "name", "collection", "period", "values")} == {
-        "feature": "feature_id",
-        "name": "feature_name",
-        "collection": "collection_id",
-        "period": "period_start",
-        "values": ["value"],
-    }
-    assert {"class", "reducer", "weights"} <= set(described["columns"]["series"])
-    # The script reads one period at a time, as the period's first day.
-    rows = client.get("/tables/precip_districts/rows", params={"start": "2026-02-01", "end": "2026-02-01"}).json()
-    assert [(row["feature_id"], row["value"]) for row in rows["items"]] == [("D2", 2.0)]
 
 
 def test_a_dataset_page_lists_the_datasets_derived_from_it(client: TestClient) -> None:
@@ -465,12 +438,6 @@ def test_a_dataset_page_lists_the_datasets_derived_from_it(client: TestClient) -
     page = client.get("/datasets/districts", params={"f": "html"}).text
     assert re.search(r'<dt>Table</dt>\s*<dd><a href="/datasets/precip_districts">Precipitation by district</a>', page)
     assert "Derived datasets" not in client.get("/datasets/precip_districts", params={"f": "html"}).text
-
-    # The table's script names features from the collection when the table has no names: here
-    # the districts have none, until a version that does.
-    assert client.get("/features/districts/names").json() == {}
-    _register_districts({**_box("D1", 30, -2), "properties": {"orgUnitCode": "D1", "name": "Bo"}}, _box("D2", 31, -1))
-    assert client.get("/features/districts/names").json() == {"D1": "Bo"}
 
 
 # --- the `table` pipeline destination (CLIM-1554) -------------------------------------------
@@ -1004,12 +971,6 @@ VISITS_SCHEMA = """\
     - {name: month, type: date, required: true, nullable: false, represents: period_start}
     - {name: visits, type: int32, unit: visits, represents: value}
   key: [collection_id, district, month]
-- id: national_visits
-  name: Clinic visits per month, nationally
-  columns:
-    - {name: month, type: date, required: true, nullable: false, represents: period_start}
-    - {name: visits, type: int32, unit: visits, represents: value}
-  key: [month]
 """
 
 VISITS_TEMPLATE = """\
@@ -1139,34 +1100,6 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
         ("month", None),
         ("visits", "visits"),
     ]
-    # Its page shows its values by what its columns represent, whatever they are named; with no
-    # name column, the script reads the names from the collection.
-    described = _values_panel(client.get("/datasets/district_visits", params={"f": "html"}).text)
-    assert described["columns"] == {
-        "feature": "district",
-        "name": "",
-        "collection": "collection_id",
-        "period": "month",
-        "values": ["visits"],
-        "series": [],
-    }
-    assert described["units"] == {"visits": "visits"}
-    # A table with no feature column is shown by period too, as a table without a map.
-    store.write_rows(
-        dataset_id="national_visits",
-        rows=[{"month": "2026-01-01", "visits": 19}],
-        schema="national_visits",
-        period_type="monthly",
-    )
-    described = _values_panel(client.get("/datasets/national_visits", params={"f": "html"}).text)
-    assert described["columns"] == {
-        "feature": "",
-        "name": "",
-        "collection": "",
-        "period": "month",
-        "values": ["visits"],
-        "series": [],
-    }
 
     _write([_row("D1", 1.0)])
     assert client.post("/sync/precip_districts", json={}).status_code == 409

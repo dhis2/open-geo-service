@@ -467,19 +467,6 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
 
 
-def periods(record: ArtifactRecord) -> list[date]:
-    """The first days of the periods the dataset has rows for, earliest first; none without a period column.
-
-    Reads the period column only.
-    """
-    declared = schema_of(record)
-    column = declared.represented_by("period_start")
-    if column is None or not record.asset_paths:
-        return []
-    days = _dataset(record, declared).to_table(columns=[column]).column(column)
-    return sorted(day for day in days.unique().to_pylist() if day is not None)
-
-
 class LatestValues(NamedTuple):
     """Each feature's rows for the latest period it has a row for, for a table dataset's page."""
 
