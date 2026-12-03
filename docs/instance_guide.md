@@ -678,8 +678,9 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
   or its statement removed, some are still answered. Files whose access does not change, such as
   the other published datasets, are not affected. The policy changes only when a dataset is
   published or its readers change, not on a sync. Restrict a dataset at least five minutes before
-  its data must be private, and let a client retry a 403 on a dataset published in the last few
-  minutes.
+  its data must be private, and restrict data that may have to close at short notice before its
+  first publication, so it is never public. Let a client retry a 403 on a dataset published in
+  the last few minutes.
 - A published raster's folder includes its store's write branch, so its unpublished commits are
   readable by naming that branch.
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
