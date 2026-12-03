@@ -93,6 +93,18 @@ def download_feature_collection(collection_id: str) -> Response:
     return storage.file_response(path, media_type=PARQUET_MEDIA_TYPE, filename=f"{collection_id}.parquet")
 
 
+@router.get("/{collection_id}/names")
+def feature_collection_names(collection_id: str) -> dict[str, str]:
+    """Each feature's display name by its id, for a published collection.
+
+    For a client that shows a result per feature, which names features by id only: the dataset
+    page's values per area. Read from the `displayName` or `name` property; a feature with
+    neither is left out.
+    """
+    services.published_collection_file_or_404(collection_id)
+    return services.feature_names(collection_id)
+
+
 @router.get("/{collection_id}/data.pmtiles", response_class=FileResponse)
 # HEAD as well, for a client that sizes the archive before reading ranges of it. Kept out of the
 # OpenAPI schema so the operation is listed once.

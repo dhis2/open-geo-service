@@ -372,6 +372,33 @@ Zarr store, the STAC collection and the JSON metadata.
 The same URL still returns JSON to API clients. A browser, which asks for HTML first, gets the
 page; `?f=json` and `?f=html` choose explicitly.
 
+#### Values per area
+
+A published raster's page previews its values per area of a published feature collection, such
+as districts: pick the areas, a range of periods and a statistic, and the page shows one period
+as a map and a table of the areas by name, with the whole result as a CSV download. The values
+are area-weighted, as `aggregate_by_features` computes them; a categorical dataset gives the
+share of each area in each class. Nothing is stored. The page sends its process graph to
+`POST /result`, so a preview needs a signed-in user when authentication is on, as any result
+does.
+
+Tables already computed from the dataset, by a pipeline with the `table` destination, are
+linked above the preview: they hold the same kind of values, kept up to date, and need no
+computing.
+
+A preview runs while the page waits, and its time is set by the dataset's grid more than by the
+number of periods. Measured on a laptop over Nepal's 77 districts:
+
+| Dataset | Grid | One period | Twelve periods |
+| --- | --- | --- | --- |
+| CHIRPS3 precipitation, daily or monthly | 5 km | 0.5 s | 0.7 s |
+| WorldPop population, yearly | 100 m | 1.7 s | about 20 s |
+| ESA CCI land cover, class shares | 300 m, 37 classes | 10 s | about 2 min |
+
+So a preview starts with the last twelve periods of a daily to quarterly dataset, and with the
+latest period of a yearly or categorical one, whose grids are the fine ones. The range can be
+changed before running it.
+
 Data sources and Workflows together cover every data source registered on the instance:
 one that can be ingested is listed under Data sources, and one that a workflow writes is
 listed under that workflow (see [Templates that are produced, not

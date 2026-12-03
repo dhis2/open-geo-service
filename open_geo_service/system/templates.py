@@ -28,6 +28,7 @@ from open_geo_service.shared.display import DEFAULT_RANGE, display_midpoint, ran
 from open_geo_service.shared.time import datetime_to_period_string, has_calendar_periods
 from open_geo_service.tables.templates import is_table_template
 
+from .aggregate_preview import preview_panel
 from .schemas import Link, RootResponse
 
 
@@ -743,6 +744,8 @@ def render_dataset_page(
         styles=_read_asset("geoservice_ui.css"),
         nav=page_nav(mount, "datasets"),
         job_script=_read_asset("geoservice_jobs.js"),
+        aggregate=preview_panel(record, template),
+        aggregate_script=_read_asset("geoservice_aggregate.js"),
         **_actions(),
         **_dataset_page_context(record, template, refreshable, refresh_blocked),
     )

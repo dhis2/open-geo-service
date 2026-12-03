@@ -768,6 +768,23 @@ td.numeric {
   border-radius: var(--radius);
   background: var(--ramp, var(--colors-grey300));
 }
+/* The dataset page's "Values per area" panel, below the two columns: the map needs the width. */
+.aggregate-preview {
+  margin-top: var(--spacers-dp16);
+}
+.aggregate-map {
+  height: 420px;
+  margin-top: var(--spacers-dp12);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.aggregate-legend {
+  display: grid;
+  grid-template-columns: minmax(0, 240px) auto;
+  align-items: center;
+  gap: var(--spacers-dp8);
+  margin-block: var(--spacers-dp8) var(--spacers-dp12);
+}
 /* A categorical dataset's classes, in place of the ramp; collapsed, as a list can be long. */
 .class-legend {
   margin-top: var(--spacers-dp8);
@@ -880,6 +897,7 @@ p.note.table-title {
 .field input[type="text"],
 .field input[type="number"],
 .field input[type="time"],
+.field input[type="date"],
 .field input[type="password"],
 .field select {
   font: inherit;
