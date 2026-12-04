@@ -764,7 +764,12 @@ backups. A version overwritten or removed by mistake, or by a restore, can then 
 3. Copy `catalog/vectors/` and `catalog/tables/` under the bucket's prefix to another prefix,
    or note the time to find their bucket versions by. The writer can write before step 5: it
    recovers jobs at startup, and a schedule or a pipeline delivery can write to a table. A
-   table fed by a pipeline has no provider to fetch it from again.
+   table fed by a pipeline has no provider to fetch it from again. GeoService 0.2.0 and
+   earlier named a table's files by their rows' time, not by when they were written, so a late
+   delivery's file can sort before the one it replaced, and the refusal in step 6 misses it.
+   Before step 4, check every table dataset whose folder holds a Parquet file besides the one
+   its record names, as step 6 describes, and choose the file to keep by its rows or its
+   modification time, not by its name.
 4. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
    the lost writer's, so it is refused without the setting. If the lost writer had stopped
    cleanly, its lease holds a digest of its newer records, which the setting never overrides:

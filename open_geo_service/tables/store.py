@@ -716,8 +716,8 @@ def _require_stored_file(dataset_id: str) -> None:
     if newer:
         raise ValueError(
             f"table dataset '{dataset_id}' is recorded in {recorded}, but its folder holds newer files: "
-            f"{', '.join(map(str, newer))}; move the newest to the recorded name and remove the rest "
-            "before writing to the dataset"
+            f"{', '.join(map(str, newer))}; put the file with the table's latest values under the recorded "
+            "name and remove the others before writing to the dataset (instance guide, Restoring)"
         )
     if not storage.exists(recorded):
         raise ValueError(
