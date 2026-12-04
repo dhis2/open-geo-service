@@ -18,18 +18,11 @@ from typing import Any
 
 from open_geo_service import storage
 from open_geo_service.shared.crs import canonical_crs_code
+from open_geo_service.storage.headers import PARQUET_MEDIA_TYPE as PARQUET_MEDIA_TYPE
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_GEOMETRY_COLUMN = "geometry"
-
-PARQUET_MEDIA_TYPE = "application/vnd.apache.parquet"
-"""The one media type OGS advertises for Parquet, wherever it advertises one.
-
-The type IANA registered for Parquet in 2024, and the one Portolan requires. pystac still ships
-`application/x-parquet` as its constant, an older unregistered spelling. Kept here, beside the
-reader, so the catalogue and the job-result path cannot drift.
-"""
 
 PARQUET_COMPRESSION = "zstd"
 """The compression of every Parquet file OGS publishes: feature collections, table datasets,
@@ -37,6 +30,15 @@ table exports and job results.
 
 Portolan recommends zstd, and it gives smaller files than Parquet's default, Snappy, at about
 the same write time. Every current Parquet reader reads it.
+"""
+
+FEATURE_COMPRESSION_LEVEL = 15
+"""The zstd level of feature collections, as the GeoParquet distribution guide recommends.
+
+Boundaries shrink by a quarter to two fifths against pyarrow's default level (Nepal's districts
+from 1.7 to 1.0 MB) and still write in a tenth of a second; 500,000 points take 1.9 s rather
+than 0.6 s. Tables, exports and job results keep the default level: they are rewritten on every
+sync and can be far larger.
 """
 
 

@@ -27,6 +27,7 @@ from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
 from open_geo_service import writer_lease
+from open_geo_service.storage import headers
 from open_geo_service.storage.local import Listed
 
 _KEYS = {
@@ -40,6 +41,8 @@ _KEYS = {
     "connect_timeout_seconds",
     "timeout_seconds",
     "retries",
+    "public_reads",
+    "public_url",
 }
 
 
@@ -48,7 +51,9 @@ class S3Settings:
     """Where the bucket is and how to reach it, from the `storage` block of the instance configuration.
 
     Without `access_key_id` and `secret_access_key`, each client finds credentials the usual AWS
-    way: the `AWS_*` environment variables or the machine's role.
+    way: the `AWS_*` environment variables or the machine's role. With `public_reads`, the writer
+    keeps the bucket policy open to reads of what is published (`bucket_policy.py`), and with
+    `public_url`, where clients read `catalog/` from, the API points them there.
     """
 
     bucket: str
@@ -60,6 +65,8 @@ class S3Settings:
     connect_timeout_seconds: float = 5
     timeout_seconds: float = 30
     retries: int = 3
+    public_reads: bool = False
+    public_url: str | None = None
 
     @classmethod
     def from_config(cls, block: Mapping[str, Any]) -> S3Settings:
@@ -76,6 +83,17 @@ class S3Settings:
             raise ValueError(
                 f"storage.endpoint in GEOSERVICE_CONFIG must start with http:// or https://, got '{endpoint}'"
             )
+        public_reads = block.get("public_reads", False)
+        if not isinstance(public_reads, bool):
+            raise ValueError(f"storage.public_reads in GEOSERVICE_CONFIG must be true or false, got '{public_reads}'")
+        public_url = block.get("public_url") or None
+        if public_url is not None and not str(public_url).startswith(("http://", "https://")):
+            raise ValueError(
+                f"storage.public_url in GEOSERVICE_CONFIG must start with http:// or https://, got '{public_url}'"
+            )
+        if public_url is not None and public_reads is not True:
+            # Clients sent to the bucket would be refused every read.
+            raise ValueError("storage.public_url in GEOSERVICE_CONFIG needs public_reads: true")
         return cls(
             bucket=bucket,
             prefix=str(block.get("prefix") or "").strip("/"),
@@ -86,6 +104,8 @@ class S3Settings:
             connect_timeout_seconds=float(block.get("connect_timeout_seconds", cls.connect_timeout_seconds)),
             timeout_seconds=float(block.get("timeout_seconds", cls.timeout_seconds)),
             retries=int(block.get("retries", cls.retries)),
+            public_reads=public_reads,
+            public_url=str(public_url).rstrip("/") if public_url else None,
         )
 
     @property
@@ -118,8 +138,9 @@ class S3Objects:
     def put(self, key: str, data: bytes, *, create: bool = False) -> None:
         """Write *data* at *key*."""
         try:
+            attributes = headers.object_attributes(key)
             with writer_lease.bucket_write():
-                obstore.put(self.store, key, data, mode="create" if create else "overwrite")
+                obstore.put(self.store, key, data, attributes=attributes, mode="create" if create else "overwrite")
         except obstore.exceptions.AlreadyExistsError as exc:
             raise FileExistsError(key) from exc
 
@@ -130,7 +151,7 @@ class S3Objects:
         a reader never sees part of it.
         """
         with writer_lease.bucket_write():
-            obstore.put(self.store, key, source)
+            obstore.put(self.store, key, source, attributes=headers.object_attributes(key))
         source.unlink(missing_ok=True)
 
     def stat(self, key: str) -> Listed | None:

@@ -8,7 +8,7 @@ import io
 import math
 import os
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -56,25 +56,31 @@ def stores(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str
     artifacts_dir = tmp_path / "artifacts"
     monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
     monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
-    collection = {"type": "FeatureCollection", "features": [_box("D1", 30, -2), _box("D2", 31, -1)]}
+    _register_districts(_box("D1", 30, -2), _box("D2", 31, -1))
+    return layout.kind_root(layout.Kind.TABLE)
+
+
+def _register_districts(*features: dict[str, Any]) -> str:
+    """Register a version of the 'districts' collection, and return the version."""
+    collection = {"type": "FeatureCollection", "features": list(features)}
     path, _count, geometry = feature_store.write_feature_collection(
         dataset_id="districts", features=collection, id_property="orgUnitCode"
     )
-    ingestion_services.create_feature_artifact(
+    record = ingestion_services.create_feature_artifact(
         template={"id": "districts", "name": "Districts", "id_property": "orgUnitCode"},
         features=collection,
         store_path=path,
         crs=feature_store.WGS84,
         primary_geometry=geometry,
     )
-    return layout.kind_root(layout.Kind.TABLE)
+    return record.created_at.isoformat()
 
 
 def _row(feature_id: str, value: float | None, **extra: Any) -> dict[str, Any]:
     return {"feature_id": feature_id, "period_start": "2026-01-01", "value": value, "reducer": "mean", **extra}
 
 
-def _write(rows: list[dict[str, Any]], written_at: datetime = FIRST) -> Any:
+def _write(rows: list[dict[str, Any]], written_at: datetime = FIRST, computed_at: datetime | None = None) -> Any:
     return store.write_rows(
         dataset_id="precip_districts",
         collection_id="districts",
@@ -82,6 +88,7 @@ def _write(rows: list[dict[str, Any]], written_at: datetime = FIRST) -> Any:
         dataset_name="Precipitation by district",
         period_type="monthly",
         written_at=written_at,
+        computed_at=computed_at,
     )
 
 
@@ -146,22 +153,49 @@ def test_a_revised_value_replaces_the_previous_one(
 
 
 def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
-    """So `written_at` says when a value last changed, which an export of changes reads."""
-    _write([_row("D1", 10.0), _row("D2", 20.0)], written_at=FIRST)
-    record = _write([_row("D1", 10.0), _row("D2", 21.0)], written_at=LATER)
+    """So `written_at` says when a value last changed, which an export of changes reads, while
+    `computed_at` moves to the later computation, so an earlier one changing it back cannot win."""
+    _write([_row("D1", 10.0), _row("D2", 20.0)], written_at=FIRST, computed_at=FIRST)
+    record = _write([_row("D1", 10.0), _row("D2", 21.0)], written_at=LATER, computed_at=LATER)
 
     rows = {row["feature_id"]: row for row in store.read_rows(record).to_pylist()}
-    assert rows["D1"]["value"] == 10.0 and rows["D1"]["written_at"] == FIRST
-    assert rows["D2"]["value"] == 21.0 and rows["D2"]["written_at"] == LATER
+    assert rows["D1"]["value"] == 10.0 and (rows["D1"]["written_at"], rows["D1"]["computed_at"]) == (FIRST, LATER)
+    assert rows["D2"]["value"] == 21.0 and (rows["D2"]["written_at"], rows["D2"]["computed_at"]) == (LATER, LATER)
+
+    # The same rows again change nothing, but a new name for them is still taken.
+    same = [_row("D1", 10.0), _row("D2", 21.0)]
+    assert _write(same, written_at=LATER, computed_at=LATER).artifact_id == record.artifact_id
+    renamed = store.write_rows(
+        dataset_id="precip_districts", collection_id="districts", rows=same, dataset_name="Rain", computed_at=LATER
+    )
+    assert (
+        renamed.dataset_name == "Rain" and store.read_rows(renamed).to_pylist() == store.read_rows(record).to_pylist()
+    )
 
 
-def test_a_new_collection_version_replaces_the_collections_rows_of_other_versions() -> None:
+def test_a_new_collection_version_replaces_the_collections_rows_and_refuses_rows_for_the_old_one() -> None:
     """Values for two boundary versions never mix: a feature the new version dropped goes too."""
-    _write([_row("D1", 1.0, collection_version="v1"), _row("D2", 2.0, collection_version="v1")])
-    record = _write([_row("D1", 1.5, collection_version="v2")], written_at=LATER)
+    from open_geo_service.exports.delivery import JobDeliveryContext
+    from open_geo_service.exports.table import plugin
 
+    first = store.read_rows(_write([_row("D1", 1.0), _row("D2", 2.0)])).to_pylist()
+    old = plugin.render(_cube([3.0, 4.0]), plugin.validate_mapping(dict(_MAPPING)))
+    read_old = JobDeliveryContext(
+        source_job_id="job-1",
+        source_provenance={"sources": [{"collection_id": "districts", "created_at": first[0]["collection_version"]}]},
+    )
+    new_version = _register_districts(_box("D1", 30, -2.5))
+
+    # Computed against the earlier version: refused, by the job's evidence or the payload alone.
+    for context in (read_old, None):
+        report = plugin.send(old.content, "tables", context=context)
+        assert report.outcome == "rejected" and "run the workflow again" in str(report.message)
+    record = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
+    assert store.read_rows(record).to_pylist() == first
+
+    record = _write([_row("D1", 1.5)], written_at=LATER)
     rows = store.read_rows(record).to_pylist()
-    assert [(row["feature_id"], row["value"], row["collection_version"]) for row in rows] == [("D1", 1.5, "v2")]
+    assert [(row["feature_id"], row["value"], row["collection_version"]) for row in rows] == [("D1", 1.5, new_version)]
 
 
 def test_null_key_columns_still_identify_one_value() -> None:
@@ -334,6 +368,8 @@ def test_a_refused_row_writes_nothing(row: dict[str, Any], message: str, stores:
 
 
 def test_checking_rows_returns_the_table_a_write_would_append_and_writes_nothing(stores: Path) -> None:
+    from open_geo_service.features.services import registered_collections
+
     table = store.check_rows(
         dataset_id="precip_districts",
         collection_id="districts",
@@ -344,6 +380,7 @@ def test_checking_rows_returns_the_table_a_write_would_append_and_writes_nothing
     assert table.to_pylist()[0] | {"written_at": None} == {
         **dict.fromkeys(store.schema_of(None).names),
         "collection_id": "districts",
+        "collection_version": registered_collections()["districts"].created_at.isoformat(),
         "dataset_id": "precip_districts",
         "feature_id": "D1",
         "period_start": date(2026, 1, 1),
@@ -431,6 +468,23 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> 
     again = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert store.read_rows(again).to_pylist() == rows
 
+    # Sent again by a recovered delivery. An earlier attempt that committed the rows and stopped
+    # before its update was kept owes its periods: a record names the file it wrote. One that
+    # stopped before committing owes nothing, though the table has been written since.
+    from open_geo_service.exports.delivery import JobDeliveryContext
+
+    period = store.period_label(date(2026, 1, 1), again.period_type)
+    committed = again.asset_paths[0]
+    uncommitted = str(Path(committed).with_name("never-registered.parquet"))
+    for file, owed in ((committed, [[{"start": period, "end": period}]]), (uncommitted, [])):
+        writes = [{"file": file, "periods": ["2026-01-01"]}]
+        cursor = {"delivery_checkpoints": {"table_update_planned": {"writes": writes}}}
+        recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda cursor=cursor: cursor)
+        assert plugin.send(rendered.content, "tables", context=recovered).outcome == "success"
+        assert [event.data["changes"] for event in recovered.events] == owed
+        # Named for the delivered job, not whichever wrote the table last.
+        assert all(event.data["producer_job_id"] == "job-1" for event in recovered.events)
+
 
 def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_report(
     stores: Path, monkeypatch: pytest.MonkeyPatch
@@ -499,6 +553,63 @@ def test_a_per_class_result_is_one_row_per_feature_period_and_class() -> None:
     assert shares[("D1", "0")] == pytest.approx(1.0) and shares[("D1", "1")] == pytest.approx(0.0)
     # A share is a fraction, not in the unit the mapping took from the source.
     assert {(row["reducer"], row["unit"]) for row in rows} == {("share", None)}
+    # Read back as a cube, a value per class does not fit one value per feature and period.
+    from open_geo_service.plugins.processes.load_table import load_table
+
+    with pytest.raises(ValueError, match=r"varies by \['class'"):
+        load_table("precip_districts", collection)
+
+
+def test_load_table_reads_the_current_values_as_a_cube() -> None:
+    """As a pipeline run calls it: the interval as the openEO parser passes it, or as periods."""
+    from types import SimpleNamespace
+
+    from open_geo_service.plugins.processes.load_table import load_table
+
+    _write([_row("D1", 1.0, unit="mm"), _row("D2", 2.0, unit="mm")])
+    collection = {
+        "type": "FeatureCollection",
+        "features": [{**_box(code, 30, -2), "id": code} for code in ("D1", "D2")],
+    }
+    cube = load_table("precip_districts", collection, SimpleNamespace(root=["2026-01-01", "2026-12-31"]))
+    assert cube.values.tolist() == [[1.0, 2.0]] and cube.attrs["units"] == "mm"
+    assert load_table("precip_districts", collection, ["2026-Q1", "2026-Q1"]).sizes["t"] == 1
+    # Two registered collections with the same feature ids, both read in one execution: the
+    # geometries handed to load_table must be the districts', whose shapes the values were computed
+    # for. The other collection's are refused though the districts were read too.
+    from open_geo_service.features.services import registered_collections
+    from open_geo_service.plugins.processes.load_features import load_feature_record
+    from open_geo_service.shared.provenance import capture_execution
+
+    path, _count, geometry = feature_store.write_feature_collection(
+        dataset_id="regions", features=collection, id_property="orgUnitCode"
+    )
+    ingestion_services.create_feature_artifact(
+        template={"id": "regions", "name": "Regions", "id_property": "orgUnitCode"},
+        features=collection,
+        store_path=path,
+        crs=feature_store.WGS84,
+        primary_geometry=geometry,
+    )
+    with capture_execution({}):
+        districts, regions = (
+            load_feature_record(key, registered_collections()[key]) for key in ("districts", "regions")
+        )
+        assert load_table("precip_districts", districts).sizes["t"] == 1
+        with pytest.raises(ValueError, match=r"reports on \['districts'\], but the geometries are from 'regions'"):
+            load_table("precip_districts", regions)
+
+    # New boundaries: the values for the earlier ones are out of date until the table is written again.
+    _register_districts(_box("D1", 30, -2.5), _box("D2", 31, -1))
+    assert load_table("precip_districts", collection).sizes["t"] == 0
+    assert (
+        load_table("precip_districts", load_feature_record("districts", registered_collections()["districts"])).sizes[
+            "t"
+        ]
+        == 0
+    )
+    # The earlier read's geometries are the boundaries the values were computed for.
+    assert load_table("precip_districts", districts).sizes["t"] == 1
 
 
 def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() -> None:
@@ -763,6 +874,11 @@ def test_a_filter_that_matches_nothing_returns_no_rows(client: TestClient) -> No
 )
 def test_a_period_ends_on_its_last_day(period_type: str | None, start: date, end: date | None) -> None:
     assert store.end_of_period(start, period_type) == end
+    # So an update event lists a period and the one after it as one range, quarters included.
+    if end is not None:
+        following = end + timedelta(days=1)
+        labels = (store.period_label(start, period_type), store.period_label(following, period_type))
+        assert store.period_ranges([following, start], period_type) == [labels]
 
 
 @pytest.mark.parametrize(
@@ -913,6 +1029,29 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
     assert [link["href"] for link in stac["links"] if link["rel"] == "via"] == ["https://met.example.org/rainfall"]
     assert "Monthly rainfall per district" in client.get("/stac/tables/district_rainfall/README.md").text
     assert "its data source" in client.get("/datasets/district_rainfall", params={"f": "html"}).text
+
+    # A table a template writes takes no pipeline's rows.
+    from open_geo_service.exports.delivery import JobDeliveryContext
+    from open_geo_service.exports.table import plugin
+
+    mapping = plugin.validate_mapping({**_MAPPING, "dataset_id": "district_rainfall"})
+    rendered = plugin.render(_cube([1.0, 2.0]), mapping)
+    report = plugin.send(rendered.content, "tables", context=JobDeliveryContext(source_job_id="j", export_id="p"))
+    assert report.outcome == "rejected" and "written by its data source" in str(report.message)
+    # Nor can a pipeline naming it be saved.
+    spec = {
+        "id": "rain-to-template",
+        "name": "Rain to a template's table",
+        "workflow": {
+            "id": "aggregate_by_features",
+            "arguments": {"dataset_id": "rain_monthly", "geometries": {"from_features": "districts"}, "method": "mean"},
+        },
+        "destination": {"plugin": "table", "settings": {"dataset_id": "district_rainfall"}},
+    }
+    refused = client.post("/pipelines", json=spec)
+    assert refused.status_code == 422, refused.text
+    (check,) = [item for item in refused.json()["detail"]["checks"]["checks"] if item["id"] == "table_dataset"]
+    assert check["status"] == "fail" and "written by its data source" in check["message"]
 
     assert client.post("/sync/district_rainfall", json={}).json()["status"] == "up_to_date"
     with (plugins_dir / "rainfall.csv").open("a", encoding="utf-8") as csv_file:

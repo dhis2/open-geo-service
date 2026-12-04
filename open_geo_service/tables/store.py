@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -50,7 +50,14 @@ from open_geo_service.ingestions.schemas import (
 from open_geo_service.shared import layout, versions
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION
 from open_geo_service.shared.urls import require_segment_safe_id
-from open_geo_service.tables.schemas import DEFAULT_SCHEMA, WRITTEN_AT, TableSchema, declared_schema, get_schema
+from open_geo_service.tables.schemas import (
+    COMPUTED_AT,
+    DEFAULT_SCHEMA,
+    WRITTEN_AT,
+    TableSchema,
+    declared_schema,
+    get_schema,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +111,10 @@ def write_rows(
     provenance: ArtifactProvenance | None = None,
     publish: bool = True,
     complete_periods: Collection[str] = (),
+    collection_version: str | None = None,
+    computed_at: datetime | None = None,
+    pipeline_id: str | None = None,
+    on_write_planned: Callable[[list[date] | None, Path], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -111,7 +122,16 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed.
+    row of one of them that *rows* lack is removed. A write that would store exactly what is
+    stored, under the same name and schema, writes nothing and returns the current record.
+    *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
+    (`require_writer`).
+
+    *on_write_planned* is called when the write will store something, with its new file written
+    and before a record names it: with the first days of the periods whose values it adds, revises
+    or removes (none for a table without a period column), or None when no value changes (only a
+    later `computed_at`, or a new name), and the file. `period_ranges` turns the days into an
+    update event's ranges; a record naming the file (`versions.needed_keys`) shows it committed.
     """
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
@@ -127,19 +147,44 @@ def write_rows(
             period_type=period_type,
             written_at=stamp,
             provenance=provenance,
+            collection_version=collection_version,
+            computed_at=computed_at,
+            pipeline_id=pipeline_id,
         )
         existing = latest_record(dataset_id)
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
-        merged = _merged(_read_file(existing, declared), table, declared, collection_id, period_type, complete_periods)
+        stored = _read_file(existing, declared)
+        merged = _merged(stored, table, declared, collection_id, period_type, complete_periods)
+        name = dataset_name or (existing.dataset_name if existing else dataset_id)
+        same_rows = existing is not None and stored is not None and merged.equals(stored)
+        if (
+            same_rows
+            and existing is not None
+            and (name, declared.declaration)
+            == (
+                existing.dataset_name,
+                existing.table_schema,
+            )
+        ):
+            # Nothing to store, not even a later `computed_at`: every row a later computation wrote
+            # stays, and so does the record, whose provenance names that computation.
+            return existing
+        # The same rows under a new name or schema description: the record still names what computed them.
+        kept = existing.provenance if existing else None
+        provenance = kept if same_rows else (provenance or kept)
+        # Compared only for a caller that asked: it reads the whole table twice over.
+        changed = _changed_periods(stored, merged, declared, period_type) if on_write_planned else None
         written = _write_file(_dataset_root(dataset_id), merged, stamp)
         try:
+            if on_write_planned is not None:
+                on_write_planned(changed, written)
             unit_column = declared.represented_by("unit")
             units = table.column(unit_column).drop_null().unique().to_pylist() if unit_column else []
             record = ArtifactRecord(
                 artifact_id=str(uuid4()),
                 dataset_id=dataset_id,
-                dataset_name=dataset_name or (existing.dataset_name if existing else dataset_id),
+                dataset_name=name,
                 period_type=period_type,
                 format=ArtifactFormat.PARQUET,
                 path=str(_dataset_root(dataset_id)),
@@ -150,7 +195,7 @@ def write_rows(
                 request_scope=ArtifactRequestScope(),
                 coverage=_coverage(merged, declared, period_type),
                 created_at=datetime.now(UTC),
-                provenance=provenance or (existing.provenance if existing else None),
+                provenance=provenance,
                 replaced_files=versions.replaced_files(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
@@ -171,6 +216,28 @@ def write_rows(
             raise
         versions.remove_unneeded(storage.files(_dataset_root(dataset_id), ".parquet"), registered)
         return registered
+
+
+def require_writer(dataset_id: str, pipeline_id: str | None, existing: ArtifactRecord | None = None) -> None:
+    """Refuse a write to a table dataset from another writer than its own: one pipeline, or its template.
+
+    *pipeline_id* is the writing pipeline, None for a table template's ingest. Two writers would
+    replace each other's values, and the record would describe only the latest. *existing* is
+    the dataset's current record, read when not given.
+    """
+    from open_geo_service.tables.templates import get_table_template
+
+    if pipeline_id is not None and get_table_template(dataset_id) is not None:
+        raise ValueError(
+            f"table dataset '{dataset_id}' is written by its data source; a pipeline cannot write it. "
+            "Write to another table dataset"
+        )
+    existing = existing or latest_record(dataset_id)
+    writer = existing.provenance.pipeline_id if existing is not None and existing.provenance is not None else None
+    if writer is not None and writer != pipeline_id:
+        raise ValueError(
+            f"table dataset '{dataset_id}' is written by pipeline '{writer}'; give each pipeline its own table dataset"
+        )
 
 
 def _require_same_sources(
@@ -207,6 +274,10 @@ def check_rows(
     period_type: str | None = None,
     written_at: datetime | None = None,
     provenance: ArtifactProvenance | None = None,
+    collection_version: str | None = None,
+    check_writer: bool = True,
+    computed_at: datetime | None = None,
+    pipeline_id: str | None = None,
 ) -> pa.Table:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
@@ -214,12 +285,17 @@ def check_rows(
     schema: *schema* names it for a new dataset, the default one when None, and a dataset keeps
     the one it was first written with. A row names every `required` column, no undeclared one,
     and a value of each column's type; a missing value is None (NaN is read as None). Every row
-    shares one `written_at`, now unless given. Rows that repeat a key are refused, and so is a
-    dataset id a raster or feature collection already holds, so the two never share a listing.
+    shares one `written_at`, now unless given, and one `computed_at`: when the computation that
+    produced the rows started, None for rows no computation produced. Rows that repeat a key are
+    refused, and so is a dataset id a raster or feature collection already holds, so the two never
+    share a listing.
 
     What the schema's columns represent adds rules (docs/managed_data_api_guide.md, Table schemas):
 
     - `dataset` and `collection` are filled from *dataset_id* and *collection_id*; a row naming others is refused.
+    - `collection_version` is filled with the collection's current version, its record's
+      `created_at`. *collection_version* is the version the rows were computed for, when known;
+      rows for an earlier one are refused, since writing them would drop the current version's rows.
     - `feature` must be a feature of the registered *collection_id*, which a schema with a feature column requires.
     - `period` is stored as the first day of the period that contains it (`start_of_period`). A
       dataset has one period type, the first written; a *period_type* that differs is refused,
@@ -229,12 +305,16 @@ def check_rows(
       data has no value, and 0 would be exported as a measurement.
 
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
-    refused (`_require_same_sources`).
+    refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
+    (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
+    *check_writer* is False for rows whose writer is not known yet.
     """
     require_segment_safe_id(dataset_id, "table dataset id")
     require_table_id(dataset_id)
     existing = latest_record(dataset_id)
     declared = _dataset_schema(dataset_id, existing, schema)
+    if check_writer:
+        require_writer(dataset_id, pipeline_id, existing)
     _require_same_sources(dataset_id, existing, provenance)
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):
@@ -245,7 +325,10 @@ def check_rows(
             raise ValueError(f"table schema '{declared.id}' reports on features; name their feature collection")
         require_segment_safe_id(collection_id, "feature collection id")
         fixed[collection_column] = collection_id
-        feature_ids = _collection_feature_ids(collection_id)
+        collection = _collection(collection_id)
+        feature_ids = _collection_feature_ids(collection)
+        if version_column := declared.represented_by("collection_version"):
+            fixed[version_column] = _current_version(collection_id, collection, collection_version)
     elif collection_id is not None:
         raise ValueError(f"table schema '{declared.id}' has no feature column, so rows report on no collection")
     period_column = declared.represented_by("period_start")
@@ -256,6 +339,7 @@ def check_rows(
     feature_column, unit_column = declared.represented_by("feature_id"), declared.represented_by("unit")
     unit = existing.units if existing else None
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
+    computed = _utc(computed_at, "computed_at") if computed_at is not None else None
     columns: dict[str, list[Any]] = {name: [] for name in declared.names}
     seen: set[tuple[Any, ...]] = set()
     for index, row in enumerate(rows):
@@ -274,6 +358,7 @@ def check_rows(
                 )
             unit = clean[unit_column]
         clean[WRITTEN_AT] = stamp
+        clean[COMPUTED_AT] = computed
         key = tuple(clean.get(name) for name in declared.key)
         if key in seen:
             raise ValueError(f"row {index}: another row in this write has the same key")
@@ -475,11 +560,16 @@ def _merged(
 ) -> pa.Table:
     """The dataset's rows with *new* merged in: one row per key, the written one where they meet.
 
-    A written row equal to the stored one in everything but `written_at` keeps the stored row, so
-    sending the same values again changes nothing. With a column representing `collection_version`, when every
-    written row names one version of the collection, the collection's rows of any other version
-    are dropped, so values for two boundary versions never mix. A stored row of one of
-    *complete_periods* that *new* lacks is dropped.
+    A stored row a later computation wrote, by `computed_at`, is left alone, so a result
+    delivered late never replaces a newer one. A row with no `computed_at`, from a data source or
+    written before the column existed, is never later, so it neither blocks nor is protected.
+    A written row equal to the stored one in its values keeps the stored row and its `written_at`,
+    taking only the written `computed_at`, so sending the same values again changes nothing.
+
+    With a column representing `collection_version`, when every written row names one version of
+    the collection, the collection's rows of any other version are dropped, so values for two
+    boundary versions never mix. A stored row of one of *complete_periods* that *new* lacks is
+    dropped.
     """
     stored = existing.to_pylist() if existing is not None else []
     period_column = declared.represented_by("period_start")
@@ -502,14 +592,69 @@ def _merged(
                 row for row in stored if row[collection_column] != collection_id or row[version_column] == version
             ]
     rows = {tuple(row[name] for name in declared.key): row for row in stored}
-    compared = [name for name in declared.names if name != WRITTEN_AT]
+    compared = [name for name in declared.names if name not in (WRITTEN_AT, COMPUTED_AT)]
     for row in new.to_pylist():
         key = tuple(row[name] for name in declared.key)
         current = rows.get(key)
         if current is None or any(current[name] != row[name] for name in compared):
-            rows[key] = row
+            if current is None or not _computed_later(current, row):
+                rows[key] = row
+        elif not _computed_later(current, row):
+            rows[key] = {**current, COMPUTED_AT: row[COMPUTED_AT]}
     table = pa.Table.from_pylist(list(rows.values()), schema=declared.arrow).sort_by(_order(declared))
     return table.replace_schema_metadata(_metadata(declared, period_type))
+
+
+def period_ranges(starts: Iterable[date], period_type: str | None) -> list[tuple[str, str]]:
+    """The periods starting on *starts* as ranges of labels: each run of consecutive periods as one, first and last.
+
+    An update event's ``changes`` (docs/workflow_automation.md). Built from the periods' first days,
+    so every period type a table can have, quarters and dekads included, is stepped the same way.
+    """
+    ranges: list[tuple[date, date]] = []
+    for start in sorted(set(starts)):
+        last = end_of_period(ranges[-1][1], period_type) if ranges else None
+        if last is not None and last + timedelta(days=1) == start:
+            ranges[-1] = (ranges[-1][0], start)
+        else:
+            ranges.append((start, start))
+    return [(period_label(first, period_type), period_label(final, period_type)) for first, final in ranges]
+
+
+def _changed_periods(
+    before: pa.Table | None, after: pa.Table, declared: TableSchema, period_type: str | None
+) -> list[date] | None:
+    """The first days of the periods whose values differ between *before* and *after*, by key; None when none do.
+
+    Only the values count: a row that took a later `computed_at` or kept its `written_at` is unchanged.
+    """
+    compared = [name for name in declared.names if name not in (WRITTEN_AT, COMPUTED_AT)]
+
+    def by_key(table: pa.Table | None) -> dict[tuple[Any, ...], dict[str, Any]]:
+        rows = table.to_pylist() if table is not None else []
+        return {tuple(row[name] for name in declared.key): row for row in rows}
+
+    old, new = by_key(before), by_key(after)
+    differing = [
+        old.get(key) or new[key]
+        for key in old.keys() | new.keys()
+        if key not in old or key not in new or any(old[key][name] != new[key][name] for name in compared)
+    ]
+    if not differing:
+        return None
+    period_column = declared.represented_by("period_start")
+    if period_column is None:
+        return []
+    return sorted({row[period_column] for row in differing})
+
+
+def _computed_later(stored: Mapping[str, Any], written: Mapping[str, Any]) -> bool:
+    """Whether *stored* came from a later computation than *written*; a row with no `computed_at` is never later."""
+    return (
+        stored[COMPUTED_AT] is not None
+        and written[COMPUTED_AT] is not None
+        and stored[COMPUTED_AT] > written[COMPUTED_AT]
+    )
 
 
 def _write_file(folder: Path, table: pa.Table, stamp: datetime) -> Path:
@@ -590,14 +735,34 @@ def _coverage(table: pa.Table, declared: TableSchema, period_type: str | None) -
     return ArtifactCoverage(spatial=spatial, temporal=temporal)
 
 
-def _collection_feature_ids(collection_id: str) -> set[str]:
-    """The feature ids of a registered collection, its `id_property` values."""
-    from open_geo_service.features import store as feature_store
+def _collection(collection_id: str) -> ArtifactRecord:
+    """The registered record of a feature collection, or raise ValueError."""
     from open_geo_service.features.services import registered_collections
 
     record = registered_collections().get(collection_id)
     if record is None or record.features is None:
         raise ValueError(f"feature collection '{collection_id}' is not registered")
+    return record
+
+
+def _current_version(collection_id: str, record: ArtifactRecord, computed_for: str | None) -> str:
+    """The collection's current version, refusing rows computed for another (docs/managed_data_api_guide.md)."""
+    from open_geo_service.features.bindings import version_instant
+
+    current = record.created_at.isoformat()
+    if computed_for is not None and version_instant(computed_for) != version_instant(record.created_at):
+        raise ValueError(
+            f"the rows were computed for version {computed_for} of feature collection '{collection_id}', "
+            f"which is now at version {current}; run the workflow again"
+        )
+    return current
+
+
+def _collection_feature_ids(record: ArtifactRecord) -> set[str]:
+    """The feature ids of a registered collection, its `id_property` values."""
+    from open_geo_service.features import store as feature_store
+
+    assert record.features is not None  # checked by `_collection`
     id_property = record.features.id_property
     return {
         str(row[id_property])

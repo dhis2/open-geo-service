@@ -93,6 +93,7 @@ from open_geo_service.shared.time import (
     utc_today,
 )
 from open_geo_service.shared.urls import path_segment as _segment
+from open_geo_service.storage import headers
 from open_geo_service.streaming.orchestrator import run_static_ingest_sync, run_streaming_ingest_sync
 from open_geo_service.streaming.protocol import IngestionPlugin, StaticIngestionPlugin, close_ingestion_plugin
 from open_geo_service.streaming.store import (
@@ -653,6 +654,7 @@ def create_feature_artifact(
     version: ArtifactVersion | None = None,
     publish: bool = True,
     replaced_files: Sequence[ReplacedFile] = (),
+    content_sha256: str | None = None,
 ) -> ArtifactRecord:
     """Register one already-written feature collection as a managed dataset.
 
@@ -692,7 +694,8 @@ def create_feature_artifact(
     own selected registry name, never read from the payload: a provider does not get to declare
     its own identity, or one could claim ownership of a collection another provider wrote.
 
-    `replaced_files` are the files the new record lists as replaced (`shared.versions`).
+    `replaced_files` are the files the new record lists as replaced (`shared.versions`), and
+    `content_sha256` is the refresh's digest of what it wrote (`FeatureDetail.content_sha256`).
     """
     dataset_id = _require_template_str(template, "id")
     dataset_name = _require_template_str(template, "name")
@@ -735,6 +738,7 @@ def create_feature_artifact(
             primary_geometry=primary_geometry,
             crs=stored_crs,
             provider=provider,
+            content_sha256=content_sha256,
         ),
         replaced_files=list(replaced_files),
     )
@@ -2113,6 +2117,7 @@ def _maybe_build_pyramid(
                 store_path,
                 t_dim=t_dim,
                 pyramid_method=downloader.resampling_method_from_template(dataset),
+                class_values=downloader.class_values_from_template(dataset),
                 commit_message="Applied GeoZarr conventions",
                 branch=branch,
                 amend=amend,
@@ -2481,12 +2486,6 @@ def get_dataset_zarr_store_file_or_404(
     )
 
 
-# Icechunk names every file in these by its id and never rewrites one, so a browser can keep it.
-# Anything else, the `repo` file above all, changes when a branch moves (CLIM-1580).
-IMMUTABLE_ICECHUNK_FOLDERS = frozenset({"chunks", "manifests", "snapshots", "transactions"})
-IMMUTABLE_CACHE = "max-age=31536000, immutable"
-
-
 def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
     """Serve a raw Icechunk store file for native SDK access via icechunk.http_storage()."""
     artifact = _get_latest_published_icechunk_artifact(dataset_id)
@@ -2511,7 +2510,7 @@ def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
         except icechunk.RefNotFoundError as exc:
             raise HTTPException(status_code=404, detail="Icechunk store has no readable branch") from exc
 
-    cache = IMMUTABLE_CACHE if top in IMMUTABLE_ICECHUNK_FOLDERS else "no-cache"
+    cache = headers.IMMUTABLE_CACHE if top in headers.IMMUTABLE_ICECHUNK_FOLDERS else headers.REVALIDATE
     return storage.file_response(full_path, media_type="application/octet-stream", headers={"Cache-Control": cache})
 
 
@@ -3616,12 +3615,15 @@ def _dataset_links(
     links = [DatasetAccessLink(href=f"/datasets/{_segment(dataset_id)}", rel="self", title="Dataset detail")]
     if published is not None and published.format in LOADABLE_RASTER_FORMATS:
         links.append(DatasetAccessLink(href=f"/zarr/{_segment(dataset_id)}", rel="zarr", title="Zarr store"))
-    # Where the catalog writes the collection of every published dataset. It is missing while the
-    # writer has not yet written it, or when the collection could not be described (logged).
+    # Where the catalog writes the collection of every published dataset, in the bucket when anyone
+    # may read it there. It is missing while the writer has not yet written it, or when the
+    # collection could not be described (logged).
     if published is not None and published.format in CATALOGUED_FORMATS:
+        from open_geo_service.stac import bucket_reads
         from open_geo_service.stac.services import collection_path
 
-        href = collection_path(layout.kind_of(published.format), dataset_id)
+        kind = layout.kind_of(published.format)
+        href = bucket_reads.collection_url(kind, dataset_id) or collection_path(kind, dataset_id)
         links.append(DatasetAccessLink(href=href, rel="stac", title="STAC collection"))
     if published is not None and published.format == ArtifactFormat.GEOPARQUET:
         links.append(

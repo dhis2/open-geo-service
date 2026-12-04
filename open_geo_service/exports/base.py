@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from open_geo_service.exports.report import ExportReport
+from open_geo_service.jobs.models import JobEventDraft
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,8 @@ class DeliveryContext(Protocol):
     """The job whose saved result is delivered; None when ``send`` runs standalone."""
     source_provenance: dict[str, Any] | None
     """That job's execution evidence from its export manifest: process graph digest, observed sources."""
+    export_id: str | None
+    """The named export delivered, which is the id of the pipeline that owns it; None when ``send`` runs standalone."""
 
     def report_progress(self, done: int | None = None, total: int | None = None, message: str | None = None) -> None:
         """Persist coarse progress (e.g. chunks sent) for one delivery job."""
@@ -136,6 +139,13 @@ class DeliveryContext(Protocol):
 
     def save_checkpoint(self, key: str, state: dict[str, Any]) -> None:
         """Persist one resumable chunk checkpoint under a plugin-chosen key."""
+        ...
+
+    def record_event(self, event: JobEventDraft) -> None:
+        """Announce a change the delivery made to this instance's own data, such as a table dataset's rows.
+
+        Persisted with the delivery job's outcome, so it is recorded only if the delivery succeeds.
+        """
         ...
 
     def load_checkpoint(self, key: str) -> dict[str, Any] | None:

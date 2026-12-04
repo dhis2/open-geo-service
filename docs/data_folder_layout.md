@@ -82,6 +82,9 @@ storage:
   connect_timeout_seconds: 5    # the defaults
   timeout_seconds: 30
   retries: 3
+  public_reads: false           # true: anyone reads what is published from the bucket
+  # public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
+                                # optional, with public_reads: where clients read catalog/ from
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores
@@ -91,6 +94,34 @@ is uploaded, in parts when it is large, and appears in the bucket only whole. A 
 write is decided by the bucket's conditional write, which the server has to support: RustFS,
 which the tests run against, does. GeoService still serves `/stac`, `/zarr`, `/icechunk` and
 the file downloads from the bucket.
+
+Each file GeoService writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
+sends for it, so a client reading the bucket directly gets the same. The headers are set when an
+object is written: an object already in the bucket keeps the ones it was written with until it
+is replaced, and data files are never rewritten. Icechunk writes its own
+objects without them: a CDN in front of the bucket should mark an Icechunk store's `chunks/`,
+`manifests/`, `snapshots/` and `transactions/` immutable and revalidate the rest (the instance
+guide's "A CDN in front" has the setup, and CORS for browsers).
+
+With `public_reads: true`, anyone can read the catalog's own documents and the folder of every
+published dataset straight from the bucket, without GeoService. The writer keeps one statement
+in the bucket policy that allows it, rewritten with the catalog, so it follows every publication
+and every change to a dataset's readers. A restricted dataset, a dataset not yet published, the
+writer's lease and everything outside `catalog/` stay private, and nothing is public while every
+read needs sign-in. As the bucket takes no sign-in, the catalog's links to a restricted dataset
+name it on GeoService, at `GEOSERVICE_BASE_URL`; without that setting they stay relative, and a
+client reading from the bucket cannot follow them. A policy the bucket refuses is not left as it was: the statement is removed,
+so the bucket is read through GeoService until a write succeeds. The instance guide has the
+setup ("Public reads").
+
+With `public_url` as well, the address clients read `catalog/` from (the bucket's, or a CDN's in
+front of it), the API sends them there for those datasets: the `stac` link of `/datasets`, and the
+data, tiles, style and thumbnail of `/collections/{id}`, which the map viewer reads. A file's
+address is `public_url` followed by its path in `catalog/`, so the relative links of a document
+read from there stay in the bucket. A feature collection's style in the catalog names its tiles
+there too. The API sends clients to the bucket for a dataset only once the catalog's documents
+for it are there. After the bucket refuses the policy, the API and the styles point at GeoService
+until a write is in force again.
 
 One writer per bucket holds across machines: the writer also holds a lease object,
 `writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per
