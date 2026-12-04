@@ -130,14 +130,12 @@ def _import(connection: sqlite3.Connection, data_root: Path) -> None:
 
     Each row keeps the entry as the file held it, so the stores read back what they wrote.
     """
-    from open_geo_service.ingestions.access import DatasetAccess
-    from open_geo_service.ingestions.schemas import PublicationStatus
-    from open_geo_service.ingestions.services import _decode_record
+    from open_geo_service.ingestions.access_policy import DatasetAccess
+    from open_geo_service.ingestions.records_sqlite import columns, decode_record
     from open_geo_service.jobs.models import JobRecord
     from open_geo_service.notifications.state import State as NotificationState
     from open_geo_service.openeo.schemas import OpenEOJobRecord, WorkflowRecord
     from open_geo_service.pipelines.schemas import PipelineRecord
-    from open_geo_service.publications.services import managed_dataset_id_for
     from open_geo_service.scheduler.results import SharedResults
     from open_geo_service.scheduler.store import StoredSchedule
 
@@ -145,18 +143,10 @@ def _import(connection: sqlite3.Connection, data_root: Path) -> None:
     with _reading(path):
         for seq, item in enumerate(_objects(_load(path, []), path)):
             stored = json.dumps(item)  # before decoding, which makes the paths in *item* absolute
-            record = _decode_record(item)
-            published = record.publication.status == PublicationStatus.PUBLISHED
+            artifact_id, dataset_id, published, created_at = columns(decode_record(item))
             connection.execute(
                 "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    record.artifact_id,
-                    seq,
-                    managed_dataset_id_for(record),
-                    int(published),
-                    db.utc_text(record.created_at),
-                    stored,
-                ),
+                (artifact_id, seq, dataset_id, published, created_at, stored),
             )
 
     path = data_root / "artifacts/access.json"

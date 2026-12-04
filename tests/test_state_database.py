@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from open_geo_service.ingestions import services as ingestion_services
+from open_geo_service.ingestions import records_sqlite
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -66,7 +66,7 @@ def _legacy_instance(root: Path) -> None:
         _record("b-2", "rain", PublicationStatus.PUBLISHED),
         _record("a-1", "facilities", PublicationStatus.UNPUBLISHED),
     ]
-    _write(root / "artifacts/records.json", ingestion_services._encode_records(records))
+    _write(root / "artifacts/records.json", json.dumps([records_sqlite.encode_record(record) for record in records]))
     _write(
         root / "artifacts/access.json", json.dumps({"facilities": {"mode": "restricted", "readers": ["token:caps"]}})
     )
