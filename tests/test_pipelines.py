@@ -3777,21 +3777,32 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         provenance = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].provenance
         assert provenance is not None and provenance.producer_job_id == automatic.job_id
 
-        # The record names a file that is gone, as after restoring older records: a delivery is
-        # refused and removes nothing, rather than starting the table over (CLIM-2102). Once the
-        # file is back, the same delivery merges into the earlier rows.
+        # The record names a file that is gone, or one a newer file replaced, as after restoring
+        # older records: a delivery is refused and removes nothing, rather than starting the table
+        # over or removing the newer file (CLIM-2102). Once the record names the newest file, the
+        # same delivery merges into the earlier rows.
         [held] = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].asset_paths
         content = storage.read(held)
-        storage.remove(Path(held))
         folder = layout.dataset_dir(layout.Kind.TABLE, "rain_districts")
-        others = storage.files(folder, ".parquet")
-        refused = deliver("missing-file")
-        assert isinstance(refused.result, dict) and refused.result["outcome"] == ExportOutcome.REJECTED, refused
-        assert f"{held}, which is missing" in str(refused.result["message"])
-        assert storage.files(folder, ".parquet") == others
-        restored = tmp_path / "restored.parquet"
-        restored.write_bytes(content)
-        storage.write_file(Path(held), restored)
+
+        def put(path: Path) -> None:
+            staged = tmp_path / "staged.parquet"
+            staged.write_bytes(content)
+            storage.write_file(path, staged)
+
+        newer = folder / "99991231T000000000000Z-newer.parquet"
+        for case, expected in (("missing-file", f"{held}, which is missing"), ("newer-file", f"newer files: {newer}")):
+            if case == "missing-file":
+                storage.remove(Path(held))
+            else:
+                put(Path(held))
+                put(newer)
+            others = storage.files(folder, ".parquet")
+            refused = deliver(case)
+            assert isinstance(refused.result, dict) and refused.result["outcome"] == ExportOutcome.REJECTED, refused
+            assert expected in str(refused.result["message"])
+            assert storage.files(folder, ".parquet") == others
+        storage.remove(newer)
         assert deliver("file-back").status == JobStatus.SUCCESSFUL
         assert current() == revised
 

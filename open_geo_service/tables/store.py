@@ -308,7 +308,7 @@ def check_rows(
     refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
     (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
     *check_writer* is False for rows whose writer is not known yet. A dataset whose newest record
-    names a missing file takes no rows until the file is back (`_require_stored_file`).
+    does not name its newest file takes no rows until it does (`_require_stored_file`).
     """
     require_segment_safe_id(dataset_id, "table dataset id")
     require_table_id(dataset_id)
@@ -691,10 +691,12 @@ def _remove_records(dataset_id: str) -> None:
 
 
 def _require_stored_file(dataset_id: str) -> None:
-    """Refuse a write to a table dataset whose newest record names a file that is gone.
+    """Refuse a write to a table dataset whose newest record does not name its newest file.
 
-    `latest_record` passes over such a record, so the write would take the table for a new one:
-    it would store only its own rows and then remove the files that hold the table's values.
+    As after restoring older records: the record names a file that is gone, or one that a newer
+    file in the folder replaced. The write would merge into the older rows, or into none, and then
+    remove the newer file, which no record names. File names start with their write time
+    (`_write_file`), so the newest file sorts last.
     """
     from open_geo_service.ingestions import services as ingestion_services
 
@@ -705,11 +707,17 @@ def _require_stored_file(dataset_id: str) -> None:
     ]
     if not records:
         return
-    newest = max(records, key=lambda record: record.created_at)
-    missing = [path for path in newest.asset_paths if not storage.exists(path)]
-    if missing:
+    [recorded] = max(records, key=lambda record: record.created_at).asset_paths
+    newer = [path for path in storage.files(_dataset_root(dataset_id), ".parquet") if path.name > Path(recorded).name]
+    if newer:
         raise ValueError(
-            f"table dataset '{dataset_id}' is recorded in {', '.join(missing)}, which is missing; "
+            f"table dataset '{dataset_id}' is recorded in {recorded}, but its folder holds newer files: "
+            f"{', '.join(map(str, newer))}; move the newest to the recorded name and remove the rest "
+            "before writing to the dataset"
+        )
+    if not storage.exists(recorded):
+        raise ValueError(
+            f"table dataset '{dataset_id}' is recorded in {recorded}, which is missing; "
             "restore the file before writing to the dataset"
         )
 
