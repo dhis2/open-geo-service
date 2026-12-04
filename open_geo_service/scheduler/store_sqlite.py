@@ -64,7 +64,7 @@ def save_schedule(schedule: StoredSchedule, *, create: bool) -> StoredSchedule:
                 "updated_at": utc_now(),
             }
         )
-        _put(stamped)
+        _put(connection, stamped)
     return stamped
 
 
@@ -78,7 +78,7 @@ def set_enabled(dataset_id: str, enabled: bool) -> StoredSchedule:
         if existing.enabled == enabled:
             return existing
         updated = existing.model_copy(update={"enabled": enabled, "updated_at": utc_now()})
-        _put(updated)
+        _put(connection, updated)
     return updated
 
 
@@ -88,8 +88,8 @@ def delete_schedule(dataset_id: str) -> bool:
         return connection.execute("DELETE FROM schedules WHERE dataset_id = ?", (dataset_id,)).rowcount > 0
 
 
-def _put(schedule: StoredSchedule) -> None:
-    db.connection().execute(
+def _put(connection: sqlite3.Connection, schedule: StoredSchedule) -> None:
+    connection.execute(
         "INSERT INTO schedules VALUES (?, ?) ON CONFLICT (dataset_id) DO UPDATE SET record = excluded.record",
         (schedule.dataset_id, json.dumps(schedule.model_dump(mode="json"))),
     )

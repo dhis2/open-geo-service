@@ -32,15 +32,7 @@ def mutate_records(mutation: Callable[[list[dict[str, object]]], _T]) -> _T:
         connection.execute("DELETE FROM process_graphs")
         connection.executemany(
             "INSERT INTO process_graphs VALUES (?, ?, ?, ?)",
-            [
-                (
-                    record["id"],
-                    seq,
-                    owner if isinstance(owner := record.get("owner"), str) else None,
-                    json.dumps(record),
-                )
-                for seq, record in enumerate(records)
-            ],
+            [(record["id"], seq, _owner(record), json.dumps(record)) for seq, record in enumerate(records)],
         )
     return result
 
