@@ -186,6 +186,23 @@ def store_write() -> Generator[sqlite3.Connection]:
         writer_lease.ensure_held()
 
 
+def bump_version(connection: sqlite3.Connection, key: str) -> None:
+    """Change the version named *key* in `state_meta`, in the write transaction that changed what it versions."""
+    connection.execute(
+        "INSERT INTO state_meta VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+        (key,),
+    )
+
+
+def version(key: str) -> str:
+    """The version named *key*: a token that changes with every write of what it versions, by any process.
+
+    For a cache, which a file store keyed on the file's modification time; "0" before the first write.
+    """
+    row = connection().execute("SELECT value FROM state_meta WHERE key = ?", (key,)).fetchone()
+    return "0" if row is None else str(row[0])
+
+
 def schema_version(connection: sqlite3.Connection) -> int:
     """The schema version, `PRAGMA user_version`: 0 for a database the writer has not set up."""
     return int(connection.execute("PRAGMA user_version").fetchone()[0])

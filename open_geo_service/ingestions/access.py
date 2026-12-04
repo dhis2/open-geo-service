@@ -16,54 +16,23 @@ everything. `docs/authentication.md` ("Private data") explains the whole rule.
 from __future__ import annotations
 
 import json
-import re
 import threading
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from open_geo_service import storage
 from open_geo_service.auth.tokens import ANONYMOUS, Principal, Tier, authentication_on
+from open_geo_service.ingestions.access_policy import UNRESTRICTED, DatasetAccess
 from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared.persistence import index_lock
 
 ACCESS_FILE = "access.json"
-
-# A principal id as `GET /me` gives it: a named token or a person at an OIDC issuer.
-_PRINCIPAL_ID = re.compile(r"^(token:[A-Za-z0-9][A-Za-z0-9_-]*|oidc:[^#\s]+#[^\s]+)$")
-
-
-class DatasetAccess(BaseModel):
-    """A dataset's access policy, as `PUT /datasets/{dataset_id}/access` takes and returns it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    mode: Literal["unrestricted", "restricted"] = Field(
-        description=(
-            "`unrestricted` follows the instance's read policy; `restricted` admits only operators and `readers`."
-        )
-    )
-    readers: list[str] = Field(
-        default_factory=list,
-        description="Principal ids, as `GET /me` names them, who may read a restricted dataset. Empty: operators only.",
-    )
-
-    @field_validator("readers")
-    @classmethod
-    def _principal_ids(cls, readers: list[str]) -> list[str]:
-        for reader in readers:
-            if not _PRINCIPAL_ID.match(reader):
-                raise ValueError(f"'{reader}' is not a principal id such as token:<id> or oidc:<issuer>#<subject>")
-        return sorted(set(readers))
-
-
-UNRESTRICTED = DatasetAccess(mode="unrestricted")
 
 
 class AccessRefused(ValueError):
