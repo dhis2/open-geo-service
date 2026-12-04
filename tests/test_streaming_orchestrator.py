@@ -6,6 +6,7 @@ from typing import Any
 import icechunk
 import numpy as np
 import pytest
+import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio
 import xarray as xr
 
 import open_geo_service.streaming.orchestrator as streaming_orchestrator
