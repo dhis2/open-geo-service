@@ -132,6 +132,19 @@
               </dl>
             </section>
             {% endif %}
+
+            {% if derived %}
+            <section class="panel" aria-labelledby="derived-title">
+              <h3 id="derived-title">Derived datasets</h3>
+              <p class="note">Computed from this dataset, as their provenance records it.</p>
+              <dl class="facts">
+                {% for item in derived %}
+                <dt>{{ item.kind }}</dt>
+                <dd><a href="{{ mount }}/datasets/{{ item.id | urlencode }}">{{ item.name }}</a></dd>
+                {% endfor %}
+              </dl>
+            </section>
+            {% endif %}
           </div>
 
           <div class="stack">

@@ -7,6 +7,7 @@ import errno
 import io
 import math
 import os
+import re
 import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -420,6 +421,23 @@ def test_the_dataset_pages_render_a_table_dataset(client: TestClient) -> None:
     assert client.get("/datasets/precip_districts").json()["itemType"] == "table"
     assert client.get("/datasets/precip_districts", params={"f": "html"}).status_code == 200
     assert client.get("/", headers={"Accept": "text/html"}).status_code == 200
+
+
+def test_a_dataset_page_lists_the_datasets_derived_from_it(client: TestClient) -> None:
+    """Found through their provenance, whatever the kind: here a table computed over the districts."""
+    from open_geo_service.ingestions.schemas import ArtifactProvenance
+
+    store.write_rows(
+        dataset_id="precip_districts",
+        collection_id="districts",
+        rows=[_row("D1", 1.0)],
+        dataset_name="Precipitation by district",
+        period_type="monthly",
+        provenance=ArtifactProvenance(producer_job_id="job-1", execution={"sources": [{"collection_id": "districts"}]}),
+    )
+    page = client.get("/datasets/districts", params={"f": "html"}).text
+    assert re.search(r'<dt>Table</dt>\s*<dd><a href="/datasets/precip_districts">Precipitation by district</a>', page)
+    assert "Derived datasets" not in client.get("/datasets/precip_districts", params={"f": "html"}).text
 
 
 # --- the `table` pipeline destination (CLIM-1554) -------------------------------------------

@@ -372,6 +372,12 @@ Zarr store, the STAC collection and the JSON metadata.
 The same URL still returns JSON to API clients. A browser, which asks for HTML first, gets the
 page; `?f=json` and `?f=html` choose explicitly.
 
+#### Derived datasets
+
+A dataset's page lists the datasets derived from it: every published dataset whose provenance
+names it as an input, such as a table a pipeline computed from a raster, a normal or anomaly
+computed from it, or a table computed over a feature collection.
+
 Data sources and Workflows together cover every data source registered on the instance:
 one that can be ingested is listed under Data sources, and one that a workflow writes is
 listed under that workflow (see [Templates that are produced, not
