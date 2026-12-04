@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -724,14 +725,21 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     assert anonymous(parquet("regions"), 403)
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
 
-    # As does a catalog that cannot be built, or a policy write that fails otherwise, as on a lost lease.
+    # As does a lease lost before the rewrite, a catalog that cannot be built, or a policy write
+    # that fails otherwise, as on a lost lease.
     def unbuildable() -> None:
         raise RuntimeError("cannot read the records")
 
-    def lease_lost(settings: S3Settings) -> None:
+    def lease_lost(*args: Any) -> None:
         raise writer_lease.WriterLeaseHeld("the lease may be lost")
 
-    failures = ((catalog_files, "catalog_documents", unbuildable), (bucket_policy, "_client", lease_lost))
+    # Only the rewrite's check: the records write before it checks the lease too.
+    rewrite_lease = types.SimpleNamespace(ensure_held=lease_lost)
+    failures = (
+        (catalog_files, "writer_lease", rewrite_lease),
+        (catalog_files, "catalog_documents", unbuildable),
+        (bucket_policy, "_client", lease_lost),
+    )
     for module, name, failure in failures:
         with monkeypatch.context() as patched:
             patched.setattr(module, name, failure)

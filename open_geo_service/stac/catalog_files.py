@@ -58,16 +58,17 @@ def write_catalog() -> None:
 
 
 def _write() -> None:
-    writer_lease.ensure_held()
     sink = _CatalogSink(storage.objects())
     settings = storage.backend_settings()
     opened: set[str] = set()
     if settings is None or not settings.public_reads:
+        writer_lease.ensure_held()
         written = catalog_documents()
     else:
-        # Until the policy is written, any failure, such as a lease lost meanwhile, may leave open
-        # a dataset restricted since.
+        # Until the policy is written, any failure, such as a lost lease, may leave open a dataset
+        # restricted since.
         try:
+            writer_lease.ensure_held()
             written = catalog_documents()
             keys = _public_keys(written)
             opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
