@@ -70,7 +70,7 @@ def _increment(job_store: Any, start: threading.Barrier, errors: list[BaseExcept
         errors.append(error)
 
 
-def test_both_stores_keep_the_same_semantics(job_store: Any, monkeypatch: pytest.MonkeyPatch):
+def test_both_job_stores_keep_the_same_semantics(job_store: Any, monkeypatch: pytest.MonkeyPatch):
     """Create refuses a duplicate id, upsert replaces in place, mutate raises for an unknown id, and a
     write is not kept when the writer stops holding the lease before it lands."""
     for job_id in ("b", "a"):
@@ -115,39 +115,48 @@ def test_writers_do_not_lose_updates_across_atomic_replacement(job_store: Any):
     assert record is not None and record.request["count"] == 40
 
 
-def test_first_openeo_jobs_written_at_once_are_all_kept(openeo_store: Any, monkeypatch: pytest.MonkeyPatch):
-    # Each finds no index; none may create it over another's record.
-    start = threading.Barrier(8)
-
-    def create(index: int) -> None:
-        start.wait(10)
+def test_both_openeo_stores_keep_the_same_semantics(openeo_store: Any, monkeypatch: pytest.MonkeyPatch):
+    """Create refuses a duplicate id, update keeps the fields responses leave out and raises for an
+    unknown id, delete says whether the job existed, and a write is not kept when the writer stops
+    holding the lease before it lands."""
+    for job_id in ("b", "a"):
         openeo_store.store_create_job(
-            OpenEOJobRecord(id=f"job-{index}", status=OpenEOJobStatus.QUEUED, created=utc_now(), owner="ana")
+            OpenEOJobRecord(id=job_id, status=OpenEOJobStatus.QUEUED, created=utc_now(), owner="ana")
         )
-
-    with ThreadPoolExecutor(8) as pool:
-        list(pool.map(create, range(8)))
-    assert sorted(job.id for job in openeo_store.read_job_records()) == [f"job-{index}" for index in range(8)]
-
     with pytest.raises(ValueError, match="already exists"):
-        openeo_store.store_create_job(OpenEOJobRecord(id="job-0", status=OpenEOJobStatus.QUEUED, created=utc_now()))
-    # A field responses leave out is stored.
-    openeo_store.store_update_job("job-3", lambda job: job.model_copy(update={"cancel_requested": True}))
-    updated = openeo_store.store_get_job("job-3")
+        openeo_store.store_create_job(OpenEOJobRecord(id="a", status=OpenEOJobStatus.QUEUED, created=utc_now()))
+    openeo_store.store_update_job("b", lambda job: job.model_copy(update={"cancel_requested": True}))
+    updated = openeo_store.store_get_job("b")
     assert updated is not None and updated.cancel_requested and updated.owner == "ana"
+    assert [job.id for job in openeo_store.store_list_jobs()] == ["b", "a"]
     with pytest.raises(KeyError):
         openeo_store.store_update_job("missing", lambda job: job)
-    assert openeo_store.store_delete_job("job-3") and not openeo_store.store_delete_job("job-3")
-    assert openeo_store.store_get_job("job-3") is None
+    assert openeo_store.store_delete_job("b") and not openeo_store.store_delete_job("b")
+    assert openeo_store.store_get_job("b") is None
 
     def stop_then_cancel(job: OpenEOJobRecord) -> OpenEOJobRecord:
         _stopping_the_writer(monkeypatch)
         return job.model_copy(update={"cancel_requested": True})
 
     with pytest.raises(writer_lease.WriterLeaseHeld):
-        openeo_store.store_update_job("job-4", stop_then_cancel)
-    kept = openeo_store.store_get_job("job-4")
+        openeo_store.store_update_job("a", stop_then_cancel)
+    kept = openeo_store.store_get_job("a")
     assert kept is not None and not kept.cancel_requested
+
+
+def test_first_openeo_jobs_written_at_once_are_all_kept(openeo_store: Any):
+    # Each finds no index; none may create it over another's record.
+    start = threading.Barrier(8)
+
+    def create(index: int) -> None:
+        start.wait(10)
+        openeo_store.store_create_job(
+            OpenEOJobRecord(id=f"job-{index}", status=OpenEOJobStatus.QUEUED, created=utc_now())
+        )
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(create, range(8)))
+    assert sorted(job.id for job in openeo_store.read_job_records()) == [f"job-{index}" for index in range(8)]
 
 
 def test_failed_replace_preserves_reservations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
