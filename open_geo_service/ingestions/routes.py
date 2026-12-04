@@ -9,7 +9,7 @@ from starlette.responses import Response
 from open_geo_service import storage
 from open_geo_service.extents.services import get_extent_or_404
 from open_geo_service.ingestions import access, services
-from open_geo_service.ingestions.access import DatasetAccess
+from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.ingestions.ingest_range import ensure_start_given
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, submit_sync_job
 from open_geo_service.ingestions.schemas import (

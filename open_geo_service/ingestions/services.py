@@ -34,7 +34,7 @@ from open_geo_service.data_registry.services import datasets as registry_dataset
 from open_geo_service.extents.services import get_extent
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
-from open_geo_service.ingestions.artifact_paths import decode_record_paths, encode_record_paths
+from open_geo_service.ingestions.records_sqlite import decode_record, encode_record
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -2879,15 +2879,9 @@ def _get_icechunk_store_path_or_404(
     return _serve_bytes_ranged(payload, media_type, None)
 
 
-def _decode_record(item: dict[str, object]) -> ArtifactRecord:
-    """Rebuild a record from its stored form, applying schema and path migrations."""
-    return ArtifactRecord.model_validate(decode_record_paths(_upgrade_legacy_record(item)))
-
-
 def _encode_records(records: list[ArtifactRecord]) -> str:
     """Serialize records for disk, with store paths in their data-root-relative form."""
-    payload = [encode_record_paths(record.model_dump(mode="json")) for record in records]
-    return f"{json.dumps(payload, indent=2)}\n"
+    return f"{json.dumps([encode_record(record) for record in records], indent=2)}\n"
 
 
 def records_digest() -> str:
@@ -2911,7 +2905,7 @@ def _load_records() -> list[ArtifactRecord]:
     records: list[ArtifactRecord] = []
     for item in json.loads(raw or "[]"):
         try:
-            records.append(_decode_record(item))
+            records.append(decode_record(item))
         except ValidationError as exc:
             # One unreadable record fails every listing, so say which one.
             named = item.get("artifact_id")
@@ -3682,42 +3676,3 @@ def _as_optional_text(value: object) -> str | None:
         return None
     stripped = value.strip()
     return stripped or None
-
-
-def _upgrade_legacy_record(item: dict[str, object]) -> dict[str, object]:
-    """Backfill newer schema fields for records created before migrations existed."""
-    if "request_scope" not in item:
-        coverage = item.get("coverage")
-        if isinstance(coverage, dict):
-            spatial = coverage.get("spatial")
-            temporal = coverage.get("temporal")
-            bbox: tuple[float, float, float, float] | None = None
-            if isinstance(spatial, dict):
-                xmin = spatial.get("xmin")
-                ymin = spatial.get("ymin")
-                xmax = spatial.get("xmax")
-                ymax = spatial.get("ymax")
-                if (
-                    isinstance(xmin, int | float)
-                    and isinstance(ymin, int | float)
-                    and isinstance(xmax, int | float)
-                    and isinstance(ymax, int | float)
-                ):
-                    bbox = (float(xmin), float(ymin), float(xmax), float(ymax))
-
-            start = ""
-            end: str | None = None
-            if isinstance(temporal, dict):
-                raw_start = temporal.get("start")
-                raw_end = temporal.get("end")
-                if isinstance(raw_start, str):
-                    start = raw_start
-                if isinstance(raw_end, str):
-                    end = raw_end
-
-            item["request_scope"] = {
-                "start": start,
-                "end": end,
-                "bbox": bbox,
-            }
-    return item
