@@ -175,7 +175,7 @@ def write_rows(
         provenance = kept if same_rows else (provenance or kept)
         # Compared only for a caller that asked: it reads the whole table twice over.
         changed = _changed_periods(stored, merged, declared, period_type) if on_write_planned else None
-        written = _write_file(_dataset_root(dataset_id), merged, stamp)
+        written = _write_file(_dataset_root(dataset_id), merged)
         try:
             if on_write_planned is not None:
                 on_write_planned(changed, written)
@@ -659,11 +659,15 @@ def _computed_later(stored: Mapping[str, Any], written: Mapping[str, Any]) -> bo
     )
 
 
-def _write_file(folder: Path, table: pa.Table, stamp: datetime) -> Path:
-    """Write *table* as a new file in *folder*, under a temporary name first, then renamed."""
+def _write_file(folder: Path, table: pa.Table) -> Path:
+    """Write *table* as a new file in *folder*, under a temporary name first, then renamed.
+
+    Named by when it is written, not by its rows' `written_at`, which a late delivery takes from
+    an older export: the latest write's file sorts last (`_require_stored_file`).
+    """
     import pyarrow.parquet as pq
 
-    path = folder / f"{stamp:%Y%m%dT%H%M%S%fZ}-{uuid4().hex}.parquet"
+    path = folder / f"{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}-{uuid4().hex}.parquet"
     # Outside the dataset's folder, so a half-written file is never taken for the dataset.
     staging = layout.staging_dir() / f"{path.name}.{uuid4().hex}.writing"
     try:

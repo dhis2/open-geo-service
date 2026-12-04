@@ -684,15 +684,18 @@ backups. A version overwritten or removed by mistake, or by a restore, can then 
 5. Fetch again every vector dataset updated after the snapshot, and every table dataset once
    step 6 has brought its newest file back under its recorded name. A record that names a
    removed file is left out of the listings and the catalog until then. Raster records are
-   brought into step with their stores at startup. A start with the takeover setting keeps the newer files no restored record names, the only
-   copy of data the provider may no longer serve; restart without the setting only after the
-   fetches, as that start removes them.
+   brought into step with their stores at startup. A start with the takeover setting keeps the
+   newer files no restored record names, the only copy of data the provider may no longer
+   serve; restart without the setting only after the fetches, as that start removes them.
 6. A table dataset whose restored record does not name the newest Parquet file in its folder
    refuses every write, its fetch and its pipeline's deliveries: the recorded file was removed,
-   or is still there but older. The refusal names the files. Move the newest, which holds the
-   table's values as of the loss, to the recorded name and remove any other newer one; the next
-   write merges into it. Then check its periods (`GET /tables/{id}/rows`) against the copy before
-   the restore counts as done, and keep the copy until every table is whole.
+   or is still there but older. The refusal names the files. Each write merges into the file
+   before it, so the newest holds the table's values as of the loss, but it may be from a write
+   the lost writer had not finished recording, which no caller was told had succeeded. Keep it
+   to keep that write's rows, or keep the one before it to leave them out: move the file you
+   keep to the recorded name and remove every newer one; the next write merges into it. Then
+   check its periods (`GET /tables/{id}/rows`) against the copy before the restore counts as
+   done, and keep the copy until every table is whole.
 
 **Providers.** The writer lease needs a bucket that refuses a create-only write when the object
 exists and a write whose ETag no longer matches. These passed the S3 tests:
