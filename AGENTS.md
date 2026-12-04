@@ -28,7 +28,7 @@ open_geo_service/
   publications/     # STAC publication metadata
   extents/          # spatial extent config
   shared/           # dhis2 adapter, time utils
-  storage/          # the one way into catalog/: object interface (local.py), S3 backend (s3.py), Icechunk repositories (icechunk.py)
+  storage/          # the one way into catalog/: object interface (local.py), S3 backend (s3.py) and its writer lease (s3_lease.py), Icechunk repositories (icechunk.py)
   streaming/        # BaseDatasetPlugin, ingest orchestrator, normalize_period
   main.py           # FastAPI app, CORS middleware, route registration
 open_geo_service/plugins/rasters/   # built-in raster dataset templates (chirps3.yaml, worldpop.yaml, …)
@@ -48,6 +48,7 @@ make lint     # ruff check + ruff format + mypy + pyright
 make test     # pytest on PYTEST_WORKERS workers (default 2); S3 tests run against RustFS when Docker runs
 make test-serial  # pytest in one process, to diagnose a failure
 make test-integration  # fetch from every built-in data source; needs their keys
+make test-s3-hosted  # the S3 tests against a hosted bucket named in .env (instance guide, "On an S3 bucket")
 make start    # docker compose up --build
 ```
 

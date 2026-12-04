@@ -14,6 +14,7 @@ from fastapi import Request
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.features import store
 from open_geo_service.features import templates as feature_templates
+from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared import layout
 from open_geo_service.shared.licences import parse_licence
@@ -54,8 +55,10 @@ def subcatalog_readme(kind: layout.Kind, request: Request) -> str:
 
 
 def _collection_list(kind: layout.Kind, artifacts: dict[str, ArtifactRecord], request: Request) -> list[str]:
+    restricted = access.restricted_datasets()
     return [
         f"- [{artifact.dataset_name}]({absolute_url(request, services.collection_path(kind, dataset_id))})"
+        + (" (restricted: sign in as one of its readers)" if dataset_id in restricted else "")
         for dataset_id, artifact in artifacts.items()
         if layout.kind_of(artifact.format) is kind
     ]
@@ -67,8 +70,8 @@ _READING: dict[layout.Kind, str] = {
     'also has a `zarr` asset, the same data as a plain Zarr v3 store: `xr.open_zarr(asset["href"], '
     '**asset["xarray:open_kwargs"])`. Each asset\'s `xarray:open_kwargs` name the full-resolution group of a '
     "multiscale store.",
-    layout.Kind.VECTOR: "A **vector** collection has a `data` asset: one GeoParquet 1.1 file with a `bbox` covering "
-    "column, readable with DuckDB, GeoPandas or any Parquet reader. Its `AGENTS.md` link says how.",
+    layout.Kind.VECTOR: "A **vector** collection has a `data` asset: one GeoParquet 2.0 file with a `bbox` covering "
+    "column, readable with DuckDB or GeoPandas. Its `AGENTS.md` link says how.",
     layout.Kind.TABLE: "A **table** collection has a `data` asset: one Parquet file, whose columns `table:columns` "
     "describes. Its `README.md` link says how to read it and what it joins to.",
 }
@@ -251,7 +254,7 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, request: Request)
         [
             f"# Reading {artifact.dataset_name}",
             "",
-            f"The data is one GeoParquet 1.1 file: {data}",
+            f"The data is one GeoParquet 2.0 file: {data}",
             "",
             f"- One row per feature, identified by `{id_property}`; the geometry is in `{geometry}`.",
             "- A `bbox` covering column holds each feature's bounds, for filtering by area.",

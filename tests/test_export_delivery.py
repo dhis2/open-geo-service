@@ -20,6 +20,7 @@ from open_geo_service.exports.delivery_input import lease_export_input
 from open_geo_service.exports.dhis2_renderer import Dhis2ExportPlugin, build_dhis2_report
 from open_geo_service.exports.report import ExportOutcome
 from open_geo_service.exports.service import write_named_export
+from open_geo_service.ingestions import access
 from open_geo_service.jobs import service as job_service_module
 from open_geo_service.jobs import store as native_store
 from open_geo_service.jobs.models import JobRecord, JobStatus
@@ -68,6 +69,7 @@ def saved(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
             status=OpenEOJobStatus.FINISHED,
             created=utc_now(),
             usage={"output_path": path},
+            inputs=["rain_monthly"],
         )
     )
     yield Path(path)
@@ -145,12 +147,25 @@ def test_build_dhis2_report_outcomes() -> None:
 def test_deliver_named_export_calls_plugin_send(saved: Path, fake_send: list[dict[str, Any]]) -> None:
     with lease_export_input("rain", "source") as verified:
         digest = json_digest(verified.manifest.model_dump(mode="json"))
-    report = deliver_named_export("rain", "source", dry_run=True, expected_manifest_sha256=digest)
+    report = deliver_named_export("rain", "source", dry_run=True, expected_manifest_sha256=digest).result
     assert report["outcome"] == ExportOutcome.DRY_RUN
     assert len(fake_send) == 1
     assert fake_send[0]["target"] == "hmis"
     assert fake_send[0]["dry_run"] is True
     assert fake_send[0]["payload"] == saved.read_bytes()
+
+    # A source dataset restricted after the export was rendered holds back its delivery, and so
+    # does any restriction for a source job that recorded no inputs.
+    restricted = {"rain_monthly": access.DatasetAccess(mode="restricted")}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(access, "restricted_datasets", lambda: restricted)
+        with pytest.raises(HTTPException, match="restricted datasets \\(rain_monthly\\)"):
+            deliver_named_export("rain", "source", dry_run=True, expected_manifest_sha256=digest)
+        restricted = {"elsewhere": access.DatasetAccess(mode="restricted")}
+        openeo_jobs.store_update_job("source", lambda r: r.model_copy(update={"inputs": None}))
+        with pytest.raises(HTTPException, match="restricted datasets \\(elsewhere\\)"):
+            deliver_named_export("rain", "source", dry_run=True, expected_manifest_sha256=digest)
+    assert len(fake_send) == 1
 
 
 def test_deliver_named_export_raises_job_cancelled_when_cancelled(saved: Path, monkeypatch: pytest.MonkeyPatch) -> None:

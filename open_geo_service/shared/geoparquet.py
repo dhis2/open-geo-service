@@ -18,18 +18,11 @@ from typing import Any
 
 from open_geo_service import storage
 from open_geo_service.shared.crs import canonical_crs_code
+from open_geo_service.storage.headers import PARQUET_MEDIA_TYPE as PARQUET_MEDIA_TYPE
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_GEOMETRY_COLUMN = "geometry"
-
-PARQUET_MEDIA_TYPE = "application/vnd.apache.parquet"
-"""The one media type OGS advertises for Parquet, wherever it advertises one.
-
-The type IANA registered for Parquet in 2024, and the one Portolan requires. pystac still ships
-`application/x-parquet` as its constant, an older unregistered spelling. Kept here, beside the
-reader, so the catalogue and the job-result path cannot drift.
-"""
 
 PARQUET_COMPRESSION = "zstd"
 """The compression of every Parquet file OGS publishes: feature collections, table datasets,
@@ -37,6 +30,15 @@ table exports and job results.
 
 Portolan recommends zstd, and it gives smaller files than Parquet's default, Snappy, at about
 the same write time. Every current Parquet reader reads it.
+"""
+
+FEATURE_COMPRESSION_LEVEL = 15
+"""The zstd level of feature collections, as the GeoParquet distribution guide recommends.
+
+Boundaries shrink by a quarter to two fifths against pyarrow's default level (Nepal's districts
+from 1.7 to 1.0 MB) and still write in a tenth of a second; 500,000 points take 1.9 s rather
+than 0.6 s. Tables, exports and job results keep the default level: they are rewritten on every
+sync and can be far larger.
 """
 
 
@@ -156,7 +158,9 @@ def table_columns(path: Path | str, *, geometry_column: str | None = None) -> li
 
     Types are reported as Arrow spells them (`string`, `int64`, `double`, `binary`). The table
     extension leaves `type` free-form, and the file's own vocabulary is the one a caller reading
-    that file will meet.
+    that file will meet. Arrow's 64-bit offset variants (`large_string`, `large_binary`, which
+    pandas 3 writes for text) are reported as `string` and `binary`: the offset width is a
+    storage detail, and the column holds the same values.
     """
     import pyarrow.parquet as pq
 
@@ -166,7 +170,12 @@ def table_columns(path: Path | str, *, geometry_column: str | None = None) -> li
         logger.warning("Could not read the parquet schema of '%s': %s", path, exc)
         return []
     excluded = {name for name in (covering_bbox_column(path, column=geometry_column),) if name}
-    return [{"name": field.name, "type": str(field.type)} for field in schema if field.name not in excluded]
+    return [{"name": field.name, "type": _column_type(field.type)} for field in schema if field.name not in excluded]
+
+
+def _column_type(arrow_type: Any) -> str:
+    name = str(arrow_type)
+    return {"large_string": "string", "large_binary": "binary"}.get(name, name)
 
 
 def stored_geometry_types(path: Path | str, *, column: str | None = None) -> list[str]:

@@ -19,10 +19,15 @@ from typing import Any, cast
 
 from geozarr_toolkit import create_geozarr_attrs
 
-from open_geo_service import storage
+from open_geo_service import storage, writer_lease
 from open_geo_service.shared.branches import PUBLISHED_BRANCH, WRITE_BRANCH
 from open_geo_service.shared.crs import store_crs_attrs
-from open_geo_service.shared.geozarr import check_grid_description, grid_geometry, write_gdal_geotransform
+from open_geo_service.shared.geozarr import (
+    check_grid_description,
+    grid_geometry,
+    name_grid_mapping,
+    write_gdal_geotransform,
+)
 from open_geo_service.stac.media_types import is_multiscales_convention
 from open_geo_service.streaming.protocol import GridSpec
 
@@ -38,6 +43,7 @@ def seal_version(store_path: Path, branch: str = WRITE_BRANCH) -> None:
     """Mark the tip of *branch* as a complete version, in place: an empty amend that adds the mark."""
     repo = storage.open_or_create_repository(store_path)
     tip = next(iter(repo.ancestry(branch=branch)))
+    writer_lease.ensure_held()  # an amend rewrites the tip, which a writer that took over may own
     repo.writable_session(branch).amend(tip.message, metadata=COMPLETE_VERSION, allow_empty=True)
 
 
@@ -89,6 +95,7 @@ def adopt_write_branch(store_path: Path, published: bool) -> bool:
     branches = repo.list_branches()
     if WRITE_BRANCH in branches and _ADOPTING_BRANCH not in branches:
         return False
+    writer_lease.ensure_held()
     if WRITE_BRANCH not in branches:
         if _ADOPTING_BRANCH not in branches:
             if published and _OLD_PUBLISHED_BRANCH not in branches:
@@ -114,8 +121,6 @@ def publish_snapshot(store_path: Path, snapshot_id: str | None = None) -> str | 
     being where it was read, so a move this process did not expect fails instead of being
     overwritten.
     """
-    from open_geo_service import writer_lease
-
     writer_lease.ensure_held()
     repo = storage.open_or_create_repository(store_path)
     if snapshot_id is None:
@@ -143,6 +148,7 @@ def expire_replaced_snapshots(repo: Any) -> set[str]:
 
     from open_geo_service import config as api_config
 
+    writer_lease.ensure_held()
     return set(repo.expire_snapshots(older_than=datetime.now(UTC) - api_config.get_snapshot_retention()))
 
 
@@ -483,3 +489,5 @@ def write_geozarr_attrs(store: Any, *, spec: GridSpec, bbox: list[float]) -> Non
     root.attrs.update(attrs)
     if geometry is not None:
         write_gdal_geotransform(root, geometry["transform"])
+    # A flat store's data arrays are at the root; a pyramid's levels carry their own.
+    name_grid_mapping(root, x_dim=spec.x_dim, y_dim=spec.y_dim)

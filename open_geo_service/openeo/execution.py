@@ -21,6 +21,7 @@ from fastapi import HTTPException, Request
 from open_geo_service.auth.tokens import Principal
 from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset
 from open_geo_service.data_manager.services.utils import get_time_dim
+from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.shared import forecast
@@ -427,6 +428,12 @@ def _build_process_registry() -> Any:
     return _registry
 
 
+# openeo-processes-dask's run_udf executes the request's Python in the server process, with
+# the data folder, storage credentials and environment in reach. Without a sandbox it is not
+# offered, so a graph that calls it is refused as naming an unknown process.
+_UNSAFE_PROCESSES = frozenset({"run_udf"})
+
+
 def _new_process_registry() -> Any:
     """The base process registry, built from scratch; `_build_process_registry` keeps the one."""
     from openeo_pg_parser_networkx.process_registry import Process, ProcessRegistry
@@ -461,6 +468,8 @@ def _new_process_registry() -> Any:
     install_dask_cancellation()
 
     for name, func in inspect.getmembers(impls_module, inspect.isfunction):
+        if name in _UNSAFE_PROCESSES:
+            continue
         spec: dict[str, Any] = getattr(specs_module, name, None) or {}
         # The module avoids shadowing builtins (`_sum`, `_min`, `_max`); the registry strips the
         # underscore, so the process id is the stripped name and that is what gets recorded.
@@ -845,8 +854,8 @@ def _format_time_coverage(values: Any) -> str:
 
 
 def _get_published_artifact(collection_id: str) -> Any:
-    eligible = _eligible_artifacts()
-    artifact = eligible.get(collection_id)
+    access.load(collection_id)
+    artifact = _eligible_artifacts().get(collection_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Collection '{collection_id}' not found")
     return artifact

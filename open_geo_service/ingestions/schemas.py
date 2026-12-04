@@ -380,6 +380,15 @@ class FeatureDetail(BaseModel):
         ),
     )
 
+    content_sha256: str | None = Field(
+        default=None,
+        description=(
+            "Digest of what the refresh wrote: the features and the template and options they "
+            "were written with. A refresh with the same digest keeps the current record, so the "
+            "collection's version, its `created_at`, changes only when its content does."
+        ),
+    )
+
     @field_validator("provider")
     @classmethod
     def _names_a_real_provider(cls, value: str | None) -> str | None:
@@ -467,6 +476,9 @@ class ArtifactProvenance(BaseModel):
         default=None, description="Id of the Icechunk snapshot the producing job committed."
     )
     ogs_version: str | None = Field(default=None, description="Version of Open Geo Service that ran the producing job.")
+    pipeline_id: str | None = Field(
+        default=None, description="Id of the pipeline that delivered the artifact, for a table dataset it writes."
+    )
     execution: dict[str, Any] | None = Field(
         default=None,
         description=(
@@ -889,6 +901,13 @@ class IngestionListResponse(BaseModel):
     )
 
 
+class RestrictedDataset(BaseModel):
+    """A restricted dataset the caller may not read, as a listing names it: its id and title only."""
+
+    id: str = Field(description="The dataset id.")
+    title: str = Field(description="The dataset's title.")
+
+
 class DatasetListResponse(BaseModel):
     """Envelope response for managed datasets."""
 
@@ -935,6 +954,14 @@ class DatasetListResponse(BaseModel):
                 }
             ]
         ],
+    )
+
+    restricted: list[RestrictedDataset] = Field(
+        default_factory=list,
+        description=(
+            "Restricted datasets the caller may not read, by id and title only; reading them "
+            "needs sign-in as one of their readers."
+        ),
     )
 
 

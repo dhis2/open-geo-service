@@ -27,6 +27,7 @@ from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
 from open_geo_service import writer_lease
+from open_geo_service.storage import headers
 from open_geo_service.storage.local import Listed
 
 _KEYS = {
@@ -40,6 +41,8 @@ _KEYS = {
     "connect_timeout_seconds",
     "timeout_seconds",
     "retries",
+    "public_reads",
+    "public_url",
 }
 
 
@@ -48,7 +51,9 @@ class S3Settings:
     """Where the bucket is and how to reach it, from the `storage` block of the instance configuration.
 
     Without `access_key_id` and `secret_access_key`, each client finds credentials the usual AWS
-    way: the `AWS_*` environment variables or the machine's role.
+    way: the `AWS_*` environment variables or the machine's role. With `public_reads`, the writer
+    keeps the bucket policy open to reads of what is published (`bucket_policy.py`), and with
+    `public_url`, where clients read `catalog/` from, the API points them there.
     """
 
     bucket: str
@@ -60,6 +65,8 @@ class S3Settings:
     connect_timeout_seconds: float = 5
     timeout_seconds: float = 30
     retries: int = 3
+    public_reads: bool = False
+    public_url: str | None = None
 
     @classmethod
     def from_config(cls, block: Mapping[str, Any]) -> S3Settings:
@@ -76,6 +83,17 @@ class S3Settings:
             raise ValueError(
                 f"storage.endpoint in GEOSERVICE_CONFIG must start with http:// or https://, got '{endpoint}'"
             )
+        public_reads = block.get("public_reads", False)
+        if not isinstance(public_reads, bool):
+            raise ValueError(f"storage.public_reads in GEOSERVICE_CONFIG must be true or false, got '{public_reads}'")
+        public_url = block.get("public_url") or None
+        if public_url is not None and not str(public_url).startswith(("http://", "https://")):
+            raise ValueError(
+                f"storage.public_url in GEOSERVICE_CONFIG must start with http:// or https://, got '{public_url}'"
+            )
+        if public_url is not None and public_reads is not True:
+            # Clients sent to the bucket would be refused every read.
+            raise ValueError("storage.public_url in GEOSERVICE_CONFIG needs public_reads: true")
         return cls(
             bucket=bucket,
             prefix=str(block.get("prefix") or "").strip("/"),
@@ -86,6 +104,8 @@ class S3Settings:
             connect_timeout_seconds=float(block.get("connect_timeout_seconds", cls.connect_timeout_seconds)),
             timeout_seconds=float(block.get("timeout_seconds", cls.timeout_seconds)),
             retries=int(block.get("retries", cls.retries)),
+            public_reads=public_reads,
+            public_url=str(public_url).rstrip("/") if public_url else None,
         )
 
     @property
@@ -109,7 +129,7 @@ class S3Objects:
     def __init__(self, root: Path, settings: S3Settings) -> None:
         self.root = root
         self.settings = settings
-        self._store = _s3_store(settings)
+        self.store = _s3_store(settings)
 
     def path(self, key: str) -> Path:
         """The path *key* is addressed by, as on the local disk; there is no local file behind it."""
@@ -117,9 +137,10 @@ class S3Objects:
 
     def put(self, key: str, data: bytes, *, create: bool = False) -> None:
         """Write *data* at *key*."""
-        writer_lease.ensure_held()
         try:
-            obstore.put(self._store, key, data, mode="create" if create else "overwrite")
+            attributes = headers.object_attributes(key)
+            with writer_lease.bucket_write():
+                obstore.put(self.store, key, data, attributes=attributes, mode="create" if create else "overwrite")
         except obstore.exceptions.AlreadyExistsError as exc:
             raise FileExistsError(key) from exc
 
@@ -129,46 +150,46 @@ class S3Objects:
         A large file goes up in parts, and the object appears only once the last part is in, so
         a reader never sees part of it.
         """
-        writer_lease.ensure_held()
-        obstore.put(self._store, key, source)
+        with writer_lease.bucket_write():
+            obstore.put(self.store, key, source, attributes=headers.object_attributes(key))
         source.unlink(missing_ok=True)
 
     def stat(self, key: str) -> Listed | None:
         """The object at *key*, or None when there is none."""
         try:
-            meta = obstore.head(self._store, key)
+            meta = obstore.head(self.store, key)
         except FileNotFoundError:
             return None
         return Listed(key, int(meta["size"]), meta["last_modified"])
 
     def get(self, key: str) -> bytes:
         """The bytes at *key*; `FileNotFoundError` when there are none."""
-        return bytes(obstore.get(self._store, key).bytes())
+        return bytes(obstore.get(self.store, key).bytes())
 
     def delete(self, key: str) -> None:
         """Remove *key*; nothing happens when it is already gone. A failure is an `OSError`, as on a file."""
-        writer_lease.ensure_held()
         try:
-            obstore.delete(self._store, key)
+            with writer_lease.bucket_write():
+                obstore.delete(self.store, key)
         except obstore.exceptions.BaseError as exc:
             raise OSError(f"could not remove '{key}': {exc}") from exc
 
     def scan(self, prefix: str) -> Iterator[Listed]:
         """Every object under *prefix*, at any depth."""
-        for batch in obstore.list(self._store, prefix=prefix):
+        for batch in obstore.list(self.store, prefix=prefix):
             for meta in batch:
                 yield Listed(meta["path"], int(meta["size"]), meta["last_modified"])
 
     def level(self, prefix: str) -> tuple[list[str], list[str]]:
         """The keys directly under *prefix*, and the prefixes of its sub-folders, without going deeper."""
-        listed = obstore.list_with_delimiter(self._store, prefix=prefix)
+        listed = obstore.list_with_delimiter(self.store, prefix=prefix)
         return [meta["path"] for meta in listed["objects"]], list(listed["common_prefixes"])
 
     def response(
         self, key: str, *, media_type: str, filename: str | None = None, headers: dict[str, str] | None = None
     ) -> Response:
         """A response serving the object at *key*, answering a range request as a file response does."""
-        return _ObjectResponse(self._store, key, media_type=media_type, filename=filename, headers=headers)
+        return _ObjectResponse(self.store, key, media_type=media_type, filename=filename, headers=headers)
 
 
 def icechunk_storage(settings: S3Settings, key: str) -> icechunk.Storage:
@@ -241,9 +262,14 @@ def _client(settings: S3Settings) -> tuple[dict[str, Any], dict[str, Any], dict[
     return config, client_options, retry_config
 
 
+def store(settings: S3Settings) -> S3Store:
+    """The obstore client of the bucket prefix *settings* name."""
+    return _s3_store(settings)
+
+
 @functools.cache
 def _s3_store(settings: S3Settings) -> S3Store:
-    # One per bucket and prefix, so a read does not build the client again.
+    """The obstore client of the bucket prefix, one per settings, so a read does not build it again."""
     config, client_options, retry_config = _client(settings)
     return S3Store(
         settings.bucket,

@@ -8,6 +8,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from os import PathLike
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,8 @@ class ExecutionEvidence:
     # the destination periods the input did not fully cover (CLIM-1302).
     temporal_aggregations: list[dict[str, Any]] = field(default_factory=list)
     snapshots: dict[str, str] = field(default_factory=dict, repr=False)
+    # When this attempt started, before it read anything: a later start read the same or newer inputs.
+    started_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def describe(self) -> dict[str, Any]:
         missing = ["per_output_lineage", "aggregation_semantics"]
@@ -49,11 +52,10 @@ class ExecutionEvidence:
             # Only one named spatial aggregation can be attributed to the saved result
             # without per-output lineage; none, several, or an unnamed reducer cannot.
             missing.append("spatial_aggregation_method")
-        # Named feature collection versioning is not implemented in this checkout.
-        missing.append("named_feature_collection_versions")
         return {
             "scope": "executed_processes",
             "process_sha256": self.process_sha256,
+            "started_at": self.started_at,
             "sources": list(self.sources),
             "features": list(self.features),
             "spatial_aggregations": list(self.spatial_aggregations),
@@ -109,6 +111,9 @@ def record_source(collection_id: str, artifact: Any) -> None:
     for key in ("artifact_id", "source_dataset_id"):
         value = getattr(artifact, key, None)
         observation[key] = value if isinstance(value, str) else None
+    # The version read: a refresh keeps a record's artifact id, so only `created_at` tells versions apart.
+    created_at = getattr(artifact, "created_at", None)
+    observation["created_at"] = created_at.isoformat() if isinstance(created_at, datetime) else None
     raw_path = getattr(artifact, "path", None)
     paths = getattr(artifact, "asset_paths", [])
     if raw_path is None and isinstance(paths, list) and paths:

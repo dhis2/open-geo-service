@@ -7,7 +7,7 @@ import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 from starlette.routing import Route
@@ -180,17 +180,23 @@ async def _measure_missing_statistics(stop: threading.Event) -> None:
 async def _lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     """Take the writer lease, or refuse every write if read-only, then run the services.
 
-    Taken first, so a refused second writer starts nothing, and kept until the process exits:
-    job workers are stopped without waiting and may still be writing after shutdown. A read-only
-    process may run beside the writer on the same data folder, and never becomes the writer.
+    Taken first, so a refused second writer starts nothing. A lease in a bucket is released once
+    the services have stopped; job workers are stopped without waiting, and one still running is
+    refused its next write. The lock in the data folder is kept until the process exits. A
+    read-only process may run beside the writer on the same data folder, and never becomes the writer.
     """
     storage.backend_settings()  # a malformed `storage` block stops startup, not the first request
     if api_config.is_read_only():
         writer_lease.refuse_writes()
     else:
         writer_lease.ensure_held("server")
-    async with _services():
-        yield
+    try:
+        async with _services():
+            yield
+    finally:
+        # Here, not only at exit: on SIGTERM uvicorn ends the process by raising the signal
+        # again after shutdown, so `atexit` never runs.
+        writer_lease.release_buckets()
 
 
 @asynccontextmanager
@@ -204,6 +210,9 @@ async def _services() -> AsyncGenerator[None]:
     if access.on:
         tokens, providers = len(access.tokens), len(access.providers)
         logger.info("Authentication is on with %d named token(s) and %d OIDC provider(s)", tokens, providers)
+    from open_geo_service.ingestions import access as dataset_access
+
+    dataset_access.refuse_restrictions_without_authentication()
     log_plugin_loading()
     # Before any job is recovered, so no computation starts a dask pool of its own.
     install_shared_dask_pool()
@@ -250,10 +259,16 @@ async def _services() -> AsyncGenerator[None]:
             clean_up_interrupted_ingests()
         except Exception:
             logger.exception("Could not clean up interrupted ingests; continuing startup")
-        try:
-            remove_files_no_record_names()
-        except Exception:
-            logger.exception("Could not remove files left without a record; continuing startup")
+        if os.environ.get(writer_lease.TAKE_OVER_ENV) == "1":
+            # Set by a restore from a data_dir snapshot: the newest vector and table files are
+            # ones no restored record names, and may be the only copy, so they stay until the
+            # datasets are fetched again, for the next ordinary start to remove.
+            logger.warning("Taking over the writer lease: files no record names are kept until the next start")
+        else:
+            try:
+                remove_files_no_record_names()
+            except Exception:
+                logger.exception("Could not remove files left without a record; continuing startup")
         try:
             reconcile_published_branches()
         except Exception:
@@ -263,10 +278,12 @@ async def _services() -> AsyncGenerator[None]:
         except Exception:
             logger.exception("Could not run pending store collections; continuing startup")
         # Every document again: an upgrade, a changed template or public address changes them
-        # without changing a record. Logged rather than raised, as a record write does.
-        from open_geo_service.stac.catalog_files import write_catalog_after_change
+        # without changing a record. Logged rather than raised, as a record write does, except
+        # when the bucket may still let anyone read what it should not: the server does not start.
+        from open_geo_service.stac.catalog_files import require_public_reads_closed, write_catalog_after_change
 
         write_catalog_after_change()
+        require_public_reads_closed()
         maintenance = asyncio.create_task(_collect_pending_garbage_periodically())
         pipeline_recovery = asyncio.create_task(_recover_pipeline_runs_periodically())
         notification_replay = asyncio.create_task(_replay_notifications_periodically())
@@ -451,22 +468,26 @@ def create_app() -> FastAPI:
 
         return response
 
+    # Every route that names a dataset in its path refuses one the caller may not read (CLIM-1482).
+    from open_geo_service.ingestions import access as dataset_access
+
+    check = [Depends(dataset_access.readable_path_dataset)]
     _app.include_router(system_routes.router, tags=["System"])
     _app.include_router(auth_routes.router, tags=["System"])
     _app.include_router(openeo_routes.capabilities_router, tags=["openEO"])
     _app.include_router(stac_routes.router, prefix="/stac", tags=["STAC"])
-    _app.include_router(openeo_routes.collections_router, prefix="/collections", tags=["openEO"])
+    _app.include_router(openeo_routes.collections_router, prefix="/collections", tags=["openEO"], dependencies=check)
     _app.include_router(openeo_routes.jobs_router, prefix="/jobs", tags=["openEO"])
     _app.include_router(openeo_routes.udp_router, prefix="/process_graphs", tags=["openEO"])
     _app.include_router(openeo_routes.result_router, prefix="/result", tags=["openEO"])
     _app.include_router(extent_routes.router, prefix="/extent", tags=["Extent"])
-    _app.include_router(feature_routes.router, prefix="/features", tags=["Features"])
-    _app.include_router(table_routes.router, prefix="/tables", tags=["Tables"])
+    _app.include_router(feature_routes.router, prefix="/features", tags=["Features"], dependencies=check)
+    _app.include_router(table_routes.router, prefix="/tables", tags=["Tables"], dependencies=check)
     _app.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
-    _app.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"])
+    _app.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
     _app.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])
-    _app.include_router(ingestion_routes.zarr_router, prefix="/zarr", tags=["Zarr"])
-    _app.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"])
+    _app.include_router(ingestion_routes.zarr_router, prefix="/zarr", tags=["Zarr"], dependencies=check)
+    _app.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"], dependencies=check)
     _app.include_router(ingestion_routes.sync_router, prefix="/sync", tags=["Sync"])
     _app.include_router(scheduler_routes.router, prefix="/schedules", tags=["Schedules"])
     _app.include_router(openeo_routes.processes_router, prefix="/processes", tags=["openEO"])

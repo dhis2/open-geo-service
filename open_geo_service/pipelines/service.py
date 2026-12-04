@@ -14,6 +14,7 @@ import jsonschema
 
 from open_geo_service.exports.base import BaseExportPlugin, DestinationContext, PipelineDataset
 from open_geo_service.exports.manifest import plugin_identity
+from open_geo_service.ingestions import access
 from open_geo_service.pipelines import workflow as workflow_binding
 from open_geo_service.pipelines.schemas import (
     Check,
@@ -68,7 +69,8 @@ def destination_context(spec: PipelineSpec, bound: BoundWorkflow) -> Destination
         datasets.append(
             PipelineDataset(
                 id=dataset_id,
-                variable=getattr(dataset, "variable", None),
+                # A table has no variable; its name says what it holds.
+                variable=getattr(dataset, "variable", None) or getattr(dataset, "dataset_name", None),
                 cadence=getattr(dataset, "period_type", None),
                 units=getattr(dataset, "units", None),
             )
@@ -165,9 +167,10 @@ def choices() -> dict[str, Any]:
             "variable": item.variable,
             "cadence": item.period_type,
             "coverage": item.extent.temporal,
+            "item_type": item.item_type,
         }
         for item in list_datasets().items
-        if item.publication.status == "published" and item.item_type == "coverage"
+        if item.publication.status == "published" and item.item_type in ("coverage", "table")
     ]
     collections = [
         {
@@ -298,10 +301,14 @@ def _check_inputs(bound: BoundWorkflow, *, on_update: bool) -> Check:
             "collection-id parameter; choose manual runs, or a workflow that declares one"
         )
     found: list[str] = []
-    for dataset_id in bound.dataset_ids:
+    for dataset_id, item_type in zip(bound.dataset_ids, bound.dataset_item_types, strict=True):
         dataset = dataset_record(dataset_id)
         if dataset is None:
             problems.append(f"'{dataset_id}' is not a managed dataset")
+        elif dataset.item_type != item_type:
+            problems.append(
+                f"'{dataset_id}' is a {dataset.item_type} dataset; the workflow takes a {item_type} dataset"
+            )
         elif dataset.publication.status != "published":
             problems.append(f"'{dataset_id}' is not published")
         else:
@@ -401,24 +408,30 @@ def dry_run_pipeline(record: PipelineRecord, start: str, end: str) -> DryRunResu
     spec = record.spec
     ran_at = utc_now().isoformat()
     digest: str | None = None
+    inputs: set[str] = set()
     try:
         bound = workflow_binding.bind(spec.workflow)
         digest = bindings_digest(spec, bound)
         plugin = destination_plugin(spec)
-        resolved, rendered = _render(spec, bound, plugin, start, end)
+        resolved, rendered = _render(spec, bound, plugin, start, end, inputs)
         report: dict[str, Any] | None = None
         if plugin.supports_delivery and plugin.supports_dry_run:
             # The same target binding a saved export records in its manifest and delivers to.
             binding = plugin.target_binding(resolved.references)
             if binding is None:
                 raise ValueError(f"the destination names no target plugin '{plugin.id}' can deliver to")
-            report_model = plugin.send(rendered.content, plugin.delivery_target(binding), dry_run=True)
+            # Named as the pipeline's own deliveries are, so a destination that keeps one writer
+            # (a table dataset) recognises its pipeline.
+            from open_geo_service.exports.delivery import JobDeliveryContext
+
+            context = JobDeliveryContext(export_id=spec.id)
+            report_model = plugin.send(rendered.content, plugin.delivery_target(binding), dry_run=True, context=context)
             report = report_model.model_dump(mode="json")
     except Exception as exc:
         detail = getattr(exc, "detail", None)
         message = str(detail) if detail else str(exc) or type(exc).__name__
         logger.info("Pipeline '%s' dry run failed: %s", spec.id, message)
-        return DryRunResult(ran_at=ran_at, start=start, end=end, bindings=digest, error=message)
+        return DryRunResult(ran_at=ran_at, start=start, end=end, bindings=digest, error=message, inputs=sorted(inputs))
     return DryRunResult(
         ran_at=ran_at,
         start=start,
@@ -434,16 +447,18 @@ def dry_run_pipeline(record: PipelineRecord, start: str, end: str) -> DryRunResu
         ),
         report=report,
         rendered_only=report is None,
+        inputs=sorted(inputs),
     )
 
 
 def _render(
-    spec: PipelineSpec, bound: BoundWorkflow, plugin: BaseExportPlugin, start: str, end: str
+    spec: PipelineSpec, bound: BoundWorkflow, plugin: BaseExportPlugin, start: str, end: str, inputs: set[str]
 ) -> tuple[Any, Any]:
     """Execute the run graph and render it through the export definition compiled for this spec.
 
     The definition is resolved directly rather than by name, so a draft dry-runs exactly what
-    it would save, before its export is resolvable by other jobs.
+    it would save, before its export is resolvable by other jobs. Adds the datasets the graph
+    loads to *inputs*.
     """
     from open_geo_service.exports.service import render_resolved_export, resolve_export_definition
     from open_geo_service.openeo import execution
@@ -453,7 +468,14 @@ def _render(
     process, _ = workflow_binding.build_process(
         spec.workflow, bound, start=start, end=end, save_format=plugin.format, export_id=spec.id
     )
-    envelope = execution.run_process_graph(process)
+    with access.noting_reads() as loaded:
+        try:
+            envelope = execution.run_process_graph(process)
+        finally:
+            # Kept when the graph fails too, so a failed dry run's message is held to them as well.
+            inputs.update(loaded)
+    # Before rendering, so a restricted input's data reaches neither the destination nor the sample.
+    access.refuse_carrying(loaded)
     if not isinstance(envelope, SaveResultEnvelope):
         raise TypeError("pipeline graph did not return a save_result envelope")
     if envelope.provenance is None:

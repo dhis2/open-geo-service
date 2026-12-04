@@ -30,7 +30,7 @@ data/
         collection.json  README.md  AGENTS.md
         <stamp>-<uuid>.parquet   the current Parquet file; a replaced one stays a minute
   artifacts/                     records.json, the dataset records, which name each dataset's
-                                 current files
+                                 current files; access.json, the restricted datasets' readers
   gc-pending/<id>                stores with unreachable data due for collection
   tmp/                           files being written
   cache/                         source downloads kept for reuse
@@ -66,9 +66,9 @@ data/
 ## In an S3 bucket
 
 `catalog/` can be in an S3-compatible bucket instead of the data folder, set with a `storage`
-block in `geoservice.yaml`. Only `catalog/` moves: the records, job state, `tmp/`, the download
-cache and the writer lease stay in `data_dir` on the writer's disk, so `data_dir` is still
-required. Without the block, `catalog/` is in `data_dir` as above.
+block in `geoservice.yaml`. Only `catalog/` moves: the records, job state, `tmp/` and the
+download cache stay in `data_dir` on the writer's disk, so `data_dir` is still required.
+Without the block, `catalog/` is in `data_dir` as above.
 
 ```yaml
 storage:
@@ -82,6 +82,9 @@ storage:
   connect_timeout_seconds: 5    # the defaults
   timeout_seconds: 30
   retries: 3
+  public_reads: false           # true: anyone reads what is published from the bucket
+  # public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
+                                # optional, with public_reads: where clients read catalog/ from
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores
@@ -92,9 +95,38 @@ write is decided by the bucket's conditional write, which the server has to supp
 which the tests run against, does. GeoService still serves `/stac`, `/zarr`, `/icechunk` and
 the file downloads from the bucket.
 
-Not yet on a bucket: one writer across machines, as the writer lease is a file lock on the
-writer's disk (CLIM-2062), and `migrate_layout`, which moves a local data folder only. The
-tests run against RustFS in Docker when Docker is running, and are skipped otherwise.
+Each file GeoService writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
+sends for it, so a client reading the bucket directly gets the same. The headers are set when an
+object is written: an object already in the bucket keeps the ones it was written with until it
+is replaced, and data files are never rewritten. Icechunk writes its own
+objects without them: a CDN in front of the bucket should mark an Icechunk store's `chunks/`,
+`manifests/`, `snapshots/` and `transactions/` immutable and revalidate the rest (the instance
+guide's "A CDN in front" has the setup, and CORS for browsers).
+
+With `public_reads: true`, anyone can read the catalog's own documents and the folder of every
+published dataset straight from the bucket, without GeoService. The writer keeps one statement
+in the bucket policy that allows it, rewritten with the catalog, so it follows every publication
+and every change to a dataset's readers. A restricted dataset, a dataset not yet published, the
+writer's lease and everything outside `catalog/` stay private, and nothing is public while every
+read needs sign-in. As the bucket takes no sign-in, the catalog's links to a restricted dataset
+name it on GeoService, at `GEOSERVICE_BASE_URL`; without that setting they stay relative, and a
+client reading from the bucket cannot follow them. A policy the bucket refuses is not left as it was: the statement is removed,
+so the bucket is read through GeoService until a write succeeds. The instance guide has the
+setup ("Public reads").
+
+With `public_url` as well, the address clients read `catalog/` from (the bucket's, or a CDN's in
+front of it), the API sends them there for those datasets: the `stac` link of `/datasets`, and the
+data, tiles, style and thumbnail of `/collections/{id}`, which the map viewer reads. A file's
+address is `public_url` followed by its path in `catalog/`, so the relative links of a document
+read from there stay in the bucket. A feature collection's style in the catalog names its tiles
+there too. The API sends clients to the bucket for a dataset only once the catalog's documents
+for it are there. After the bucket refuses the policy, the API and the styles point at GeoService
+until a write is in force again.
+
+One writer per bucket holds across machines: the writer also holds a lease object,
+`writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per
+instance"). `migrate_layout` moves a local data folder only. The tests run against RustFS in
+Docker when Docker is running, and are skipped otherwise.
 
 ## Records and the catalog
 
@@ -146,8 +178,9 @@ and `/icechunk` do for an unpublished store. A published store is served whole, 
 included, as Icechunk readers open the repository rather than one branch.
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the
-unpublished datasets too. A public copy needs an export of the published datasets, which
-GeoService does not have yet. The documents of an instance that requires sign-in also name its
+unpublished datasets too, and a restricted dataset's files, which `/stac` serves only to its
+readers. A public copy needs an export of the published datasets, which GeoService does not have
+yet. The documents of an instance that requires sign-in also name its
 sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. The dataset
 pages and `/datasets/{id}` give the `/zarr` URL either way, and openEO's `/collections` are
 still built on request, with absolute links.

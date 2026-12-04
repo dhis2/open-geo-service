@@ -21,6 +21,7 @@ import xarray as xr
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
+from open_geo_service.auth.tokens import Principal, Tier
 from open_geo_service.exports import dhis2_destination
 from open_geo_service.exports.base import (
     BaseExportPlugin,
@@ -33,8 +34,10 @@ from open_geo_service.exports.base import (
     SettingsFormSection,
 )
 from open_geo_service.features.services import registered_collections as _registered_collections
+from open_geo_service.ingestions import access
 from open_geo_service.openeo import workflows as workflow_store
 from open_geo_service.pipelines import forms, runner, service, store
+from open_geo_service.pipelines import views as pipeline_views
 from open_geo_service.pipelines import workflow as workflow_binding
 from open_geo_service.pipelines.schemas import (
     Check,
@@ -1062,6 +1065,9 @@ def executed(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
     def run(process: dict[str, Any]) -> Any:
         graphs.append(process)
+        # As load_collection does: the bound collection, and one the workflow names itself.
+        access.load("rain_monthly")
+        access.load("population")
         return _envelope(_frame())
 
     monkeypatch.setattr(execution, "run_process_graph", run)
@@ -1092,6 +1098,41 @@ def test_dry_run_executes_the_run_graph_and_folds_the_report(
     assert graph["workflow__load"]["arguments"]["temporal_extent"] == ["2025-01-01", "2025-02-28"]
     assert graph["save"]["arguments"]["data"] == {"from_node": "workflow__zonal"}
     assert result.bindings == service.bindings_digest(record.spec, workflow_binding.bind(record.spec.workflow))
+
+    assert result.inputs == ["population", "rain_monthly"]
+
+    # Once an input is restricted, even one the workflow names itself rather than binds, a dry run
+    # sends nothing, and a stored one shows its sample and report only to who may read them all.
+    # One that recorded no inputs is held to every restricted dataset.
+    restricted = {"population": access.DatasetAccess(mode="restricted")}
+    monkeypatch.setattr(access, "restricted_datasets", lambda: restricted)
+    refused = service.dry_run_pipeline(record, "2025-01-01", "2025-02-28")
+    assert refused.error is not None and "restricted datasets (population)" in refused.error
+    assert len(client.posts) == 1
+    for stored in (result, result.model_copy(update={"inputs": None})):
+        record = record.model_copy(update={"dry_run": stored})
+        with access.reading_as(Principal(id="token:reader", tier=Tier.AUTHENTICATED)):
+            hidden = pipeline_views.readable_dry_run(record)
+        assert hidden is not None and hidden.withheld and hidden.error is None
+        assert (hidden.values, hidden.periods, hidden.sample, hidden.report) == (0, [], [], None)
+        assert pipeline_views.readable_dry_run(record) == stored
+
+    # A graph that fails after loading keeps its inputs, so its message, which can name units and
+    # periods, is held to them too.
+    from open_geo_service.openeo import execution
+
+    def fail(process: dict[str, Any]) -> Any:
+        access.load("population")
+        raise ValueError("duplicate value for Bo in 202501")
+
+    monkeypatch.setattr(execution, "run_process_graph", fail)
+    monkeypatch.setattr(access, "restricted_datasets", dict)
+    failed = service.dry_run_pipeline(record, "2025-01-01", "2025-02-28")
+    assert failed.inputs == ["population"] and failed.error is not None and "Bo" in failed.error
+    monkeypatch.setattr(access, "restricted_datasets", lambda: restricted)
+    with access.reading_as(Principal(id="token:reader", tier=Tier.AUTHENTICATED)):
+        hidden = pipeline_views.readable_dry_run(record.model_copy(update={"dry_run": failed}))
+    assert hidden is not None and hidden.error == pipeline_views.WITHHELD_FAILURE
 
 
 def test_dry_run_applies_the_export_data_cadence_gate(instance: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1501,6 +1542,37 @@ def test_page_creates_validates_and_shows_a_pipeline(client: TestClient, monkeyp
     listed = client.get("/pipelines", headers={"Accept": "application/json"}).json()
     assert [item["spec"]["id"] for item in listed["items"]] == ["rain-to-dhis2"]
     assert listed["items"][0]["validation"]["valid"] is True
+
+
+def test_a_dataset_parameter_offers_and_accepts_only_datasets_of_its_kind(client: TestClient) -> None:
+    """A `collection-id` parameter takes a raster unless it declares `itemType` (CLIM-1558)."""
+    import re
+
+    from open_geo_service.ingestions import services as ingestion_services
+
+    table = _dataset(dataset_id="rain_districts")
+    table.item_type = "table"
+    ingestion_services.list_datasets().items.append(table)
+
+    def offered(workflow: str) -> list[str]:
+        page = client.get(f"/pipelines/new?workflow={workflow}", headers={"Accept": "text/html"}).text
+        select = re.search(r'name="arg\.dataset_id".*?</select>', page, re.S)
+        assert select is not None, workflow
+        return re.findall(r'<option value="([^"]+)"', select.group(0))
+
+    assert offered("aggregate_by_features") == ["rain_monthly"]
+    assert offered("values_from_table") == ["rain_districts"]
+
+    for workflow, dataset_id, message in (
+        ("aggregate_by_features", "rain_districts", "is a table dataset; the workflow takes a coverage dataset"),
+        ("values_from_table", "rain_monthly", "is a coverage dataset; the workflow takes a table dataset"),
+    ):
+        arguments = {"dataset_id": dataset_id, "geometries": {"from_features": "districts"}}
+        if workflow == "aggregate_by_features":
+            arguments["method"] = "mean"
+        spec = {**_SPEC, "id": f"wrong-{workflow}", "workflow": {"id": workflow, "arguments": arguments}}
+        refused = client.post("/pipelines", json=spec)
+        assert refused.status_code == 422 and message in refused.text, refused.text
 
 
 def test_a_second_plugin_renders_its_own_pipeline_settings(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2819,6 +2891,21 @@ def test_an_update_runs_each_range_it_changed_once(
         ("evt-old", "the update lists no changed periods")
     ]
 
+    # New boundaries put every stored value out of date: one run over the source's whole coverage.
+    from open_geo_service.ingestions import services as ingestion_services
+
+    source = SimpleNamespace(coverage=SimpleNamespace(temporal=SimpleNamespace(start="2024-01-01", end="2025-02-28")))
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", lambda: {"rain_monthly": source})
+    boundaries = _update_event("evt-boundaries", dataset_id="districts")
+    boundaries.data.update({"action": "refresh", "changes": [], "coverage_start": None, "coverage_end": None})
+    runner.consume([boundaries])
+    record = store.get_record("rain-to-dhis2")
+    assert record is not None and (record.runs[0].event_id, record.runs[0].start, record.runs[0].end) == (
+        "evt-boundaries",
+        "2024-01-01",
+        "2025-02-28",
+    )
+
 
 def test_out_of_order_and_delayed_updates_are_each_run_once(
     instance: None, openeo: _FakeOpenEO, monkeypatch: pytest.MonkeyPatch
@@ -3149,7 +3236,7 @@ def test_only_workflows_that_meet_the_contract_are_offered() -> None:
     ready = {
         record.id for record in workflow_store.list_workflows().processes if workflow_binding.pipeline_ready(record)
     }
-    assert ready == {"aggregate_by_features"}
+    assert ready == {"aggregate_by_features", "values_from_table"}
 
 
 def test_an_update_driven_pipeline_must_bind_a_source_dataset(instance: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3450,15 +3537,19 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     """
     from openeo_pg_parser_networkx.process_registry import Process
 
+    from open_geo_service.exports.dhis2_renderer import Dhis2ExportPlugin
+    from open_geo_service.exports.report import ExportOutcome, ExportReport
     from open_geo_service.features import services as feature_services
     from open_geo_service.features import store as feature_store
     from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.ingestions.schemas import ArtifactProvenance
     from open_geo_service.jobs import service as job_service_module
     from open_geo_service.jobs.models import JobStatus
     from open_geo_service.openeo import execution
     from open_geo_service.openeo import jobs as openeo_jobs
     from open_geo_service.shared.provenance import record_source
-    from open_geo_service.shared.time import stamp_cadence
+    from open_geo_service.shared.time import stamp_cadence, utc_now
+    from open_geo_service.tables import store as table_store
 
     # A real registered collection and record index, so the rows are checked against its ids.
     monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", tmp_path / "data" / "artifacts")
@@ -3528,6 +3619,18 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         rows = client.get("/tables/rain_districts/rows").json()["items"]
         return [(row["feature_id"], row["period"], row["value"]) for row in rows]
 
+    from open_geo_service.jobs.events import read_event_log
+
+    earlier = {event.event_id for event in read_event_log().events}
+
+    def table_updates() -> list[tuple[str, list[dict[str, str]]]]:
+        """The updates this test's deliveries recorded for the table: the job store outlives a test."""
+        return [
+            (event.data["action"], event.data["changes"])
+            for event in read_event_log().events
+            if event.event_id not in earlier and event.data.get("dataset_id") == "rain_districts"
+        ]
+
     try:
         assert client.post("/pipelines", json=_TABLE_SPEC).status_code == 201
         dry = client.post("/pipelines/rain-to-table/dry-run", json={"start": "2025-01-01", "end": "2025-02-28"}).json()
@@ -3554,6 +3657,8 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
             time.sleep(0.05)
             polled = client.get(run.headers["Location"]).json()
         assert polled["status"] == "succeeded" and polled["delivery_result"] == "delivered", polled
+        # The delivery announces the periods it wrote, so what follows the table can run.
+        assert table_updates() == [("merge", [{"start": "2025-01", "end": "2025-02"}])]
 
         first = current()
         assert [(feature, period) for feature, period, _ in first] == [
@@ -3571,6 +3676,45 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         produced = listed["provenance"]
         assert produced["producer_job_id"] == polled["job_id"], produced
         assert produced["process_sha256"] and [item["dataset_id"] for item in produced["inputs"]] == ["rain_monthly"]
+        # The table's own pipeline still dry-runs against it, as it must after changing its bindings.
+        again = client.post("/pipelines/rain-to-table/dry-run", json={"start": "2025-01-01", "end": "2025-02-28"})
+        assert again.json()["error"] is None and again.json()["report"]["outcome"] == "dry_run", again.json()
+
+        # A DHIS2 pipeline on the table sends its stored values, after each delivery that changed them.
+        sent: list[dict[str, Any]] = []
+
+        def send(
+            self: Dhis2ExportPlugin, payload: bytes, target: Any, *, dry_run: bool = False, context: Any = None
+        ) -> ExportReport:
+            sent.append(json.loads(payload))
+            now = utc_now().isoformat()
+            outcome = ExportOutcome.DRY_RUN if dry_run else ExportOutcome.SUCCESS
+            digest = hashlib.sha256(payload).hexdigest()
+            return ExportReport(
+                plugin_id=self.id, outcome=outcome, payload_sha256=digest, created_at=now, finished_at=now
+            )
+
+        monkeypatch.setattr(Dhis2ExportPlugin, "send", send)
+        _dhis2(monkeypatch)
+        # The instance's listing is stubbed to the source raster; the table joins it, as a table.
+        table_entry = _dataset(dataset_id="rain_districts")
+        table_entry.item_type = "table"
+        listing = ingestion_services.list_datasets().items
+        monkeypatch.setattr(ingestion_services, "list_datasets", lambda: SimpleNamespace(items=[*listing, table_entry]))
+        table_arguments = {"dataset_id": "rain_districts", "geometries": {"from_features": "districts"}}
+        to_dhis2 = {
+            **_SPEC,
+            "id": "table-to-dhis2",
+            "workflow": {"id": "values_from_table", "arguments": table_arguments},
+        }
+        created = client.post("/pipelines", json=to_dhis2)
+        assert created.status_code == 201, created.text
+        # New boundaries do not run it: its values for them come with the table's own update.
+        boundaries = _update_event("evt-boundaries", dataset_id="districts")
+        boundaries.data.update({"action": "refresh", "changes": [], "coverage_start": None, "coverage_end": None})
+        runner.consume([boundaries])
+        following = store.get_record("table-to-dhis2")
+        assert following is not None and not following.runs and not following.events.skipped
 
         # The source is revised: the update runs the pipeline again, and the revised values are current.
         scale[0] = 10.0
@@ -3594,6 +3738,58 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         assert [value for _, _, value in revised] == [value * 10 for _, _, value in first]
         # The revised values replace the first ones: still one row per feature and period.
         assert len(revised) == 4
+
+        # The revision's update runs the DHIS2 pipeline over the periods it changed, with the stored values.
+        runner.consume([event for event in read_event_log().events if event.data.get("dataset_id") == "rain_districts"])
+        while not sent:
+            assert time.monotonic() < deadline, store.get_record("table-to-dhis2")
+            time.sleep(0.05)
+        [payload] = sent
+        assert sorted((item["orgUnit"], item["period"], float(item["value"])) for item in payload["dataValues"]) == [
+            (feature, period.replace("-", ""), value) for feature, period, value in revised
+        ]
+
+        # The first run's result delivered again, after the revised one: the revised values stay,
+        # because a later computation wrote them.
+        computed = {row["computed_at"] for row in client.get("/tables/rain_districts/rows").json()["items"]}
+        late = client.post(
+            "/exports/rain-to-table", json={"job_id": polled["job_id"]}, headers={"Idempotency-Key": "late"}
+        )
+        assert late.status_code == 202, late.text
+        delivery = native.get_job_or_404(late.json()["delivery_job_id"])
+        while delivery.status not in {JobStatus.SUCCESSFUL, JobStatus.FAILED, JobStatus.CANCELLED}:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+            delivery = native.get_job_or_404(late.json()["delivery_job_id"])
+        assert delivery.status == JobStatus.SUCCESSFUL, delivery.error
+        assert current() == revised
+        # The revision announced its periods; the late delivery changed nothing and announced nothing.
+        assert table_updates() == [("merge", [{"start": "2025-01", "end": "2025-02"}])] * 2
+        assert {row["computed_at"] for row in client.get("/tables/rain_districts/rows").json()["items"]} == computed
+        assert len(computed) == 1 and None not in computed
+        # And the record still names the revision's run, which computed the values it holds.
+        provenance = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].provenance
+        assert provenance is not None and provenance.producer_job_id == automatic.job_id
+
+        # One writer per table: the pipeline that wrote it. Another naming it is refused when
+        # saved, also once the writer is deleted, and the store refuses a write from it anyway.
+        stored = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"]
+        assert stored.provenance is not None and stored.provenance.pipeline_id == "rain-to-table"
+        refused = client.post("/pipelines", json={**_TABLE_SPEC, "id": "rain-again"})
+        assert refused.status_code == 422
+        (check,) = [item for item in refused.json()["detail"]["checks"]["checks"] if item["id"] == "table_dataset"]
+        assert check["status"] == "fail" and "pipeline 'rain-to-table' writes" in check["message"]
+        assert client.delete("/pipelines/rain-to-table").status_code == 204
+        refused = client.post("/pipelines", json={**_TABLE_SPEC, "id": "rain-again"})
+        assert refused.status_code == 422 and "written by pipeline 'rain-to-table'" in refused.text
+        with pytest.raises(ValueError, match="written by pipeline 'rain-to-table'"):
+            table_store.write_rows(
+                dataset_id="rain_districts",
+                collection_id="districts",
+                rows=[],
+                provenance=ArtifactProvenance(producer_job_id="job-2", pipeline_id="rain-again"),
+                pipeline_id="rain-again",
+            )
     finally:
         job_service.shutdown()
         job_service_module.reset_job_service()
