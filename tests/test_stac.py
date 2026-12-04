@@ -489,10 +489,12 @@ class DryDaysPlugin:
         )
 
 
-def test_an_ingested_collection_publishes_measured_band_statistics(
+def test_an_ingested_collection_publishes_nodata_and_its_measured_range(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Band statistics and nodata describe the stored data; the display hints stay in `renders`.
+    """Nodata describes the stored data on the bands; the measured statistics reach clients only
+    as the range in `renders`, never as band statistics, which STAC defines over every value
+    and which are measured from a sample (CLIM-2086).
 
     Ingested as a store written before statistics were measured, so the startup backfill has to
     fill them in past the cached store metadata.
@@ -545,7 +547,7 @@ def test_an_ingested_collection_publishes_measured_band_statistics(
     assert [band["name"] for band in bands] == list(collection["cube:variables"])
     # The store's own fill value, not the display's 0.0, which would mark every dry cell missing.
     assert bands[0]["nodata"] == "nan"
-    assert "statistics" not in bands[0]
+    assert "rescale" not in collection["renders"]["default"]
 
     monkeypatch.setattr(ingestion_services, "measure_statistics", measure_statistics)
     assert ingestion_services.measure_missing_statistics() == 1
@@ -553,8 +555,11 @@ def test_an_ingested_collection_publishes_measured_band_statistics(
     collection = client.get(f"/stac/rasters/{dataset_id}/collection.json").json()
 
     bands = collection["assets"]["zarr"]["bands"]
-    assert bands[0]["statistics"] == {"minimum": 0.0, "maximum": 6.0, "mean": pytest.approx(12.0 / 7)}
+    assert "statistics" not in bands[0]
     assert collection["assets"]["icechunk"]["bands"] == bands
+    # The default range, p2 to p98 of the stored values 0 to 6.
+    low, high = collection["renders"]["default"]["rescale"][0]
+    assert 0.0 <= low < high <= 6.0
     assert collection["renders"]["default"]["nodata"] == 0.0
 
 

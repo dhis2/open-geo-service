@@ -368,8 +368,9 @@ def write_dataset_thumbnail(
 
         # Closed as soon as the pixels are in hand, so a sync run does not leave Icechunk and
         # Zarr backend resources open behind every dataset it touches.
-        # The write branch: the writer renders what it just committed, before publishing it.
-        with closing(open_icechunk_dataset(store_path, branch=WRITE_BRANCH)) as ds:
+        # The write branch: the writer renders what it just committed, before publishing it. One
+        # period per dask chunk, or picking one period reads every period (CLIM-2086).
+        with closing(open_icechunk_dataset(store_path, branch=WRITE_BRANCH, merge_time=False)) as ds:
             variable = str(dataset.get("variable") or "")
             if variable not in ds.data_vars:
                 variable = str(next(iter(ds.data_vars), ""))

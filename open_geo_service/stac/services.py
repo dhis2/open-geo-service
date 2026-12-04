@@ -578,7 +578,8 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
         source_dataset, request, [_processor_provider(artifact, request)]
     )
     _remove_helper_variables(collection_payload)
-    _add_band_statistics(collection_payload, artifact)
+    # No band `statistics`: STAC defines them over every value, and the recorded ones are
+    # measured from a sample of periods (CLIM-2086). They reach clients as `renders` rescale.
     # The Icechunk repository holds the same arrays, and Portolan reads `nodata` from each data
     # asset's own bands (PORTO-ZARR-018).
     bands = collection_payload["assets"]["zarr"].get("bands")
@@ -1692,28 +1693,6 @@ def _stac_nodata(value: object) -> int | float | str | None:
     if isinstance(value, float) and math.isinf(value):
         return "inf" if value > 0 else "-inf"
     return value
-
-
-def _add_band_statistics(collection: dict[str, Any], artifact: ArtifactRecord) -> None:
-    """The artifact's recorded statistics on its variable's band, under STAC's names.
-
-    Added after the cached store metadata rather than inside it, because the startup backfill
-    records statistics on an existing artifact, which a cached payload would never show.
-    Percentiles have no STAC field, so they stay on the record.
-    """
-    recorded = artifact.statistics
-    if recorded is None:
-        return
-    statistics = {
-        name: value
-        for name, value in (("minimum", recorded.min), ("maximum", recorded.max), ("mean", recorded.mean))
-        if value is not None
-    }
-    if not statistics:
-        return
-    for band in collection.get("assets", {}).get("zarr", {}).get("bands", []):
-        if band["name"] == artifact.variable:
-            band["statistics"] = statistics
 
 
 def _round_spatial_steps(collection: dict[str, Any]) -> None:
