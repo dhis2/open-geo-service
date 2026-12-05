@@ -15,14 +15,18 @@ import jsonschema
 import numpy as np
 import pytest
 import xarray as xr
+import yaml
+from fastapi.testclient import TestClient
 
 from open_geo_service.data_manager.services.downloader import resampling_method_from_template
+from open_geo_service.data_registry.services import datasets as registry
 from open_geo_service.plugins.processes.aggregate_spatial_classes import aggregate_spatial_classes
 from open_geo_service.plugins.processes.aggregate_spatial_weighted import aggregate_spatial_weighted
 from open_geo_service.shared.cf import cf_attrs_from_template
 from open_geo_service.shared.classes import (
     Classification,
     cf_flag_attrs,
+    class_colors,
     classification_from_template,
     cube_classes,
     stac_classes,
@@ -101,6 +105,22 @@ def test_the_classes_reach_the_store_as_cf_flags() -> None:
 
     assert attrs["flag_values"] == [0, 1, 2, 3]
     assert attrs["flag_meanings"] == "No_warning Caution_35-38_C Warning_38-40_C Danger_40_C_and_above"
+
+
+def test_a_data_source_gives_each_class_the_colour_it_is_drawn_in(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A class without a declared colour gets the fallback the thumbnail and map viewer use, for the legend."""
+    undeclared = {**HEAT_LEVELS, "id": "heat_levels_partly_coloured", "variable": "level", "sync": {"kind": "static"}}
+    undeclared["classes"] = [HEAT_LEVELS["classes"][0], {"value": 1, "label": "Caution"}]
+    (tmp_path / "heat.yaml").write_text(yaml.safe_dump([undeclared]), encoding="utf-8")
+    monkeypatch.setattr(registry, "CONFIGS_DIR", tmp_path)
+
+    sources = {source["id"]: source for source in client.get("/data-sources").json()}
+
+    expected = class_colors(classification_from_template(undeclared))  # type: ignore[arg-type]
+    assert [c["color"] for c in sources["heat_levels_partly_coloured"]["classes"]] == expected
+    assert expected[0] == "#ffffb2" and expected[1].startswith("#")
 
 
 def test_the_classes_reach_stac() -> None:

@@ -209,7 +209,7 @@ from the dimension's metadata, so there's nothing extra to configure.
 
 ### Ingestable datasets
 
-Datasets that can be ingested from an external data source are specified with the `ingestion.plugin` parameter. `GET /data-sources` reports these as `ingestable`, the `/manage` ingest
+Datasets that can be ingested from an external data source are specified with the `ingestion.plugin` parameter. `GET /data-sources` reports these as `ingestable`, the web interface's ingest
 form offers only the ingestable ones, and asking to ingest one that is not ingestable returns `400` naming
 the reason. Read the flag rather than inferring it from `sync.kind`: the two are not the same
 question, e.g. `era5land_temperature_daily_normal_1991_2020` is `static` *and* ingestable.
@@ -515,7 +515,7 @@ The following parameters control how the datasets are displayed visually and in 
 | Field              | Required | Description                                                                                                                                                                                                    |
 | ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `resolution`       | No       | Human-readable spatial resolution (e.g. `5 km x 5 km`)                                                                                                                                                         |
-| `display.colormap` | No       | A [matplotlib colormap](https://matplotlib.org/stable/gallery/color/colormap_reference.html) name, or a list of colours (see below). Defaults to `viridis`.                                                    |
+| `display.colormap` | No       | A [ColorBrewer](https://colorbrewer2.org) colormap name or `viridis`, or a list of colours (see below). Defaults to `viridis`.                                                                                |
 | `display.range`    | No       | The two values the colormap spans, each a number or a measured statistic: `[0, 20]`, `[p2, p98]`, `[0, p98]`. Defaults to `[p2, p98]`, which suits the instance's extent and period and ignores rare extremes. |
 | `display.midpoint` | No       | Value used to center a colormap when the range is computed from the data; a range of two numbers is used as written. Set `0` for a diverging quantity such as an anomaly or a change.                          |
 | `display.nodata`   | No       | No-data / fill value                                                                                                                                                                                           |
@@ -524,7 +524,7 @@ The statistics a range can name are `min`, `max`, `mean`, and the percentiles `p
 `p50`, `p75`, `p95` and `p98`, all measured at the end of every sync. A dataset written before a
 statistic was measured gets it in the background the next time the service starts.
 
-A colormap name is matched case-insensitively, and `_r` reverses it (`blues`, `rdbu_r`, `terrain`).
+A colormap name is matched case-insensitively, and `_r` reverses it (`blues`, `rdbu_r`, `YlGn`).
 Where no named colormap fits, list two or more hex colours (`#rgb` or `#rrggbb`), spread
 evenly from the low end of the display range to the high end. An alpha (`#rrggbbaa`) is ignored
 and the colour drawn opaque; transparency is set by `display.nodata`.
@@ -535,8 +535,11 @@ display:
   range: [0, 4500]
 ```
 
-The server resolves the colormap once, with matplotlib, and the thumbnail, the landing-page ramp
-and the map viewer all draw from that result. The STAC collection publishes it in its `renders`
+The server resolves the colormap once, with matplotlib, and the thumbnail and the map viewer
+draw from that result. The web app draws a template's colour bar from the same name with
+chroma-js, which knows the ColorBrewer colormaps and `viridis` with the same colours. matplotlib
+accepts more names (`terrain`, `coolwarm`), but the web app draws those as `viridis`, so keep to
+ColorBrewer and `viridis`. The STAC collection publishes it in its `renders`
 block as a `colormap` of 256 colours keyed `0`-`255`, where `0` is the low end of `rescale` and
 `255` the high end, and adds `colormap_name` when the template gives a name. The map viewer reads
 only the colours, so it needs no colormap library and draws what the thumbnail shows. An unknown

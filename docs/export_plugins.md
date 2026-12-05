@@ -1,7 +1,7 @@
 # Export plugins and named mappings
 
 A named export renders a computed aggregate through an export plugin, using a mapping. A
-[pipeline](web_interface.md#the-pipeline-pages-pipelines) owns one under its own id: its
+[pipeline](app.md#the-pipeline-pages-apppipelines) owns one under its own id: its
 destination plugin compiles the destination settings into the mapping each time the pipeline
 validates. Named exports work with synchronous `POST /result` and batch jobs. Rendering does not
 contact DHIS2, resolve a credential, fetch organisation units, or run another aggregation.
@@ -215,7 +215,7 @@ Python code and must be trusted by the deployment.
 
 ## Act as a pipeline destination
 
-A [pipeline](web_interface.md#the-pipeline-pages-pipelines) delivers through an export
+A [pipeline](app.md#the-pipeline-pages-apppipelines) delivers through an export
 plugin, and never interprets the destination's settings itself. A plugin becomes a pipeline
 destination by overriding these optional hooks of `BaseExportPlugin`:
 
@@ -310,8 +310,7 @@ same way a save reads them but neither complete nor validated, so the plugin tak
 only what the search needs: the built-in DHIS2 plugin reads the connection, and the data set
 when one is chosen, to narrow the data elements to that set. Each `LookupOption` carries the
 `value` that is stored, the `label` the operator sees and an optional `detail` such as a period
-or value type. The value stays typeable by hand, and without JavaScript the field is a plain
-text input, so a pasted id keeps working.
+or value type. The value stays typeable by hand, so a pasted id keeps working.
 
 When a pipeline is validated the core calls `lookup_labels(lookup, settings, values)` for every
 lookup field with a stored value and keeps the answer on the validation result, by field path

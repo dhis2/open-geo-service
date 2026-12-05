@@ -111,7 +111,7 @@ install: ## Install dependencies with uv
 
 run: ## Start the API with uvicorn
 	set -a && . ./.env && set +a && \
-		uv run uvicorn open_geo_service.main:app --reload --reload-include "*.yaml" --reload-include "*.yml" --port 9000
+		uv run uvicorn open_geo_service.main:service --reload --reload-include "*.yaml" --reload-include "*.yml" --port 9000
 ```
 
 ## Step 4: Configure the instance
@@ -179,7 +179,7 @@ make run
 ```
 
 Visit `http://127.0.0.1:9000` to confirm the service is running. From there, open a data
-source to ingest it and `/map` to view the result — see [Using the web interface](web_interface.md).
+source to ingest it and `/map` to view the result — see [Using the web interface](app.md).
 The `/extent` endpoint should return your configured bounding box.
 
 ---
@@ -539,10 +539,10 @@ document marks the operations that are closed then with `x-closed-when-read-only
 
 Still available: the catalogue and metadata (`/collections`, `/stac`, `/datasets`,
 `/processes`, `/process_graphs`, `/extent`), the data (`/zarr/…`, `/icechunk/…`, downloads),
-the landing page and `/map`, and `POST /result` for synchronous openEO process graphs.
+the web interface (`/app/`) and `/map`, and `POST /result` for synchronous openEO process graphs.
 
 Refused: every route above the public tier (see [Authentication](#authentication)), which is
-ingestion and sync (the pages leave their forms out), stored process graph writes, batch jobs,
+ingestion and sync (the web interface leaves their forms out), stored process graph writes, batch jobs,
 schedules, pipelines and export delivery. No token lifts read-only mode.
 
 Read-only applies to HTTP only, so ingestion becomes an operator task on the host. Until a

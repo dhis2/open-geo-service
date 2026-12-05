@@ -1,9 +1,9 @@
-"""Stored sizes and statistics: recorded when a store is written, read (never measured) by pages.
+"""Stored sizes and statistics: recorded when a store is written, read (never measured) by the listing.
 
 The overview used to walk every file of every store on a page load. On an instance with
 hundreds of thousands of chunk files, during a heavy job, that took the page from seconds to
 many minutes. These tests pin the replacement: each place that writes a store records its size,
-driven through its real entry point, and the page reads records and never touches the stores.
+driven through its real entry point, and the dataset listing reads records and never touches the stores.
 """
 
 from __future__ import annotations
@@ -17,21 +17,19 @@ import pandas as pd
 import pytest
 import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio
 import xarray as xr
-from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.features import services as feature_services
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactStatistics
-from open_geo_service.shared import layout, storage_size
+from open_geo_service.shared import layout
 from open_geo_service.shared.storage_size import stored_bytes
-from open_geo_service.system import templates as landing
 
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Keep records, features and thumbnails out of the developer's data, and reset page state."""
+    """Keep records, features and thumbnails out of the developer's data."""
     artifacts_dir = tmp_path / "artifacts"
     monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
     monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
@@ -57,7 +55,7 @@ def _min_max(statistics: ArtifactStatistics | None) -> tuple[float | None, float
 
 
 def _no_walking(*_args: object, **_kwargs: object) -> int:
-    raise AssertionError("a store was measured while rendering a page")
+    raise AssertionError("a store was measured while reading records")
 
 
 # --- measuring ---------------------------------------------------------------------------
@@ -347,74 +345,3 @@ def test_the_backfill_keeps_statistics_a_sync_recorded_while_it_measured(
     assert ingestion_services.measure_missing_statistics() == 0
     [stored] = [r for r in ingestion_services._load_records() if r.artifact_id == record.artifact_id]
     assert stored.statistics == synced
-
-
-# --- read by the overview page ---------------------------------------------------------------
-
-
-def test_the_overview_reads_recorded_sizes_and_never_walks_a_store(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    record = _refresh_collection()
-    monkeypatch.setattr(storage_size, "stored_bytes", _no_walking)
-
-    page = client.get("/", headers={"Accept": "text/html"})
-
-    assert page.status_code == 200
-    assert landing._format_bytes(record.size_bytes or 0) in page.text
-    assert landing._stored_bytes() == record.size_bytes
-
-
-def test_each_store_is_counted_once_from_its_newest_record(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Successive syncs append to one store, each leaving a record; only the newest size is current."""
-
-    def record(path: str, day: str, size: int) -> SimpleNamespace:
-        return SimpleNamespace(path=path, created_at=pd.Timestamp(day, tz="UTC"), size_bytes=size)
-
-    older = record("/data/chirps.icechunk", "2026-01-01", 1000)
-    newer = record("/data/chirps.icechunk", "2026-02-01", 1500)
-    other = record("/data/era5.icechunk", "2026-01-15", 200)
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[newer, other, older]))
-    monkeypatch.setattr(storage_size, "stored_bytes", _no_walking)
-
-    assert landing._stored_bytes() == 1700
-
-
-def test_a_record_without_a_size_counts_as_nothing_and_does_not_break_the_page(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Records written before sizes were recorded have none; re-ingesting records one."""
-    record = _refresh_collection()
-
-    def clear(records: list[Any]) -> None:
-        for index, stored in enumerate(records):
-            records[index] = stored.model_copy(update={"size_bytes": None})
-
-    ingestion_services._mutate_records(clear)
-    monkeypatch.setattr(storage_size, "stored_bytes", _no_walking)
-
-    assert landing._stored_bytes() == 0
-    page = client.get("/", headers={"Accept": "text/html"})
-    assert page.status_code == 200
-    # Unknown, not 0 B: nothing recorded a size, which is not the same as storing nothing.
-    assert '<span class="value">Unknown</span>' in page.text
-    assert record.size_bytes  # the refresh itself did record one
-
-
-@pytest.mark.parametrize(
-    ("sizes", "label"),
-    [([], "0 B"), ([1500, 200], "1.7 KB"), ([1500, None], "At least 1.5 KB"), ([None, None], "Unknown")],
-)
-def test_the_stored_size_says_when_some_sizes_are_missing(
-    monkeypatch: pytest.MonkeyPatch, sizes: list[int | None], label: str
-) -> None:
-    records = [
-        SimpleNamespace(
-            path=f"/data/store{i}.icechunk", created_at=pd.Timestamp("2026-01-01", tz="UTC"), size_bytes=size
-        )
-        for i, size in enumerate(sizes)
-    ]
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=records))
-    monkeypatch.setattr(storage_size, "stored_bytes", _no_walking)
-
-    assert landing._stored_size_label() == label

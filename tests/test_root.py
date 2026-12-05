@@ -7,29 +7,6 @@ from open_geo_service.system.schemas import HealthStatus
 from .conftest import MountedClientFactory
 
 
-def test_root_returns_html_for_browser_request(client: TestClient) -> None:
-    response = client.get("/", headers={"accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-    assert "Open Geo Service" in response.text
-
-
-def test_root_html_shows_extent(client: TestClient) -> None:
-    response = client.get("/", headers={"accept": "text/html"})
-    assert "Sierra Leone" in response.text
-
-
-def test_root_html_links_to_key_endpoints(client: TestClient) -> None:
-    """The catalogues and the API docs now live one click away, on the API page."""
-    response = client.get("/", headers={"accept": "text/html"})
-    assert 'href="/api"' in response.text
-    assert 'href="/map"' in response.text
-
-    api_page = client.get("/api").text
-    assert "/docs" in api_page
-    assert "/stac/catalog.json" in api_page
-
-
 def test_root_f_json_returns_openeo_capabilities(client: TestClient) -> None:
     response = client.get("/?f=json")
     assert response.status_code == 200
@@ -53,10 +30,9 @@ def test_root_accept_json_and_html_equal_q_returns_json(client: TestClient) -> N
     assert "application/json" in response.headers["content-type"]
 
 
-def test_root_accept_html_higher_q_returns_html(client: TestClient) -> None:
-    response = client.get("/", headers={"accept": "application/json;q=0.9, text/html;q=1.0"})
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
+def test_root_accept_html_higher_q_is_sent_to_the_web_app(client: TestClient) -> None:
+    response = client.get("/", headers={"accept": "application/json;q=0.9, text/html;q=1.0"}, follow_redirects=False)
+    assert response.status_code == 307 and response.headers["location"] == "/app/"
 
 
 def test_root_json_contains_openeo_links(client: TestClient) -> None:

@@ -34,7 +34,7 @@ class ScheduleTiming(BaseModel):
     @classmethod
     def of(cls, cron: str) -> ScheduleTiming | None:
         """*cron* as the simple choices; None for a cron expression none of them can say."""
-        values = form_values(cron, None)
+        values = form_values(cron)
         if values["frequency"] == "custom":
             return None
         chosen = {key: values[key] for key in ("frequency", "check_time", "weekday")}

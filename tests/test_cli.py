@@ -34,7 +34,7 @@ def test_the_defaults_bind_locally(uvicorn_kwargs: dict[str, Any]) -> None:
 
     main()
 
-    assert uvicorn_kwargs["app"] == "open_geo_service.main:app"
+    assert uvicorn_kwargs["app"] == "open_geo_service.main:service"
     assert uvicorn_kwargs["host"] == DEFAULT_HOST
     assert uvicorn_kwargs["port"] == DEFAULT_PORT
     # None, not "": uvicorn's own default is 127.0.0.1 and an empty string would trust nothing.

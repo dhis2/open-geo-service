@@ -8,7 +8,6 @@ by the next day, and a scheduled re-ingest would silently drift out of the forec
 from __future__ import annotations
 
 import logging
-from datetime import date
 from pathlib import Path
 
 import pytest
@@ -19,7 +18,6 @@ from open_geo_service.data_registry.services import datasets as registry
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import CreateIngestionRequest
 from open_geo_service.shared.time import utc_today
-from open_geo_service.system import templates as landing
 
 
 def _write_template(tmp_path: Path, body: str, name: str = "forecast.yaml") -> None:
@@ -93,11 +91,10 @@ def test_spanning_dataset_still_requires_a_start_over_http(client: TestClient) -
         assert "requires a start period" in response.json()["detail"]
 
 
-def test_ingest_form_offers_the_declared_end_for_a_spanning_dataset(client: TestClient) -> None:
-    """So WorldPop's page prefills through 2030 rather than truncating at today."""
-    body = client.get("/data-sources/worldpop_population_global2_100m?f=html").text
-    assert 'value="2030"' in body.split('id="end"', 1)[1].split("/>", 1)[0]
-    assert "Prefilled to the end of what the source covers." in body
+def test_ingest_offers_the_declared_end_for_a_spanning_dataset(client: TestClient) -> None:
+    """So WorldPop's ingest form prefills through 2030 rather than truncating at today."""
+    ingest = client.get("/data-sources/worldpop_population_global2_100m").json()["ingest"]
+    assert ingest["end"] == "2030"
 
 
 def test_rejects_an_unsupported_direction(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -245,36 +242,28 @@ def test_post_ingestions_without_start_rejects_a_historical_dataset(client: Test
     assert "temporal_direction: future" in response.json()["detail"]
 
 
-# --- the ingest form ------------------------------------------------------------------
-
-
-def test_ingest_form_requires_a_start_for_a_historical_source(client: TestClient) -> None:
-    """A historical source must name its start; only a forecast may leave it blank."""
-    body = client.get("/data-sources/chirps3_precipitation_daily?f=html").text
-    start_input = body.split('id="start"', 1)[1].split("/>", 1)[0]
-    assert "required" in start_input
+# --- a climatology -------------------------------------------------------------------
 
 
 def test_a_climatology_is_offered_no_dates_and_logs_no_error(
-    caplog: pytest.LogCaptureFixture,
+    client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Its ids are ordinals, so there is no date to prefill and none to demand.
 
-    Asking `datetime_to_period_string` for a climatology raised, which the form caught and
-    logged as an "Unexpected error" on every render of the two ERA5-Land normal templates —
-    while still putting a full date in a field whose period type has no dates.
+    Asking `datetime_to_period_string` for a climatology raised, which was caught and logged as
+    an "Unexpected error" for the two ERA5-Land normal templates, while still offering a full
+    date for a period type that has no dates.
     """
-    template = {
-        "id": "era5land_temperature_daily_normal_1991_2020",
-        "period_type": "climatology",
-        "source_url": "https://example.org/source",
-        "ingestion": {"plugin": "x", "params": {"period": [1991, 2020]}},
-    }
-
     with caplog.at_level(logging.ERROR):
-        defaults = landing._ingest_defaults(template, date(2026, 9, 22))
+        body = client.get("/data-sources/era5land_temperature_daily_normal_1991_2020").json()
 
-    assert defaults == {"start": "", "end": "", "start_required": False, "direction": "ordinal"}
+    assert body["ingest"] == {
+        "start": "",
+        "end": "",
+        "start_required": False,
+        "direction": "ordinal",
+        "format_hint": "",
+    }
     assert caplog.records == [], "a period type with no calendar instants is not an error"
 
 
@@ -318,29 +307,14 @@ def test_a_climatology_ingest_without_dates_reaches_the_plugin(monkeypatch: pyte
     assert (seen["start"], seen["end"]) == ("1", "366")
 
 
-def test_a_climatology_ingest_from_the_form_reaches_the_plugin(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The form offers no start, so neither the route nor the ingest behind it may require one.
+def test_a_climatology_ingest_over_http_reaches_the_plugin(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ingest form offers no start, so neither the route nor the ingest behind it may require one.
 
     `is_future_facing` is False for a climatology: its periods are not ahead of now, they are
     not on the calendar at all. Followed to the end of the stream, so a refusal anywhere on the
     way shows up rather than only the route's own.
     """
     _stop_at_the_plugin(monkeypatch)
-    response = client.post(
-        "/manage/ingest",
-        data={"dataset_id": "era5land_temperature_daily_normal_1991_2020", "publish": "on"},
-    )
-    body = response.text
 
-    assert "reached the plugin" in body
-    assert "requires a start period" not in body
-
-
-def test_a_climatology_form_has_no_date_fields(client: TestClient) -> None:
-    """A date typed into a climatology's form would be passed along and ignored, so none is asked."""
-    body = client.get("/data-sources/era5land_temperature_daily_normal_1991_2020", headers={"Accept": "text/html"}).text
-
-    assert "No dates to choose: this ingests the reference period the template declares." in body
-    assert 'id="start"' not in body and 'id="end"' not in body
+    with pytest.raises(_ReachedThePlugin):
+        client.post("/ingestions", json={"dataset_id": "era5land_temperature_daily_normal_1991_2020"})

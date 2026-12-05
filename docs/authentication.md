@@ -45,7 +45,7 @@ Every method and path belongs to exactly one tier, listed in one table in the co
 | --- | --- |
 | public | STAC, Zarr and Icechunk reads, PMTiles, thumbnails, `GET /datasets`, data sources, features, processes, workflows (`GET /process_graphs`), openEO capabilities, `/credentials/*`, the HTML pages, the API reference |
 | authenticated | `POST /result`, batch jobs (`POST /jobs`, starting, listing and deleting them), storing and deleting workflows (`PUT` and `DELETE /process_graphs`) |
-| operator | ingestion, sync, feature refresh, schedules, pipelines, export delivery, every `/manage` route |
+| operator | ingestion, sync, feature refresh, schedules, pipelines, export delivery |
 
 Built-in and plugin workflows stay visible to everyone. A workflow stored through the API belongs
 to its owner and is listed only to its owner and to operators. A stored workflow cannot take the id
@@ -70,8 +70,8 @@ openEO Web Editor today.
 Reads stay public by default. A private deployment gates them with `authentication.require_for_read`:
 every public route then needs the authenticated tier, except the few a client needs to find out
 how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/me`,
-`/account` and sign-in itself). `GET /` is both: openEO capabilities stay public, and the landing page, which
-lists the catalogue, is gated. The table's tiers do not change, so read-only mode, which reads
+`/account` and sign-in itself). A browser opening a page of the web interface
+(`/app/...`) without signing in is sent to the sign-in page. The table's tiers do not change, so read-only mode, which reads
 them, still serves reads to a token.
 
 Responses to a signed-in caller, and every response while reads are gated, are marked
@@ -144,8 +144,8 @@ Named tokens are permanent. They remain the credential for machine clients after
 
 ## The web interface
 
-The pages post plain HTML forms, which cannot send a bearer header, so the web interface has a
-sign-in page. It takes a token once and sets a session cookie marked `HttpOnly`, `Secure` and
+A browser cannot add a bearer header to the pages it opens, so the web interface has a sign-in
+page. It takes a token once and sets a session cookie marked `HttpOnly`, `Secure` and
 `SameSite=Lax` that holds a random session id, never the secret. Sessions are kept in memory, so a
 restart signs everyone out; a session also ends after 8 hours, at sign-out, or when its token is
 removed or given a new secret. An expired or unknown cookie counts as no credential and is

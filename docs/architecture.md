@@ -76,15 +76,15 @@ than implement separate lifecycle rules. External clients use the HTTP API.
 
 Open Geo Service owns two web surfaces with distinct purposes:
 
-- **The landing page (`/`) provides public discovery.** It presents the instance,
+- **The web interface (`/app/`) provides public discovery.** It presents the instance,
   published data, available templates, exploration tools, and documentation, and
-  must remain useful without DHIS2. The root URL serves HTML to browsers and JSON
-  discovery metadata to API clients through content negotiation.
-- **The `/manage` console provides operator administration.** It supports ingestion
-  and synchronization and is the Open Geo Service surface for dataset administration. It is
-  unavailable when the instance is configured as read-only.
+  must remain useful without DHIS2. It is a separate app on the public API; the API answers
+  JSON only, and the root URL sends a browser on to `/app/`.
+- **The same pages provide operator administration** to an operator: ingestion,
+  synchronization, schedules and pipelines, through the same API any client uses (see
+  [The web app](app_development.md)). The actions are closed when the instance is read-only.
 
-See [Using the web interface](web_interface.md) for the available views and actions.
+See [Using the web interface](app.md) for the available views and actions.
 
 ### Access boundaries
 
@@ -92,8 +92,8 @@ The access model distinguishes three classes:
 
 | Access class | Intended responsibility |
 | --- | --- |
-| Public read | Discover and consume published datasets and instance metadata through the public API and landing page. |
-| Operator read and write | Inspect operational state and perform ingestion, synchronization, and lifecycle actions through the Open Geo Service API and `/manage`. |
+| Public read | Discover and consume published datasets and instance metadata through the public API and the web interface. |
+| Operator read and write | Inspect operational state and perform ingestion, synchronization, and lifecycle actions through the Open Geo Service API and the web interface. |
 | Host operator | Configure the instance, including read-only policy and schedule definitions, and perform host maintenance. |
 
 Network-exposed operator reads and writes must be protected by authentication and

@@ -1,0 +1,71 @@
+import { Card, Tag } from '@dhis2/ui'
+import { Link } from 'react-router-dom'
+import { useDataSources } from '../../api/queries'
+import { Loaded, Muted, PageHeader, Section } from '../../components/Page'
+import { ResultTags } from './Parameters'
+import { useWorkflows, workflowOutputs, workflowResults, workflowTitle, type Output, type Workflow } from './model'
+import styles from './Workflows.module.css'
+
+/** The workflows (GET /process_graphs), with the datasets each produces (GET /data-sources). */
+export function WorkflowsPage() {
+    const workflows = useWorkflows()
+    const sources = useDataSources()
+    return (
+        <>
+            <PageHeader title="Workflows" lead="Processing chains that turn data into new datasets and exports." />
+            <Loaded query={workflows} what="the workflows">
+                {(data) => (
+                    <Loaded query={sources} what="the data sources">
+                        {(list) => <Catalogue workflows={data.processes} outputs={workflowOutputs(list)} />}
+                    </Loaded>
+                )}
+            </Loaded>
+        </>
+    )
+}
+
+function Catalogue({ workflows, outputs }: { workflows: Workflow[]; outputs: Output[] }) {
+    const sorted = [...workflows].sort((a, b) => a.id.localeCompare(b.id))
+    const ids = new Set(sorted.map((w) => w.id))
+    // A workflow output whose workflow is not registered here is still listed, not dropped.
+    const unattributed = outputs.filter((o) => o.workflow === null || !ids.has(o.workflow))
+    return (
+        <>
+            {sorted.length === 0 ? (
+                <p>
+                    <Muted>No workflows are registered.</Muted>
+                </p>
+            ) : (
+                <div className={styles.tiles}>
+                    {sorted.map((w) => {
+                        const count = outputs.filter((o) => o.workflow === w.id).length
+                        return (
+                            <Card key={w.id}>
+                                <Link className={styles.tile} to={`/workflows/${encodeURIComponent(w.id)}`}>
+                                    <h3>{workflowTitle(w.id)}</h3>
+                                    {w.summary && <p className={styles.summary}>{w.summary}</p>}
+                                    <span className={styles.chips}>
+                                        <ResultTags results={workflowResults(w)} />
+                                        {count > 0 && <Tag>{`${count} dataset${count === 1 ? '' : 's'}`}</Tag>}
+                                    </span>
+                                </Link>
+                            </Card>
+                        )
+                    })}
+                </div>
+            )}
+            {unattributed.length > 0 && (
+                <Section title="Other workflow outputs">
+                    <p>
+                        <Muted>Datasets produced by a workflow that is not registered on this instance.</Muted>
+                    </p>
+                    <ul className={styles.plain}>
+                        {unattributed.map((o) => (
+                            <li key={o.id}>{o.name}</li>
+                        ))}
+                    </ul>
+                </Section>
+            )}
+        </>
+    )
+}

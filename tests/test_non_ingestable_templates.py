@@ -292,8 +292,9 @@ _BROKEN_TABLE = """\
 def test_a_plugin_that_cannot_be_loaded_is_reported_and_refused(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Listed as not ingestable with the reason, refused before a job starts, and the page
-    says why instead of offering a form that fails. Each plugin is checked, and logged, once."""
+    """Listed and described as not ingestable with the reason, and refused before a job starts,
+    so the web app can say why instead of offering a form that fails. Each plugin is checked,
+    and logged, once."""
     from open_geo_service import config as api_config
     from open_geo_service.extents import services as extent_services
     from open_geo_service.shared import plugin_loader
@@ -331,12 +332,9 @@ def test_a_plugin_that_cannot_be_loaded_is_reported_and_refused(
             response = client.post("/ingestions", json={"dataset_id": dataset_id}, headers=headers)
             assert response.status_code == 400, response.text
             assert reason in response.json()["detail"]
-        form = client.post("/manage/ingest", data={"dataset_id": dataset_id, "start": "2025-01"})
-        assert form.status_code == 400, form.text
-        assert reason in form.json()["error"]
-        page = client.get(f"/data-sources/{dataset_id}", params={"f": "html"}).text
-        assert reason in page
-        assert 'name="start"' not in page
+        described = client.get(f"/data-sources/{dataset_id}").json()
+        assert described["ingestable"] is False
+        assert reason in described["ingestion_error"]
     # The listing can be public: it names the kind of failure, not the exception.
     assert "AttributeError" not in listed["typo_rainfall"]["ingestion_error"]
     assert listed["chirps3_precipitation_daily"]["ingestable"] is True

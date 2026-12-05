@@ -1,3 +1,11 @@
+# The web app (app/): Node is needed only to build it, so it stays out of the final image.
+FROM node:22-slim AS app
+WORKDIR /src/app
+COPY app/package.json app/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY app/ ./
+RUN npm run build
+
 FROM ghcr.io/astral-sh/uv:0.13-python3.12-trixie-slim
 
 # Compile Python bytecode for faster startup (.venv only)
@@ -27,6 +35,7 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock .python-version ./
 COPY open_geo_service/ open_geo_service/
+COPY --from=app /src/open_geo_service/app/ open_geo_service/app/
 COPY README.md LICENSE ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \

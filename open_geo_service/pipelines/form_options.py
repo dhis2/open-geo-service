@@ -1,8 +1,8 @@
-"""What the pipeline form offers, for the page and as JSON: workflows with their fields, and destinations.
+"""What a pipeline can be built from: workflows with their fields, and destinations with their settings form.
 
-The fields come from `forms`, the one reading of a workflow's parameters and a destination's
-settings schema and presentation, so the server-rendered form and a client of
-``GET /pipelines/workflows`` and ``GET /pipelines/destinations`` show the same fields.
+``GET /pipelines/workflows`` and ``GET /pipelines/destinations`` return them. The fields come
+from `forms`, the one reading of a workflow's parameters and a destination's settings schema
+and presentation.
 """
 
 from __future__ import annotations
@@ -139,7 +139,7 @@ class PipelineDestinations(BaseModel):
 
 def pipeline_workflows(viewer: Principal) -> PipelineWorkflows:
     """The pipeline-ready workflows *viewer* may see, each parameter described as a field."""
-    choices = service.choices(viewer, inputs=False)
+    choices = service.choices(viewer)
     return PipelineWorkflows(
         items=[
             PipelineWorkflow(

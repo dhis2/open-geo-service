@@ -276,10 +276,11 @@ def _private(send: Send) -> Send:
 
 
 def _asks_for_page(scope: Scope, path: str) -> bool:
-    """Whether a browser asks for a page rather than data, as the routes decide it.
+    """Whether a browser navigates to the address rather than a client asking for data.
 
-    `/` answers HTML unless JSON is asked for (see `read_index`); data routes answer HTML only
-    to a client that ranks it above JSON.
+    `/` sends a browser to the web interface unless JSON is asked for (see `read_index`); on any
+    other route only a client that ranks HTML above JSON is taken for a browser, so a script
+    that sends no Accept header is refused rather than redirected to sign in.
     """
     request = Request(scope)
     if path == "/":

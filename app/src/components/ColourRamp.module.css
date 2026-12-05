@@ -1,0 +1,5 @@
+.ramp {
+    height: 10px;
+    border-radius: 3px;
+    margin-top: var(--spacers-dp4);
+}

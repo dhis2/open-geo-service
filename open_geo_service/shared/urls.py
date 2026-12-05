@@ -103,9 +103,9 @@ def configured_base() -> str:
 def configured_root_path() -> str:
     """`ROOT_PATH` normalised to a leading slash and no trailing one, or `""` when unset.
 
-    Read by `create_app`, so it applies under every launcher rather than only the
+    Read by `create_service`, so it applies under every launcher rather than only the
     `geoservice` entry point. Normalised because uvicorn joins `root_path + path`
-    verbatim: a trailing slash would put `/geoservice//manage` on the scope, which routes but no
+    verbatim: a trailing slash would put `/geoservice//ingestions` on the scope, which routes but no
     longer matches a closed prefix in read-only mode.
     """
     value = os.getenv(ROOT_PATH_ENV, "").strip().strip("/")
@@ -248,7 +248,7 @@ def strip_mount(path: str, prefix: str) -> str:
 
     The same rule Starlette routes by: `/stac` under a `/st` prefix stays `/stac`. Given the
     raw `root_path`, a trailing slash in it consumes the slash that uvicorn's `root_path + path`
-    join doubles, so `/geoservice//manage` under `/geoservice/` is `/manage`. Returns `/` rather than `""`
+    join doubles, so `/geoservice//ingestions` under `/geoservice/` is `/ingestions`. Returns `/` rather than `""`
     for an exact match.
     """
     if not prefix or not path.startswith(prefix):
@@ -263,7 +263,7 @@ def route_path(request: Request) -> str:
     """The request path as the app's routes see it: `request.url.path` less the ASGI prefix.
 
     Uvicorn sets `scope["path"] = root_path + path`, so under `--root-path /geoservice` a request for
-    `/manage` arrives as `/geoservice/manage`. Anything that matches the incoming path against a
+    `/ingestions` arrives as `/geoservice/ingestions`. Anything that matches the incoming path against a
     declared route must use this rather than `request.url.path`, or it fails to match under a
     prefix. The raw `root_path` is used, not `asgi_prefix`, so that a trailing slash in it
     strips the same way Starlette strips it.

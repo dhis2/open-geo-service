@@ -15,7 +15,7 @@ sync-gdal: ## Pin gdal override to the installed system libgdal version, then sy
 		uv sync --all-extras
 
 run: ## Start the app with uvicorn (honors PORT, default 9000)
-	uv run uvicorn open_geo_service.main:app --port $${PORT:-9000} --reload --reload-include "*.html" --reload-include "*.css" --reload-include "*.js" --reload-include "*.yaml" --reload-include "*.yml"
+	uv run uvicorn open_geo_service.main:service --port $${PORT:-9000} --reload --reload-include "*.html" --reload-include "*.css" --reload-include "*.js" --reload-include "*.yaml" --reload-include "*.yml"
 
 lint: ## Check linting, formatting, and types (no autofix)
 	uv run ruff check .
@@ -40,6 +40,22 @@ test-integration: ## Fetch from every built-in data source, one at a time; needs
 
 test-s3-hosted: ## Run the S3 tests against the hosted bucket named by GEOSERVICE_TEST_S3_* in .env
 	uv run pytest -n $(PYTEST_WORKERS) -m s3 --s3-hosted tests/
+
+build-app: ## Build the web app (app/) into the package, served at /app/ (needs Node.js 22)
+	cd app && npm ci --no-audit --no-fund && npm run build
+
+dev-app: ## Serve the web app with live reload at :5173/app/, against the instance `make run` starts
+	cd app && npm install --no-audit --no-fund && npm run dev
+
+app-api-types: ## Write the API's OpenAPI document to app/openapi.json and the web app's types from it
+	uv run python -c "import json; from open_geo_service.main import service; print(json.dumps(service.openapi(), indent=1, sort_keys=True))" > app/openapi.json
+	cd app && npm run api-types
+
+lint-app: ## TypeScript, ESLint and Prettier on the web app (after make build-app)
+	cd app && npm run lint
+
+test-app: ## Vitest on the web app (after make build-app)
+	cd app && npm test
 
 # Compose bind-mounts this into the container; a missing file would make Docker
 # create a directory at the mount point, so fail early with guidance instead.

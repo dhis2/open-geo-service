@@ -47,7 +47,7 @@ from open_geo_service.ingestions.schemas import (
     CoverageTemporal,
     PublicationStatus,
 )
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.shared import layout, versions
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import services as stac_services
@@ -266,7 +266,7 @@ def test_a_failed_rewrite_is_retried_and_the_files_it_links_are_kept_until_then(
     data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(versions, "SUPERSEDED_FILE_GRACE_SECONDS", 0)
-    client = TestClient(app)  # not the fixture that writes the catalog before each request
+    client = TestClient(service)  # not the fixture that writes the catalog before each request
     collection = data / "catalog" / "tables" / "rain_districts" / "collection.json"
 
     def linked_file() -> str:
@@ -395,7 +395,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
         features={"type": "FeatureCollection", "features": [_box("R1")]},
         publish=False,
     )
-    client = TestClient(app)  # not the fixture that writes the catalog before each request
+    client = TestClient(service)  # not the fixture that writes the catalog before each request
 
     served = client.get("/stac/vectors/districts/collection.json")
     assert served.content == storage.read(data / "catalog" / "vectors" / "districts" / "collection.json")
@@ -565,7 +565,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         return answers(f"{catalog}/{key.removeprefix('catalog/')}", status)
 
     def stac_link(dataset_id: str) -> str:
-        links = TestClient(app).get(f"/datasets/{dataset_id}").json()["links"]
+        links = TestClient(service).get(f"/datasets/{dataset_id}").json()["links"]
         return next(link["href"] for link in links if link["rel"] == "stac")
 
     def children() -> dict[str, str]:
@@ -613,18 +613,18 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     # The API sends clients there, and a style read from there names its tiles there too.
     assert stac_link("districts") == f"{catalog}/vectors/districts/collection.json"
     assert answers(stac_link("districts"), 200)
-    assets = TestClient(app).get("/collections/districts").json()["assets"]
+    assets = TestClient(service).get("/collections/districts").json()["assets"]
     for name in ("data", "tiles", "style"):
         assert assets[name]["href"].startswith(f"{catalog}/vectors/districts/"), name
         assert answers(assets[name]["href"], 200), name
     (source,) = read(assets["style"]["href"]).json()["sources"].values()
     assert source["url"] == f"pmtiles://{assets['tiles']['href']}"
-    icechunk = TestClient(app).get("/collections/rain").json()["assets"]["icechunk"]["href"]
+    icechunk = TestClient(service).get("/collections/rain").json()["assets"]["icechunk"]["href"]
     assert icechunk.startswith(f"{catalog}/rasters/rain/") and answers(f"{icechunk}repo", 200)
 
     # Not before the catalog's documents for a dataset are in the bucket, nor for one left out of it.
     def data_href(dataset_id: str) -> str:
-        return TestClient(app).get(f"/collections/{dataset_id}").json()["assets"]["data"]["href"]
+        return TestClient(service).get(f"/collections/{dataset_id}").json()["assets"]["data"]["href"]
 
     def fail(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("refused")
@@ -650,7 +650,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
             template={**DISTRICTS, "id": "rivers", "name": "Rivers"},
             features={"type": "FeatureCollection", "features": [_box("V1")]},
         )
-    assets = TestClient(app).get("/collections/rivers").json()["assets"]
+    assets = TestClient(service).get("/collections/rivers").json()["assets"]
     assert assets["data"]["href"].startswith(f"{catalog}/vectors/rivers/")
     assert assets["style"]["href"] == f"{PUBLIC}/features/rivers/styles/default.json"
     with monkeypatch.context() as patched:
@@ -662,7 +662,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
 
     # Nor while it is restricted, to operators or to named readers.
     _turn_on(monkeypatch)
-    client = TestClient(app)
+    client = TestClient(service)
     for body in ({"mode": "restricted", "readers": []}, {"mode": "restricted", "readers": ["token:notebook"]}):
         assert client.put("/datasets/regions/access", json=body, headers=OPERATOR).status_code == 200
         assert anonymous(parquet("regions"), 403)
@@ -784,9 +784,9 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
 def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> None:
     from .test_client import _service_on_app  # pyright: ignore[reportPrivateUsage]
 
-    service = _service_on_app(TestClient(app))
+    client = _service_on_app(TestClient(service))
 
-    assert [link["id"] for link in service.datasets()] == [
+    assert [link["id"] for link in client.datasets()] == [
         "rasters/rain",
         "tables/rain_districts",
         "vectors/districts",
