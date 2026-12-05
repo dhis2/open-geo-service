@@ -279,9 +279,9 @@ function Access({ dataset }: { dataset: Dataset }) {
             <LinkButtons>
                 {published && dataset.itemType !== 'table' && (
                     <>
-                        <a className={primaryLink} href={instanceUrl(`/map${query}`)}>
+                        <Link className={primaryLink} to={`/map${query}`}>
                             Open in map viewer
-                        </a>
+                        </Link>
                         {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
                         {datasetKind(dataset.itemType) === 'raster' && info.data && !info.data.read_only && (
                             <Link to={`/new-pipeline${query}`}>Create pipeline</Link>

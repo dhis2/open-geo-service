@@ -301,12 +301,3 @@ def test_an_archive_that_cannot_be_removed_is_tried_again_later(monkeypatch: pyt
     archive.touch()
     _refresh()  # the next prune finds the first version again and removes both
     assert not first.exists() and not archive.exists()
-
-
-def test_the_viewer_draws_with_the_collections_style(client: TestClient) -> None:
-    page = client.get("/map").text
-
-    assert 'maplibregl.addProtocol("pmtiles"' in page
-    assert "const styleHref = collection.assets?.style?.href;" in page
-    assert "for (const layer of style.layers) map.addLayer(layer);" in page
-    assert 'const FEATURE_LAYERS = ["features-fill", "features-line", "features-point"];' in page

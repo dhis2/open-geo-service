@@ -132,7 +132,7 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('UCSB Climate Hazards Center')).toBeTruthy()
     // The template's licence by its label, rather than the record's SPDX id.
     expect(screen.getByText('CHC terms of use')).toBeTruthy()
-    // Access: the map viewer on the instance, a pipeline in the app, the record's links but itself.
+    // Access: the map viewer and a pipeline in the app, the record's links but itself.
     expect(screen.getByText('Open in map viewer').getAttribute('href')).toBe('/map?dataset=chirps3_monthly')
     expect(screen.getByText('Create pipeline').closest('a')?.getAttribute('href')).toBe(
         '/new-pipeline?dataset=chirps3_monthly',

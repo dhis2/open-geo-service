@@ -9,7 +9,7 @@ which answers JSON.
 | Page           | URL       | What it does                                                                       |
 | -------------- | --------- | ---------------------------------------------------------------------------------- |
 | Overview       | `/app/`   | Instance overview, the datasets it holds, the templates and workflows it offers |
-| **Map viewer** | `/map`    | View published datasets on an interactive map                                      |
+| **Map viewer** | `/app/map` | View published datasets on an interactive map                                    |
 | openEO editor  | `/openeo` | Redirects to the openEO Web Editor, pre-connected to this instance                 |
 | API docs       | `/docs`   | Interactive Swagger documentation for the REST API                                 |
 
@@ -416,10 +416,14 @@ for the instance in `geoservice.yaml`. On a read-only instance neither form is s
 
 ---
 
-## The map viewer (`/map`)
+## The map viewer (`/app/map`)
 
 The map viewer renders **published** datasets directly in the browser; only published datasets
-appear here. Rasters are read from their Icechunk repositories (`/icechunk/{id}`) at the
+appear here. It reads them from the instance's STAC catalog (`/stac/catalog.json` and the
+raster and vector catalogs it links), as any STAC client would, so what the map shows is what
+the catalog describes. A dataset anyone may read from the bucket, with `storage.public_url`
+set, is read from there, its collection and files alike, without GeoService
+([instance guide](instance_guide.md)). Rasters are read from their Icechunk repositories at the
 `main` branch, and vector datasets from vector tiles. The browser reads a raster's chunks
 itself, fetching only those in view. It keeps the files Icechunk names by id (chunks, manifests,
 snapshots and transactions) in its cache, and checks the `repo` file, which changes when a
@@ -428,8 +432,9 @@ branch moves, on every open.
 - **Dataset selector** — pick any published dataset from the dropdown, grouped into raster and
   vector datasets when the instance has both.
 - **Vector datasets** — drawn as filled areas, lines or points, with the feature's name shown
-  on click. The viewer reads the collection's vector tiles (`/features/{id}/data.pmtiles`),
-  fetching only the tiles in view.
+  on click. The viewer reads the collection's vector tiles, fetching only the tiles in view,
+  and draws them with the collection's style, which carries the attribution its licence
+  requires.
 - **Dimension controls** — the viewer builds one control per non-spatial dimension of the
   dataset, choosing the type from the dimension's metadata: a **slider** for a continuous,
   evenly-spaced axis (time, or a regular ordinal axis like day-of-year) and a **dropdown**
@@ -443,9 +448,10 @@ branch moves, on every open.
 - The map fits to the instance's configured extent on load.
 
 The viewer sits under the same header and navigation as the other pages. To link to one
-dataset, use `/map?dataset={dataset_id}`: the viewer opens with that dataset selected, and
+dataset, use `/app/map?dataset={dataset_id}`: the viewer opens with that dataset selected, and
 choosing another dataset updates the address, so what is in the address bar can always be
-shared. A dataset page's **Open in map viewer** button uses the same link.
+shared. A dataset page's **Open in map viewer** button uses the same link. The former address, `/map`,
+leads here.
 
 If a dataset doesn't show up, confirm it was ingested with **Publish** enabled — only
 published datasets are listed.

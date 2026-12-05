@@ -119,28 +119,6 @@ def _fake_request(base: str, path: str, query: str = "", root_path: str = "", ap
 # -- the two reported endpoints -------------------------------------------------------------
 
 
-def test_the_map_viewer_html_carries_no_origin(https_client: TestClient) -> None:
-    """The reported defect is `http://` fetch targets on an `https://` page (CLIM-974).
-
-    Mount-relative targets fix it without naming an origin, which matters: with the configured
-    origin baked in, opening the viewer through a port-forward fetches the *public* instance's
-    catalogue — permitted by the wildcard CORS — and the operator validates an ingest against
-    another instance's data.
-
-    Scoped to the HTML the server renders, which is all this greps. Once a collection is
-    selected the page loads raster data from the `zarr.href` inside the collection JSON, which
-    `build_collection` builds with `absolute_url` and so names the configured origin. On a
-    port-forward the dropdown is local while the chunks come from the configured instance —
-    arguably correct STAC behaviour, and not covered here; see the PR description.
-    """
-    body = https_client.get("/map").text
-
-    assert "http://testserver" not in body
-    assert _CONFIGURED not in body, "the viewer should not name any origin"
-    for path in ("/extent", "/collections"):
-        assert f'fetch("{path}")' in body
-
-
 def test_the_capabilities_json_still_carries_the_configured_origin(https_client: TestClient) -> None:
     """The other half of the split. Links in a document read by another process have to be
     absolute and have to name the public origin."""
@@ -167,7 +145,7 @@ def test_no_served_document_leaks_the_internal_origin(https_client: TestClient) 
     """A sweep rather than a list, so a new absolute URL built from the request is caught here
     instead of on a deployment. Non-browser STAC clients do not implement HSTS, so an `http`
     link is followed as written."""
-    for path in ("/", "/map", "/collections", "/processes"):
+    for path in ("/", "/collections", "/processes"):
         response = https_client.get(path, headers={"Accept": "application/json"} if path == "/" else {})
         assert response.status_code == 200, path
         assert "http://testserver" not in response.text, path
@@ -258,20 +236,6 @@ def test_an_origin_only_base_url_composes_with_the_asgi_prefix(mounted_client: T
 
 def test_a_trailing_slash_redirects_under_the_mount_prefix(mounted_client: TestClient) -> None:
     assert mounted_client.get("/datasets/", follow_redirects=False).headers["location"] == "/geoservice/datasets"
-
-
-def test_the_viewer_fetches_under_the_mount_prefix(mounted_client: TestClient) -> None:
-    """Without the prefix the viewer fetched `/extent` from the origin root and rendered
-    empty, which looks like missing data rather than a broken URL."""
-    body = mounted_client.get("/map").text
-
-    assert 'fetch("/geoservice/extent")' in body
-    assert 'fetch("/geoservice/collections")' in body
-    # The per-collection href too, not just the two literal fetch targets: a viewer that lists
-    # datasets under the mount and then resolves each one outside it shows a catalogue where every
-    # entry 404s on selection.
-    assert "`/geoservice/collections/${col.id}`" in body
-    assert _CONFIGURED not in body
 
 
 @pytest.mark.parametrize(

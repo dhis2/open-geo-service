@@ -15,7 +15,6 @@ from open_geo_service.shared.urls import absolute_base, mount_prefix
 
 from .app import APP_PATH
 from .schemas import AppInfo, HealthStatus, Status
-from .templates import render_maps
 
 router = APIRouter()
 
@@ -44,10 +43,11 @@ def read_index(request: Request) -> Response:
     return JSONResponse(caps.model_dump())
 
 
-@router.get("/map", response_class=HTMLResponse, include_in_schema=False)
-def maps(request: Request) -> HTMLResponse:
-    """Return the interactive map viewer."""
-    return HTMLResponse(render_maps(mount_prefix(request)))
+@router.get("/map", include_in_schema=False)
+def maps(request: Request) -> RedirectResponse:
+    """Send the map viewer's former address, and its `?dataset=`, to the web interface's map."""
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(f"{mount_prefix(request)}{APP_PATH}/map{query}", status_code=307)
 
 
 @router.get("/openeo", response_class=HTMLResponse, include_in_schema=False)

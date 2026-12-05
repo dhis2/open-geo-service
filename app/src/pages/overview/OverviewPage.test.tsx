@@ -56,7 +56,6 @@ test('says when no extent is configured, and that a read-only instance cannot in
 })
 
 test('draws no box for an extent wider than the visible face, and no globe for an unusable box', () => {
-    // Checked against `_extent_globe` in system/templates.py, path for path, when ported.
     expect(globe([-180, -90, 180, 90])?.extent).toBe('')
     expect(globe([10, 0, 5, 1])).toBeNull()
 })

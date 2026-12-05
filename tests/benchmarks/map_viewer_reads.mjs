@@ -70,7 +70,8 @@ async function run(dataset) {
   let navStart = 0;
   cdp.on("Network.requestWillBeSent", (e) => {
     if (e.type === "Document") navStart = e.timestamp;
-    if (!/\/(zarr|icechunk)\//.test(e.request.url)) return;
+    // A store read through GeoService, or from a bucket's `<id>.icechunk/` repository.
+    if (!/\/(zarr|icechunk)\/|\.icechunk\//.test(e.request.url)) return;
     const entry = { done: false, bytes: 0, cached: false, failed: false, end: 0 };
     byId.set(e.requestId, entry);
     traffic.push(entry);
@@ -94,7 +95,7 @@ async function run(dataset) {
   };
   cdp.on("Network.loadingFinished", finish(false));
   cdp.on("Network.loadingFailed", finish(true));
-  const url = `${base}/map?dataset=${dataset}`;
+  const url = `${base}/app/map?dataset=${dataset}`;
   const cold = await load(page, url, traffic);
   const warm = await load(page, url, traffic);
   await context.close();

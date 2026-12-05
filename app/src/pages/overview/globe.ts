@@ -1,8 +1,7 @@
 import { WORLD_LAND } from './worldLand'
 
-// The extent on a piece of the globe, drawn as the server-rendered overview drew it
-// (`_extent_globe` in system/templates.py): an orthographic view centred on the extent, zoomed so
-// the sphere's edge stays outside the frame and the page shows a region rather than a ball.
+// The extent on a piece of the globe: an orthographic view centred on the extent, zoomed so the
+// sphere's edge stays outside the frame and the page shows a region rather than a ball.
 
 type Point = [number, number]
 

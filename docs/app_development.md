@@ -1,6 +1,6 @@
 # The web app
 
-The web interface (see [Using the web interface](app.md)) is a React app that uses only the public API, built with the [DHIS2 UI](https://ui.dhis2.nu) components. The server renders two pages itself: the map viewer and the sign-in page.
+The web interface (see [Using the web interface](app.md)) is a React app that uses only the public API, built with the [DHIS2 UI](https://ui.dhis2.nu) components. The server renders one page itself: the sign-in page, so a browser can sign in whether or not the app is built or used.
 
 ## How it is served
 
@@ -41,14 +41,14 @@ The stack follows Chap's frontend (CLIM-1694), so components can move between th
 - **The API.** `api.GET('/datasets/{dataset_id}', { params: { path: { dataset_id } } })` is typed from `app/openapi.json`. Wrap it in `unwrap()` inside a `useQuery`, so a refused request reaches the page as an error with the server's reason. After a route changes, run `make app-api-types`: a test fails while `app/openapi.json` is behind the API.
 - **Only the public API.** A page shows what a route returns. When it needs something no route returns, add it to the API, with a test, rather than working it out in the browser from internals.
 - **Actions.** Wrap forms in `<Actions action="ingest data here">`: it says why they are closed (read-only, or sign in as an operator) from `GET /account`. Long work runs as a job (`Prefer: respond-async`), followed with `<JobProgress>`. After a change, invalidate the queries it affects.
-- **Links.** `<Link to="/datasets/x">` for the app's pages, which the router puts under `/app/`; `instanceUrl('/map')` for the rest of the instance: the map viewer, openEO editor and sign-in, the API's JSON and files (thumbnails, downloads).
+- **Links.** `<Link to="/datasets/x">` for the app's pages, which the router puts under `/app/`; `instanceUrl('/stac/catalog.json')` for the rest of the instance: the openEO editor and sign-in, the API's JSON and files (thumbnails, downloads).
 - **Tests.** `renderApp('/datasets', { ...FRAME, 'GET /datasets': {...} })` in `src/test/render.tsx` renders a page against a stubbed API and returns the requests it made. Drive the page as a person would, through its controls, and check what it shows and sends.
 
 ## How it fits
 
 - **Only the public API.** Every page reads the routes any client can call; the header reads the instance's name from the STAC catalog's title, and who is signed in from `GET /account`. Anything the app does, a script can do.
 - **Any deployment prefix.** The build uses relative paths. The server tells the page where the instance is mounted, so one build works at `/nepal/` too.
-- **Offline.** Everything the app loads comes from the instance.
-- **DHIS2 UI without the app platform.** `@dhis2/ui` components work outside DHIS2. Its `HeaderBar` needs a DHIS2 server, so the header is the app's own. The app's own styles are CSS modules using the DHIS2 CSS variables (`--colors-grey900`, `--spacers-dp16`), the same names the map viewer uses.
+- **Offline.** Everything the app loads comes from the instance, except the map viewer's base map from openfreemap.org. Without it, the map viewer draws the datasets on a blank map.
+- **DHIS2 UI without the app platform.** `@dhis2/ui` components work outside DHIS2. Its `HeaderBar` needs a DHIS2 server, so the header is the app's own. The app's own styles are CSS modules using the DHIS2 CSS variables (`--colors-grey900`, `--spacers-dp16`).
 - **Size.** Each page is loaded when it is first opened; the first load is about 85 KB of JavaScript, gzipped.
-- **Licences.** The build lists the licence of every package it bundles in `/app/licenses.md`. All are BSD-3-Clause, MIT or CC0.
+- **Licences.** The build lists the licence of every package it bundles in `/app/licenses.md`. All are BSD-3-Clause, MIT, ISC, Apache-2.0 or CC0.

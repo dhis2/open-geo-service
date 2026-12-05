@@ -215,7 +215,7 @@ def _links(kind: layout.Kind, dataset_id: str) -> dict[str, str]:
     return {
         "dataset_url": f"{base}/datasets/{path_segment(dataset_id)}",
         "stac_url": f"{base}{collection_path(kind, dataset_id)}",
-        "map_url": f"{base}/map?dataset={quote(dataset_id, safe='')}",
+        "map_url": f"{base}/app/map?dataset={quote(dataset_id, safe='')}",
     }
 
 

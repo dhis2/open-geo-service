@@ -113,7 +113,7 @@ function Instance() {
     )
 }
 
-/** As the server-rendered overview wrote a configured float: 10.0 rather than 10. */
+/** A configured coordinate as Python writes a float: 10.0 rather than 10. */
 function coordinate(value: number): string {
     return Number.isInteger(value) ? value.toFixed(1) : String(value)
 }

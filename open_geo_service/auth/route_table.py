@@ -19,7 +19,7 @@ from open_geo_service.auth.tokens import Tier
 ROUTE_TABLE: dict[Tier, frozenset[str]] = {
     Tier.PUBLIC: frozenset(
         {
-            # The web app, the map viewer and the API reference
+            # The web app, the old map address that redirects to it, and the API reference
             "GET /",
             "GET /app",
             "GET /app/{file_path:path}",
