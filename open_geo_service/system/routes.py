@@ -1,7 +1,6 @@
 """Root API endpoints."""
 
 import sys
-import urllib.parse
 from importlib.metadata import version as _pkg_version
 
 from fastapi import APIRouter, Request
@@ -48,14 +47,6 @@ def read_index(request: Request) -> Response:
 def maps(request: Request) -> HTMLResponse:
     """Return the interactive map viewer."""
     return HTMLResponse(render_maps(mount_prefix(request)))
-
-
-@router.get("/openeo", response_class=HTMLResponse, include_in_schema=False)
-def openeo_editor(request: Request) -> RedirectResponse:
-    """Redirect to the openEO Web Editor pre-connected to this backend."""
-    base = absolute_base(request)
-    params = urllib.parse.urlencode({"server": base, "server-title": api_config.get_name()})
-    return RedirectResponse(f"https://editor.openeo.org/?{params}", status_code=302)
 
 
 @router.get("/health")

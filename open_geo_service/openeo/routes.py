@@ -52,11 +52,12 @@ def well_known_openeo(request: Request) -> dict[str, Any]:
 
 
 @capabilities_router.get("/credentials/oidc")
-def credentials_oidc() -> dict[str, Any]:
+def credentials_oidc(request: Request) -> dict[str, Any]:
     """The OIDC providers people sign in through; empty when none is configured.
 
     A provider with an `openeo_client_id` names it as a default client, so an openEO client can
-    sign in without being registered itself.
+    sign in without being registered itself. Its redirect URL is the editor's at `/openeo/`,
+    which the editor needs listed to use the client.
     """
     providers: list[dict[str, Any]] = []
     for provider in access_settings().providers:
@@ -68,7 +69,11 @@ def credentials_oidc() -> dict[str, Any]:
         }
         if provider.openeo_client_id:
             entry["default_clients"] = [
-                {"id": provider.openeo_client_id, "grant_types": list(provider.openeo_grant_types)}
+                {
+                    "id": provider.openeo_client_id,
+                    "grant_types": list(provider.openeo_grant_types),
+                    "redirect_urls": [f"{absolute_base(request)}/openeo/"],
+                }
             ]
         providers.append(entry)
     return {"providers": providers}

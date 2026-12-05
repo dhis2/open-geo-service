@@ -183,8 +183,8 @@ def test_a_base_url_that_is_only_slashes_falls_back_to_the_request(
     """A value that is nothing but slashes has no origin in it to use.
 
     Judged before the slashes come off, `"/"` passes as configured and then strips to the empty
-    string: every href in every served document loses its origin and `/openeo` redirects to
-    `editor.openeo.org/?server=`.
+    string: every href in every served document loses its origin, and the openEO editor is given
+    no server to connect to.
     """
     from open_geo_service.shared.urls import absolute_base
 

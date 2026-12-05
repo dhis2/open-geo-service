@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.staticfiles import StaticFiles
 
+from open_geo_service.openeo import editor_page
 from open_geo_service.system import app as app_files
 from open_geo_service.system import templates as system_templates
 
@@ -16,7 +17,7 @@ def test_the_shared_navigation_marks_the_current_page_and_carries_the_mount() ->
 
     assert 'href="/geoservice/map"' in nav, "every link resolves under the mount prefix"
     assert 'aria-current="page"' in nav
-    # The openEO editor is hosted elsewhere, so it opens in a new tab and is set apart.
+    # The openEO editor is an application of its own, so it opens in a new tab and is set apart.
     assert 'target="_blank" rel="noopener"' in nav
     assert '<li class="gap">' in nav
 
@@ -25,7 +26,7 @@ def test_the_navigation_links_only_where_this_instance_serves_a_page() -> None:
     """The rail grows as the pages it names arrive; a link to a 404 is worse than no link."""
     nav = str(system_templates.page_nav("", "map"))
 
-    for path in ('href="/map"', 'href="/openeo"'):
+    for path in ('href="/map"', 'href="/openeo/"'):
         assert path in nav
 
 
@@ -68,6 +69,45 @@ def test_the_web_apps_copy_of_the_openapi_document_is_current(client: TestClient
     """The web app's types are generated from `app/openapi.json`, so a route change must update it."""
     committed = json.loads((Path(__file__).parent.parent / "app" / "openapi.json").read_text())
     assert committed == client.get("/openapi.json").json(), "run `make app-api-types` and commit the result"
+
+
+def test_the_openeo_editor_is_served_by_the_instance_and_connected_to_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mounted_client_factory: MountedClientFactory
+) -> None:
+    """The editor's files come from the instance, under its mount prefix, with no other site involved.
+
+    A stand-in build, as `openeo-editor/build.sh` lays one out: what the build puts in it is the
+    build's own concern.
+    """
+    monkeypatch.setattr(editor_page, "EDITOR_DIR", tmp_path)
+    monkeypatch.setattr(editor_page, "_files", StaticFiles(directory=tmp_path))
+    client = mounted_client_factory("/geoservice")
+
+    moved = client.get("/openeo?discover=1", follow_redirects=False)
+    assert moved.status_code == 307
+    assert moved.headers["location"] == "/geoservice/openeo/?discover=1", "relative files resolve under the slash"
+
+    unbuilt = client.get("/openeo/")
+    assert unbuilt.status_code == 503 and "make build-openeo-editor" in unbuilt.text
+    (tmp_path / "js").mkdir()
+    (tmp_path / "index.html").write_text('<html><head><script src="./instance.js"></script></head></html>')
+    (tmp_path / "js" / "app.1234.js").write_text("editor")
+
+    page = client.get("/openeo/")
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    assert client.get("/openeo/js/app.1234.js").text == "editor"
+
+    settings = client.get("/openeo/instance.js")
+    assert settings.headers["content-type"].startswith("text/javascript")
+    values = json.loads(settings.text.removeprefix("window.geoserviceEditor = ").rstrip(";\n"))
+    assert values["serverUrl"] == "http://testserver/geoservice"
+    # The test instance's extent, Sierra Leone: its centre as latitude and longitude, and the whole country.
+    assert values["mapLocation"] == pytest.approx([8.45, -11.8])
+    assert values["mapZoom"] == 6
+    # With authentication off there is no one to sign in, so the editor skips its sign-in.
+    assert values["skipLogin"] is True and values["authentication"] is False and values["credential"] == "local"
+
+    assert client.get("/openeo/missing.js").status_code == 404
 
 
 def test_the_map_viewer_wears_the_shared_chrome(client: TestClient) -> None:

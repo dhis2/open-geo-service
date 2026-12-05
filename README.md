@@ -62,10 +62,11 @@ make test-serial  # pytest in one process, to diagnose a failure
 make test-integration  # fetch from every built-in data source; needs their keys
 make test-s3-hosted  # the S3 tests against a hosted bucket named in .env
 make build-app  # build the web interface (app/) into the package; needs Node.js 22
+make build-openeo-editor  # build the openEO editor served at /openeo/; needs git and Node.js 22
 ```
 
 Dependabot opens a weekly PR with the minor and patch updates of the Python dependencies, a separate PR for each major update, and one PR for GitHub Actions updates ([.github/dependabot.yml](.github/dependabot.yml)).
 
 ## License
 
-BSD-3-Clause.
+BSD-3-Clause. The [openEO Web Editor](https://github.com/Open-EO/openeo-web-editor) served at `/openeo/` is Apache-2.0. `make build-openeo-editor` builds it from a pinned commit, with its LICENSE, into `open_geo_service/openeo/editor/`; the Docker image and the published package include the build.
