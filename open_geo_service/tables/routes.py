@@ -13,8 +13,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from open_geo_service import storage
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
+from open_geo_service.shared.api_errors import error_responses
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
 from open_geo_service.tables import store
+from open_geo_service.tables.preview import TablePreview, latest_preview
 
 router = APIRouter()
 
@@ -57,6 +59,19 @@ def get_table_rows(
             headers={"Content-Disposition": f'attachment; filename="{dataset_id}.csv"'},
         )
     return JSONResponse(jsonable_encoder({"dataset_id": dataset_id, "items": rows}))
+
+
+@router.get("/{dataset_id}/latest", response_model=TablePreview, responses=error_responses(404))
+def get_latest_table_values(dataset_id: str) -> TablePreview:
+    """Each feature's value for the latest period it has one for, the first few by feature name.
+
+    What a table dataset's page previews, published or not, as `GET /datasets/{dataset_id}`
+    describes either; the rows of a published table are at `GET /tables/{dataset_id}/rows`.
+    """
+    preview = latest_preview(dataset_id)
+    if preview is None:
+        raise HTTPException(status_code=404, detail=f"Table dataset '{dataset_id}' not found")
+    return preview
 
 
 @router.get("/{dataset_id}/data.parquet", response_class=FileResponse)

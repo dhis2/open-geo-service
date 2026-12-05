@@ -428,6 +428,13 @@ def test_a_list_of_colours_is_a_ramp_through_them() -> None:
     assert colormap_stops("terrain", count=2) == [to_hex(colormaps["terrain"](0.0)), to_hex(colormaps["terrain"](1.0))]
 
 
+def test_the_web_app_gets_the_same_stops_from_the_colormap_route(client: TestClient) -> None:
+    blues = client.get("/colormaps/Blues_r?count=3").json()
+    assert blues == {"name": "Blues_r", "colors": colormap_stops("blues_r", count=3)}
+    assert client.get("/colormaps/default").json()["colors"] == colormap_stops(None, count=5)
+    assert client.get("/colormaps/default?count=1").status_code == 422
+
+
 def test_an_unknown_colormap_falls_back_instead_of_raising(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger="open_geo_service.shared.thumbnails"):
         assert resolve_colormap("not-a-colormap").name == "viridis"

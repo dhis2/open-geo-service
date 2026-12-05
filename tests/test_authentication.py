@@ -541,6 +541,13 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     signed_out = client.get("/data-sources", headers=HTML).text
     assert 'href="/sign-in">Sign in</a>' in signed_out and "Sign out" not in signed_out
     assert "Sign in</a> as an operator to" in client.get("/", headers=HTML).text
+    assert client.get("/account").json() == {
+        "authentication": True,
+        "signed_in": False,
+        "label": None,
+        "tier": "public",
+        "actions_closed": "sign-in",
+    }
     assert client.post(pause, headers=SAME_ORIGIN).status_code == 401
 
     came_from = client.get("/sign-in", headers={"Referer": "https://testserver/data-sources?q=1"})
@@ -563,10 +570,14 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     client_cookie = _session(client, CLIENT_SECRET)
     page = client.get("/", headers={**client_cookie, **HTML}).text
     assert "Sign out" in page and "You are signed in as notebook, who is not an operator" in page
+    account = client.get("/account", headers=client_cookie).json()
+    assert (account["label"], account["tier"], account["actions_closed"]) == ("notebook", "authenticated", "sign-in")
     assert client.post(pause, headers={**client_cookie, **SAME_ORIGIN}).status_code == 403
 
     cookie = _session(client, OPERATOR_SECRET)
     assert "as an operator to" not in client.get("/", headers={**cookie, **HTML}).text
+    account = client.get("/account", headers=cookie).json()
+    assert (account["signed_in"], account["tier"], account["actions_closed"]) == (True, "operator", None)
     assert client.post(pause, headers={**cookie, **SAME_ORIGIN}).status_code not in (401, 403)
     assert client.post(pause, headers={**cookie, "Sec-Fetch-Site": "same-origin"}).status_code not in (401, 403)
     # A write from another site, the same host on another scheme, or with no sign of where it

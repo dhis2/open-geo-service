@@ -260,6 +260,16 @@ def test_the_dataset_page_shows_each_features_latest_value(client: TestClient) -
         ("D2", "2026-02", 22.0),
     ]
 
+    # The same preview as JSON, for the web app's page; it needs no publication.
+    latest = client.get("/tables/precip_districts/latest").json()
+    assert latest["row_count"] == 4 and latest["more"] == 0
+    assert latest["periods"] == ["2026-02"] and latest["unit"] == "mm"
+    assert [(row["feature"], row["feature_id"], row["series"], row["value"]) for row in latest["values"]] == [
+        ("District D1", "D1", "mean", 12.0),
+        ("District D2", "D2", "mean", 22.0),
+    ]
+    assert client.get("/tables/nothing/latest").status_code == 404
+
 
 def test_a_feature_whose_newest_value_is_older_still_shows_it(client: TestClient) -> None:
     """Latest per feature, not the dataset's last period, which would leave the feature out."""

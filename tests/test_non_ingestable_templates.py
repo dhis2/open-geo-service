@@ -123,7 +123,7 @@ def test_the_async_ingest_still_accepts_an_ingestable_template(
     )
     response = client.post(
         "/ingestions",
-        json={"dataset_id": "chirps3_precipitation_daily"},
+        json={"dataset_id": "chirps3_precipitation_daily", "start": "2024-01-01"},
         headers={"Prefer": "respond-async"},
     )
     assert response.status_code == 202, response.text
