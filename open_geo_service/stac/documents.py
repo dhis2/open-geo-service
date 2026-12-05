@@ -319,7 +319,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         lines.append(f"- {summary.row_count} rows. {period} from {first} to {last}.")
     lines += ["", "| Column | Type | Unit | Description |", "| --- | --- | --- | --- |"]
     for column in services._table_dataset_columns(artifact):
-        cells = (column["type"], column.get("unit", ""), column.get("description", ""))
+        cells = (str(column["type"]), str(column.get("unit", "")), str(column.get("description", "")))
         lines.append(f"| `{column['name']}` | {' | '.join(cells)} |")
 
     join = _join_example(data, summary.collection_ids, declared, request)

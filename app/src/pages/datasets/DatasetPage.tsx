@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
 import { useDatasets, useInfo } from '../../api/queries'
-import { useDerivedFrom, useStacThumbnail } from '../../api/stac'
+import { useDerivedFrom, useStacCollection, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { Actions } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
@@ -59,6 +59,11 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const coverage = periodRange(dataset.extent)
+    const collection = useStacCollection(stacPath(dataset)).data
+    // Rasters and feature collections are drawn on the map; a table only when its collection has a
+    // render, which it has when it reports on features.
+    const onMap = kind !== 'table' || Boolean(collection?.renders)
+    const rows = kind === 'table' ? collection?.['table:row_count'] : undefined
     return (
         <>
             <PageHeader
@@ -87,12 +92,12 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                         <Section title={kind === 'vector' ? 'Refresh' : kind === 'table' ? 'Updates' : 'Sync'}>
                             <Updates dataset={dataset} template={template} />
                         </Section>
-                        <Access dataset={dataset} />
+                        <Access dataset={dataset} onMap={onMap} />
                         <Status dataset={dataset} template={template} />
                     </>
                 }
             >
-                {kind !== 'table' && <Thumbnail dataset={dataset} />}
+                {onMap && <Thumbnail dataset={dataset} />}
                 <Section title="Description">
                     {dataset.description ? (
                         paragraphs(dataset.description).map((text, index) => <p key={index}>{text}</p>)
@@ -101,7 +106,7 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                     )}
                 </Section>
                 <Section title="About">
-                    <Facts rows={about(dataset, template, coverage !== null)} />
+                    <Facts rows={about(dataset, template, coverage !== null, rows)} />
                 </Section>
                 <Provenance dataset={dataset} />
                 <Derived dataset={dataset} />
@@ -146,7 +151,12 @@ function paragraphs(text: string): string[] {
 }
 
 /** What the dataset measures, then where it came from; a fact without a value is left out. */
-function about(dataset: Dataset, template: Template | null, hasCoverage: boolean): [string, ReactNode][] {
+function about(
+    dataset: Dataset,
+    template: Template | null,
+    hasCoverage: boolean,
+    rows: number | undefined,
+): [string, ReactNode][] {
     const kind = datasetKind(dataset.itemType)
     const { xmin, ymin, xmax, ymax } = dataset.extent.spatial
     return [
@@ -155,6 +165,8 @@ function about(dataset: Dataset, template: Template | null, hasCoverage: boolean
         ['Variable', dataset.variable],
         ['Standard name', template?.standard_name],
         ['Units', dataset.units],
+        // A table's size; its rows are under Access, as CSV and JSON.
+        ['Rows', rows === undefined ? '' : rows.toLocaleString('en')],
         ['Cell methods', template?.cell_methods],
         // Under the title when there is a coverage; a climatology has none, so its period type
         // stays here rather than disappearing from the page.
@@ -286,7 +298,7 @@ function Derived({ dataset }: { dataset: Dataset }) {
     )
 }
 
-function Access({ dataset }: { dataset: Dataset }) {
+function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const info = useInfo()
     const id = dataset.dataset_id
     const published = dataset.publication.status === 'published'
@@ -294,16 +306,14 @@ function Access({ dataset }: { dataset: Dataset }) {
     return (
         <Section title="Access">
             <LinkButtons>
-                {published && dataset.itemType !== 'table' && (
-                    <>
-                        <Link className={primaryLink} to={`/map${query}`}>
-                            Open in map viewer
-                        </Link>
-                        {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
-                        {datasetKind(dataset.itemType) === 'raster' && info.data && !info.data.read_only && (
-                            <Link to={`/pipelines/new${query}`}>Create pipeline</Link>
-                        )}
-                    </>
+                {published && onMap && (
+                    <Link className={primaryLink} to={`/map${query}`}>
+                        Open in map viewer
+                    </Link>
+                )}
+                {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
+                {published && datasetKind(dataset.itemType) === 'raster' && info.data && !info.data.read_only && (
+                    <Link to={`/pipelines/new${query}`}>Create pipeline</Link>
                 )}
                 {(dataset.links ?? [])
                     .filter((link) => link.rel !== 'self')

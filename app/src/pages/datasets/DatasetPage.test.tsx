@@ -233,7 +233,7 @@ test('says why a vector dataset cannot be refreshed, and offers no colour scale'
     expect(screen.queryByText('Create pipeline')).toBeNull()
 })
 
-test('describes a table dataset computed by a pipeline', async () => {
+test('a table computed by a pipeline: its size and the map from its STAC collection, its rows as CSV and JSON', async () => {
     renderApp('/datasets/precip_districts', {
         ...FRAME,
         'GET /datasets/precip_districts': {
@@ -244,10 +244,26 @@ test('describes a table dataset computed by a pipeline', async () => {
             itemType: 'table',
             license: 'other',
             license_url: null,
+            links: [
+                { href: '/stac/tables/precip_districts/collection.json', rel: 'stac', title: 'STAC collection' },
+                { href: '/tables/precip_districts/rows?format=csv', rel: 'rows', title: 'Rows (CSV)' },
+                { href: '/tables/precip_districts/rows', rel: 'rows', title: 'Rows (JSON)' },
+            ],
         },
         'GET /data-sources/precip_districts': new Response(JSON.stringify({ detail: 'not found' }), { status: 404 }),
+        // Drawn on the map because it has a render: it reports on features.
+        'GET /stac/tables/precip_districts/collection.json': {
+            type: 'Collection',
+            'table:row_count': 1234,
+            renders: { default: { assets: ['data'] } },
+            assets: {},
+        },
     })
-    expect(await screen.findByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
+    expect(await screen.findByText('1,234')).toBeTruthy()
+    expect(screen.queryByText(/Latest value/)).toBeNull()
+    expect(screen.getByText('Rows (CSV)').getAttribute('href')).toBe('/tables/precip_districts/rows?format=csv')
+    expect(screen.getByText('Open in map viewer').getAttribute('href')).toBe('/map?dataset=precip_districts')
+    expect(screen.queryByText('Create pipeline')).toBeNull()
+    expect(screen.getByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()
-    expect(screen.queryByText('Open in map viewer')).toBeNull()
 })

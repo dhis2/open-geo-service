@@ -166,6 +166,18 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert all(column["description"] and column["type"] for column in columns.values())
     assert columns["value"]["unit"] == "mm"
     assert columns["period_start"]["type"] == "date32[day]"
+    # What each column represents and which are the key, so a client needs no column names.
+    assert (columns["feature_id"]["ogs:represents"], columns["value"]["ogs:represents"]) == ("feature_id", "value")
+    assert "ogs:represents" not in columns["class"] and "ogs:represents" not in columns["written_at"]
+    assert {name for name, column in columns.items() if column.get("ogs:key")} == set(store.schema_of(record).key)
+
+    # Drawn over its features: no source raster is published, so the default colours, and the
+    # thumbnail the write drew.
+    assert (
+        collection["renders"]["default"]["assets"] == ["data"]
+        and "colormap_name" not in collection["renders"]["default"]
+    )
+    assert collection["assets"]["thumbnail"]["roles"] == ["thumbnail"]
 
     data = collection["assets"]["data"]
     assert data["href"] == f"./{Path(record.asset_paths[0]).name}", "the file beside the collection"
@@ -225,14 +237,21 @@ def test_the_readme_documents_the_columns_and_joins_the_table_to_its_features(cl
     assert "## [Tables](./tables/catalog.json)" in client.get("/stac/README.md").text
 
 
-def test_a_computed_table_is_described_and_its_rows_read_by_feature(client: TestClient) -> None:
+def test_a_computed_tables_collection_and_links_say_how_to_read_it(client: TestClient) -> None:
     _computed("precip", "districts")
 
+    # The page reads its size, and that the map draws it, from STAC; it links its rows under Access.
+    collection = client.get("/stac/tables/precip_districts/collection.json").json()
+    assert collection["table:row_count"] == 4 and "default" in collection["renders"]
+    assert client.get("/datasets/precip_districts/thumbnail.png").headers["content-type"] == "image/png"
+    links = {link["title"]: link["href"] for link in client.get("/datasets/precip_districts").json()["links"]}
+    assert links["Rows (CSV)"] == "/tables/precip_districts/rows?format=csv"
+    assert links["Rows (JSON)"] == "/tables/precip_districts/rows"
     # No template to take prose from: what it holds and what it was computed from, as in STAC.
     description = (
         "Precipitation by district: values per feature and monthly period, computed from Precipitation and Districts."
     )
-    assert client.get("/stac/tables/precip_districts/collection.json").json()["description"] == description
+    assert collection["description"] == description
 
     rows = client.get("/tables/precip_districts/rows", params={"feature": "D2"}).json()["items"]
     assert [(row["feature_id"], row["period"], row["value"]) for row in rows] == [
@@ -330,6 +349,8 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     # A unit the schema declares for a column stands; the unit column gives the other values theirs.
     units = {column["name"]: column.get("unit") for column in collection["table:columns"]}
     assert (units["rainfall"], units["reading"]) == ("mm", "in")
+    meanings = {column["name"]: column.get("ogs:represents") for column in collection["table:columns"]}
+    assert (meanings["station"], meanings["day"], meanings["rainfall"]) == (None, "period_start", "value")
     assert collection["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"]]
     assert collection["extent"]["spatial"]["bbox"] == [[-180.0, -90.0, 180.0, 90.0]]
 
@@ -338,6 +359,8 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     assert "| `rainfall` | double | mm | Rainfall over the day. |" in readme
     agents = client.get("/stac/tables/stations/AGENTS.md").text
     assert "one per key: `station`, `day`" in agents and "GeoParquet" not in agents
+    # No feature column, so nothing to draw on a map.
+    assert "renders" not in collection
 
     # The dataset reads its rows by the schema it was written with. A changed schema file may
     # rename or redescribe it; changing how it reads rows needs a new id.
@@ -352,3 +375,48 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
         write([{"station": "S1", "day": "2026-01-04", "precipitation": 1.0}])
     rows = client.get("/tables/stations/rows").json()["items"]
     assert [row["rainfall"] for row in rows] == [None, 4.0, 1.0]
+
+
+def test_a_table_is_coloured_like_the_raster_its_values_come_from(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one published source raster in the table's unit gives its colours, to STAC and the thumbnail (CLIM-2126)."""
+    import numpy as np
+    from PIL import Image
+
+    from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.ingestions.schemas import ArtifactFormat
+
+    monkeypatch.setitem(PRECIP, "units", "mm")
+    monkeypatch.setitem(PRECIP, "display", {"colormap": "blues"})
+    monkeypatch.setitem(TEMPERATURE, "units", "K")
+    monkeypatch.setitem(TEMPERATURE, "display", {"colormap": "reds"})
+    published = ingestion_services.stac_eligible_artifacts_by_dataset
+
+    def with_rasters() -> dict[str, Any]:
+        records = published()
+        districts = records["districts"]
+        rasters = {
+            raster: districts.model_copy(
+                update={"dataset_id": raster, "source_dataset_id": raster, "format": ArtifactFormat.ICECHUNK}
+            )
+            for raster in ("precip", "temperature")
+        }
+        return {**records, **rasters}
+
+    monkeypatch.setattr(ingestion_services, "stac_eligible_artifacts_by_dataset", with_rasters)
+    _computed("precip", "temperature", "districts")
+
+    render = client.get("/stac/tables/precip_districts/collection.json").json()["renders"]["default"]
+    assert render["colormap_name"] == "blues", "temperature is in another unit"
+    thumbnail = client.get("/datasets/precip_districts/thumbnail.png")
+    assert thumbnail.headers["content-type"] == "image/png"
+    rgba = np.asarray(Image.open(io.BytesIO(thumbnail.content)).convert("RGBA"))
+    filled = rgba[rgba[..., 3] == 255]
+    assert len(filled) and bool((filled[:, 2] >= filled[:, 0]).all()), "blues, with green outlines"
+
+    # Two candidates in the table's unit: no telling which gave the values.
+    monkeypatch.setitem(TEMPERATURE, "units", "mm")
+    assert (
+        "colormap_name" not in client.get("/stac/tables/precip_districts/collection.json").json()["renders"]["default"]
+    )

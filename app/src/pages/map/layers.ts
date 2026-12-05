@@ -6,9 +6,22 @@ import { addProtocol, Map as MapLibreMap, Popup, setWorkerUrl, type MapLayerMous
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { Protocol as PMTilesProtocol } from 'pmtiles'
 import { instanceUrl } from '../../app/config'
-import { type CatalogEntry, type Collection, fetchCollection } from './catalog'
-import { rasterStyle, type RasterStyle } from './colours'
+import { type CatalogEntry, type Collection, fetchCollection, fetchJson, type Kind } from './catalog'
+import { formatLegendValue, type LegendStyle, rasterStyle, valueScale } from './colours'
 import { dimensionStates, selectorOf, type DimensionState } from './dimensions'
+import {
+    choicesOf,
+    classNames,
+    colorExpression,
+    collectionsOf,
+    columnMeanings,
+    periodsOf,
+    type Row,
+    type Selection,
+    valueRange,
+    valuesByFeature,
+    valueUnit,
+} from './tables'
 
 setWorkerUrl(workerUrl)
 // A feature collection is drawn from its PMTiles archive (CLIM-1177): MapLibre reads the tiles
@@ -23,6 +36,9 @@ const RASTER_LAYER = 'zarr-layer'
 // one down is one place and a second collection never collides with the first.
 const FEATURE_SOURCE = 'features'
 const FEATURE_LAYERS = ['features-fill', 'features-line', 'features-point']
+
+// What a click on a feature adds to its name: a table's value for it, while a table is shown.
+const featureValues = new WeakMap<MapLibreMap, (properties: Record<string, unknown>) => string>()
 
 /**
  * The map, opened on the instance's extent when there is one. Built after the extent is known,
@@ -66,7 +82,10 @@ export function createMap(
     let popup: Popup | null = null
     for (const id of FEATURE_LAYERS) {
         map.on('click', id, (event: MapLayerMouseEvent) => {
-            const label = featureLabel(event.features?.[0]?.properties ?? {})
+            const properties = event.features?.[0]?.properties ?? {}
+            const name = featureLabel(properties)
+            const value = featureValues.get(map)?.(properties)
+            const label = value === undefined ? name : name ? `${name}: ${value}` : value
             popup?.remove()
             if (label) {
                 popup = new Popup({ className: 'feature-popup', closeButton: false, offset: 6 })
@@ -97,17 +116,20 @@ function featureLabel(properties: Record<string, unknown>): string {
 
 /** What the panel shows about the dataset on the map. */
 export type Shown = {
-    kind: 'raster' | 'vector'
+    kind: Kind
     source: string
     /** Null for a feature collection, whose values have no units. */
     units: string | null
     description: string
     licence: { label: string; href?: string }
-    raster?: RasterStyle
+    legend?: LegendStyle
     dimensions: DimensionState[]
     status: string
-    /** Moves the raster to the steps chosen; nothing for a feature collection. */
-    select?: (states: DimensionState[]) => void
+    /**
+     * Moves the dataset to the steps chosen: a raster's selector, or a table's colours. A table
+     * gives back what its new values change in the panel.
+     */
+    select?: (states: DimensionState[]) => void | Promise<Pick<Shown, 'units' | 'legend'> | null>
 }
 
 /** Takes down whatever dataset the map shows: its raster or its features and their popup. */
@@ -115,6 +137,11 @@ export function clearDataset(map: MapLibreMap): void {
     if (map.getLayer(RASTER_LAYER)) {
         map.removeLayer(RASTER_LAYER)
     }
+    clearFeatures(map)
+    featureValues.delete(map)
+}
+
+function clearFeatures(map: MapLibreMap): void {
     for (const id of FEATURE_LAYERS) {
         if (map.getLayer(id)) {
             map.removeLayer(id)
@@ -136,6 +163,7 @@ export function clearDataset(map: MapLibreMap): void {
 export async function showDataset(
     map: MapLibreMap,
     entry: CatalogEntry,
+    catalog: CatalogEntry[],
     superseded: () => boolean,
 ): Promise<Shown | null> {
     let collection: Collection
@@ -146,6 +174,9 @@ export async function showDataset(
     }
     if (superseded()) {
         return null
+    }
+    if (entry.kind === 'table') {
+        return showTable(map, collection, entry.id, catalog, superseded)
     }
     return collection.assets?.data?.type === 'application/vnd.apache.parquet'
         ? showFeatures(map, collection, entry.id, superseded)
@@ -214,7 +245,7 @@ async function showRaster(
         units: style.units,
         description: generated ? '' : description,
         licence: licenceOf(collection),
-        raster: style,
+        legend: style,
         dimensions,
         status: '',
         select: (states) => void layer.setSelector(selectorOf(states)),
@@ -227,6 +258,29 @@ async function showFeatures(
     datasetId: string,
     superseded: () => boolean,
 ): Promise<Shown | null> {
+    if (!(await addFeatures(map, collection, datasetId, superseded))) {
+        return null
+    }
+    const count = collection['table:row_count']
+    const counted = count == null ? '' : `${count} feature${count === 1 ? '' : 's'}. `
+    return {
+        kind: 'vector',
+        source: sourceOf(collection),
+        units: null,
+        description: collection.description ?? '',
+        licence: licenceOf(collection),
+        dimensions: [],
+        status: `${counted}Click one to see its name.`,
+    }
+}
+
+/** Adds a feature collection's layers with its style; false when another dataset was chosen meanwhile. */
+async function addFeatures(
+    map: MapLibreMap,
+    collection: Collection,
+    datasetId: string,
+    superseded: () => boolean,
+): Promise<boolean> {
     if (!collection.assets?.tiles?.href) {
         throw new Error('This vector dataset has no vector tiles. Refresh it to build them.')
     }
@@ -237,16 +291,12 @@ async function showFeatures(
         collection.assets.style?.href ?? instanceUrl(`/features/${encodeURIComponent(datasetId)}/styles/default.json`)
     let style: { sources: Record<string, unknown>; layers: unknown[] }
     try {
-        const response = await fetch(styleHref)
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`)
-        }
-        style = (await response.json()) as typeof style
+        style = await fetchJson<typeof style>(styleHref)
     } catch (error) {
         throw new Error(`Failed to load the style: ${(error as Error).message}`, { cause: error })
     }
     if (superseded()) {
-        return null
+        return false
     }
     try {
         for (const [id, source] of Object.entries(style.sources)) {
@@ -263,21 +313,199 @@ async function showFeatures(
     } catch (error) {
         throw new Error(`Failed to create layer: ${(error as Error).message}`, { cause: error })
     }
-    // The source is who made the data; the instance is listed too, as its processor and host.
-    const all = collection.providers ?? []
-    const producers = all.filter((p) => p.roles?.includes('producer'))
-    const providers = [...new Set((producers.length ? producers : all).map((p) => p.name).filter(Boolean))]
-    const count = collection['table:row_count']
-    const counted = count == null ? '' : `${count} feature${count === 1 ? '' : 's'}. `
-    return {
-        kind: 'vector',
-        source: providers.join(', ') || '—',
-        units: null,
+    return true
+}
+
+// A feature without a value in the period and choices selected is left unfilled.
+const NO_VALUE_COLOUR = 'rgba(0, 0, 0, 0)'
+
+/**
+ * A table dataset over the feature collection its rows report on (CLIM-2126): each feature
+ * coloured by its value for one period, with a slider over the periods and a dropdown for each
+ * other choice its rows hold (the collection, the value column, a class). Every row is read once;
+ * the controls only recolour the tiles, except a change of collection, which draws that one.
+ */
+async function showTable(
+    map: MapLibreMap,
+    collection: Collection,
+    datasetId: string,
+    catalog: CatalogEntry[],
+    superseded: () => boolean,
+): Promise<Shown | null> {
+    const meanings = columnMeanings(collection)
+    let rows: Row[]
+    try {
+        rows = (await fetchJson<{ items: Row[] }>(instanceUrl(`/tables/${encodeURIComponent(datasetId)}/rows`))).items
+    } catch (error) {
+        throw new Error(`Failed to load the table's rows: ${(error as Error).message}`, { cause: error })
+    }
+    const names = classNames(await sourceRasters(collection))
+    if (superseded()) {
+        return null
+    }
+    const periods = periodsOf(rows, meanings)
+    const collections = collectionsOf(rows, meanings)
+    const values = meanings.values
+    const choices = choicesOf(rows, meanings)
+    const base = {
+        kind: 'table' as const,
+        source: sourceOf(collection),
         description: collection.description ?? '',
         licence: licenceOf(collection),
-        dimensions: [],
-        status: `${counted}Click one to see its name.`,
     }
+    if (!periods.length || !collections.length) {
+        return { ...base, units: '', dimensions: [], status: 'This table has no rows to draw yet.' }
+    }
+    const dropdown = (key: string, label: string, steps: (string | number)[]): DimensionState => ({
+        key,
+        label,
+        steps,
+        control: 'dropdown',
+        count: steps.length,
+        index: 0,
+    })
+    const dimensions: DimensionState[] = [
+        {
+            key: 'period',
+            label: 'Period',
+            steps: periods.map((period) => period.label),
+            control: 'slider',
+            count: periods.length,
+            index: periods.length - 1,
+        },
+        ...(collections.length > 1 ? [dropdown('collection', 'Feature collection', collections.map(String))] : []),
+        ...(values.length > 1 ? [dropdown('value', 'Value', values)] : []),
+        // A class code reads as its name, from the categorical raster the table was computed from.
+        ...choices.map((choice) =>
+            dropdown(
+                `choice:${choice.column}`,
+                columnLabel(choice.column),
+                choice.values.map((v) => (v === null ? '(none)' : (names.get(String(v)) ?? v))),
+            ),
+        ),
+    ]
+    const selectionOf = (states: DimensionState[]): Selection => {
+        const at = (key: string) => states.find((state) => state.key === key)?.index ?? 0
+        return {
+            period: periods[at('period')]?.start ?? null,
+            collection: collections[at('collection')] ?? null,
+            value: values[at('value')] ?? '',
+            choices: Object.fromEntries(
+                choices.map((choice) => [choice.column, choice.values[at(`choice:${choice.column}`)] ?? null]),
+            ),
+        }
+    }
+    // Its colours, decided by GeoService once for every client: its source raster's, or viridis.
+    const colours = Object.values(collection.renders?.default?.colormap ?? {})
+    const paint = (selection: Selection, idProperty: string): Pick<Shown, 'units' | 'legend'> => {
+        const byFeature = valuesByFeature(rows, meanings, selection)
+        const range = valueRange(rows, meanings, selection) ?? [0, 1]
+        const units = valueUnit(collection, rows, meanings, selection.value)
+        const scale = valueScale(colours, range)
+        const colour = (value: number) => scale(value).hex()
+        if (map.getLayer('features-fill')) {
+            map.setPaintProperty(
+                'features-fill',
+                'fill-color',
+                colorExpression(idProperty, byFeature, colour, NO_VALUE_COLOUR),
+            )
+            map.setPaintProperty('features-fill', 'fill-opacity', 0.8)
+        }
+        if (map.getLayer('features-point')) {
+            map.setPaintProperty(
+                'features-point',
+                'circle-color',
+                colorExpression(idProperty, byFeature, colour, '#999'),
+            )
+        }
+        featureValues.set(map, (properties) => {
+            const value = byFeature.get(String(properties[idProperty]))
+            return value === undefined ? 'no value' : `${formatLegendValue(value)}${units ? ` ${units}` : ''}`
+        })
+        return { units, legend: { colormap: scale.colors(32), clim: range, classes: [], classColours: [], units } }
+    }
+
+    // The collection drawn, and the tile property its features are identified by.
+    let drawn = { collection: collections[0], idProperty: '' }
+    drawn.idProperty = (await showTableFeatures(map, catalog, String(drawn.collection), superseded)) ?? ''
+    if (!drawn.idProperty) {
+        return null
+    }
+    let generation = 0
+    return {
+        ...base,
+        ...paint(selectionOf(dimensions), drawn.idProperty),
+        dimensions,
+        status: 'Click a feature to see its value.',
+        select: async (states) => {
+            const selection = selectionOf(states)
+            if (selection.collection !== drawn.collection) {
+                // Only the latest change of collection is drawn.
+                const mine = ++generation
+                const stale = () => superseded() || mine !== generation
+                const idProperty = await showTableFeatures(map, catalog, String(selection.collection), stale)
+                if (!idProperty) {
+                    return null
+                }
+                drawn = { collection: selection.collection, idProperty }
+            }
+            return paint(selection, drawn.idProperty)
+        },
+    }
+}
+
+/**
+ * Draws the feature collection a table reports on, with its own style (and the attribution its
+ * licence requires), and gives the tile property its features are identified by; null when
+ * another dataset was chosen meanwhile.
+ */
+async function showTableFeatures(
+    map: MapLibreMap,
+    catalog: CatalogEntry[],
+    collectionId: string,
+    superseded: () => boolean,
+): Promise<string | null> {
+    const entry = catalog.find((item) => item.kind === 'vector' && item.id === collectionId)
+    if (!entry) {
+        throw new Error(`The feature collection "${collectionId}" this table reports on is not published.`)
+    }
+    let features: Collection
+    try {
+        features = await fetchCollection(collectionId, entry.href)
+    } catch (error) {
+        throw new Error(`Failed to load the feature collection: ${(error as Error).message}`, { cause: error })
+    }
+    if (superseded()) {
+        return null
+    }
+    const idColumn = (features['table:columns'] ?? []).find(
+        (column) => column['ogs:represents'] === 'feature_id' && column['ogs:key'],
+    )
+    if (!idColumn) {
+        throw new Error(`The feature collection "${collectionId}" does not say which property identifies a feature.`)
+    }
+    clearFeatures(map)
+    return (await addFeatures(map, features, collectionId, superseded)) ? idColumn.name : null
+}
+
+/** The rasters a table was computed from, its `derived_from` links that lead to a datacube; one that cannot be read is left out. */
+async function sourceRasters(collection: Collection): Promise<Collection[]> {
+    const links = (collection.links ?? []).filter((link) => link.rel === 'derived_from' && link.href)
+    const read = await Promise.all(links.map((link) => fetchJson<Collection>(link.href ?? '').catch(() => null)))
+    return read.filter((raster): raster is Collection =>
+        Boolean(raster?.['cube:dimensions'] && raster['cube:variables']),
+    )
+}
+
+function columnLabel(name: string): string {
+    return name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ')
+}
+
+/** Who made the data; the instance is listed too, as its processor and host. */
+function sourceOf(collection: Collection): string {
+    const all = collection.providers ?? []
+    const producers = all.filter((p) => p.roles?.includes('producer'))
+    return [...new Set((producers.length ? producers : all).map((p) => p.name).filter(Boolean))].join(', ') || '—'
 }
 
 /**
