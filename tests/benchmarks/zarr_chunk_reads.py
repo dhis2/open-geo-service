@@ -119,11 +119,11 @@ def _register(store_path: Path) -> None:
 
 
 def _serve() -> tuple[str, uvicorn.Server, threading.Thread]:
-    from open_geo_service.main import app
+    from open_geo_service.main import service
 
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
-    server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(service, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
     while not server.started:

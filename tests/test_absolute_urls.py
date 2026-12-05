@@ -17,8 +17,6 @@ from open_geo_service.shared.urls import BASE_URL_ENV
 from .conftest import MountedClientFactory
 
 _CONFIGURED = "https://ocs-demo-nepal.dhis2.org"
-# `?f=html` because the URL answers JSON by default: these tests are about the page.
-_SOURCE_PAGE = "/data-sources/chirps3_precipitation_daily?f=html"
 
 
 @pytest.fixture
@@ -28,10 +26,10 @@ def https_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     This is exactly the proxied deployment: TestClient's own base URL is `http://testserver`,
     standing in for what uvicorn sees behind the proxy.
     """
-    from open_geo_service.main import app
+    from open_geo_service.main import service
 
     monkeypatch.setenv(BASE_URL_ENV, _CONFIGURED)
-    return TestClient(app)
+    return TestClient(service)
 
 
 # -- the helper -----------------------------------------------------------------------------
@@ -141,26 +139,6 @@ def test_the_map_viewer_html_carries_no_origin(https_client: TestClient) -> None
     assert _CONFIGURED not in body, "the viewer should not name any origin"
     for path in ("/extent", "/collections"):
         assert f'fetch("{path}")' in body
-
-
-def test_the_ingest_form_posts_to_the_origin_it_was_reached_on(https_client: TestClient) -> None:
-    """Form actions stay relative for the same reason: an operator on a port-forward pressing
-    Ingest must not POST to the configured public instance."""
-    body = https_client.get(_SOURCE_PAGE).text
-
-    assert _CONFIGURED not in body
-    # Strict: the bare substring also appears in the `action="http://testserver/..."` form this
-    # test exists to reject, so matching on it alone would pass against the very bug.
-    assert 'action="/manage/ingest"' in body
-
-
-def test_the_landing_page_links_within_the_instance_it_is_served_from(https_client: TestClient) -> None:
-    """HTML explicitly: `/` content-negotiates, and the openEO capabilities on the JSON side
-    *must* carry the configured origin because other processes consume those links."""
-    body = https_client.get("/", headers={"Accept": "text/html"}).text
-
-    assert _CONFIGURED not in body
-    assert 'href="/map"' in body
 
 
 def test_the_capabilities_json_still_carries_the_configured_origin(https_client: TestClient) -> None:
@@ -278,23 +256,7 @@ def test_an_origin_only_base_url_composes_with_the_asgi_prefix(mounted_client: T
     assert all(v["url"].startswith(f"{_CONFIGURED}/geoservice") for v in well_known["versions"]), well_known
 
 
-def test_the_ingest_form_posts_under_the_mount_prefix(mounted_client: TestClient) -> None:
-    """A page served under `/geoservice` that posts to `/manage/ingest` reaches the proxy, not the
-    app, and gets a 404."""
-    body = mounted_client.get(_SOURCE_PAGE).text
-
-    assert 'action="/geoservice/manage/ingest"' in body
-    assert 'action="/manage/ingest"' not in body
-    # Still no origin: the prefix is a path, so the page's own scheme and host are inherited.
-    assert _CONFIGURED not in body
-
-
-def test_the_landing_page_links_under_the_mount_prefix(mounted_client: TestClient) -> None:
-    body = mounted_client.get("/", headers={"Accept": "text/html"}).text
-
-    assert 'href="/geoservice/map"' in body
-    assert 'href="/map"' not in body
-    assert _CONFIGURED not in body
+def test_a_trailing_slash_redirects_under_the_mount_prefix(mounted_client: TestClient) -> None:
     assert mounted_client.get("/datasets/", follow_redirects=False).headers["location"] == "/geoservice/datasets"
 
 
@@ -310,14 +272,6 @@ def test_the_viewer_fetches_under_the_mount_prefix(mounted_client: TestClient) -
     # entry 404s on selection.
     assert "`/geoservice/collections/${col.id}`" in body
     assert _CONFIGURED not in body
-
-
-def test_an_unmounted_instance_gains_no_prefix(https_client: TestClient) -> None:
-    """The prefix is empty at the root, so the same expression serves both deployments."""
-    body = https_client.get(_SOURCE_PAGE).text
-
-    assert 'action="/manage/ingest"' in body
-    assert "//manage" not in body, "empty prefix must not leave a doubled slash"
 
 
 @pytest.mark.parametrize(
@@ -355,12 +309,11 @@ def test_the_root_path_setting_is_normalised(monkeypatch: pytest.MonkeyPatch, ra
 def test_the_app_reads_the_root_path_itself(monkeypatch: pytest.MonkeyPatch) -> None:
     """`ROOT_PATH` set in `.env` must work under `make run` and bare uvicorn, which never go
     through `cli.py`. The app owns the setting, so every launcher gets it."""
-    from open_geo_service.main import create_app
+    from open_geo_service.main import create_service
 
     monkeypatch.setenv("ROOT_PATH", "/geoservice/")
-    client = TestClient(create_app())
+    client = TestClient(create_service())
 
-    assert 'action="/geoservice/manage/ingest"' in client.get(_SOURCE_PAGE).text
     self_href = next(link["href"] for link in client.get("/collections").json()["links"] if link["rel"] == "self")
     assert self_href == "http://testserver/geoservice/collections"
     # A proxy that strips the prefix before forwarding, as the Nepal demo's does (CLIM-1975).
@@ -409,7 +362,7 @@ def test_the_self_link_keeps_the_prefix_of_an_embedding_mount(monkeypatch: pytes
     from starlette.applications import Starlette
     from starlette.routing import Mount
 
-    from open_geo_service.main import app as inner
+    from open_geo_service.main import service as inner
 
     monkeypatch.delenv(BASE_URL_ENV, raising=False)
     outer = Starlette(routes=[Mount("/geoservice", app=inner)])
@@ -444,7 +397,7 @@ def test_the_self_link_does_not_double_a_configured_path_under_an_embedding_moun
     from starlette.applications import Starlette
     from starlette.routing import Mount
 
-    from open_geo_service.main import app as inner
+    from open_geo_service.main import service as inner
 
     monkeypatch.setenv(BASE_URL_ENV, "https://public.example/geoservice")
     outer = Starlette(routes=[Mount("/geoservice", app=inner)])
@@ -465,7 +418,7 @@ def test_every_link_of_one_document_agrees_under_an_embedding_mount(
     from starlette.applications import Starlette
     from starlette.routing import Mount
 
-    from open_geo_service.main import app as inner
+    from open_geo_service.main import service as inner
 
     monkeypatch.delenv(BASE_URL_ENV, raising=False)
     outer = Starlette(routes=[Mount("/geoservice", app=inner)])

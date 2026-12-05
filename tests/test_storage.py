@@ -24,7 +24,7 @@ from open_geo_service.data_manager.services import downloader
 from open_geo_service.features import services as feature_services
 from open_geo_service.features import store as feature_store
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.shared import layout
 from open_geo_service.stac import catalog_files
 from open_geo_service.storage import local as storage_local
@@ -118,7 +118,7 @@ def test_a_write_stopped_between_file_and_record_is_removed_at_the_writers_next_
     assert unrecorded.exists(), "a folder no record names is left alone"
     assert replaced.exists(), "a file the record lists as replaced stays for its grace period"
     assert districts.exists() and table.exists(), "the files the records name stay"
-    assert TestClient(app).get("/features/districts/data.parquet").status_code == 200
+    assert TestClient(service).get("/features/districts/data.parquet").status_code == 200
 
     # Without the records, as when `catalog/` is restored before them, no file is removed.
     index = ingestion_services.ARTIFACTS_INDEX_PATH
@@ -215,7 +215,7 @@ def test_a_storage_block_that_cannot_reach_a_bucket_is_refused_naming_the_key(mo
         # At startup, by a writer and a read-only server alike, rather than by the first request.
         for read_only in (False, True):
             monkeypatch.setattr(storage.api_config, "is_read_only", lambda read_only=read_only: read_only)
-            with pytest.raises(ValueError, match=message), TestClient(app):
+            with pytest.raises(ValueError, match=message), TestClient(service):
                 pass
         # Not taken for a store outside the data folder, which would open it on the local disk.
         with pytest.raises(ValueError, match=message):

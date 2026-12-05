@@ -23,7 +23,7 @@ from open_geo_service.ingestions.processes import execute_ingestion
 from open_geo_service.jobs import store as job_store
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.jobs.service import reset_job_service
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.openeo.jobs import reset_openeo_job_service
 from open_geo_service.pipelines.store import delete_record as delete_pipeline_record
 from open_geo_service.shared.persistence import index_lock
@@ -86,7 +86,7 @@ def _live_job_services() -> Generator[None]:
 @pytest.mark.filterwarnings("ignore:This process .* is multi-threaded, use of fork:DeprecationWarning")
 def test_a_second_writer_is_refused_until_the_first_exits(other_writer: subprocess.Popen[str]) -> None:
     with pytest.raises(WriterLeaseHeld, match=rf"server \(pid {other_writer.pid} on .+\) is already writing"):
-        with TestClient(app):
+        with TestClient(service):
             pass
 
     other_writer.kill()  # a crash: the operating system releases the lock
@@ -97,7 +97,7 @@ def test_a_second_writer_is_refused_until_the_first_exits(other_writer: subproce
         forked = subprocess.run([sys.executable, "-c", _FORK_AFTER_TAKING_THE_LEASE], capture_output=True, text=True)
         # 1: the child was let write beside its parent; 2: it kept the parent's dataset locks.
         assert forked.returncode == 0, f"exit {forked.returncode}: {forked.stderr}"
-    with TestClient(app) as client:
+    with TestClient(service) as client:
         assert client.get("/info").status_code == 200
 
     # Kept after shutdown, while job workers stopped without waiting may still write.
@@ -136,7 +136,7 @@ def test_only_the_writer_writes_and_a_read_only_server_runs_beside_it(
         delete_pipeline_record("monthly_export")
 
     monkeypatch.setattr(api_config, "is_read_only", lambda: True)
-    with TestClient(app) as client:
+    with TestClient(service) as client:
         assert client.get("/info").json()["read_only"] is True
         assert job_store.get_job_record("interrupted") == interrupted_job, "the writer's job is left to the writer"
         with pytest.raises(WriterLeaseHeld, match="This server is read-only"):
@@ -227,7 +227,7 @@ def test_one_writer_holds_a_bucket_across_machines(
         json.dumps({"extent": {"bbox": [-13.5, 6.9, -10.1, 10.0]}, "data_dir": "there", "storage": s3_backend})
     )
     there = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "open_geo_service.main:app", "--port", "0"],
+        [sys.executable, "-m", "uvicorn", "open_geo_service.main:service", "--port", "0"],
         stderr=subprocess.PIPE,
         text=True,
         env={**os.environ, "GEOSERVICE_CONFIG": str(config)},
@@ -313,11 +313,11 @@ def test_one_writer_holds_a_bucket_across_machines(
     empty = tmp_path / "empty"
     monkeypatch.setattr(api_config, "get_data_root", lambda: empty)
     monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", empty / "artifacts" / "records.json")
-    with pytest.raises(WriterLeaseHeld, match="records are not those"), TestClient(app):
+    with pytest.raises(WriterLeaseHeld, match="records are not those"), TestClient(service):
         pass
     with monkeypatch.context() as asking:
         asking.setenv(writer_lease.TAKE_OVER_ENV, "1")
-        with pytest.raises(WriterLeaseHeld, match="does not override"), TestClient(app):
+        with pytest.raises(WriterLeaseHeld, match="does not override"), TestClient(service):
             pass
     assert storage.exists(empty / "catalog" / "vectors" / "districts" / "collection.json")
 

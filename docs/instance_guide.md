@@ -111,7 +111,7 @@ install: ## Install dependencies with uv
 
 run: ## Start the API with uvicorn
 	set -a && . ./.env && set +a && \
-		uv run uvicorn open_geo_service.main:app --reload --reload-include "*.yaml" --reload-include "*.yml" --port 9000
+		uv run uvicorn open_geo_service.main:service --reload --reload-include "*.yaml" --reload-include "*.yml" --port 9000
 ```
 
 ## Step 4: Configure the instance
@@ -179,7 +179,7 @@ make run
 ```
 
 Visit `http://127.0.0.1:9000` to confirm the service is running. From there, open a data
-source to ingest it and `/map` to view the result — see [Using the web interface](web_interface.md).
+source to ingest it and `/map` to view the result — see [Using the web interface](app.md).
 The `/extent` endpoint should return your configured bounding box.
 
 ---

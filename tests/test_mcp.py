@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from open_geo_service import config as api_config
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.mcp_server import tools
 from open_geo_service.openeo import execution
 from open_geo_service.stac import catalog_files
@@ -91,7 +91,7 @@ def rain(monkeypatch: pytest.MonkeyPatch, regions: ArtifactRecord) -> None:  # n
 @pytest.fixture
 def mcp(mcp_enabled: None) -> TestClient:
     # No lifespan: the endpoint needs nothing from it.
-    return TestClient(app)
+    return TestClient(service)
 
 
 Rpc = Callable[..., dict[str, Any]]
@@ -129,7 +129,7 @@ def _initialize(client: TestClient) -> dict[str, Any]:
 
 
 def test_mcp_is_off_unless_the_instance_enables_it() -> None:
-    client = TestClient(app)
+    client = TestClient(service)
     response = client.post("/mcp", headers=_HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
 
     assert response.status_code == 404
@@ -158,7 +158,7 @@ def read_only_mcp() -> Iterator[None]:
 
 def test_a_read_only_instance_still_serves_mcp(read_only_mcp: None, rain: None) -> None:
     """MCP sends reads as POSTs; the tools' own calls are what the read-only rule governs."""
-    client = TestClient(app)
+    client = TestClient(service)
     areas = _call(client, "list_areas", collection_id="regions")
 
     assert [area["id"] for area in areas["areas"]] == ["EAST", "WEST"]

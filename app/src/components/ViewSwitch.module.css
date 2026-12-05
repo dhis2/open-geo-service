@@ -1,0 +1,32 @@
+.switch {
+    display: inline-flex;
+}
+.switch button {
+    height: 32px;
+    padding: 0 var(--spacers-dp12);
+    border: 1px solid var(--colors-grey500);
+    background: var(--colors-white);
+    color: var(--colors-grey900);
+    font: inherit;
+    cursor: pointer;
+}
+.switch button + button {
+    margin-left: -1px;
+}
+.switch button:first-child {
+    border-radius: 4px 0 0 4px;
+}
+.switch button:last-child {
+    border-radius: 0 4px 4px 0;
+}
+.switch button[aria-pressed='true'] {
+    position: relative;
+    border-color: var(--colors-green800);
+    background: var(--colors-green100);
+    color: var(--colors-green800);
+}
+.switch button:focus-visible {
+    position: relative;
+    outline: 3px solid var(--colors-blue600);
+    outline-offset: -1px;
+}

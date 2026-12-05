@@ -74,7 +74,8 @@ nav:
       - Authentication: authentication.md
   - Guides:
       - Instance guide: instance_guide.md
-      - Using the web interface: web_interface.md
+      - Using the web interface: app.md
+      - The web app: app_development.md
       - Accessing data: user_guide.md
       - openEO: openeo.md
       - Built-in datasets: built_in_datasets.md

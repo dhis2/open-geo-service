@@ -1,0 +1,212 @@
+/* The automation diagram (Diagram.tsx) draws its SVG with `ag-*` classes, styled here. */
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacers-dp8) var(--spacers-dp16);
+    margin-bottom: var(--spacers-dp8);
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.key {
+    display: inline-block;
+    width: 22px;
+    margin-right: 6px;
+    vertical-align: middle;
+    border-top: 2px solid var(--colors-grey700);
+}
+.key-input {
+    border-top-style: dashed;
+}
+/* Provenance, not execution: dotted and muted, so it never reads as a step that runs. */
+.key-origin {
+    border-top-style: dotted;
+    border-top-color: var(--colors-grey600);
+}
+.key-delivers {
+    border-top-color: var(--colors-teal800);
+}
+.keyIcon {
+    display: inline-block;
+    margin-right: 4px;
+    vertical-align: -3px;
+}
+.canvas {
+    width: 100%;
+    margin-bottom: var(--spacers-dp8);
+    padding: var(--spacers-dp16);
+    overflow-x: auto;
+    background: var(--colors-white);
+    border: 1px solid var(--colors-grey400);
+    border-radius: 4px;
+}
+.canvas :global(.automation-graph) {
+    display: block;
+    font-family: inherit;
+}
+.canvas :global(.ag-column) {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    fill: var(--colors-grey600);
+    font-weight: 500;
+}
+.canvas :global(.ag-edge) {
+    fill: none;
+    stroke: var(--colors-grey700);
+    stroke-width: 1.6;
+}
+.canvas :global(.ag-edge-input) {
+    stroke-dasharray: 5 4;
+}
+.canvas :global(.ag-edge-origin) {
+    stroke: var(--colors-grey600);
+    stroke-dasharray: 1 4;
+    stroke-linecap: round;
+}
+.canvas :global(.ag-edge-delivers) {
+    stroke: var(--colors-teal800);
+}
+.canvas :global(.ag-arrow) {
+    fill: var(--colors-grey700);
+}
+.canvas :global(.ag-arrow-delivers) {
+    fill: var(--colors-teal800);
+}
+.canvas :global(.ag-arrow-origin) {
+    fill: var(--colors-grey600);
+}
+.canvas :global(.ag-arrow-lit) {
+    fill: var(--colors-blue600);
+}
+.canvas :global(.ag-edge-text text) {
+    font-size: 10px;
+    fill: var(--colors-grey700);
+    paint-order: stroke;
+    stroke: var(--colors-white);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+}
+.canvas :global(.ag-icon),
+.legend :global(.ag-icon) {
+    fill: var(--colors-white);
+    stroke: var(--colors-grey700);
+    stroke-width: 0.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.canvas :global(.ag-icon .ag-icon-solid),
+.legend :global(.ag-icon .ag-icon-solid) {
+    fill: var(--colors-grey700);
+    stroke: none;
+}
+/* Hover highlight: what a box comes from and what it feeds, the rest dimmed. */
+.canvas :global(.ag-node text),
+.canvas :global(.ag-status),
+.canvas :global(.ag-edge),
+.canvas :global(.ag-edge-text) {
+    transition: opacity 0.15s;
+}
+/* Dim a box's contents, not the box: an opaque fill keeps a lit edge passing behind it hidden. */
+.canvas :global(.ag-focus .ag-node:not(.ag-lit) text),
+.canvas :global(.ag-focus .ag-node:not(.ag-lit) .ag-status),
+.canvas :global(.ag-focus .ag-edge:not(.ag-lit)),
+.canvas :global(.ag-focus .ag-edge-text:not(.ag-lit)) {
+    opacity: 0.25;
+}
+.canvas :global(.ag-focus .ag-edge-text.ag-lit text) {
+    fill: var(--colors-blue800);
+}
+.canvas :global(.ag-focus .ag-edge-text.ag-lit .ag-icon) {
+    stroke: var(--colors-blue800);
+}
+.canvas :global(.ag-focus .ag-edge-text.ag-lit .ag-icon-solid) {
+    fill: var(--colors-blue800);
+}
+.canvas :global(.ag-focus .ag-node:not(.ag-lit) > rect) {
+    stroke: var(--colors-grey300);
+}
+.canvas :global(.ag-focus .ag-edge.ag-lit) {
+    stroke: var(--colors-blue600);
+    stroke-width: 2.2;
+}
+.canvas :global(.ag-focus .ag-edge-delivers.ag-lit) {
+    stroke: var(--colors-teal800);
+}
+@media (prefers-reduced-motion: reduce) {
+    .canvas :global(.ag-node text),
+    .canvas :global(.ag-status),
+    .canvas :global(.ag-edge) {
+        transition: none;
+    }
+}
+.canvas :global(.ag-node rect) {
+    fill: var(--colors-white);
+    stroke: var(--colors-grey600);
+}
+.canvas :global(.ag-node-source rect) {
+    fill: var(--colors-grey100);
+}
+.canvas :global(.ag-node-features rect) {
+    stroke-dasharray: 4 3;
+}
+.canvas :global(.ag-node-workflow rect) {
+    fill: var(--colors-blue050);
+    stroke: var(--colors-blue600);
+}
+.canvas :global(.ag-current > rect) {
+    stroke-width: 2.5;
+}
+.canvas :global(.ag-node-destination rect) {
+    fill: var(--colors-teal100);
+    stroke: var(--colors-teal800);
+}
+.canvas :global(a:hover .ag-node rect),
+.canvas :global(a:focus-visible .ag-node rect) {
+    stroke: var(--colors-blue800);
+    stroke-width: 2;
+}
+.canvas :global(.ag-label) {
+    font-size: 13px;
+    font-weight: 500;
+    fill: var(--colors-grey900);
+}
+.canvas :global(.ag-meta) {
+    font-size: 11px;
+    fill: var(--colors-grey700);
+}
+.canvas :global(.ag-status text) {
+    font-size: 11px;
+    font-weight: 500;
+}
+.canvas :global(.ag-status rect) {
+    stroke: none;
+}
+.canvas :global(.ag-ok rect) {
+    fill: var(--colors-green100);
+}
+.canvas :global(.ag-ok text) {
+    fill: var(--colors-green800);
+}
+.canvas :global(.ag-idle rect),
+.canvas :global(.ag-waiting rect),
+.canvas :global(.ag-running rect) {
+    fill: var(--colors-grey200);
+}
+.canvas :global(.ag-idle text),
+.canvas :global(.ag-waiting text),
+.canvas :global(.ag-running text) {
+    fill: var(--colors-grey800);
+}
+.canvas :global(.ag-paused rect),
+.canvas :global(.ag-dry_run rect) {
+    fill: var(--colors-yellow100);
+}
+.canvas :global(.ag-paused text),
+.canvas :global(.ag-dry_run text) {
+    fill: var(--colors-yellow900);
+}
+.canvas :global(.ag-failed rect) {
+    fill: var(--colors-red050);
+}
+.canvas :global(.ag-failed text) {
+    fill: var(--colors-red800);
+}

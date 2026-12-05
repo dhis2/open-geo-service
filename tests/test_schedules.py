@@ -27,14 +27,12 @@ from open_geo_service.scheduler.presets import (
     cron_from_form,
     form_values,
     schedule_description,
-    suggested_frequency,
 )
 from open_geo_service.scheduler.service import SchedulerService
 from open_geo_service.scheduler.store import ScheduleStoreUnreadable, StoredSchedule
 
 from .conftest import MountedClientFactory
 
-BROWSER = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 _TEMPLATES: dict[str, dict[str, Any]] = {
     "chirps": {"id": "chirps", "sync": {"kind": "temporal", "execution": "append"}},
     "era5": {"id": "era5", "sync": {"kind": "temporal", "execution": "append"}},
@@ -88,9 +86,9 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.fixture
 def client(instance: None) -> TestClient:
-    from open_geo_service.main import app
+    from open_geo_service.main import service
 
-    return TestClient(app)
+    return TestClient(service)
 
 
 # --- store -----------------------------------------------------------------------------------
@@ -479,6 +477,8 @@ def test_api_refuses_what_the_clock_could_not_run(client: TestClient, monkeypatc
     assert static.status_code == 422 and "not syncable" in static.text
     unknown = client.post("/schedules/sync", json={"dataset_id": "nope", "cron": "0 6 * * *"})
     assert unknown.status_code == 422 and "no registered data source" in unknown.text
+    blank = client.post("/schedules/sync", json={"dataset_id": "", "cron": "0 6 * * *"})
+    assert blank.status_code == 422 and "dataset_id" in blank.text
     bad_cron = client.post("/schedules/sync", json={"dataset_id": "era5", "cron": "every day"})
     assert bad_cron.status_code == 422 and "cron" in bad_cron.text
 
@@ -522,6 +522,11 @@ def test_a_stored_schedule_stays_editable(client: TestClient) -> None:
     paused = client.post("/schedules/sync/chirps/pause", headers={"Accept": "application/json"})
     assert paused.status_code == 200 and paused.json()["enabled"] is False
     assert client.delete("/schedules/sync/chirps").status_code == 204
+    # One whose dataset is no longer on the instance is still listed, so it can be deleted.
+    store.save_schedule(_stored("gone", cron="*/2 * * * *"), create=True)
+    (gone,) = client.get("/schedules").json()["schedules"]
+    assert gone["dataset_id"] == "gone" and "no registered data source" in gone["last_message"]
+    assert client.delete("/schedules/sync/gone").status_code == 204
     assert client.get("/schedules").json()["schedules"] == []
 
 
@@ -537,100 +542,6 @@ def test_a_saved_schedule_reaches_the_running_clock(client: TestClient, monkeypa
     scheduler.get_job.return_value = MagicMock()
     assert client.post("/schedules/sync/era5/pause", headers={"Accept": "application/json"}).status_code == 200
     scheduler.remove_job.assert_called_once_with("dataset-sync:era5")
-
-
-# --- pages ---------------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def dataset_pages(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """The dataset page for era5 and chirps, served the way the app serves it."""
-    import open_geo_service.ingestions.services as ingestion_services
-    from tests.test_dataset_page import _record
-
-    def record(dataset_id: str) -> Any:
-        if dataset_id not in {"era5", "chirps"}:
-            raise HTTPException(status_code=404, detail=dataset_id)
-        return _record(dataset_id)
-
-    monkeypatch.setattr(ingestion_services, "get_dataset_or_404", record)
-    return client
-
-
-def test_the_dataset_page_creates_edits_pauses_and_deletes_its_schedule(dataset_pages: TestClient) -> None:
-    client = dataset_pages
-    page = client.get("/datasets/era5", headers={"Accept": BROWSER})
-    assert page.status_code == 200 and 'id="schedule"' in page.text
-    assert "Not synced on a schedule" in page.text and "Schedule automatic sync" in page.text
-    assert 'action="/schedules/sync"' in page.text and 'name="return_to" value="dataset"' in page.text
-    assert 'role="tablist" aria-label="Sync options" hidden' in page.text
-    assert 'id="sync-tab" role="tab"' in page.text and 'id="schedule-tab" role="tab"' in page.text
-    assert 'id="sync-panel" role="tabpanel"' in page.text
-    assert 'id="schedule" role="tabpanel"' in page.text
-    assert page.text.index('id="schedule" role="tabpanel"') < page.text.index('id="access-title"')
-    assert 'name="frequency"' in page.text and 'name="check_time"' in page.text
-    assert "Suggested starting point for monthly data: weekly" in page.text
-    assert "scheduler is off" in page.text
-
-    created = client.post(
-        "/schedules/sync",
-        data={"dataset_id": "era5", "cron": "0 6 * * *", "publish": "on", "enabled": "on", "return_to": "dataset"},
-        follow_redirects=False,
-    )
-    assert created.status_code == 303 and created.headers["location"].endswith("/datasets/era5#schedule")
-    page = client.get("/datasets/era5", headers={"Accept": BROWSER})
-    assert "Checked on" in page.text and "0 6 * * *" in page.text and "Edit schedule" in page.text
-    assert 'action="/schedules/sync/era5"' in page.text and ">Pause<" in page.text
-    assert 'data-delete="era5"' in page.text and '<dialog id="delete-dialog"' in page.text
-    assert 'name="return_to" value="dataset"' in page.text and "<noscript>" in page.text
-
-    saved = client.post(
-        "/schedules/sync/era5",
-        data={"cron": "0 7 * * *", "max_attempts": "4", "enabled": "on", "return_to": "dataset"},
-        follow_redirects=False,
-    )
-    assert saved.status_code == 303 and saved.headers["location"].endswith("/datasets/era5#schedule")
-    stored = store.get_schedule("era5")
-    assert stored is not None and stored.cron == "0 7 * * *" and stored.max_attempts == 4
-    assert stored.publish is True, "editing the check time must not silently change publication behavior"
-
-    paused = client.post("/schedules/sync/era5/pause", data={"return_to": "dataset"}, follow_redirects=False)
-    assert paused.status_code == 303 and paused.headers["location"].endswith("/datasets/era5#schedule")
-    assert "are paused" in client.get("/datasets/era5", headers={"Accept": BROWSER}).text
-    assert ">Resume<" in client.get("/datasets/era5", headers={"Accept": BROWSER}).text
-
-    unconfirmed = client.post("/schedules/sync/era5/delete", data={"return_to": "dataset"}, follow_redirects=False)
-    assert unconfirmed.status_code == 400 and store.get_schedule("era5") is not None
-    deleted = client.post(
-        "/schedules/sync/era5/delete", data={"confirm": "yes", "return_to": "dataset"}, follow_redirects=False
-    )
-    assert deleted.status_code == 303 and deleted.headers["location"].endswith("/datasets/era5#schedule")
-    assert store.get_schedule("era5") is None
-
-
-def test_a_refused_save_shows_the_dataset_page_with_the_reason_and_the_draft(dataset_pages: TestClient) -> None:
-    refused = dataset_pages.post(
-        "/schedules/sync", data={"dataset_id": "era5", "cron": "every day", "return_to": "dataset"}
-    )
-    assert refused.status_code == 422 and "cron" in refused.text and 'value="every day"' in refused.text
-    assert 'id="schedule"' in refused.text and store.get_schedule("era5") is None
-    assert 'data-initial-tab="schedule"' in refused.text
-
-
-def test_bad_form_dataset_id_keeps_validation_error_instead_of_becoming_404(dataset_pages: TestClient) -> None:
-    response = dataset_pages.post(
-        "/schedules/sync", data={"dataset_id": "", "cron": "0 6 * * *", "return_to": "dataset"}
-    )
-    assert response.status_code == 422
-    assert "dataset_id" in response.text and "Schedules" in response.text
-
-
-def test_a_nonexistent_form_target_keeps_the_syncability_error(dataset_pages: TestClient) -> None:
-    response = dataset_pages.post(
-        "/schedules/sync", data={"dataset_id": "missing", "cron": "0 6 * * *", "return_to": "dataset"}
-    )
-    assert response.status_code == 422
-    assert "no registered data source" in response.text
 
 
 def test_concurrent_removal_during_update_returns_404(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -660,19 +571,6 @@ def test_concurrent_removal_during_pause_or_resume_returns_404(
 def test_concurrent_removal_during_delete_returns_404(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(store, "delete_schedule", lambda _: False)
     assert client.delete("/schedules/sync/era5").status_code == 404
-    response = client.post("/schedules/sync/era5/delete", data={"confirm": "yes"})
-    assert response.status_code == 404
-
-
-def test_an_unticked_box_saves_the_schedule_paused(dataset_pages: TestClient) -> None:
-    created = dataset_pages.post(
-        "/schedules/sync",
-        data={"dataset_id": "era5", "cron": "0 6 * * *", "return_to": "dataset"},
-        follow_redirects=False,
-    )
-    assert created.status_code == 303
-    saved = store.get_schedule("era5")
-    assert saved is not None and saved.enabled is False and saved.publish is False
 
 
 @pytest.mark.parametrize(
@@ -702,14 +600,9 @@ def test_simple_schedule_choices_reject_invalid_values(fields: dict[str, str]) -
         cron_from_form(fields)
 
 
-def test_cadence_suggestions_are_not_assumed_publication_times() -> None:
-    assert suggested_frequency("daily") == "daily"
-    assert suggested_frequency("weekly") == "daily"
-    assert suggested_frequency("dekadal") == "weekly"
-    assert suggested_frequency("monthly") == "weekly"
-    assert suggested_frequency("yearly") == "monthly"
-    assert form_values("0 6 * * fri", "daily")["frequency"] == "weekly"
-    assert form_values("0 */6 * * *", "daily")["frequency"] == "custom"
+def test_form_values_read_simple_choices_from_cron() -> None:
+    assert form_values("0 6 * * fri")["frequency"] == "weekly"
+    assert form_values("0 */6 * * *")["frequency"] == "custom"
 
 
 @pytest.mark.parametrize(
@@ -725,37 +618,8 @@ def test_schedule_description_only_labels_simple_frequencies(cron: str, expected
     assert schedule_description(cron, "UTC") == expected
 
 
-def test_simple_schedule_form_saves_preset_and_keeps_existing_publication(dataset_pages: TestClient) -> None:
-    created = dataset_pages.post(
-        "/schedules/sync",
-        data={
-            "dataset_id": "era5",
-            "frequency": "weekly",
-            "check_time": "09:15",
-            "weekday": "fri",
-            "enabled": "on",
-            "return_to": "dataset",
-        },
-        follow_redirects=False,
-    )
-    assert created.status_code == 303
-    saved = store.get_schedule("era5")
-    assert saved is not None and saved.cron == "15 9 * * fri" and saved.publish is False
-    page = dataset_pages.get("/datasets/era5", headers={"Accept": BROWSER})
-    assert 'value="weekly" selected' in page.text and 'value="fri" selected' in page.text
-
-    updated = dataset_pages.post(
-        "/schedules/sync/era5",
-        data={"frequency": "monthly", "check_time": "08:30", "month_day": "5", "enabled": "on"},
-        follow_redirects=False,
-    )
-    assert updated.status_code == 303
-    saved = store.get_schedule("era5")
-    assert saved is not None and saved.cron == "30 8 5 * *" and saved.publish is False
-
-
 def test_a_persisted_but_unapplied_schedule_is_reported_as_a_conflict(
-    dataset_pages: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service = scheduler_service.get_scheduler_service()
 
@@ -763,19 +627,16 @@ def test_a_persisted_but_unapplied_schedule_is_reported_as_a_conflict(
         service._reload_error = "clock refused the new trigger"
 
     monkeypatch.setattr(service, "reload", fail_reload)
-    response = dataset_pages.post("/schedules/sync", json={"dataset_id": "era5", "cron": "0 6 * * *"})
+    response = client.post("/schedules/sync", json={"dataset_id": "era5", "cron": "0 6 * * *"})
     assert response.status_code == 409
     assert response.json()["stored"] is True and response.json()["applied"] is False
     assert store.get_schedule("era5") is not None
 
-    page = dataset_pages.post(
-        "/schedules/sync/era5",
-        data={"cron": "0 7 * * *", "enabled": "on", "return_to": "dataset"},
-        follow_redirects=False,
-    )
-    assert page.status_code == 409
-    assert "was saved, but the scheduler could not apply it" in page.text
-    assert "clock refused the new trigger" in page.text
+    changed = client.put("/schedules/sync/era5", json={"cron": "0 7 * * *"})
+    assert changed.status_code == 409
+    assert changed.json()["stored"] is True and changed.json()["applied"] is False
+    assert "clock refused the new trigger" in changed.json()["detail"]
+    assert store.get_schedule("era5").cron == "0 7 * * *"  # type: ignore[union-attr]
 
 
 def test_deletion_refuses_to_report_success_when_clock_kept_old_job(
@@ -791,76 +652,6 @@ def test_deletion_refuses_to_report_success_when_clock_kept_old_job(
     response = client.delete("/schedules/sync/era5")
     assert response.status_code == 409 and response.json()["stored"] is False
     assert store.get_schedule("era5") is None
-
-
-def test_the_dataset_page_edits_the_single_stored_schedule(dataset_pages: TestClient) -> None:
-    page = dataset_pages.get("/datasets/era5", headers={"Accept": BROWSER})
-    assert "Not synced on a schedule" in page.text
-    assert '<details class="schedule-editor"' in page.text
-    assert ">Cancel</a>" not in page.text
-
-    store.save_schedule(_stored("era5", cron="0 9 * * *"), create=True)
-    page = dataset_pages.get("/datasets/era5", headers={"Accept": BROWSER})
-    assert "0 9 * * *" in page.text and "overridden" not in page.text.lower()
-    assert 'value="0 9 * * *"' in page.text and "Edit schedule" in page.text
-    assert 'href="/datasets/era5?schedule_view=status#schedule-status" data-schedule-cancel>Cancel</a>' in page.text
-    assert 'id="schedule-status">Automatic sync</h4>' in page.text
-    assert 'url.searchParams.set("schedule_refresh", String(Date.now()))' in page.text
-
-    cancelled = dataset_pages.get("/datasets/era5?schedule_view=status", headers={"Accept": BROWSER})
-    assert 'value="0 9 * * *"' in cancelled.text
-    assert '<details class="schedule-editor" open' not in cancelled.text
-    assert store.get_schedule("era5").cron == "0 9 * * *"  # type: ignore[union-attr]
-
-
-def test_the_schedules_page_lists_everything_and_sends_edits_to_the_dataset_page(
-    dataset_pages: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client = dataset_pages
-    page = client.get("/schedules", headers={"Accept": BROWSER})
-    assert page.status_code == 200 and "<h2" in page.text and ">Schedules</h2>" in page.text
-    assert "No schedules yet" in page.text and "Scheduler off" in page.text
-    assert "Add schedule" not in page.text and "<select" not in page.text
-    assert client.get("/schedules/new", headers={"Accept": BROWSER}).status_code in {404, 405}
-
-    store.save_schedule(_stored("era5"), create=True)
-    store.save_schedule(_stored("gone", cron="*/2 * * * *"), create=True)
-    listed = client.get("/schedules", headers={"Accept": BROWSER})
-    assert "<td>Sync</td>" in listed.text
-    assert "Every day at 06:00 (UTC)" in listed.text
-    assert "*/2 * * * *" in listed.text
-    assert 'href="/datasets/era5#schedule">Edit</a>' in listed.text
-    assert 'action="/schedules/sync/era5/pause"' in listed.text and 'data-delete="era5"' in listed.text
-    assert "no longer on the instance" in listed.text and 'data-delete="gone"' in listed.text
-    assert 'href="/datasets/gone#schedule">Edit' not in listed.text
-    assert 'href="/schedules/sync/gone/delete"' in listed.text
-    confirmation = client.get("/schedules/sync/gone/delete", headers={"Accept": BROWSER})
-    assert confirmation.status_code == 200
-    assert 'action="/schedules/sync/gone/delete"' in confirmation.text
-    assert 'name="confirm" value="yes"' in confirmation.text
-
-    # The page's Pause form has no fields; a browser still posts it as a form, which this mirrors.
-    paused = client.post(
-        "/schedules/sync/era5/pause",
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-        follow_redirects=False,
-    )
-    assert paused.status_code == 303 and paused.headers["location"].endswith("/schedules")
-    deleted = client.post("/schedules/sync/gone/delete", data={"confirm": "yes"}, follow_redirects=False)
-    assert deleted.status_code == 303 and deleted.headers["location"].endswith("/schedules")
-    assert store.get_schedule("gone") is None
-
-
-def test_the_schedules_page_shows_all_entries_as_manageable(client: TestClient) -> None:
-    store.save_schedule(_stored("chirps", cron="0 9 * * *"), create=True)
-    page = client.get("/schedules", headers={"Accept": BROWSER})
-    assert 'href="/datasets/chirps#schedule">Edit</a>' in page.text
-    assert "Edit in config file" not in page.text and "Overridden" not in page.text
-
-
-def test_the_menu_entry_is_schedules(client: TestClient) -> None:
-    page = client.get("/schedules", headers={"Accept": BROWSER})
-    assert ">Schedules<" in page.text and "Sync schedules" not in page.text
 
 
 # --- review findings -----------------------------------------------------------------------------
@@ -905,6 +696,11 @@ def test_a_partial_put_keeps_every_setting_it_does_not_name(client: TestClient) 
     body = updated.json()
     assert body["cron"] == "0 7 * * *" and body["max_attempts"] == 5
     assert body["publish"] is False and body["enabled"] is False
+    # The simple choices change only when it checks, too.
+    timing = {"frequency": "monthly", "check_time": "08:30", "month_day": 5}
+    body = client.put("/schedules/sync/era5", json={"timing": timing}).json()
+    assert body["cron"] == "30 8 5 * *" and body["max_attempts"] == 5
+    assert body["publish"] is False and body["enabled"] is False
 
 
 def test_status_rows_name_their_kind(client: TestClient) -> None:
@@ -918,15 +714,14 @@ def test_stored_schedule_timestamps_are_timezone_aware(instance: None) -> None:
     assert saved.created_at.tzinfo is not None and saved.created_at <= datetime.now(timezone.utc)
 
 
-def test_pages_show_the_checks_of_a_clock_in_another_process(
-    dataset_pages: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_the_checks_of_a_clock_in_another_process_are_reported(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A process without the clock reports what the clock's process ran (CLIM-1490)."""
     from open_geo_service.jobs.models import JobRecord, JobStatus
     from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult
     from open_geo_service.scheduler.results import SharedResultsStore
 
-    client = dataset_pages
     store.save_schedule(_stored("era5"), create=True)
     shared = SharedResultsStore()
     shared.beat("UTC")
@@ -943,14 +738,9 @@ def test_pages_show_the_checks_of_a_clock_in_another_process(
     body = client.get("/schedules", headers={"Accept": "application/json"}).json()
     # Whether, where and when, but not which host or process.
     assert set(body["clock"]) == {"here", "beat_at"} and body["clock"]["here"] is False
-
-    page = client.get("/schedules", headers={"Accept": BROWSER}).text
-    assert "Scheduled in another process" in page and "Not running" not in page
-    assert "reset when OGS restarts" not in page
-    assert 'href="/ingestions/jobs/job-9"' in page
-    dataset_page = client.get("/datasets/era5", headers={"Accept": BROWSER}).text
-    assert 'href="/ingestions/jobs/job-9"' in dataset_page
-    assert "scheduler is off" not in dataset_page
+    (row,) = body["schedules"]
+    assert row["links"]["last_job"] == "/ingestions/jobs/job-9"
+    assert client.get("/schedules/sync/era5").json()["links"]["last_job"] == "/ingestions/jobs/job-9"
 
     # The link reaches the native job that a scheduled sync submits.
     job = JobRecord(

@@ -1,4 +1,4 @@
-"""The Automation section: the graph of schedules, derived dataset recipes and pipelines, and its pages."""
+"""The Automation section: the graph of schedules, derived dataset recipes and pipelines, and its diagrams."""
 
 from __future__ import annotations
 
@@ -9,20 +9,19 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from open_geo_service.automation.graph import AutomationGraph, layout
+from open_geo_service.automation.graph import AutomationGraph
 from open_geo_service.data_registry.recipes import Recipe
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.derivations import service as derivations
 from open_geo_service.features import services as feature_services
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.pipelines import store as pipeline_store
 from open_geo_service.pipelines.schemas import PipelineRecord, PipelineRun, PipelineSpec
 from open_geo_service.scheduler import service as scheduler_service
 from open_geo_service.scheduler.dispatcher import CheckOutcome
 from open_geo_service.scheduler.schemas import ScheduleListResponse, ScheduleStatus
-from open_geo_service.system.templates import page_nav
 
 CHECKED = datetime(2026, 10, 21, 6, 0, tzinfo=UTC)
 NEXT = datetime(2026, 10, 22, 6, 0, tzinfo=UTC)
@@ -147,7 +146,7 @@ def instance(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def client(instance: None) -> TestClient:
-    return TestClient(app)
+    return TestClient(service)
 
 
 def _graph(client: TestClient) -> AutomationGraph:
@@ -207,132 +206,23 @@ def test_each_step_carries_its_latest_run(client: TestClient) -> None:
     assert nodes["dataset:chirps_normal"].status is None
 
 
-def test_a_chain_through_a_derived_dataset_reads_left_to_right(client: TestClient) -> None:
-    places = layout(_graph(client))
-    column = {node_id: layer for node_id, (layer, _) in places.items()}
-
-    assert column["source:chirps_monthly"] < column["dataset:chirps_monthly"] < column["workflow:recipe:chirps_anomaly"]
-    assert column["workflow:recipe:chirps_anomaly"] < column["dataset:chirps_anomaly"]
-    # Destinations get a column of their own, past everything else.
-    others = [layer for node_id, layer in column.items() if not node_id.startswith("destination:")]
-    assert column["destination:pipeline:daily-temperature-to-dhis2"] == max(others) + 1
-
-
-def test_automation_opens_on_pipelines_then_schedules(client: TestClient) -> None:
-    nav = str(page_nav("", "automation"))
-    assert 'href="/pipelines" aria-current="page">Pipelines<' in nav
-    assert ">Schedules<" not in nav and ">Automation<" not in nav
-    assert nav.index(">Data sources<") < nav.index(">Pipelines<") < nav.index(">Workflows<")
-
-    schedules = client.get("/schedules", headers={"Accept": "text/html"}).text
-    assert '<a href="/schedules" aria-current="page">Schedules</a>' in schedules
-    pipelines = client.get("/pipelines", headers={"Accept": "text/html"}).text
-    assert '<a href="/pipelines" aria-current="page">Pipelines</a>' in pipelines
-    assert pipelines.index(">Pipelines</a>") < pipelines.index(">Schedules</a>")
-    assert "Overview</a>" not in pipelines.split("<main", 1)[1] and ">Triggers</a>" not in pipelines
-
+def test_automation_opens_on_pipelines(client: TestClient) -> None:
     response = client.get("/automation", follow_redirects=False)
-    assert response.status_code == 307 and response.headers["location"] == "/pipelines"
+    assert response.status_code == 307 and response.headers["location"] == "/app/pipelines"
     assert client.get("/automation/triggers").status_code == 404
-
-
-def test_a_pipeline_page_draws_only_that_pipelines_chain(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pipeline_store, "get_record", lambda pipeline_id: PIPELINE)
-
-    page = client.get("/pipelines/daily-temperature-to-dhis2", headers={"Accept": "text/html"}).text
-    diagram = page.split('<svg class="automation-graph"', 1)[1].split("</svg>", 1)[0]
-
-    # Its chain: the data source, the dataset that runs it, the districts it reads, its destination.
-    chain = (
-        "source:era5_daily",
-        "dataset:era5_daily",
-        "features:districts",
-        "destination:pipeline:daily-temperature-to-dhis2",
-    )
-    for node in chain:
-        assert f'data-id="{node}"' in diagram
-    assert ">DHIS2<" in diagram
-    assert "national-hmis" not in diagram
-    assert 'class="ag-node ag-node-workflow ag-current"' in diagram
-    # The pipeline is the whole diagram; its workflow box opens the reusable workflow.
-    assert 'href="/workflows/aggregate_by_features"><g class="ag-node ag-node-workflow ag-current"' in diagram
-    assert 'href="/pipelines/daily-temperature-to-dhis2"' not in diagram
-    # Its arrows: the schedule that keeps its dataset current, the update that runs it.
-    assert ">daily 06:00 UTC</text>" in diagram and ">on update</text>" in diagram
-    assert diagram.count("<title>Runs on its sync schedule</title>") == 1
-    assert diagram.count("<title>Runs when the dataset updates</title>") == 1
-    assert 'data-source="dataset:era5_daily" data-target="workflow:pipeline:daily-temperature-to-dhis2"' in diagram
-    assert "<title>Workflow: Aggregate a GeoZarr" in diagram
-    assert 'id="ag-arrow-lit"' in diagram
-    assert ">runs on update</span>" in page and ">sync schedule</span>" in page
-    # Nothing beside it: the CHIRPS3 chain is not part of this pipeline.
-    assert "recipe:chirps_anomaly" not in diagram
-    assert "dataset:chirps_monthly" not in diagram
-    # One box to a column here, so the headings are singular.
-    assert ">DATA SOURCE<" in diagram
-    assert ">DATASETS AND INPUTS<" in diagram
-    assert ">WORKFLOW<" in diagram
-    assert ">DESTINATION<" in diagram
 
 
 def test_an_unscheduled_ingested_dataset_still_shows_its_data_source(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pipeline_store, "get_record", lambda pipeline_id: PIPELINE)
     status = ScheduleListResponse(enabled=True, running=True, timezone="UTC", schedules=[])
     monkeypatch.setattr(scheduler_service, "get_scheduler_service", lambda: SimpleNamespace(status=lambda: status))
 
-    page = client.get("/pipelines/daily-temperature-to-dhis2", headers={"Accept": "text/html"}).text
-    diagram = page.split('<svg class="automation-graph"', 1)[1].split("</svg>", 1)[0]
+    graph = _graph(client)
 
-    assert 'data-id="source:era5_daily"' in diagram
-    assert 'class="ag-edge ag-edge-origin" data-source="source:era5_daily" data-target="dataset:era5_daily"' in diagram
-    assert ">DATA SOURCE<" in diagram
-    assert "daily 06:00 UTC" not in diagram
-    # The legend names the provenance arrow; its dotted style lives in the stylesheet.
-    assert '<i class="ag-key ag-key-origin"></i>comes from' in page
-
-
-def test_a_pipeline_view_includes_the_upstream_workflow_that_published_its_input(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    workflow = PIPELINE.spec.workflow.model_copy(
-        update={"arguments": {"dataset_id": "chirps_anomaly", "geometries": {"from_features": "districts"}}}
-    )
-    derived_input_pipeline = PIPELINE.model_copy(
-        update={"spec": PIPELINE.spec.model_copy(update={"workflow": workflow})}
-    )
-    monkeypatch.setattr(pipeline_store, "get_record", lambda pipeline_id: derived_input_pipeline)
-    monkeypatch.setattr(pipeline_store, "list_records", lambda: [derived_input_pipeline])
-
-    page = client.get("/pipelines/daily-temperature-to-dhis2", headers={"Accept": "text/html"}).text
-    diagram = page.split('<svg class="automation-graph"', 1)[1].split("</svg>", 1)[0]
-
-    assert 'data-id="dataset:chirps_anomaly"' in diagram
-    assert 'data-id="workflow:recipe:chirps_anomaly"' in diagram
-    assert 'data-id="dataset:chirps_monthly"' in diagram
-    assert ">DATA SOURCE<" in diagram
-    assert ">DERIVED DATASET<" in diagram
-
-
-def test_the_pipelines_page_draws_each_pipeline_or_lists_them(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(pipeline_store, "list_records", lambda: [PIPELINE])
-
-    page = client.get("/pipelines", headers={"Accept": "text/html"}).text
-
-    # Diagrams first, then List: the switch remembers the choice under its own key.
-    assert 'data-views="pipelines"' in page
-    assert page.index('data-view-button="diagrams"') < page.index('data-view-button="list"')
-    diagram = page.split('<svg class="automation-graph"', 1)[1].split("</svg>", 1)[0]
-    assert 'data-id="dataset:era5_daily"' in diagram and "recipe:chirps_anomaly" not in diagram
-    # Its ids carry the pipeline's id, so several diagrams can share a page.
-    assert 'id="ag-arrow-lit-daily-temperature-to-dhis2"' in diagram
-    # The card title opens the pipeline; the workflow box opens the reusable workflow.
-    assert '<a href="/pipelines/daily-temperature-to-dhis2">Daily temperature to DHIS2</a>' in page
-    assert 'href="/workflows/aggregate_by_features"><g class="ag-node ag-node-workflow ag-current"' in diagram
-    assert '<div class="panel table-wrap pipeline-table">' in page
+    # Its source comes by origin, without a clock.
+    assert ("source:era5_daily", "dataset:era5_daily", "origin") in _edges(graph)
+    assert all(edge.fires != "schedule" for edge in graph.edges)
 
 
 def test_two_templates_with_one_provider_name_keep_their_own_data_source_box(
@@ -347,44 +237,29 @@ def test_two_templates_with_one_provider_name_keep_their_own_data_source_box(
         update={"arguments": {"dataset_id": "era5_precip_monthly", "geometries": {"from_features": "districts"}}}
     )
     reads_precipitation = PIPELINE.model_copy(update={"spec": PIPELINE.spec.model_copy(update={"workflow": workflow})})
-    monkeypatch.setattr(pipeline_store, "get_record", lambda pipeline_id: reads_precipitation)
     monkeypatch.setattr(pipeline_store, "list_records", lambda: [reads_precipitation])
 
-    page = client.get("/pipelines/daily-temperature-to-dhis2", headers={"Accept": "text/html"}).text
-    diagram = page.split('<svg class="automation-graph"', 1)[1].split("</svg>", 1)[0]
+    nodes = {node.id: node for node in _graph(client).nodes}
 
     # The scheduled temperature template is read first; the precipitation box must not borrow its link.
-    assert 'href="/data-sources/era5_precip_monthly"' in diagram
-    assert 'href="/data-sources/era5_daily"' not in diagram
-    assert ">ERA5-Land Reanalysis<" in diagram
+    assert nodes["source:era5_precip_monthly"].label == "ERA5-Land Reanalysis"
+    assert nodes["source:era5_precip_monthly"].href == "/app/data-sources/era5_precip_monthly"
 
 
-def test_the_diagram_keeps_its_box_links_reachable_to_assistive_technology(
+def test_a_pipeline_that_reads_nothing_still_draws_its_workflow_and_destination(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pipeline_store, "get_record", lambda pipeline_id: PIPELINE)
-    page = client.get("/pipelines/daily-temperature-to-dhis2", headers={"Accept": "text/html"}).text
-    svg = page.split('<svg class="automation-graph"', 1)[1].split(">", 1)[0]
-
-    # role="img" would make the <a> elements inside presentational.
-    assert 'role="group"' in svg and 'role="img"' not in svg
-    assert 'aria-labelledby="automation-graph-title"' in svg
-
-
-def test_only_a_pipeline_that_reads_nothing_says_nothing_feeds_it(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    page = client.get("/pipelines", headers={"Accept": "text/html"}).text
-    assert "Nothing feeds this pipeline yet" not in page
-
     workflow = PIPELINE.spec.workflow.model_copy(update={"arguments": {}})
     reads_nothing = PIPELINE.model_copy(update={"spec": PIPELINE.spec.model_copy(update={"workflow": workflow})})
     monkeypatch.setattr(pipeline_store, "list_records", lambda: [reads_nothing])
 
-    page = client.get("/pipelines", headers={"Accept": "text/html"}).text
-    assert "Nothing feeds this pipeline yet" in page
-    # Its workflow and destination are still drawn.
-    assert 'data-id="workflow:pipeline:daily-temperature-to-dhis2"' in page
+    graph = _graph(client)
+    assert (
+        "workflow:pipeline:daily-temperature-to-dhis2",
+        "destination:pipeline:daily-temperature-to-dhis2",
+        "delivers",
+    ) in _edges(graph)
+    assert not [e for e in graph.edges if e.target == "workflow:pipeline:daily-temperature-to-dhis2"]
 
     # A pipeline whose workflow is gone reads what the API says it reads: the collection it references,
     # never a dataset guessed from an argument that happens to name one.
@@ -414,19 +289,16 @@ def test_an_unscheduled_dataset_upstream_of_a_recipe_keeps_its_data_source(
         update={"arguments": {"dataset_id": "chirps_anomaly", "geometries": {"from_features": "districts"}}}
     )
     reads_anomaly = PIPELINE.model_copy(update={"spec": PIPELINE.spec.model_copy(update={"workflow": workflow})})
-    monkeypatch.setattr(pipeline_store, "get_record", lambda pipeline_id: reads_anomaly)
     monkeypatch.setattr(pipeline_store, "list_records", lambda: [reads_anomaly])
 
-    page = client.get("/pipelines/daily-temperature-to-dhis2", headers={"Accept": "text/html"}).text
-    diagram = page.split('<svg class="automation-graph"', 1)[1].split("</svg>", 1)[0]
+    graph = _graph(client)
+    edges = _edges(graph)
 
-    # chirps_monthly is read only by the recipe, and has no schedule: its source comes by origin, no clock.
-    assert (
-        'class="ag-edge ag-edge-origin" data-source="source:chirps_monthly" data-target="dataset:chirps_monthly"'
-        in diagram
-    )
-    # Nothing in this chain is scheduled, so no arrow carries a clock.
-    assert "Runs on its sync schedule" not in diagram
+    # chirps_monthly is read only by the recipe, and has no schedule: its source comes by origin.
+    assert ("source:chirps_monthly", "dataset:chirps_monthly", "origin") in edges
+    # The upstream workflow that publishes the pipeline's input is part of its chain.
+    assert ("workflow:recipe:chirps_anomaly", "dataset:chirps_anomaly", "updates") in edges
+    assert ("dataset:chirps_anomaly", "workflow:pipeline:daily-temperature-to-dhis2", "updates") in edges
     # Workflow outputs have no data source of their own, though their templates copy a source name.
-    assert 'data-id="source:chirps_anomaly"' not in diagram
-    assert 'data-id="source:chirps_normal"' not in diagram
+    ids = {node.id for node in graph.nodes}
+    assert "source:chirps_anomaly" not in ids and "source:chirps_normal" not in ids

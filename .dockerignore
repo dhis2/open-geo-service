@@ -9,3 +9,5 @@ __pycache__/
 .pytest_cache/
 tests/
 .claude/
+app/node_modules/
+open_geo_service/app/

@@ -28,14 +28,13 @@ from open_geo_service.auth.route_table import ROUTE_TABLE, UNGATED, route_tier
 from open_geo_service.auth.tokens import Tier, configured_tokens
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import documents as stac_documents
 from open_geo_service.stac import services as stac_services
 from open_geo_service.stac.services import AUTHENTICATION_EXTENSION
-from open_geo_service.system.templates import actions_closed
 
 from .conftest import MountedClientFactory
 
@@ -50,9 +49,9 @@ def _live_routes() -> tuple[set[str], set[str]]:
     the paths of entries that serve any method below them, such as a `Mount`."""
     live: set[str] = set()
     mounts: set[str] = set()
-    # FastAPI 0.162 keeps an included router as one entry in `app.routes`; its routes, with the
+    # FastAPI 0.162 keeps an included router as one entry in `service.routes`; its routes, with the
     # prefix applied, come from `effective_route_contexts()`.
-    for entry in app.routes:
+    for entry in service.routes:
         included = getattr(entry, "effective_route_contexts", None)
         for route in included() if included else [entry]:
             path = getattr(route, "path", "")
@@ -302,7 +301,7 @@ def test_refuses_before_reading_the_body(auth_on: None) -> None:
         "client": ("testclient", 50000),
         "scheme": "http",
     }
-    asyncio.run(app(scope, receive, send))
+    asyncio.run(service(scope, receive, send))
 
     assert sent[0]["status"] == 401
 
@@ -313,7 +312,7 @@ def test_a_token_is_granted_its_tier(auth_on: None, client: TestClient) -> None:
     # openEO clients prefix the secret with the method they authenticated by.
     assert client.get("/jobs", headers=_bearer(f"basic//{CLIENT_SECRET}")).status_code == 200
 
-    refused = client.post("/manage/sync", headers=_bearer(CLIENT_SECRET))
+    refused = client.post("/sync/abc", json={}, headers=_bearer(CLIENT_SECRET))
     assert refused.status_code == 403
     assert refused.json()["code"] == "PermissionsInsufficient"
     assert client.post("/schedules/sync/abc/pause", headers=_bearer(OPERATOR_SECRET)).status_code not in (401, 403)
@@ -351,7 +350,7 @@ def test_a_mount_prefix_does_not_hide_a_gated_route(
 def test_read_only_applies_before_the_tier(auth_on: None, monkeypatch: pytest.MonkeyPatch, client: TestClient) -> None:
     monkeypatch.setitem(api_config._cache or {}, "read_only", True)
 
-    assert client.post("/manage/sync", headers=_bearer(OPERATOR_SECRET)).json()["id"] == "read-only"
+    assert client.post("/sync/abc", json={}, headers=_bearer(OPERATOR_SECRET)).json()["id"] == "read-only"
     # Read-only lets POST /result through, but never lowers its tier.
     assert client.post("/result", json={}).status_code == 401
     assert client.post("/result", json={}, headers=_bearer(CLIENT_SECRET)).status_code != 401
@@ -453,7 +452,6 @@ def test_a_stored_workflow_is_reached_only_by_its_owner_and_operators(people: Pe
         item["id"] for item in client.get("/process_graphs", headers=other).json()["processes"]
     }
     assert client.get("/process_graphs/mine", headers=other).status_code == 404
-    assert client.get("/workflows/mine", headers=other).status_code == 404
     assert client.put("/process_graphs/mine", json=graph, headers=other).status_code == 403
     assert client.delete("/process_graphs/mine", headers=other).status_code == 404
     # A replacement without its graph is refused and leaves the stored one running.
@@ -534,6 +532,12 @@ def browser(client: TestClient) -> TestClient:
     return client
 
 
+def _signed_in_as(client: TestClient, cookie: dict[str, str]) -> str | None:
+    """Who the web interface's header shows for this session cookie."""
+    name = client.get("/account", headers=cookie).json()["name"]
+    return name if isinstance(name, str) else None
+
+
 def _session(client: TestClient, secret: str) -> dict[str, str]:
     """Sign in through the form and return the cookie header the browser would send."""
     signed_in = client.post(
@@ -551,11 +555,6 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
 ) -> None:
     client = browser
     pause = "/schedules/sync/nothing/pause"
-    # A page rendered outside a request shows no operator forms.
-    assert actions_closed() == "sign-in"
-    signed_out = client.get("/data-sources", headers=HTML).text
-    assert 'href="/sign-in">Sign in</a>' in signed_out and "Sign out" not in signed_out
-    assert "Sign in</a> as an operator to" in client.get("/", headers=HTML).text
     signed_out_account = client.get("/account")
     assert signed_out_account.headers["cache-control"] == "no-store"
     assert signed_out_account.json() == {
@@ -585,14 +584,11 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
 
     # An authenticated token signs in, but the pages' forms need an operator.
     client_cookie = _session(client, CLIENT_SECRET)
-    page = client.get("/", headers={**client_cookie, **HTML}).text
-    assert "Sign out" in page and "You are signed in as notebook, who is not an operator" in page
     account = client.get("/account", headers=client_cookie).json()
     assert (account["name"], account["tier"], account["actions_closed"]) == ("notebook", "authenticated", "sign-in")
     assert client.post(pause, headers={**client_cookie, **SAME_ORIGIN}).status_code == 403
 
     cookie = _session(client, OPERATOR_SECRET)
-    assert "as an operator to" not in client.get("/", headers={**cookie, **HTML}).text
     account = client.get("/account", headers=cookie).json()
     assert (account["signed_in"], account["tier"], account["actions_closed"]) == (True, "operator", None)
     assert client.post(pause, headers={**cookie, **SAME_ORIGIN}).status_code not in (401, 403)
@@ -608,7 +604,7 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     signed_out_now = client.post("/sign-out", headers={**cookie, **SAME_ORIGIN}, follow_redirects=False)
     assert signed_out_now.status_code == 303 and "Max-Age=0" in signed_out_now.headers["set-cookie"]
     # The ended session is no credential: pages stay readable and the stale cookie is cleared.
-    stale = client.get("/datasets", headers={**cookie, **HTML})
+    stale = client.get("/datasets", headers=cookie)
     assert stale.status_code == 200 and "Max-Age=0" in stale.headers["set-cookie"]
     assert client.post(pause, headers={**cookie, **SAME_ORIGIN}).status_code == 401
     # Signing in again with the stale cookie sets only the new one.
@@ -624,15 +620,15 @@ def test_a_session_ends_when_it_expires_or_its_token_changes(
 ) -> None:
     client = browser
     cookie = _session(client, OPERATOR_SECRET)
-    assert "caps" in client.get("/", headers={**cookie, **HTML}).text
+    assert _signed_in_as(client, cookie) == "caps"
     monkeypatch.setenv("GEOSERVICE_TEST_OPERATOR_TOKEN", "n" * 32)
-    assert "caps" not in client.get("/", headers={**cookie, **HTML}).text
+    assert _signed_in_as(client, cookie) is None
 
     cookie = _session(client, "n" * 32)
     monkeypatch.setattr(sessions, "LIFETIME_SECONDS", -1)
     expiring = _session(client, "n" * 32)
-    assert "caps" in client.get("/", headers={**cookie, **HTML}).text
-    assert "caps" not in client.get("/", headers={**expiring, **HTML}).text
+    assert _signed_in_as(client, cookie) == "caps"
+    assert _signed_in_as(client, expiring) is None
 
 
 def test_sign_in_is_offered_only_over_https_or_on_this_machine(auth_on: None, client: TestClient) -> None:
@@ -645,6 +641,8 @@ def test_sign_in_is_offered_only_over_https_or_on_this_machine(auth_on: None, cl
     # rewriting Host to a loopback address cannot fake.
     local = client.get("/sign-in").text
     assert 'name="token"' in local and 'id="sign-in" hidden' in local and "window.isSecureContext" in local
+    # A bare page: the instance's mark and name leading to the web app, and no rail of its sections.
+    assert '<a class="home" href="/app/">' in local and 'class="logo"' in local and "<nav" not in local
 
 
 def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
@@ -709,7 +707,7 @@ def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
     assert client.get("/me", headers=provider.bearer("alice")).json() == alice
     assert client.get("/me", headers=_bearer(provider.token("alice"))).json() == alice
     assert client.get("/datasets", headers=cookie).status_code == 200
-    assert "alice" in client.get("/", headers={**cookie, **HTML}).text
+    assert _signed_in_as(client, cookie) == "alice"
     assert client.post("/ingestions", json={}, headers=provider.bearer("alice")).status_code == 403, "not an operator"
     # The openEO client it advertises is an accepted audience; another application is not.
     assert client.get("/me", headers=_bearer(provider.token("alice", aud="openeo"))).json() == alice
@@ -830,8 +828,7 @@ def test_each_provider_profile_takes_its_access_tokens_and_refuses_its_id_tokens
 
 def test_without_tokens_there_is_no_sign_in(client: TestClient) -> None:
     assert client.get("/sign-in").status_code == 404
-    page = client.get("/data-sources", headers=HTML).text
-    assert "Sign in" not in page and "Sign out" not in page
+    assert client.get("/account").json()["authentication"] is False
 
 
 # --- gated reads --------------------------------------------------------------------------
@@ -866,7 +863,7 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
 
     # A session reads what the pages and the map viewer load.
     cookie = _session(client, CLIENT_SECRET)
-    assert client.get("/datasets", headers={**cookie, **HTML}).status_code == 200
+    assert client.get("/datasets", headers=cookie).status_code == 200
     # A store's root too, which GDAL asks for with a trailing slash.
     for store in ("/zarr/abc/zarr.json", "/zarr/abc/", "/icechunk/abc/"):
         assert client.get(store, headers=cookie).status_code not in (401, 403)
@@ -970,7 +967,7 @@ def test_an_unusable_token_refuses_startup(
     with pytest.raises(ValueError, match=error) as raised:
         configured_tokens()
     assert OPERATOR_SECRET not in str(raised.value)
-    with pytest.raises(ValueError, match=error), TestClient(app):
+    with pytest.raises(ValueError, match=error), TestClient(service):
         pass
 
 
@@ -986,5 +983,5 @@ def test_an_unusable_token_refuses_startup(
 )
 def test_invalid_oidc_settings_refuse_startup(monkeypatch: pytest.MonkeyPatch, setting: str, value: Any) -> None:
     _configure_oidc(monkeypatch, tokens=[], require_for_read=True, **{setting: value})
-    with pytest.raises(ValueError, match=rf"oidc\.0\.{setting}"), TestClient(app):
+    with pytest.raises(ValueError, match=rf"oidc\.0\.{setting}"), TestClient(service):
         pass

@@ -1,0 +1,30 @@
+/* A categorical dataset's classes, in place of the ramp; collapsed, as a list can be long. */
+.classes {
+    margin-top: var(--spacers-dp8);
+}
+.classes summary {
+    cursor: pointer;
+    color: var(--colors-blue800);
+    font-weight: 500;
+}
+.classes ul {
+    list-style: none;
+    margin: var(--spacers-dp8) 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacers-dp4);
+}
+.classes li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacers-dp8);
+}
+.swatch {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    border-radius: 2px;
+    border: 1px solid var(--colors-grey400);
+}

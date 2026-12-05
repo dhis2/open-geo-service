@@ -1,0 +1,62 @@
+.tabPanel {
+    margin-top: var(--spacers-dp12);
+}
+.note {
+    color: var(--colors-grey700);
+}
+.hint {
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+/* The schedule tab reads as the old page did: the state, then its notes close under it. */
+.status {
+    margin: 0 0 var(--spacers-dp4);
+    color: var(--colors-grey700);
+}
+.status + .hint {
+    margin: 0 0 var(--spacers-dp8);
+}
+.disclosure > summary {
+    margin: var(--spacers-dp8) 0 var(--spacers-dp12);
+    color: var(--colors-blue800);
+    cursor: pointer;
+}
+.hints {
+    margin: calc(-1 * var(--spacers-dp8)) 0 var(--spacers-dp12);
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.hints p {
+    margin: 0;
+}
+.allSchedules {
+    margin: var(--spacers-dp16) 0 0;
+}
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp8);
+    margin: var(--spacers-dp12) 0;
+}
+.rowActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp8);
+}
+.rowActions .actions {
+    margin: 0;
+}
+.formGrid {
+    display: grid;
+    gap: var(--spacers-dp12);
+    margin-bottom: var(--spacers-dp12);
+}
+.mono {
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+}
+.notices > * {
+    margin-bottom: var(--spacers-dp16);
+}

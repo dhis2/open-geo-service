@@ -1,0 +1,124 @@
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp8);
+    margin-bottom: var(--spacers-dp16);
+}
+.search {
+    min-width: 240px;
+}
+.select {
+    min-width: 220px;
+}
+.count {
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: var(--spacers-dp16);
+    margin-bottom: var(--spacers-dp16);
+}
+/* Two classes, so the tile outranks the layout's link colour and reads as a card, not a link. */
+.tiles .tile {
+    display: block;
+    padding: var(--spacers-dp12);
+    color: inherit;
+    text-decoration: none;
+}
+.tile h3 {
+    margin: 0 0 var(--spacers-dp8);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--colors-grey900);
+}
+.summary {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin: 0 0 var(--spacers-dp8);
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacers-dp4);
+}
+.pager {
+    display: flex;
+    gap: var(--spacers-dp8);
+    margin-top: var(--spacers-dp16);
+}
+.lead {
+    margin: 0 0 var(--spacers-dp8);
+    color: var(--colors-grey800);
+    font-size: 15px;
+}
+.prose p {
+    margin: 0;
+}
+.prose p + p,
+.prose > * + * {
+    margin-top: var(--spacers-dp8);
+}
+.prose code,
+.cellCode {
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: var(--colors-grey200);
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+}
+.pre {
+    margin: 0;
+    padding: var(--spacers-dp8) var(--spacers-dp12);
+    overflow-x: auto;
+    border: 1px solid var(--colors-grey300);
+    border-radius: 3px;
+    background: var(--colors-grey100);
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+}
+.pre code {
+    padding: 0;
+    background: none;
+}
+.bullets {
+    margin: var(--spacers-dp8) 0;
+    padding-left: var(--spacers-dp24);
+}
+.plain {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.plain li + li {
+    margin-top: var(--spacers-dp4);
+}
+.hint {
+    color: var(--colors-grey700);
+    font-size: 12px;
+}
+.trigger p {
+    margin: 0 0 var(--spacers-dp8);
+}
+.trigger + .trigger {
+    margin-top: var(--spacers-dp12);
+}
+/* The section breaks words anywhere, which squeezes these columns to a letter's width. */
+.nameCell {
+    overflow-wrap: normal;
+    white-space: nowrap;
+}
+.typeCell {
+    overflow-wrap: normal;
+    min-width: 80px;
+}
+/* At the toolbar's right end, apart from the filters. */
+.toolbar .count {
+    margin-left: auto;
+}
