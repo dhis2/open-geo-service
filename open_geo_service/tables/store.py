@@ -136,6 +136,7 @@ def write_rows(
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
     from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.tables.display import restore_thumbnail, saved_thumbnail, write_table_thumbnail
 
     # Checked under the lock, so two first writes cannot give one dataset two schemas, period types or units.
     with _dataset_lock(dataset_id):
@@ -176,6 +177,8 @@ def write_rows(
         # Compared only for a caller that asked: it reads the whole table twice over.
         changed = _changed_periods(stored, merged, declared, period_type) if on_write_planned else None
         written = _write_file(_dataset_root(dataset_id), merged)
+        thumbnail_drawn = False
+        previous_thumbnail: bytes | None = None
         try:
             if on_write_planned is not None:
                 on_write_planned(changed, written)
@@ -200,6 +203,13 @@ def write_rows(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
             )
+            # Before the record, under the lock: registering rewrites the catalog, which then
+            # describes this thumbnail, and two writes of the table draw in the order they store.
+            # Never raises: a table that cannot be drawn is still written. Put back below if the
+            # record is not stored, so the thumbnail always shows the rows a reader gets.
+            previous_thumbnail = saved_thumbnail(dataset_id)
+            thumbnail_drawn = True
+            write_table_thumbnail(record)
             registered = ingestion_services.register_artifact_record(record, publish=False)
             if publish and existing is None:
                 try:
@@ -213,9 +223,11 @@ def write_rows(
         except BaseException:
             # No record names the file, so no reader sees it; remove it rather than leave it.
             storage.remove(written)
+            if thumbnail_drawn:
+                restore_thumbnail(dataset_id, previous_thumbnail)
             raise
         versions.remove_unneeded(storage.files(_dataset_root(dataset_id), ".parquet"), registered)
-        return registered
+    return registered
 
 
 def require_writer(dataset_id: str, pipeline_id: str | None, existing: ArtifactRecord | None = None) -> None:

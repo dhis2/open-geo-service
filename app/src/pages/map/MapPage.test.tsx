@@ -13,6 +13,7 @@ const drawn = vi.hoisted(() => ({
     sourceSpecs: [] as Record<string, unknown>[],
     errorHandlers: [] as ((event: unknown) => void)[],
     styles: [] as unknown[],
+    paint: [] as [string, string, unknown][],
 }))
 
 vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: 'worker.js' }))
@@ -64,6 +65,9 @@ vi.mock('maplibre-gl', () => {
             return { layers: [] }
         }
         moveLayer() {}
+        setPaintProperty(layer: string, property: string, value: unknown) {
+            drawn.paint.push([layer, property, value])
+        }
         setProjection() {}
         getCanvas() {
             return { style: {} }
@@ -102,6 +106,7 @@ beforeEach(() => {
     drawn.sourceSpecs = []
     drawn.errorHandlers = []
     drawn.styles = []
+    drawn.paint = []
 })
 
 // The catalog as GeoService writes it: each document names its children relative to itself.
@@ -114,6 +119,7 @@ const catalog = {
         links: [
             { rel: 'child', href: './rasters/catalog.json' },
             { rel: 'child', href: './vectors/catalog.json' },
+            { rel: 'child', href: './tables/catalog.json' },
         ],
     },
     'GET /stac/rasters/catalog.json': {
@@ -126,6 +132,39 @@ const catalog = {
     'GET /stac/vectors/catalog.json': {
         id: 'vectors',
         links: [{ rel: 'child', href: './districts/collection.json', title: 'Districts' }],
+    },
+    'GET /stac/tables/catalog.json': {
+        id: 'tables',
+        links: [
+            { rel: 'child', href: './cover_by_district/collection.json', title: 'Land cover by district' },
+            { rel: 'child', href: './national/collection.json', title: 'National totals' },
+            { rel: 'child', href: './hidden/collection.json', title: 'Restricted totals' },
+        ],
+    },
+    // Restricted: listed, as a restricted raster is, and says so when chosen.
+    'GET /stac/tables/hidden/collection.json': new Response(null, { status: 401 }),
+    // A per-class table, with its own column names: each says what it represents.
+    'GET /stac/tables/cover_by_district/collection.json': {
+        id: 'tables/cover_by_district',
+        description: 'Share of each district under each land cover class.',
+        providers: [{ name: 'Test GeoService', roles: ['producer'] }],
+        renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
+        links: [{ rel: 'derived_from', href: '../../rasters/landcover/collection.json' }],
+        'table:columns': [
+            { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
+            { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
+            { name: 'month', 'ogs:represents': 'period_start', 'ogs:key': true },
+            { name: 'class', 'ogs:key': true },
+            { name: 'share', 'ogs:represents': 'value', unit: '%' },
+        ],
+    },
+    // Without a feature column there is nothing to draw it over, so it is not listed.
+    'GET /stac/tables/national/collection.json': {
+        id: 'tables/national',
+        'table:columns': [
+            { name: 'month', 'ogs:represents': 'period_start' },
+            { name: 'total', 'ogs:represents': 'value' },
+        ],
     },
     'GET /extent': { id: 'npl', name: 'Nepal', bbox: [80, 26, 88, 30] },
 }
@@ -158,6 +197,7 @@ test('lists the published rasters and feature collections from the STAC catalog,
     expect(groups).toEqual([
         ['Raster', ['Precipitation (CHIRPS3, monthly)', 'Land cover']],
         ['Vector', ['Districts']],
+        ['Table', ['Land cover by district', 'Restricted totals']],
     ])
     // Opened on the instance's extent, not the world.
     expect(drawn.mapOptions[0]?.bounds).toEqual([
@@ -232,6 +272,20 @@ test('draws each class of a categorical raster in its own colour, with a legend 
 })
 
 test("draws a feature collection with the instance's style when its collection has none", async () => {
+    const districts = {
+        id: 'vectors/districts',
+        license: 'ODbL-1.0',
+        providers: [
+            { name: 'Overture Maps Foundation', roles: ['producer', 'licensor'] },
+            { name: 'Test GeoService', roles: ['processor'] },
+            { name: 'Test GeoService', roles: ['host'] },
+        ],
+        assets: {
+            data: { href: './data.parquet', type: 'application/vnd.apache.parquet' },
+            tiles: { href: './tiles.pmtiles' },
+        },
+        'table:row_count': 77,
+    }
     const requests = renderApp('/map?dataset=districts', {
         ...catalog,
         // Public in the bucket, whose collection answers while its style still refuses: GeoService's
@@ -240,28 +294,11 @@ test("draws a feature collection with the instance's style when its collection h
             links: [{ rel: 'stac', href: 'https://bucket.example.org/catalog/vectors/districts/collection.json' }],
         },
         'GET /catalog/vectors/districts/collection.json': {
-            id: 'vectors/districts',
-            assets: {
-                data: { href: './data.parquet', type: 'application/vnd.apache.parquet' },
-                tiles: { href: './tiles.pmtiles' },
-                style: { href: './style.json' },
-            },
+            ...districts,
+            assets: { ...districts.assets, style: { href: './style.json' } },
         },
         'GET /catalog/vectors/districts/style.json': new Response(null, { status: 403 }),
-        'GET /stac/vectors/districts/collection.json': {
-            id: 'vectors/districts',
-            license: 'ODbL-1.0',
-            providers: [
-                { name: 'Overture Maps Foundation', roles: ['producer', 'licensor'] },
-                { name: 'Test GeoService', roles: ['processor'] },
-                { name: 'Test GeoService', roles: ['host'] },
-            ],
-            assets: {
-                data: { href: './data.parquet', type: 'application/vnd.apache.parquet' },
-                tiles: { href: './tiles.pmtiles' },
-            },
-            'table:row_count': 77,
-        },
+        'GET /stac/vectors/districts/collection.json': districts,
         'GET /features/districts/styles/default.json': {
             sources: {
                 features: {
@@ -318,4 +355,118 @@ test('choosing a dataset draws it, and choosing none takes it down', async () =>
     fireEvent.change(screen.getByLabelText('Dataset'), { target: { value: '' } })
     await waitFor(() => expect(drawn.layers).toEqual([]))
     expect(screen.getByText('Select a dataset to visualise it on the map.')).toBeTruthy()
+})
+
+test("colours a table's features by their value, and recolours them for the class chosen", async () => {
+    const rows = [
+        { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 10, share: 20 },
+        { area: 'districts', district: 'D2', month: '2024-01-01', period: '2024-01', class: 10, share: 60 },
+        { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 12, share: 80 },
+        { area: 'districts', district: 'D1', month: '2024-02-01', period: '2024-02', class: 10, share: 30 },
+    ]
+    renderApp('/map?dataset=cover_by_district', {
+        ...catalog,
+        'GET /tables/cover_by_district/rows': { dataset_id: 'cover_by_district', items: rows },
+        'GET /stac/rasters/landcover/collection.json': {
+            'cube:dimensions': {},
+            'cube:variables': { lc: {} },
+            assets: {
+                icechunk: {
+                    href: './icechunk/repo',
+                    'classification:classes': [
+                        { value: 10, description: 'Cropland' },
+                        { value: 12, description: 'Tree cover' },
+                    ],
+                },
+            },
+        },
+        'GET /stac/vectors/districts/collection.json': {
+            id: 'vectors/districts',
+            assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
+            'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
+        },
+        'GET /stac/vectors/districts/style.json': {
+            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
+            layers: [{ id: 'features-fill' }, { id: 'features-line' }],
+        },
+    })
+    expect(await screen.findByText('Click a feature to see its value.')).toBeTruthy()
+    // The latest period, the first class, on a scale over every period of that class.
+    expect(screen.getByText('2024-02')).toBeTruthy()
+    const fills = () =>
+        drawn.paint.filter(([layer, property]) => layer === 'features-fill' && property === 'fill-color')
+    const colour = expect.stringMatching(/^#[0-9a-f]{6}$/)
+    expect(fills().at(-1)?.[2]).toEqual(['match', ['to-string', ['get', 'code']], 'D1', colour, 'rgba(0, 0, 0, 0)'])
+    expect(screen.getByText('20')).toBeTruthy()
+    expect(screen.getByText('60')).toBeTruthy()
+    expect(screen.getByText('(%)')).toBeTruthy()
+    // A class code reads as its name, from the raster the table was computed from.
+    const classes = screen.getByLabelText('Class')
+    expect([...classes.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+        'Cropland',
+        'Tree cover',
+    ])
+    fireEvent.change(classes, { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '0' } })
+    // One value is a range of one: drawn in the scale's first colour.
+    await waitFor(() => expect(screen.getAllByText('80')).toHaveLength(2))
+    expect(fills().at(-1)?.[2]).toEqual(['match', ['to-string', ['get', 'code']], 'D1', '#ffffff', 'rgba(0, 0, 0, 0)'])
+})
+
+test('a table over two collections stays open when one cannot be drawn, and draws the other', async () => {
+    const rows = [
+        // The first collection is not published, so it cannot be drawn.
+        { area: 'chiefdoms', district: 'C1', month: '2024-01-01', period: '2024-01', class: 10, share: 5 },
+        { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 10, share: 20 },
+        { area: 'districts', district: 'D1', month: '2024-02-01', period: '2024-02', class: 10, share: 30 },
+        { area: 'regions', district: 'R1', month: '2024-01-01', period: '2024-01', class: 10, share: 40 },
+    ]
+    let failRegions = (_: Response) => {}
+    const requests = renderApp('/map?dataset=cover_by_district', {
+        ...catalog,
+        'GET /stac/vectors/catalog.json': {
+            id: 'vectors',
+            links: [
+                { rel: 'child', href: './districts/collection.json', title: 'Districts' },
+                { rel: 'child', href: './regions/collection.json', title: 'Regions' },
+            ],
+        },
+        'GET /stac/vectors/regions/collection.json': () => new Promise<Response>((resolve) => (failRegions = resolve)),
+        'GET /tables/cover_by_district/rows': { dataset_id: 'cover_by_district', items: rows },
+        'GET /stac/vectors/districts/collection.json': {
+            id: 'vectors/districts',
+            assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
+            'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
+        },
+        'GET /stac/vectors/districts/style.json': {
+            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
+            layers: [{ id: 'features-fill' }],
+        },
+    })
+    const unpublished = 'The feature collection "chiefdoms" this table reports on is not published.'
+    expect(await screen.findByText(unpublished)).toBeTruthy()
+    const collection = screen.getByLabelText('Feature collection')
+    fireEvent.change(collection, { target: { value: '1' } })
+    expect(await screen.findByText('Click a feature to see its value.')).toBeTruthy()
+    expect(drawn.layers.map((layer) => layer.id)).toEqual(['features-fill'])
+
+    // A popup names a value of the period before, so another period closes it.
+    document.body.insertAdjacentHTML('beforeend', '<div class="feature-popup">D1: 30 %</div>')
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '0' } })
+    await waitFor(() => expect(document.querySelector('.feature-popup')).toBeNull())
+
+    // Back to the collection drawn while another still loads: that one's failure, when it comes, changes nothing.
+    fireEvent.change(collection, { target: { value: '2' } })
+    await waitFor(() => expect(requests.some((r) => r.call === 'GET /stac/vectors/regions/collection.json')).toBe(true))
+    fireEvent.change(collection, { target: { value: '1' } })
+    await new Promise((resolve) => setTimeout(resolve, 250)) // past the controls' pause
+    failRegions(new Response(null, { status: 500 }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByText('Click a feature to see its value.')).toBeTruthy()
+    expect(drawn.layers.map((layer) => layer.id)).toEqual(['features-fill'])
+
+    // Back to the one that cannot be drawn: the map shows nothing of the other, as the controls say.
+    fireEvent.change(collection, { target: { value: '0' } })
+    expect(await screen.findByText(unpublished)).toBeTruthy()
+    expect(drawn.layers).toEqual([])
 })

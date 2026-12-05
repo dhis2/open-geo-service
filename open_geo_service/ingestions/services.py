@@ -3197,7 +3197,9 @@ def _dataset_links(
             )
         )
     if published is not None and published.format == ArtifactFormat.PARQUET:
-        links.append(DatasetAccessLink(href=f"/tables/{_segment(dataset_id)}/rows", rel="rows", title="Table rows"))
+        rows = f"/tables/{_segment(dataset_id)}/rows"
+        links.append(DatasetAccessLink(href=f"{rows}?format=csv", rel="rows", title="Rows (CSV)"))
+        links.append(DatasetAccessLink(href=rows, rel="rows", title="Rows (JSON)"))
     return links
 
 

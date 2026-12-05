@@ -295,6 +295,7 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     assert [name for name in catalog if name.count("/") == 2 and not name.endswith(".parquet")] == [
         "rasters/rain/rain.icechunk",
         "rasters/rain/thumbnail.png",
+        "tables/rain_districts/thumbnail.png",
         "vectors/districts/thumbnail.png",
     ], "nothing but the data and its thumbnail: no lock, marker or staging file"
     assert sorted(p.name for p in (old_data / "gc-pending.imported").iterdir()) == ["rain"], (

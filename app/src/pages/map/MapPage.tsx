@@ -25,7 +25,7 @@ export function MapPage() {
     const containerRef = useRef<HTMLDivElement>(null)
     const map = useMap(containerRef)
     const entry = catalog.data?.find((item) => item.id === requested)
-    const shown = useShownDataset(map.ready, entry)
+    const shown = useShownDataset(map.ready, entry, catalog.data ?? [])
     // A link to a dataset the catalog does not hold says why.
     const missing = useQuery({
         queryKey: ['map-missing', requested],
@@ -62,7 +62,7 @@ export function MapPage() {
                         About this dataset
                     </Link>
                 )}
-                {shown.view?.raster && <Legend view={shown.view} />}
+                {shown.view?.legend && <Legend view={shown.view} />}
                 {map.noBasemap && (
                     <div className={styles.status}>
                         The base map could not be loaded, so the data is drawn without one.
@@ -113,7 +113,7 @@ function useMap(containerRef: RefObject<HTMLDivElement | null>) {
  * The dataset on the map and what the panel says about it. Choosing another takes the first down
  * and marks its load superseded, so a slow one never adds its layer after the newer one.
  */
-function useShownDataset(map: MapLibreMap | null, entry: CatalogEntry | undefined) {
+function useShownDataset(map: MapLibreMap | null, entry: CatalogEntry | undefined, catalog: CatalogEntry[]) {
     // Kept with the collection it is about, so a dataset still loading shows as loading.
     const [shown, setShown] = useState<{ href: string; view: Shown | null; status: Status } | null>(null)
     const debounce = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -123,10 +123,10 @@ function useShownDataset(map: MapLibreMap | null, entry: CatalogEntry | undefine
             return
         }
         let superseded = false
-        showDataset(map, entry, () => superseded).then(
+        showDataset(map, entry, catalog, () => superseded).then(
             (view) => {
                 if (!superseded && view) {
-                    setShown({ href, view, status: { text: view.status } })
+                    setShown({ href, view, status: { text: view.status, error: view.failed } })
                 }
             },
             (error: Error) => {
@@ -148,7 +148,7 @@ function useShownDataset(map: MapLibreMap | null, entry: CatalogEntry | undefine
     const current = shown && shown.href === href ? shown : null
     const view = current?.view ?? null
 
-    /** Moves one axis to step `index`; the raster follows once the reader pauses on a step. */
+    /** Moves one axis to step `index`; the map follows once the reader pauses on a step. */
     const select = (key: string, index: number) => {
         if (!current || !view) {
             return
@@ -156,7 +156,22 @@ function useShownDataset(map: MapLibreMap | null, entry: CatalogEntry | undefine
         const dimensions = view.dimensions.map((state) => (state.key === key ? { ...state, index } : state))
         setShown({ ...current, view: { ...view, dimensions } })
         clearTimeout(debounce.current)
-        debounce.current = setTimeout(() => view.select?.(dimensions), 150)
+        // A table gives back the legend and units of its new values; kept only while it is still shown.
+        const update = (change: (latest: NonNullable<typeof shown>) => NonNullable<typeof shown>) =>
+            setShown((latest) => (latest?.href === current.href ? change(latest) : latest))
+        debounce.current = setTimeout(() => {
+            Promise.resolve(view.select?.(dimensions)).then(
+                // A table drawn again says so, in place of an error a choice before gave.
+                (changed) =>
+                    changed &&
+                    update((latest) => ({
+                        ...latest,
+                        view: latest.view && { ...latest.view, ...changed, failed: false },
+                        status: { text: changed.status },
+                    })),
+                (error: Error) => update((latest) => ({ ...latest, status: { text: error.message, error: true } })),
+            )
+        }, 150)
     }
     return { view, status: current?.status ?? { text: 'Loading...' }, select }
 }
@@ -170,8 +185,15 @@ function DatasetSelect({
     value: string
     onChange: (id: string) => void
 }) {
-    const rasters = entries.filter((entry) => entry.kind === 'raster')
-    const vectors = entries.filter((entry) => entry.kind === 'vector')
+    const groups = (
+        [
+            ['Raster', 'raster'],
+            ['Vector', 'vector'],
+            ['Table', 'table'],
+        ] as const
+    )
+        .map(([label, kind]) => [label, entries.filter((entry) => entry.kind === kind)] as const)
+        .filter(([, list]) => list.length)
     const options = (list: CatalogEntry[]) =>
         list.map((entry) => (
             <option key={entry.href} value={entry.id}>
@@ -183,15 +205,14 @@ function DatasetSelect({
             <label htmlFor="dataset-select">Dataset</label>
             <select id="dataset-select" value={value} onChange={(event) => onChange(event.target.value)}>
                 <option value="">Select dataset...</option>
-                {/* Grouped only when there are both kinds. */}
-                {rasters.length && vectors.length ? (
-                    <>
-                        <optgroup label="Raster">{options(rasters)}</optgroup>
-                        <optgroup label="Vector">{options(vectors)}</optgroup>
-                    </>
-                ) : (
-                    options(entries)
-                )}
+                {/* Grouped only when there is more than one kind. */}
+                {groups.length > 1
+                    ? groups.map(([label, list]) => (
+                          <optgroup key={label} label={label}>
+                              {options(list)}
+                          </optgroup>
+                      ))
+                    : options(entries)}
             </select>
         </div>
     )
@@ -282,7 +303,7 @@ function DimensionControl({
 }
 
 function Legend({ view }: { view: Shown }) {
-    const style = view.raster
+    const style = view.legend
     if (!style) {
         return null
     }

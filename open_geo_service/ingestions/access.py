@@ -125,7 +125,10 @@ def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
         db.bump_version(connection, VERSION_KEY)
     from open_geo_service.ingestions import services
     from open_geo_service.stac import catalog_files
+    from open_geo_service.tables.display import redraw_table_thumbnails
 
+    # Before the catalog is written, so it describes the thumbnails a table's readers may see.
+    redraw_table_thumbnails()
     services.rewrite_catalog()
     catalog_files.require_public_reads_closed()
     return policy(dataset_id)

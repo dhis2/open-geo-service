@@ -144,6 +144,9 @@ def test_the_collection_declares_the_table_extension_from_the_stored_data(
     # Read from the stored file's schema, so the provider's own columns appear with their types.
     by_name = {column["name"]: column["type"] for column in doc["table:columns"]}
     assert by_name["orgUnitCode"] == "string"
+    # The identifier property, which a table's feature column joins to, whatever it is called.
+    marked = [column for column in doc["table:columns"] if "ogs:represents" in column or "ogs:key" in column]
+    assert marked == [{"name": "orgUnitCode", "type": "string", "ogs:represents": "feature_id", "ogs:key": True}]
     assert by_name["level"] == "int64"
     assert "geometry" in by_name
 

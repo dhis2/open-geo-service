@@ -454,6 +454,9 @@ Two things worth knowing about a feature collection's document:
 - **`table:primary_geometry` names a column, not a geometry type.** One column can hold points
   and polygons together, which is what an org unit hierarchy looks like: polygons at the upper
   levels, facility points at the lower ones.
+- **Its identifier column is marked** in `table:columns` with `ogs:represents: feature_id` and
+  `ogs:key: true`, so a table's feature column joins to it, in the GeoParquet or the vector
+  tiles, without knowing its name.
 - **It declares no temporal extent** (`[[null, null]]`). Static geometry has no time axis, and a
   release identifier such as `2026-08-19.0` is not an instant — turning one into a temporal
   extent would publish a range no feature was observed in.
@@ -649,12 +652,24 @@ several licences and links each one: its own page, or its SPDX page. A
 source that declares no licence and was itself computed is followed back to its own sources.
 
 A published table dataset is a STAC collection too, with `table:columns` naming, typing and
-describing every column (the `value` column with its `unit`), `table:row_count`, a temporal extent
+describing every column (the `value` column with its `unit`), and saying what a column represents
+(`ogs:represents`: `feature_id`, `period_start`, `value` and so on, as its schema says) and
+whether it is a key column (`ogs:key: true`), `table:row_count`, a temporal extent
 from the first to the last `period_start`, and the Parquet file as its `data` asset with
 `file:size` and `file:checksum`. It links each dataset it was computed from as `derived_from`, and
 their source pages as `via`. Its `README.md` lists the columns and gives a DuckDB query joining the
 table to its feature collection's GeoParquet on `collection_id` and `feature_id`. The dataset page
-shows the latest value of each feature, up to 10.
+shows how many rows it holds and links them as CSV and JSON.
+
+A table whose rows each hold a value of one feature in one period is drawn over those features,
+and its collection says how: `renders.default` gives its colours (the render extension, keyed 0-255
+as a raster's are, with no `rescale`, since the range depends on the period and choices a reader
+picks), and a `thumbnail` asset its latest period drawn in them, written with each change of its
+rows. Its colours are those of the one published, continuous raster it was computed from whose
+unit is the table's, so a table looks like its source; else viridis. A table over a feature
+collection restricted to other readers has no thumbnail, since it would show them the collection's
+geometry; changing a dataset's access draws the tables' thumbnails again. A table with no values
+has no thumbnail either, and one whose write fails keeps the thumbnail of the rows it serves.
 
 ### Table schemas
 
@@ -697,17 +712,17 @@ holds something else under one of those names. At most one column represents eac
 | --- | --- | --- |
 | `dataset_id` | string | Filled with the dataset id; a row naming another is refused |
 | `collection_id` | string | Filled with the feature collection a write reports on; goes with `feature_id` |
-| `feature_id` | string | Checked against the collection's features; `feature` filter; join example in the README; latest values on the page |
-| `feature_name` | string | Shown and sorted by on the page |
+| `feature_id` | string | Checked against the collection's features; `feature` filter; join example in the README; the map viewer and thumbnail draw it |
+| `feature_name` | string | The feature's name, for a reader of the rows |
 | `period_start` | date | Must be `required` and not `nullable`; stored as its period's first day; one period type per dataset; `start` and `end` filters; `period` and `period_end` in the rows API, so no column may take those names; temporal extent |
-| `value` | number | A measured value: its unit in STAC; the first is shown on the page |
+| `value` | number | A measured value: its unit in STAC; the thumbnail draws the first, and the map viewer offers each |
 | `unit` | string | One unit per dataset, given to the value columns in STAC |
 | `coverage` | double | From 0 to 1; a value with coverage 0 is refused |
 | `collection_version` | string | Filled with the collection's current version; a write removes the collection's rows of other versions, and rows computed for an earlier version are refused |
 
 A table without one of these skips what it adds: without a `feature_id` column, no collection is
-checked and the README has no join example; without a `period_start` column, there is no temporal
-extent and no latest values. A table without a `collection_id` column reports the whole world as
+checked, the README has no join example and the table is not drawn on a map; without a
+`period_start` column, there is no temporal extent and no map either. A table without a `collection_id` column reports the whole world as
 its spatial extent.
 
 ### Table templates
