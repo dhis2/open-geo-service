@@ -194,6 +194,21 @@ def test_arrows_say_when_they_fire(client: TestClient) -> None:
     assert fires[("dataset:chirps_normal", "workflow:recipe:chirps_anomaly")] is None
 
 
+def test_the_recipes_are_listed_with_their_arguments(client: TestClient) -> None:
+    response = client.get("/automation/recipes")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "output": "chirps_anomaly",
+            "workflow": "climate_anomaly",
+            "arguments": {"observed_dataset_id": "chirps_monthly", "normal_dataset_id": "chirps_normal"},
+            "refresh_on": "observed_dataset_id",
+            "input": "chirps_monthly",
+        }
+    ]
+
+
 def test_each_step_carries_its_latest_run(client: TestClient) -> None:
     nodes = {node.id: node for node in _graph(client).nodes}
 
@@ -273,6 +288,16 @@ def test_a_pipeline_page_draws_only_that_pipelines_chain(client: TestClient, mon
     assert ">DATASETS AND INPUTS<" in diagram
     assert ">WORKFLOW<" in diagram
     assert ">DESTINATION<" in diagram
+
+    # The same diagram on its own, for a page that places it inline.
+    drawn = client.get("/automation/pipelines/daily-temperature-to-dhis2/diagram")
+    assert drawn.status_code == 200 and drawn.headers["content-type"].startswith("image/svg+xml")
+    assert drawn.text.startswith('<svg class="automation-graph"')
+    assert 'href="/workflows/aggregate_by_features"><g class="ag-node ag-node-workflow ag-current"' in drawn.text
+    assert 'id="ag-arrow-lit-daily-temperature-to-dhis2"' in drawn.text
+    assert 'data-id="features:districts"' in drawn.text and "recipe:chirps_anomaly" not in drawn.text
+    monkeypatch.setattr(pipeline_store, "get_record", lambda pipeline_id: None)
+    assert client.get("/automation/pipelines/nope/diagram").status_code == 404
 
 
 def test_an_unscheduled_ingested_dataset_still_shows_its_data_source(

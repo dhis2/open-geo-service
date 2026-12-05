@@ -20,13 +20,14 @@ from pydantic import ValidationError
 
 from open_geo_service import config as api_config
 from open_geo_service.scheduler import store
-from open_geo_service.scheduler.presets import cron_from_form
+from open_geo_service.scheduler.presets import cron_from_form, schedule_description
 from open_geo_service.scheduler.schemas import (
     ScheduleChange,
     ScheduleCreate,
     ScheduleLinks,
     ScheduleListView,
     ScheduleStatus,
+    ScheduleTiming,
     ScheduleView,
 )
 from open_geo_service.scheduler.service import (
@@ -104,7 +105,8 @@ async def _body(request: Request, model: type[ScheduleCreate | ScheduleChange]) 
             raise body_error(exc) from exc
         except ValueError as exc:  # not JSON
             raise HTTPException(status_code=400, detail=f"The body is not JSON: {exc}") from exc
-        return parsed.model_dump(exclude_unset=True), None
+        # `timing` has been turned into `cron`.
+        return parsed.model_dump(exclude_unset=True, exclude={"timing"}), None
     form = await request.form()
     field = {key: str(value).strip() for key, value in form.items() if isinstance(value, str)}
     body: dict[str, Any] = {
@@ -223,12 +225,22 @@ def _linked(request: Request, status: ScheduleStatus) -> ScheduleView:
         dataset=f"{mount}/datasets/{status.dataset_id}",
         last_job=f"{mount}/ingestions/jobs/{status.last_job_id}" if status.last_job_id else None,
     )
-    return ScheduleView(**status.model_dump(), links=links)
+    return ScheduleView(
+        **status.model_dump(),
+        links=links,
+        timing=ScheduleTiming.of(status.cron),
+        description=schedule_description(status.cron, status.timezone),
+    )
 
 
 def _body_schema(model: type[ScheduleCreate | ScheduleChange]) -> dict[str, Any]:
-    """OpenAPI for a body the route reads itself, so the dataset page's forms can post to the same route."""
-    return {"requestBody": {"required": True, "content": {"application/json": {"schema": model.model_json_schema()}}}}
+    """OpenAPI for a body the route reads itself, so the dataset page's forms can post to the same route.
+
+    A nested model points into the document's components, where `ScheduleView` puts `ScheduleTiming`.
+    """
+    schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
+    schema.pop("$defs", None)
+    return {"requestBody": {"required": True, "content": {"application/json": {"schema": schema}}}}
 
 
 # Changes answer JSON clients with the schedule and a form with a redirect; OpenAPI shows the JSON.
@@ -308,6 +320,21 @@ async def create_sync_schedule(request: Request) -> Response:
 def get_sync_schedule(request: Request, dataset_id: str) -> ScheduleView:
     """One dataset's sync schedule and runtime status; ``links.last_job`` leads to the sync it last submitted."""
     return _linked(request, _status_or_404(dataset_id))
+
+
+@router.get("/sync/{dataset_id}/suggestion", response_model=ScheduleTiming, responses=error_responses(404))
+def suggest_sync_schedule(dataset_id: str) -> ScheduleTiming:
+    """A starting point for a new schedule of the dataset, from its period type.
+
+    A check interval, not the source's publication schedule: yearly data is checked monthly,
+    monthly and dekadal data weekly, anything else daily.
+    """
+    from open_geo_service.ingestions import services as ingestion_services
+
+    record = ingestion_services.get_dataset_or_404(dataset_id)
+    suggestion = ScheduleTiming.of(None, record.period_type)
+    assert suggestion is not None  # without a cron, form_values suggests one of the simple choices
+    return suggestion
 
 
 async def _update(request: Request, dataset_id: str) -> Response:

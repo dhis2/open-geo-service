@@ -303,6 +303,31 @@ def is_refreshable(template: Mapping[str, Any], providers: Mapping[str, Any] | N
     return provider in known
 
 
+def refresh_blocked(
+    collection_id: str, template: Mapping[str, Any] | None, providers: Mapping[str, Any] | None = None
+) -> str | None:
+    """Why a refresh of *collection_id* from *template* would be refused, or None when it would run.
+
+    The same order the refresh itself checks in: a provider this instance has, then ownership.
+    Ownership is read from the stored record, not the template, because a refresh may only
+    overwrite a collection the same provider wrote; editing `provider:` does not transfer it.
+    A raster template with the same id takes the id, so the vector one is not refreshed.
+    """
+    from open_geo_service.data_registry.services import datasets as raster_templates
+
+    if template is None or not is_refreshable(template, providers) or raster_templates.get_dataset(collection_id):
+        return "no provider on this instance fetches it"
+    current = registered_collections().get(collection_id)
+    if current is None:
+        return None
+    owner = current.features.provider if current.features is not None else None
+    if owner is None:
+        return "it was not fetched by a provider, so no provider may overwrite it"
+    if owner != template.get("provider"):
+        return f"it was fetched by provider '{owner}', but its data source now names '{template.get('provider')}'"
+    return None
+
+
 def _raster_template_ids() -> set[str]:
     from open_geo_service.data_registry.services import datasets as raster_templates
 
@@ -541,7 +566,10 @@ def get_feature_collection_or_404(collection_id: str) -> FeatureCollectionRecord
     record = registered_collections().get(collection_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
-    return _build_record(collection_id, record, feature_templates.get_feature_template(record.dataset_id) or {})
+    template = feature_templates.get_feature_template(record.dataset_id)
+    return _build_record(collection_id, record, template or {}).model_copy(
+        update={"refresh_blocked": refresh_blocked(collection_id, template)}
+    )
 
 
 def _templates_by_id() -> dict[str, dict[str, Any]]:

@@ -139,7 +139,9 @@ def pipeline_view(record: PipelineRecord, mount: str, names: Names) -> PipelineV
         approved=service.approved(record),
         validation=record.validation,
         dry_run=readable_dry_run(record),
+        dry_run_passed=record.dry_run is not None and record.dry_run.passed,
         events=record.events,
+        skipped_kept=runner.SKIPPED_KEPT,
         trigger=PipelineTrigger(
             policy=spec.delivery.policy,
             datasets=[item.id for item in inputs if item.kind == "dataset"]

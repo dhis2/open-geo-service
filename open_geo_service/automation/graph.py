@@ -849,3 +849,15 @@ def render_svg(
         parts.append(shape)
     parts.append("</svg>")
     return Markup("".join(parts))
+
+
+def draw_pipeline(
+    chain: AutomationGraph, pipeline_id: str, workflow_id: str, mount: str = "", *, key: str = ""
+) -> Markup:
+    """A pipeline's chain, as `pipeline_focus` gives it, drawn as the pipeline's diagram.
+
+    The pipeline's own box links to the workflow it runs rather than back to the pipeline.
+    """
+    return render_svg(
+        chain, mount, current=f"workflow:pipeline:{pipeline_id}", current_href=f"/workflows/{workflow_id}", key=key
+    )

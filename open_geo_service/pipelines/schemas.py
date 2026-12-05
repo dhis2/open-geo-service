@@ -484,7 +484,12 @@ class PipelineView(BaseModel):
     approved: bool = Field(description="Whether the current bindings have a passed dry run, as going live needs.")
     validation: ValidationResult | None = None
     dry_run: DryRunResult | None = None
+    dry_run_passed: bool = Field(
+        description="Whether the last dry run passed, for whichever bindings it judged; `approved` says it judged "
+        "the current ones."
+    )
     events: EventCheckpoint
+    skipped_kept: int = Field(description="How many entries `events.skipped` keeps before discarding the oldest.")
     trigger: PipelineTrigger
     inputs: list[PipelineInput]
     workflow: PipelineWorkflow
