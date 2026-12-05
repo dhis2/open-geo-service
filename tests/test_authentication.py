@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import re
 import secrets
 import time
@@ -550,6 +551,13 @@ def _session(client: TestClient, secret: str) -> dict[str, str]:
     return {"Cookie": set_cookie.split(";")[0]}
 
 
+def _editor_credential(client: TestClient, headers: dict[str, str]) -> str | None:
+    """The credential the instance gives the openEO editor in its settings script, if any."""
+    script = client.get("/openeo/instance.js", headers=headers).text
+    settings = json.loads(script.removeprefix("window.geoserviceEditor = ").rstrip(";\n"))
+    return settings.get("credential")
+
+
 def test_web_sign_in_opens_the_forms_its_tier_allows(
     auth_on: None, browser: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -600,6 +608,15 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     assert client.post(pause, headers=cookie).status_code == 403
     # The page never gets the token back.
     assert client.get("/credentials/basic", headers=cookie).status_code == 401
+    # The openEO editor gets the session's own token instead, and only as its page loads it: another
+    # site loading the script gets none. Through it the editor acts as the operator, as the cookie
+    # cannot on the openEO routes.
+    assert _editor_credential(client, cookie) is None
+    editor_token = _editor_credential(client, {**cookie, "Sec-Fetch-Site": "same-origin"})
+    assert editor_token and editor_token not in (OPERATOR_SECRET, cookie["Cookie"])
+    editor = {"Authorization": f"Bearer session//{editor_token}"}
+    assert client.get("/me", headers=editor).json()["user_id"] == "token:caps"
+    assert client.get("/me", headers={"Authorization": "Bearer session//" + "x" * 43}).status_code == 401
 
     signed_out_now = client.post("/sign-out", headers={**cookie, **SAME_ORIGIN}, follow_redirects=False)
     assert signed_out_now.status_code == 303 and "Max-Age=0" in signed_out_now.headers["set-cookie"]
@@ -607,6 +624,7 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     stale = client.get("/datasets", headers=cookie)
     assert stale.status_code == 200 and "Max-Age=0" in stale.headers["set-cookie"]
     assert client.post(pause, headers={**cookie, **SAME_ORIGIN}).status_code == 401
+    assert client.get("/me", headers=editor).status_code == 401, "the editor's token ends with the session"
     # Signing in again with the stale cookie sets only the new one.
     again = client.post(
         "/sign-in", data={"token": OPERATOR_SECRET}, headers={**cookie, **SAME_ORIGIN}, follow_redirects=False
@@ -655,6 +673,8 @@ def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
     provider = FakeProvider(monkeypatch)
     advertised = client.get("/credentials/oidc").json()["providers"]
     assert [(p["id"], p["scopes"]) for p in advertised] == [("idp", ["openid", "profile"])]
+    # The editor uses the advertised client only where it is told it may redirect there.
+    assert advertised[0]["default_clients"][0]["redirect_urls"] == ["https://testserver/openeo/"]
     assert "Sign in with Example ID" in client.get("/sign-in").text
 
     def start(through: str = "idp") -> tuple[str, dict[str, str], dict[str, str]]:
@@ -703,11 +723,15 @@ def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
 
     # One person, one principal, whichever way they arrive: their issuer and subject, at the authenticated tier.
     alice = {"user_id": f"oidc:{ISSUER}#sub-alice", "name": "alice", "links": []}
-    assert client.get("/me", headers=cookie).json() == alice
     assert client.get("/me", headers=provider.bearer("alice")).json() == alice
     assert client.get("/me", headers=_bearer(provider.token("alice"))).json() == alice
     assert client.get("/datasets", headers=cookie).status_code == 200
     assert _signed_in_as(client, cookie) == "alice"
+    # On the openEO API the session is no credential, so the editor served by the instance acts as
+    # whoever signed in to it rather than as the web session. A page asked for there is refused
+    # rather than sent to sign in, which would only bring the browser back.
+    assert client.get("/me", headers=cookie).json()["user_id"] == "anonymous"
+    assert client.get("/jobs", headers={**cookie, **HTML}, follow_redirects=False).status_code == 401
     assert client.post("/ingestions", json={}, headers=provider.bearer("alice")).status_code == 403, "not an operator"
     # The openEO client it advertises is an accepted audience; another application is not.
     assert client.get("/me", headers=_bearer(provider.token("alice", aud="openeo"))).json() == alice
@@ -742,7 +766,7 @@ def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
         """Sign out; return where the browser is sent."""
         signed_out = client.post("/sign-out", headers={**session, **SAME_ORIGIN}, follow_redirects=False)
         assert signed_out.status_code == 303 and "Max-Age=0" in signed_out.headers["set-cookie"]
-        assert client.get("/me", headers=session).json()["user_id"] == "anonymous"
+        assert "alice" not in client.get("/", headers={**session, **HTML}).text
         return str(signed_out.headers["location"])
 
     to_provider = urllib.parse.urlsplit(sign_out(session_of("alice")))
@@ -790,7 +814,7 @@ def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
 
     # A provider removed from the configuration ends its people's sessions.
     _configure(monkeypatch, [notebook])
-    assert client.get("/me", headers=cookie).json()["user_id"] == "anonymous"
+    assert "alice" not in client.get("/", headers={**cookie, **HTML}).text
 
 
 # Access and ID tokens as each provider shapes them: the header's typ, then the claims beyond the defaults.

@@ -45,7 +45,7 @@ print(conn.capabilities().api_version())  # 1.2.0
 
 No authentication is required for local deployments. `openeo.connect` discovers the API via `GET /.well-known/openeo` and negotiates the version automatically.
 
-The web editor at [editor.openeo.org](https://editor.openeo.org) can also connect directly. Use `GET /openeo` as a shortcut — it redirects to the editor pre-configured with the correct server URL.
+The instance serves the [openEO Web Editor](https://github.com/Open-EO/openeo-web-editor) at `/openeo/`, connected to the instance and centred on its extent. Processing runs on the instance, and the editor needs no internet access. The Docker image and the published package include it; an instance run from the repository builds it once with `make build-openeo-editor` (git and Node.js 22), from a pinned commit of the editor. Signed in to the web interface, you are signed in to the editor too. Otherwise the editor opens as a guest, and its Login leads to the instance's sign-in page; see [Authentication](authentication.md#the-web-interface). The logo and the instance's name in the editor's header lead back to the start page. The hosted editor at [editor.openeo.org](https://editor.openeo.org) also works: from a public page to an instance on a private network, add `https://editor.openeo.org` to `GEOSERVICE_PNA_ORIGINS`.
 
 ---
 
@@ -382,6 +382,6 @@ openEO is an additional access layer on top of the existing dataset store — th
 | API specification (v1.2.0)               | <https://openeo.org/documentation/1.0/api/>        |
 | Standard process catalogue               | <https://processes.openeo.org>                     |
 | Python client documentation              | <https://open-eo.github.io/openeo-python-client/>  |
-| Web editor (hosted)                      | <https://editor.openeo.org>                        |
+| Web editor (source; served at `/openeo/`) | <https://github.com/Open-EO/openeo-web-editor>     |
 | openEO cookbook (Python examples)        | <https://openeo.org/documentation/1.0/cookbook/>   |
 | openeo-processes-dask (execution engine) | <https://github.com/Open-EO/openeo-processes-dask> |

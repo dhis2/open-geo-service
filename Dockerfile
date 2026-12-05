@@ -6,6 +6,14 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY app/ ./
 RUN npm run build
 
+# The openEO Web Editor, built from its pinned commit (openeo-editor/build.sh). The full Node image
+# has the git the build fetches it with; like the app's, this stage stays out of the final image.
+FROM node:22 AS openeo-editor
+WORKDIR /src
+COPY openeo-editor/ openeo-editor/
+COPY open_geo_service/templates/geoservice_logo.svg open_geo_service/templates/
+RUN --mount=type=cache,target=/root/.npm openeo-editor/build.sh
+
 FROM ghcr.io/astral-sh/uv:0.13-python3.12-trixie-slim
 
 # Compile Python bytecode for faster startup (.venv only)
@@ -36,6 +44,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 COPY open_geo_service/ open_geo_service/
 COPY --from=app /src/open_geo_service/app/ open_geo_service/app/
+COPY --from=openeo-editor /src/open_geo_service/openeo/editor/ open_geo_service/openeo/editor/
 COPY README.md LICENSE ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \

@@ -28,6 +28,7 @@ from open_geo_service.features import routes as feature_routes
 from open_geo_service.ingestions import routes as ingestion_routes
 from open_geo_service.jobs.service import get_job_service
 from open_geo_service.mcp_server.endpoint import McpEndpoint
+from open_geo_service.openeo import editor_page
 from open_geo_service.openeo import routes as openeo_routes
 from open_geo_service.openeo.jobs import get_openeo_job_service
 from open_geo_service.pipelines import routes as pipeline_routes
@@ -62,12 +63,10 @@ def _zarr_browser_access_origins() -> set[str]:
 def _pna_trusted_origins() -> set[str]:
     """Return origins allowed to make Private Network Access requests.
 
-    Defaults to the openEO editor and the Zarr inspector.  Override with the
-    GEOSERVICE_PNA_ORIGINS environment variable (comma-separated).
+    Defaults to the Zarr inspectors. Override with the GEOSERVICE_PNA_ORIGINS environment
+    variable (comma-separated), for instance to add the hosted openEO editor.
     """
-    default = "https://editor.openeo.org," + os.getenv(
-        "GEOSERVICE_ZARR_BROWSER_ORIGINS", ",".join(DEFAULT_ZARR_BROWSER_ORIGINS)
-    )
+    default = os.getenv("GEOSERVICE_ZARR_BROWSER_ORIGINS", ",".join(DEFAULT_ZARR_BROWSER_ORIGINS))
     raw = os.getenv("GEOSERVICE_PNA_ORIGINS", default)
     return {o.strip() for o in raw.split(",") if o.strip()}
 
@@ -416,7 +415,7 @@ def create_service() -> FastAPI:
     ) -> Response:
         """Handle private/local network preflights and Zarr browser CORS headers.
 
-        Browsers gate a public-origin page (editor.openeo.org, a hosted Zarr viewer) fetching a
+        Browsers gate a public-origin page (a hosted Zarr viewer or openEO editor) fetching a
         localhost resource, and the server has to opt in. Chrome has shipped two spellings of
         that opt-in as the spec evolved — the older Private Network Access
         (``Access-Control-Request/Allow-Private-Network``) and the newer Local Network Access
@@ -438,7 +437,7 @@ def create_service() -> FastAPI:
             and origin is not None
         )
 
-        # Short-circuit PNA preflight for trusted origins (openEO editor, Zarr inspectors).
+        # Short-circuit PNA preflight for trusted origins (Zarr inspectors, by default).
         if is_pna_preflight and origin in _pna_trusted_origins():
             response = Response(status_code=200)
             response.headers["Access-Control-Allow-Origin"] = str(origin)
@@ -479,6 +478,7 @@ def create_service() -> FastAPI:
     _service.include_router(app_files.router)
     _service.include_router(auth_routes.router, tags=["System"])
     _service.include_router(account.router)
+    _service.include_router(editor_page.router)
     _service.include_router(openeo_routes.capabilities_router, tags=["openEO"])
     _service.include_router(stac_routes.router, prefix="/stac", tags=["STAC"])
     _service.include_router(
