@@ -1,0 +1,237 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { expect, test } from 'vitest'
+import { FRAME, renderApp } from '../../test/render'
+
+const EXTENT = { 'GET /extent': { bbox: [80, 26, 88, 30], name: 'Nepal' } }
+const NOTHING_INGESTED = { 'GET /datasets': { items: [] } }
+
+// Shaped as GET /data-sources/{id} answers for a raster template: the template, coverage, licence and ingest.
+const chirps = {
+    id: 'chirps3_precipitation_daily',
+    name: 'Precipitation (CHIRPS3, daily)',
+    short_name: 'Precipitation',
+    description: 'Daily rainfall.\n\nFrom stations and satellites.',
+    variable: 'precip',
+    units: 'mm',
+    period_type: 'daily',
+    source: 'CHIRPS v3',
+    source_url: 'https://www.chc.ucsb.edu/data/chirps3',
+    license: 'CC-BY-4.0',
+    extents: { spatial: { bbox: [-180, -50, 180, 50] }, temporal: { begin: '1981-01-01' } },
+    sync: { kind: 'temporal' },
+    display: { colormap: ['#ffffff', '#0000ff'], range: [0, 'p98'], midpoint: 0 },
+    itemType: 'coverage',
+    ingestable: true,
+    has_data: false,
+    coverage: { temporal: { start: null, end: null } },
+    licence: { label: 'CC-BY-4.0', url: null, obligations: ['attribution'] },
+    ingest: {
+        start: '2025-12-05',
+        end: '2026-12-05',
+        start_required: true,
+        direction: 'past',
+        format_hint: 'YYYY-MM-DD',
+    },
+}
+
+const job = (status: string) => ({
+    jobID: 'job-1',
+    status,
+    type: 'process',
+    processID: 'ingestion',
+    attempt: 1,
+    maxAttempts: 1,
+    cancelRequested: false,
+    createdAt: '2026-12-05T10:00:00Z',
+    executorKind: 'thread',
+    progress: { message: status === 'successful' ? 'Ingested 365 periods' : 'Fetching' },
+})
+
+const accepted = () =>
+    new Response(JSON.stringify({ ingestion_id: 'job-1', status: 'accepted', dataset: null }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', Location: '/ingestions/jobs/job-1' },
+    })
+
+test('describes a raster data source and ingests it as a job, then links to the dataset', async () => {
+    const requests = renderApp('/data-sources/chirps3_precipitation_daily', {
+        ...FRAME,
+        ...EXTENT,
+        ...NOTHING_INGESTED,
+        'GET /data-sources/chirps3_precipitation_daily': chirps,
+        'POST /ingestions': accepted,
+        'GET /ingestions/jobs/job-1': job('successful'),
+    })
+    await screen.findByRole('heading', { name: 'Precipitation (CHIRPS3, daily)' })
+    expect(screen.getByText('From stations and satellites.')).toBeTruthy()
+    expect(screen.getByText('CHIRPS v3').closest('a')?.getAttribute('href')).toBe(chirps.source_url)
+    expect(screen.getByText('1981-01-01 – …')).toBeTruthy()
+    expect(screen.getByText('New periods are added as the source publishes them')).toBeTruthy()
+    expect(screen.getByText('p98').getAttribute('title')).toBe('98th percentile')
+    expect(screen.getByText(/centred on 0/)).toBeTruthy()
+    expect(screen.getByText('Custom')).toBeTruthy()
+    expect(screen.getByText('Serving or sharing this data requires attribution.')).toBeTruthy()
+
+    const start = (await screen.findByLabelText(/^Start/)) as HTMLInputElement
+    expect(start.value).toBe('2025-12-05')
+    fireEvent.change(start, { target: { value: '2026-01-01' } })
+    fireEvent.click(screen.getByText('Overwrite if already ingested'))
+    fireEvent.click(screen.getByRole('button', { name: 'Ingest' }))
+
+    expect(await screen.findByText('Ingested 365 periods')).toBeTruthy()
+    expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
+        dataset_id: 'chirps3_precipitation_daily',
+        start: '2026-01-01',
+        end: '2026-12-05',
+        publish: true,
+        overwrite: true,
+    })
+    expect(screen.getByText('View the dataset').closest('a')?.getAttribute('href')).toBe(
+        '/datasets/chirps3_precipitation_daily',
+    )
+})
+
+test('asks for a start where the data source requires one, before sending anything', async () => {
+    const requests = renderApp('/data-sources/chirps3_precipitation_daily', {
+        ...FRAME,
+        ...EXTENT,
+        ...NOTHING_INGESTED,
+        'GET /data-sources/chirps3_precipitation_daily': chirps,
+    })
+    const start = (await screen.findByLabelText(/^Start/)) as HTMLInputElement
+    fireEvent.change(start, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ingest' }))
+    expect(await screen.findByText('A start period is required')).toBeTruthy()
+    expect(requests.some((r) => r.call.startsWith('POST'))).toBe(false)
+})
+
+test('shows the reason the server refuses an ingestion', async () => {
+    renderApp('/data-sources/chirps3_precipitation_daily', {
+        ...FRAME,
+        ...EXTENT,
+        ...NOTHING_INGESTED,
+        'GET /data-sources/chirps3_precipitation_daily': chirps,
+        'POST /ingestions': new Response(JSON.stringify({ detail: 'No extent configured' }), { status: 404 }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Ingest' }))
+    expect(await screen.findByText('No extent configured')).toBeTruthy()
+})
+
+test('a table data source takes no overwrite and an optional start, and says it is ingested', async () => {
+    const requests = renderApp('/data-sources/district_rainfall', {
+        ...FRAME,
+        ...EXTENT,
+        'GET /datasets': {
+            items: [
+                {
+                    dataset_id: 'district_rainfall',
+                    source_dataset_id: 'district_rainfall',
+                    dataset_name: 'Rainfall by district',
+                    itemType: 'table',
+                    extent: { temporal: { start: '2026-01', end: '2026-02' } },
+                    publication: { status: 'published' },
+                },
+            ],
+        },
+        'GET /data-sources/district_rainfall': {
+            id: 'district_rainfall',
+            name: 'Rainfall by district',
+            period_type: 'monthly',
+            schema: 'aggregation',
+            collection: 'districts',
+            itemType: 'table',
+            ingestable: true,
+            has_data: true,
+            licence: { label: null, url: null, obligations: [] },
+            ingest: { start: '', end: '', start_required: false, direction: 'table', format_hint: 'YYYY-MM' },
+        },
+        'POST /ingestions': accepted,
+        'GET /ingestions/jobs/job-1': job('running'),
+    })
+    expect(await screen.findByText(/Already ingested for 2026-01 – 2026-02/)).toBeTruthy()
+    expect(
+        screen.getByText('Ingesting again replaces the rows of the periods it fetches and keeps the rest.'),
+    ).toBeTruthy()
+    expect(screen.getByText('districts')).toBeTruthy()
+    expect(screen.getByText('Start (optional)')).toBeTruthy()
+    expect(screen.queryByText('Overwrite if already ingested')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Ingest' }))
+    expect(await screen.findByText('Fetching')).toBeTruthy()
+    expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
+        dataset_id: 'district_rainfall',
+        start: null,
+        end: null,
+        publish: true,
+        overwrite: false,
+    })
+    // While the job runs the form cannot start another.
+    expect((screen.getByRole('button', { name: 'Ingest' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('a feature data source is fetched through its refresh route, and shows what its licence requires', async () => {
+    const requests = renderApp('/data-sources/overture_divisions', {
+        ...FRAME,
+        ...NOTHING_INGESTED,
+        'GET /data-sources/overture_divisions': {
+            id: 'overture_divisions',
+            name: 'Administrative divisions (Overture Maps)',
+            provider: 'overture',
+            attribution: '© OpenStreetMap contributors',
+            id_property: 'id',
+            params: { theme: 'divisions', filters: { subtype: 'county' } },
+            license: 'ODbL-1.0',
+            itemType: 'feature',
+            ingestable: true,
+            has_data: false,
+            licence: { label: 'ODbL-1.0', url: null, obligations: ['attribution', 'share-alike'] },
+        },
+        'POST /features/overture_divisions/refresh': () =>
+            new Response(JSON.stringify({ job_id: 'job-1', status: 'accepted', href: '/ingestions/jobs/job-1' }), {
+                status: 202,
+                headers: { 'Content-Type': 'application/json', Location: '/ingestions/jobs/job-1' },
+            }),
+        'GET /ingestions/jobs/job-1': job('successful'),
+    })
+    await screen.findByRole('heading', { name: 'Administrative divisions (Overture Maps)' })
+    expect(screen.getByText('vector')).toBeTruthy()
+    expect(screen.getByText('subtype: county')).toBeTruthy()
+    expect(screen.getByText('Serving or sharing this collection requires attribution and share-alike.')).toBeTruthy()
+    expect(screen.queryByText('Updates and display')).toBeNull()
+
+    fireEvent.click(screen.getByText('Publish after fetching'))
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch' }))
+    expect(await screen.findByText('View the collection')).toBeTruthy()
+    expect(requests.some((r) => r.call === 'POST /features/overture_divisions/refresh?publish=false')).toBe(true)
+})
+
+test('a workflow output points to the workflow that produces it, and offers no form', async () => {
+    renderApp('/data-sources/chirps3_precipitation_daily_anomaly_1991_2020', {
+        ...FRAME,
+        ...EXTENT,
+        ...NOTHING_INGESTED,
+        'GET /data-sources/chirps3_precipitation_daily_anomaly_1991_2020': {
+            ...chirps,
+            id: 'chirps3_precipitation_daily_anomaly_1991_2020',
+            name: 'Precipitation anomaly',
+            ingestable: false,
+            produced_by: { workflow: 'precipitation_anomaly' },
+        },
+    })
+    expect(await screen.findByText(/This dataset is not fetched from a provider/)).toBeTruthy()
+    expect(screen.getByText('precipitation_anomaly').closest('a')?.getAttribute('href')).toContain(
+        '/workflows/precipitation_anomaly',
+    )
+    expect(screen.queryByRole('button', { name: 'Ingest' })).toBeNull()
+})
+
+test('says an unknown data source could not be loaded', async () => {
+    renderApp('/data-sources/nope', {
+        ...FRAME,
+        ...NOTHING_INGESTED,
+        'GET /data-sources/nope': new Response(JSON.stringify({ detail: "Data source 'nope' not found" }), {
+            status: 404,
+        }),
+    })
+    expect(await screen.findByText("Data source 'nope' not found")).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('The data source could not be loaded')).toBeTruthy())
+})

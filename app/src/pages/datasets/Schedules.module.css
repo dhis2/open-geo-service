@@ -1,0 +1,43 @@
+.tabPanel {
+    margin-top: var(--spacers-dp12);
+}
+.note {
+    color: var(--colors-grey700);
+}
+.hint {
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.subheading {
+    margin: 0 0 var(--spacers-dp8);
+    font-size: 14px;
+    font-weight: 500;
+}
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp8);
+    margin: var(--spacers-dp12) 0;
+}
+.rowActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp8);
+}
+.rowActions .actions {
+    margin: 0;
+}
+.formGrid {
+    display: grid;
+    gap: var(--spacers-dp12);
+    margin-bottom: var(--spacers-dp12);
+}
+.mono {
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+}
+.notices > * {
+    margin-bottom: var(--spacers-dp16);
+}

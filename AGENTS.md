@@ -35,6 +35,7 @@ open_geo_service/plugins/rasters/   # built-in raster dataset templates (chirps3
 open_geo_service/plugins/vectors/   # built-in vector dataset templates and providers
 open_geo_service/plugins/tables/   # table plugins (CSV); table templates go here too
 open_geo_service/plugins/tables/schemas/   # built-in table schemas (aggregation.yaml)
+app/                 # the web interface: a React app on the public API (docs/app_development.md)
 tests/
 docs/
 ```
@@ -49,12 +50,17 @@ make test     # pytest on PYTEST_WORKERS workers (default 2); S3 tests run again
 make test-serial  # pytest in one process, to diagnose a failure
 make test-integration  # fetch from every built-in data source; needs their keys
 make test-s3-hosted  # the S3 tests against a hosted bucket named in .env (instance guide, "On an S3 bucket")
+make build-app  # build the web interface (app/) into the package; needs Node.js 22
+make dev-app    # the web app with live reload, against the instance `make run` starts
+make lint-app   # TypeScript, ESLint and Prettier on app/ (after make build-app)
+make test-app   # Vitest on app/
+make app-api-types  # after an API change: app/openapi.json and the web app's types
 make start    # docker compose up --build
 ```
 
 The `.env` file is required for `make run`. Copy `.env.example` if it exists.
 
-Before handing work back, fix and format only the files you changed (`uv run ruff check --fix <files>`, `uv run ruff format <files>`), then run `make lint` and `make test`. Do not run `make fix`: it rewrites the whole tree, including a developer's uncommitted work. All of `make lint` must pass, not only ruff and mypy: pyright runs in strict mode and rejects code mypy accepts, such as a parameter reassigned after its `None` check.
+Before handing work back, fix and format only the files you changed (`uv run ruff check --fix <files>`, `uv run ruff format <files>`), then run `make lint` and `make test` (and `make lint-app` and `make test-app` when `app/` changed). Do not run `make fix`: it rewrites the whole tree, including a developer's uncommitted work. All of `make lint` must pass, not only ruff and mypy: pyright runs in strict mode and rejects code mypy accepts, such as a parameter reassigned after its `None` check.
 
 ## Working rules
 

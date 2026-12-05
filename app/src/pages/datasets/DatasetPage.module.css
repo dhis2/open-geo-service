@@ -1,0 +1,84 @@
+.period {
+    margin-right: var(--spacers-dp8);
+    font-weight: 500;
+}
+.note {
+    color: var(--colors-grey700);
+}
+/* A 2:1 frame, cropped rather than letterboxed, as on the datasets page's tiles. */
+.thumb {
+    position: relative;
+    aspect-ratio: 2 / 1;
+    margin-bottom: var(--spacers-dp16);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: var(--colors-grey100);
+    color: var(--colors-grey600);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+    box-shadow: 0 1px 2px rgba(33, 41, 52, 0.06);
+}
+.thumb img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.thumb img[hidden] {
+    display: none;
+}
+/* The ways to read the dataset, as a column of buttons in the look of the DHIS2 UI Button. */
+.links {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacers-dp8);
+}
+.links a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 var(--spacers-dp12);
+    border: 1px solid var(--colors-grey500);
+    border-radius: 4px;
+    background: var(--colors-white);
+    color: var(--colors-grey900);
+    text-decoration: none;
+}
+.links a:hover {
+    background: var(--colors-grey100);
+    border-color: var(--colors-grey600);
+}
+.links a.primaryLink {
+    border-color: var(--colors-blue900);
+    background: linear-gradient(180deg, var(--colors-blue700) 0%, var(--colors-blue800) 100%);
+    color: var(--colors-white);
+    font-weight: 500;
+}
+.links a.primaryLink:hover {
+    background: var(--colors-blue800);
+}
+.links + .note {
+    margin-top: var(--spacers-dp12);
+    margin-bottom: 0;
+}
+.facts {
+    margin: 0;
+    display: grid;
+    gap: var(--spacers-dp4);
+}
+.facts > div {
+    display: grid;
+    grid-template-columns: minmax(110px, 30%) 1fr;
+    gap: var(--spacers-dp12);
+}
+.facts dt {
+    color: var(--colors-grey700);
+}
+.facts dd {
+    margin: 0;
+}

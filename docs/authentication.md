@@ -45,7 +45,7 @@ Every method and path belongs to exactly one tier, listed in one table in the co
 | --- | --- |
 | public | STAC, Zarr and Icechunk reads, PMTiles, thumbnails, `GET /datasets`, data sources, features, processes, workflows (`GET /process_graphs`), openEO capabilities, `/credentials/*`, the HTML pages, the API reference |
 | authenticated | `POST /result`, batch jobs (`POST /jobs`, starting, listing and deleting them), storing and deleting workflows (`PUT` and `DELETE /process_graphs`) |
-| operator | ingestion, sync, feature refresh, schedules, pipelines, export delivery, every `/manage` route |
+| operator | ingestion, sync, feature refresh, schedules, pipelines, export delivery |
 
 Built-in and plugin workflows stay visible to everyone. A workflow stored through the API belongs
 to its owner and is listed only to its owner and to operators. A stored workflow cannot take the id
@@ -70,8 +70,8 @@ openEO Web Editor today.
 Reads stay public by default. A private deployment gates them with `authentication.require_for_read`:
 every public route then needs the authenticated tier, except the few a client needs to find out
 how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/me`,
-`/account`, `/colormaps/*` and sign-in itself). `GET /` is both: openEO capabilities stay public, and the landing page, which
-lists the catalogue, is gated. The table's tiers do not change, so read-only mode, which reads
+`/account`, `/colormaps/*` and sign-in itself). A browser opening a page of the web interface
+(`/app/...`) without signing in is sent to the sign-in page. The table's tiers do not change, so read-only mode, which reads
 them, still serves reads to a token. Responses are marked `Cache-Control: private`, added in front
 of any caching a route sets itself, so a browser still keeps what the route allows and a caching
 proxy in front does not serve one caller's answer to another.

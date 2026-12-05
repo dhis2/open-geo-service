@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.read_only import is_blocked
 
 from .conftest import MountedClientFactory
@@ -26,22 +26,14 @@ _MUTATING_ROUTES = [
     ("DELETE", "/jobs/{job_id}"),
     ("POST", "/jobs/{job_id}/results"),
     ("DELETE", "/jobs/{job_id}/results"),
-    ("POST", "/manage/features/refresh"),
-    ("POST", "/manage/ingest"),
-    ("POST", "/manage/sync"),
     ("POST", "/schedules/sync"),
     ("PUT", "/schedules/sync/{dataset_id}"),
-    ("POST", "/schedules/sync/{dataset_id}"),
     ("POST", "/schedules/sync/{dataset_id}/pause"),
     ("POST", "/schedules/sync/{dataset_id}/resume"),
     ("DELETE", "/schedules/sync/{dataset_id}"),
-    ("POST", "/schedules/sync/{dataset_id}/delete"),
     ("POST", "/pipelines"),
-    ("POST", "/pipelines/new"),
     ("PUT", "/pipelines/{pipeline_id}"),
-    ("POST", "/pipelines/{pipeline_id}/edit"),
     ("DELETE", "/pipelines/{pipeline_id}"),
-    ("POST", "/pipelines/{pipeline_id}/delete"),
     ("POST", "/pipelines/{pipeline_id}/validate"),
     ("POST", "/pipelines/{pipeline_id}/dry-run"),
     ("POST", "/pipelines/{pipeline_id}/runs"),
@@ -101,7 +93,7 @@ def ro_client(read_only: None) -> Generator[TestClient, None, None]:
     from open_geo_service.jobs.service import reset_job_service
     from open_geo_service.openeo.jobs import reset_openeo_job_service
 
-    with TestClient(app) as client:
+    with TestClient(service) as client:
         yield client
     # The lifespan shuts the job services down; later tests in this process need live ones.
     reset_job_service()
@@ -120,12 +112,6 @@ def test_policy_allows_synchronous_result_execution() -> None:
     """POST /result is a POST only because the graph travels in the body."""
     assert not is_blocked("POST", "/result")
     assert not is_blocked("POST", "/result/")  # trailing slash is the same rule
-
-
-def test_policy_closes_the_manage_tree_including_get() -> None:
-    """/manage is closed as a tree, so method filtering cannot leave any part of it open."""
-    assert is_blocked("GET", "/manage")
-    assert is_blocked("GET", "/manage/ingest")
 
 
 def test_policy_closes_batch_jobs_for_reads_too() -> None:
@@ -156,7 +142,6 @@ def test_policy_allows_data_endpoints() -> None:
 def test_policy_never_blocks_cors_preflight() -> None:
     """A rejected preflight surfaces as an opaque CORS error instead of a readable 403."""
     assert not is_blocked("OPTIONS", "/ingestions")
-    assert not is_blocked("OPTIONS", "/manage")
     assert not is_blocked("OPTIONS", "/jobs")
 
 
@@ -209,10 +194,6 @@ def test_info_and_account_advertise_read_only(ro_client: TestClient) -> None:
     assert ro_client.get("/account").json()["actions_closed"] == "read-only"
 
 
-def test_landing_page_hides_the_manage_link(ro_client: TestClient) -> None:
-    assert "/manage" not in ro_client.get("/").text
-
-
 def _capabilities(client: TestClient) -> dict[str, list[str]]:
     """Return the openEO capabilities endpoint map.
 
@@ -247,17 +228,6 @@ def test_writable_instance_does_not_refuse(client: TestClient) -> None:
     """Without the flag, a mutating route reaches its handler (and fails on its own terms)."""
     response = client.post("/ingestions", json={})
     assert response.status_code != 403
-
-
-def test_writable_instance_offers_ingest_on_the_template_page(client: TestClient) -> None:
-    page = client.get("/data-sources/chirps3_precipitation_daily?f=html").text
-    assert 'action="/manage/ingest"' in page
-
-
-def test_read_only_template_page_is_served_without_the_form(ro_client: TestClient) -> None:
-    response = ro_client.get("/data-sources/chirps3_precipitation_daily?f=html")
-    assert response.status_code == 200
-    assert "/manage" not in response.text
 
 
 def test_writable_capabilities_keep_the_write_endpoints(client: TestClient) -> None:
@@ -309,18 +279,19 @@ def test_policy_is_inert_when_the_flag_is_off(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize("root_path", ["/geoservice", "/geoservice/"])
-def test_read_only_still_refuses_manage_under_a_mount_prefix(
+def test_read_only_applies_the_policy_under_a_mount_prefix(
     read_only: None, mounted_client_factory: MountedClientFactory, root_path: str
 ) -> None:
     """The policy matches route paths as the app declares them, so the prefix must come off.
 
-    Matched unstripped, `/geoservice/manage` hits no closed prefix and read-only mode fails open. The
-    trailing-slash case is the same failure one step later: uvicorn joins `root_path + path`
-    verbatim, so `/geoservice/` yields `/geoservice//manage`, which Starlette still routes to `/manage`.
+    Matched unstripped, `/geoservice/stac/catalog.json` matches no listed route, and an unlisted
+    route is closed. The trailing-slash case is the same failure one step later: uvicorn joins
+    `root_path + path` verbatim, so `/geoservice/` yields `/geoservice//stac/...`, which Starlette
+    still routes to `/stac/...`.
     """
     mounted = mounted_client_factory(root_path)
 
-    assert mounted.post("/manage/sync").status_code == 403
+    assert mounted.post("/sync/abc", json={}).status_code == 403
     assert mounted.get("/jobs").status_code == 403
     assert mounted.get("/stac/catalog.json").status_code != 403
 
@@ -332,7 +303,7 @@ def test_a_configured_base_url_path_cannot_bypass_read_only(read_only: None, mon
     it would let a base URL of `https://public.example/jobs` take `/jobs` off the real route.
     """
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://public.example/jobs")
-    client = TestClient(app)
+    client = TestClient(service)
 
     assert client.get("/jobs").status_code == 403
-    assert client.post("/manage/sync").status_code == 403
+    assert client.post("/sync/abc", json={}).status_code == 403

@@ -23,6 +23,8 @@ from typing import Any, Literal
 from markupsafe import Markup, escape
 from pydantic import BaseModel, Field
 
+from open_geo_service.system.app import APP_PATH
+
 _log = logging.getLogger(__name__)
 
 NodeKind = Literal["source", "dataset", "features", "workflow", "destination"]
@@ -47,7 +49,7 @@ class GraphNode(BaseModel):
     ref: str | None = Field(default=None, description="The id the node stands for (dataset id, workflow id).")
     meta: list[str] = Field(default_factory=list, description="Short facts: coverage, schedule, workflow.")
     status: NodeStatus | None = None
-    href: str | None = Field(default=None, description="Path of the node's own page, relative to the mount.")
+    href: str | None = Field(default=None, description="Path of the node's page in the web app, relative to the mount.")
 
 
 class GraphEdge(BaseModel):
@@ -136,7 +138,7 @@ def _dataset_node(dataset_id: str, datasets: Mapping[str, Any]) -> GraphNode:
         label=getattr(record, "dataset_name", None) or dataset_id,
         ref=dataset_id,
         meta=[coverage] if coverage else [],
-        href=f"/datasets/{dataset_id}" if record is not None else None,
+        href=f"{APP_PATH}/datasets/{dataset_id}" if record is not None else None,
     )
 
 
@@ -216,7 +218,7 @@ def _source_node(record: Any, dataset_id: str) -> GraphNode:
         id=f"source:{source_id or label}",
         kind="source",
         label=str(label),
-        href=f"/data-sources/{source_id}" if source_id else None,
+        href=f"{APP_PATH}/data-sources/{source_id}" if source_id else None,
     )
 
 
@@ -280,7 +282,7 @@ def _features_node(collection_id: str, feature_names: Mapping[str, str]) -> Grap
         kind="features",
         label=feature_names.get(collection_id, collection_id),
         ref=collection_id,
-        href=f"/features/{collection_id}",
+        href=f"{APP_PATH}/datasets/{collection_id}",
     )
 
 
@@ -337,7 +339,7 @@ def assemble_graph(
                 ref=recipe.workflow,
                 meta=[recipe.workflow],
                 status=_job_status(refresh_jobs.get(recipe.output)),
-                href=f"/workflows/{recipe.workflow}",
+                href=f"{APP_PATH}/workflows/{recipe.workflow}",
             )
         )
         b.edge(b.node(_dataset_node(recipe.input, datasets)), workflow_node, "updates", "on update", "update")
@@ -359,7 +361,7 @@ def assemble_graph(
                 ref=spec.workflow.id,
                 meta=[spec.workflow.id, "On update" if spec.delivery.policy == "on_update" else "By hand"],
                 status=_pipeline_status(record),
-                href=f"/workflows/{spec.workflow.id}",
+                href=f"{APP_PATH}/workflows/{spec.workflow.id}",
             )
         )
         dataset_ids, collection_ids = _pipeline_inputs(record)
@@ -715,24 +717,6 @@ _FIRES_TITLES = {
 }
 
 
-def render_legend() -> Markup:
-    """The diagram's key: the three kinds of arrow, and the symbols for what starts a step."""
-    lines = (
-        ("origin", "comes from"),
-        ("updates", "updates"),
-        ("input", "read as an input"),
-        ("delivers", "delivers"),
-    )
-    icons = (("schedule", "sync schedule"), ("update", "runs on update"), ("manual", "runs by hand"))
-    parts = [f'<span><i class="ag-key ag-key-{kind}"></i>{escape(text)}</span>' for kind, text in lines]
-    parts += [
-        f'<span><svg class="ag-key-icon" width="14" height="14" viewBox="-0.5 -0.5 11 11" aria-hidden="true">'
-        f'<g class="ag-icon">{_FIRES_ICONS[kind]}</g></svg>{escape(text)}</span>'
-        for kind, text in icons
-    ]
-    return Markup('<div class="automation-legend" aria-label="Legend">{}</div>').format(Markup("".join(parts)))
-
-
 def _edge_label(edge: GraphEdge, mid_x: float, y: float) -> str:
     """An arrow's label, centred on the arrow, under the symbol for what fires it."""
     label = edge.label or ""
@@ -859,5 +843,9 @@ def draw_pipeline(
     The pipeline's own box links to the workflow it runs rather than back to the pipeline.
     """
     return render_svg(
-        chain, mount, current=f"workflow:pipeline:{pipeline_id}", current_href=f"/workflows/{workflow_id}", key=key
+        chain,
+        mount,
+        current=f"workflow:pipeline:{pipeline_id}",
+        current_href=f"{APP_PATH}/workflows/{workflow_id}",
+        key=key,
     )

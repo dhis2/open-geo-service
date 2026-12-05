@@ -1,0 +1,100 @@
+.note {
+    margin: 0 0 var(--spacers-dp12);
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: var(--spacers-dp12) var(--spacers-dp16);
+    margin-bottom: var(--spacers-dp12);
+}
+.wide {
+    grid-column: 1 / -1;
+}
+.step {
+    margin: 0 0 var(--spacers-dp16);
+    padding: var(--spacers-dp16);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+}
+.step legend {
+    padding: 0 var(--spacers-dp4);
+    font-weight: 500;
+}
+.step legend span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin-right: var(--spacers-dp4);
+    border-radius: 50%;
+    background: var(--colors-blue600);
+    color: var(--colors-white);
+    font-size: 12px;
+}
+.settingsSection h3 {
+    margin: var(--spacers-dp8) 0 var(--spacers-dp4);
+    font-size: 14px;
+    font-weight: 500;
+}
+.rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacers-dp8);
+}
+.row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: var(--spacers-dp8) var(--spacers-dp12);
+    padding: var(--spacers-dp8);
+    background: var(--colors-grey050);
+    border: 1px solid var(--colors-grey200);
+    border-radius: 4px;
+}
+.formActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp12);
+}
+.lookup {
+    position: relative;
+}
+.lookupResults {
+    position: absolute;
+    z-index: 10;
+    left: 0;
+    right: 0;
+    max-height: 260px;
+    margin: 2px 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    background: var(--colors-white);
+    border: 1px solid var(--colors-grey400);
+    border-radius: 3px;
+    box-shadow: 0 2px 6px rgba(33, 41, 52, 0.15);
+}
+.lookupResults li {
+    display: flex;
+    flex-direction: column;
+    padding: var(--spacers-dp4) var(--spacers-dp8);
+    cursor: pointer;
+}
+.lookupResults li small {
+    color: var(--colors-grey700);
+}
+.lookupResults li:hover,
+.lookupActive {
+    background: var(--colors-blue050);
+}
+.lookupStatus {
+    color: var(--colors-grey700);
+    cursor: default;
+}
+.lookupError {
+    color: var(--colors-red700);
+    cursor: default;
+}

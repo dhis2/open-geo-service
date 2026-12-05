@@ -223,7 +223,7 @@
   <body class="map-page">
     <a class="skip-link" href="#dataset-select">Skip to the map controls</a>
     <header>
-      <a class="home" href="{{ mount }}/">
+      <a class="home" href="{{ mount }}/app/">
         {{ logo }}
         <h1>{{ name }}</h1>
       </a>
@@ -1001,7 +1001,7 @@
         else url.searchParams.delete("dataset");
         history.replaceState(null, "", url);
         datasetLink.classList.toggle("hidden", !id);
-        if (id) datasetLink.href = `{{ mount }}/datasets/${encodeURIComponent(id)}`;
+        if (id) datasetLink.href = `{{ mount }}/app/datasets/${encodeURIComponent(id)}`;
       }
 
       // Only the most recent pending selection survives the wait. Registering a listener per

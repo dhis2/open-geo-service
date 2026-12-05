@@ -38,14 +38,14 @@ To try it locally, see the [quick start](https://dhis2.github.io/open-geo-servic
 
 ```bash
 uv sync --extra server
-uv run uvicorn open_geo_service.main:app --reload
+uv run uvicorn open_geo_service.main:service --reload
 ```
 
 ## Documentation
 
 - [Quick start](https://dhis2.github.io/open-geo-service/setup_guide/) — try it locally and ingest data
 - [Instance guide](https://dhis2.github.io/open-geo-service/instance_guide/) — run a service for your country (recommended)
-- [Using the web interface](https://dhis2.github.io/open-geo-service/web_interface/) — manage ingestion, sync, and the map viewer
+- [Using the web interface](https://dhis2.github.io/open-geo-service/app/) — manage ingestion, sync, and the map viewer
 - [Accessing data](https://dhis2.github.io/open-geo-service/user_guide/) — the Python client, STAC, and xarray
 - [openEO](https://dhis2.github.io/open-geo-service/openeo/) — process graphs, workflows, and exports
 - [API reference](https://dhis2.github.io/open-geo-service/managed_data_api_guide/)
@@ -61,6 +61,7 @@ make test   # pytest on 2 workers; PYTEST_WORKERS=4 for more
 make test-serial  # pytest in one process, to diagnose a failure
 make test-integration  # fetch from every built-in data source; needs their keys
 make test-s3-hosted  # the S3 tests against a hosted bucket named in .env
+make build-app  # build the web interface (app/) into the package; needs Node.js 22
 ```
 
 Dependabot opens a weekly PR with the minor and patch updates of the Python dependencies, a separate PR for each major update, and one PR for GitHub Actions updates ([.github/dependabot.yml](.github/dependabot.yml)).
