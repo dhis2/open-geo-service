@@ -18,6 +18,7 @@ from collections.abc import Callable, Generator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 import botocore.exceptions
 import httpx
@@ -358,8 +359,8 @@ def test_the_zarr_asset_and_the_style_follow_the_configured_address(
     )
     monkeypatch.delenv("ROOT_PATH")
 
-    # Without one, nothing absolute on the instance is written: no Zarr asset, no host address,
-    # and no render drawing the Zarr asset. The rewrite reads the records once, not per document.
+    # Without one, nothing absolute on the instance is written: no Zarr asset and no host address.
+    # The rewrite reads the records once, not per document.
     monkeypatch.delenv("GEOSERVICE_BASE_URL")
     reads: list[None] = []
     read = ingestion_services._latest_published_artifacts_by_dataset
@@ -373,9 +374,9 @@ def test_the_zarr_asset_and_the_style_follow_the_configured_address(
     assert "style" not in json.loads((style.parent.parent / "collection.json").read_text())["assets"]
     written = json.loads(collection.read_text())
     assert "zarr" not in written["assets"] and written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
-    for render in written.get("renders", {}).values():
-        assert set(render["assets"]) <= set(written["assets"]), render
-    assert "renders" in written or stac_services.RENDER_EXTENSION not in written["stac_extensions"]
+    # The colour scale stays, drawing the Icechunk asset the map viewer reads.
+    assert written["renders"]["default"]["assets"] == ["icechunk"]
+    assert stac_services.RENDER_EXTENSION in written["stac_extensions"]
     assert [provider.get("url") for provider in written["providers"] if "host" in provider["roles"]] == [None]
     # The raster's AGENTS.md opens the store beside it, run in its folder as it says.
     agents = (collection.parent / "AGENTS.md").read_text()
@@ -621,6 +622,10 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     assert source["url"] == f"pmtiles://{assets['tiles']['href']}"
     icechunk = TestClient(service).get("/collections/rain").json()["assets"]["icechunk"]["href"]
     assert icechunk.startswith(f"{catalog}/rasters/rain/") and answers(f"{icechunk}repo", 200)
+    # The map viewer reads a collection at its `stac` link, so its relative files from the bucket too.
+    collection = read(stac_link("rain")).json()
+    icechunk = urljoin(stac_link("rain"), collection["assets"]["icechunk"]["href"])
+    assert icechunk == f"{catalog}/rasters/rain/rain.icechunk/" and answers(f"{icechunk}repo", 200)
 
     # Not before the catalog's documents for a dataset are in the bucket, nor for one left out of it.
     def data_href(dataset_id: str) -> str:
@@ -674,6 +679,9 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         assert f"({on_geoservice})" in read(f"{catalog}/vectors/README.md").text
         data_href = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
         assert data_href == f"{PUBLIC}/features/regions/data.parquet"
+        # A `stac` link on GeoService, not absolute: the viewer reads it from its own `/stac`.
+        links = client.get("/datasets/regions", headers=OPERATOR).json()["links"]
+        assert next(link["href"] for link in links if link["rel"] == "stac") == "/stac/vectors/regions/collection.json"
     # Nor at all once it is left out of the catalog, as a collection that cannot be described is.
     readme = catalog_files.documents.collection_readme
 

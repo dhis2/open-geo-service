@@ -111,7 +111,7 @@ def test_the_map_viewer_reads_and_writes_the_dataset_in_the_address(client: Test
     assert 'new URLSearchParams(window.location.search).get("dataset")' in body
     assert 'url.searchParams.set("dataset", id)' in body
     # Each option carries its collection id, which is what a deep link names.
-    assert "opt.dataset.id = col.id;" in body
+    assert "opt.dataset.id = entry.id;" in body
 
 
 def test_the_map_panel_links_to_the_dataset_page(client: TestClient) -> None:
@@ -138,9 +138,9 @@ def test_the_map_viewer_lists_vector_datasets_and_draws_their_tiles(client: Test
     assert 'fetch("/datasets"' not in body
     assert "publication?.status" not in body
     assert 'if (collection.assets?.data?.type === "application/vnd.apache.parquet") {' in body
-    assert "const styleHref = collection.assets?.style?.href;" in body
+    assert "collection.assets?.style?.href ??" in body
     # The style's source carries the attribution; vectors have no units.
-    assert "fetch(`/features/${encodeURIComponent(collection.id)}`)" in body
+    assert 'const count = collection["table:row_count"];' in body
     assert "for (const [id, source] of Object.entries(style.sources)) map.addSource(id, source);" in body
     assert 'metaSource.textContent = providers.join(", ") || "—";' in body
     assert "showUnits(null);" in body

@@ -617,30 +617,105 @@
         return (item.links ?? []).some((link) => link.rel === "stac");
       }
 
-      // /collections lists vector datasets too (CLIM-1326): a cube with a geometry dimension.
-      function isVectorCollection(col) {
-        const dims = col?.["cube:dimensions"];
-        return dims != null && Object.values(dims).some((dim) => dim?.type === "geometry");
+      // The datasets come from the STAC catalog GeoService writes (CLIM-2129), the one any
+      // other client reads, so the viewer works from a copy of the catalog too. The root links
+      // one catalog per kind, and a collection's kind is the catalog that lists it. Tables wait
+      // for CLIM-2126. Every href is resolved against the document it is in: a written catalog
+      // names its children and files relative to itself.
+      const CATALOG_KINDS = { rasters: "raster", vectors: "vector" };
+
+      async function fetchJson(url) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      }
+
+      function childLinks(document, url) {
+        return (document.links ?? [])
+          .filter((link) => link.rel === "child" && link.href)
+          .map((link) => ({ href: new URL(link.href, url).href, title: link.title }));
+      }
+
+      // `.../<id>/collection.json`: the folder a collection is written in is its dataset id.
+      function collectionIdFromHref(href) {
+        const segments = new URL(href).pathname.split("/").filter(Boolean);
+        if (segments.at(-1) === "collection.json") segments.pop();
+        return decodeURIComponent(segments.at(-1) ?? "");
+      }
+
+      async function fetchCatalog() {
+        const root = new URL("{{ mount }}/stac/catalog.json", window.location.href).href;
+        const catalogs = await Promise.all(
+          childLinks(await fetchJson(root), root).map(async (link) => {
+            const catalog = await fetchJson(link.href);
+            const kind = CATALOG_KINDS[catalog.id];
+            if (!kind) return [];
+            return childLinks(catalog, link.href).map((child) => {
+              const id = collectionIdFromHref(child.href);
+              return { id, title: child.title ?? id, href: child.href, kind };
+            });
+          })
+        );
+        return catalogs.flat().filter((entry) => entry.id);
+      }
+
+      // A collection with its assets' and links' hrefs made absolute, against the URL it was read from.
+      function withAbsoluteHrefs(collection, url) {
+        const absolute = (item) => (item?.href ? { ...item, href: new URL(item.href, url).href } : item);
+        const assets = Object.fromEntries(
+          Object.entries(collection.assets ?? {}).map(([name, asset]) => [name, absolute(asset)])
+        );
+        return { ...collection, assets, links: (collection.links ?? []).map(absolute) };
+      }
+
+      // Where to read a collection: from the bucket while anyone may read the dataset there
+      // (`storage.public_url`), so its files, linked relative to it, are read from there too;
+      // else from GeoService, at *href*. The dataset's `stac` link says which: it is absolute
+      // only when it names the bucket.
+      async function collectionUrl(datasetId, href) {
+        try {
+          const res = await fetch(`{{ mount }}/datasets/${encodeURIComponent(datasetId)}`, {
+            headers: { Accept: "application/json" },
+          });
+          if (!res.ok) return href;
+          const link = ((await res.json()).links ?? []).find((link) => link.rel === "stac");
+          return link && URL.canParse(link.href) ? link.href : href;
+        } catch {
+          return href;
+        }
+      }
+
+      // The collection with absolute hrefs, read from the bucket when the dataset is public
+      // there, else from GeoService. A bucket that refuses falls back to GeoService: on AWS a
+      // new public grant takes about five minutes to apply (instance guide).
+      async function fetchCollection(datasetId, href) {
+        const url = await collectionUrl(datasetId, href);
+        if (url !== href) {
+          try {
+            const res = await fetch(url);
+            if (res.ok) return withAbsoluteHrefs(await res.json(), url);
+          } catch {}
+        }
+        const res = await fetch(href);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return withAbsoluteHrefs(await res.json(), href);
       }
 
       function addOptions(parent, entries) {
-        for (const col of entries) {
+        for (const entry of entries) {
           const opt = document.createElement("option");
-          opt.value = `{{ mount }}/collections/${col.id}`;
-          opt.dataset.id = col.id;
-          opt.textContent = col.title ?? col.id;
+          opt.value = entry.href;
+          opt.dataset.id = entry.id;
+          opt.textContent = entry.title;
           parent.appendChild(opt);
         }
       }
 
       async function loadCatalog() {
         try {
-          const res = await fetch("{{ mount }}/collections");
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const body = await res.json();
-          const all = body.collections ?? [];
-          const rasters = all.filter((col) => !isVectorCollection(col));
-          const features = all.filter(isVectorCollection);
+          const all = await fetchCatalog();
+          const rasters = all.filter((entry) => entry.kind === "raster");
+          const features = all.filter((entry) => entry.kind === "vector");
           if (all.length === 0) {
             setStatus(
               "No published datasets found. Ingest and publish a dataset first."
@@ -704,15 +779,14 @@
         }
         const generation = ++loadGeneration;
         const superseded = () => generation !== loadGeneration;
+        // The dataset's own id: a STAC collection's `id` also names its kind (`rasters/<id>`).
+        const datasetId = collectionIdFromHref(href);
         setStatus("Loading...");
         clearDataset();
 
         let collection;
         try {
-          const res = await fetch(href);
-          if (superseded()) return;
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          collection = await res.json();
+          collection = await fetchCollection(datasetId, href);
           if (superseded()) return;
         } catch (err) {
           if (superseded()) return;
@@ -721,7 +795,7 @@
         }
 
         if (collection.assets?.data?.type === "application/vnd.apache.parquet") {
-          await loadFeatures(collection, superseded);
+          await loadFeatures(collection, datasetId, superseded);
           return;
         }
 
@@ -845,7 +919,7 @@
             k !== "zarr" &&
             k !== "stac" &&
             k !== variable &&
-            k !== collection.id
+            k !== datasetId
         );
         const units = collection["cube:variables"]?.[variable]?.unit ?? "";
         metaSource.textContent = source ?? "—";
@@ -918,17 +992,17 @@
       }
 
       // Every published vector dataset has vector tiles: a refresh builds them with the collection.
-      async function loadFeatures(collection, superseded) {
-        // The feature record says how many features the collection holds.
-        const recordRequest = fetch(`{{ mount }}/features/${encodeURIComponent(collection.id)}`)
-          .then((res) => (res.ok ? res.json() : null))
-          .catch(() => null);
-
-        const styleHref = collection.assets?.style?.href;
-        if (!styleHref) {
+      async function loadFeatures(collection, datasetId, superseded) {
+        if (!collection.assets?.tiles?.href) {
           setStatus("This vector dataset has no vector tiles. Refresh it to build them.", true);
           return;
         }
+        // A catalog written without GEOSERVICE_BASE_URL has no style, which could name its tiles
+        // only relatively; the instance serving this page serves it, with the attribution an
+        // open licence such as ODbL requires, so the viewer never draws a collection without it.
+        const styleHref =
+          collection.assets?.style?.href ??
+          `{{ mount }}/features/${encodeURIComponent(datasetId)}/styles/default.json`;
         let style;
         try {
           const res = await fetch(styleHref);
@@ -942,8 +1016,6 @@
           return;
         }
 
-        const record = await recordRequest;
-        if (superseded()) return;
         const providers = (collection.providers ?? []).map((p) => p.name).filter(Boolean);
 
         try {
@@ -966,7 +1038,7 @@
         metaDescription.textContent = description;
         metaDescription.classList.toggle("hidden", !description);
 
-        const count = record?.feature_count;
+        const count = collection["table:row_count"];
         const counted = count == null ? "" : `${count} feature${count === 1 ? "" : "s"}. `;
         setStatus(`${counted}Click one to see its name.`);
       }
