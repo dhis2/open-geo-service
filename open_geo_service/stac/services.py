@@ -1846,7 +1846,9 @@ def _build_renders(artifact: ArtifactRecord, source_dataset: dict[str, Any]) -> 
     # read a custom colormap, so a client needs no colormap library that knows the name.
     render: dict[str, Any] = {
         "title": artifact.dataset_name,
-        "assets": ["zarr"],
+        # The asset every raster collection has, written or served; `zarr` is left out of a catalog
+        # written without GEOSERVICE_BASE_URL, and a render naming it would be dropped with it.
+        "assets": ["icechunk"],
         "colormap": {str(i): color for i, color in enumerate(colormap_stops(colormap))},
         "ogs:variable": artifact.variable,
     }

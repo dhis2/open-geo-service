@@ -409,7 +409,11 @@ for the instance in `geoservice.yaml`. On a read-only instance neither form is s
 ## The map viewer (`/map`)
 
 The map viewer renders **published** datasets directly in the browser; only published datasets
-appear here. Rasters are read from their Icechunk repositories (`/icechunk/{id}`) at the
+appear here. It reads them from the instance's STAC catalog (`/stac/catalog.json` and the
+raster and vector catalogs it links), as any STAC client would, so what the map shows is what
+the catalog describes. A dataset anyone may read from the bucket, with `storage.public_url`
+set, is read from there, its collection and files alike, without GeoService
+([instance guide](instance_guide.md)). Rasters are read from their Icechunk repositories at the
 `main` branch, and vector datasets from vector tiles. The browser reads a raster's chunks
 itself, fetching only those in view. It keeps the files Icechunk names by id (chunks, manifests,
 snapshots and transactions) in its cache, and checks the `repo` file, which changes when a
@@ -418,8 +422,9 @@ branch moves, on every open.
 - **Dataset selector** — pick any published dataset from the dropdown, grouped into raster and
   vector datasets when the instance has both.
 - **Vector datasets** — drawn as filled areas, lines or points, with the feature's name shown
-  on click. The viewer reads the collection's vector tiles (`/features/{id}/data.pmtiles`),
-  fetching only the tiles in view.
+  on click. The viewer reads the collection's vector tiles, fetching only the tiles in view,
+  and draws them with the collection's style, which carries the attribution its licence
+  requires.
 - **Dimension controls** — the viewer builds one control per non-spatial dimension of the
   dataset, choosing the type from the dimension's metadata: a **slider** for a continuous,
   evenly-spaced axis (time, or a regular ordinal axis like day-of-year) and a **dropdown**

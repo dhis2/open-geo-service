@@ -307,6 +307,7 @@ def test_the_viewer_draws_with_the_collections_style(client: TestClient) -> None
     page = client.get("/map").text
 
     assert 'maplibregl.addProtocol("pmtiles"' in page
-    assert "const styleHref = collection.assets?.style?.href;" in page
+    # The collection's style, or the instance's for one written without it (no GEOSERVICE_BASE_URL).
+    assert "collection.assets?.style?.href ??" in page
     assert "for (const layer of style.layers) map.addLayer(layer);" in page
     assert 'const FEATURE_LAYERS = ["features-fill", "features-line", "features-point"];' in page

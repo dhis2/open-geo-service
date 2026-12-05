@@ -336,11 +336,10 @@ def test_raster_collections_load_as_before(rain_and_regions: None) -> None:
 
 
 def test_the_map_viewer_lists_vector_collections_beside_the_rasters(client: TestClient) -> None:
-    """/collections holds vectors too; the viewer groups them and draws them (CLIM-1234)."""
+    """The viewer groups vectors beside rasters (CLIM-1234), by the STAC catalog that lists them (CLIM-2129)."""
     page = client.get("/map").text
 
-    assert "function isVectorCollection(col)" in page
-    assert 'dim?.type === "geometry"' in page
-    assert "const rasters = all.filter((col) => !isVectorCollection(col));" in page
-    assert "const features = all.filter(isVectorCollection);" in page
+    assert 'const CATALOG_KINDS = { rasters: "raster", vectors: "vector" };' in page
+    assert 'const rasters = all.filter((entry) => entry.kind === "raster");' in page
+    assert 'const features = all.filter((entry) => entry.kind === "vector");' in page
     assert "raster datasets only" not in page

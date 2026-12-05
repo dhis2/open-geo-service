@@ -137,8 +137,8 @@ def test_the_map_viewer_html_carries_no_origin(https_client: TestClient) -> None
 
     assert "http://testserver" not in body
     assert _CONFIGURED not in body, "the viewer should not name any origin"
-    for path in ("/extent", "/collections"):
-        assert f'fetch("{path}")' in body
+    assert 'fetch("/extent")' in body
+    assert 'new URL("/stac/catalog.json", window.location.href)' in body
 
 
 def test_the_capabilities_json_still_carries_the_configured_origin(https_client: TestClient) -> None:
@@ -266,11 +266,12 @@ def test_the_viewer_fetches_under_the_mount_prefix(mounted_client: TestClient) -
     body = mounted_client.get("/map").text
 
     assert 'fetch("/geoservice/extent")' in body
-    assert 'fetch("/geoservice/collections")' in body
-    # The per-collection href too, not just the two literal fetch targets: a viewer that lists
-    # datasets under the mount and then resolves each one outside it shows a catalogue where every
-    # entry 404s on selection.
-    assert "`/geoservice/collections/${col.id}`" in body
+    # The catalog root; every collection is then resolved against the document that links it.
+    assert 'new URL("/geoservice/stac/catalog.json", window.location.href)' in body
+    # The dataset's record, whose `stac` link names the bucket while the dataset is open there.
+    assert "`/geoservice/datasets/${encodeURIComponent(datasetId)}`" in body
+    # The style of a collection written without one too.
+    assert "`/geoservice/features/${encodeURIComponent(datasetId)}/styles/default.json`" in body
     assert _CONFIGURED not in body
 
 
