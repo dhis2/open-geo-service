@@ -1,0 +1,231 @@
+/*
+  GeoService's look for the openEO Web Editor, loaded after the editor's own styles.
+
+  It restyles the editor through its class names rather than changing its components, so check
+  it after an upgrade: a renamed class only loses its style here. Its selectors start with
+  `html:root:root body` to outweigh the editor's scoped styles (`.logo h2[data-v-…]`). Values are the
+  DHIS2 design tokens the web app uses.
+*/
+:root {
+  --gs-green800: #1b5e20;
+  --gs-blue800: #0d47a1;
+  --gs-blue600: #147cd7;
+  --gs-grey900: #212934;
+  --gs-grey700: #4a5768;
+  --gs-grey600: #6c7787;
+  --gs-grey400: #d5dde5;
+  --gs-grey300: #e8edf2;
+  --gs-grey200: #f3f5f7;
+  --gs-grey100: #f8f9fa;
+  --gs-radius: 4px;
+  --gs-header: 48px;
+}
+
+html:root:root body,
+html:root:root body input,
+html:root:root body textarea,
+html:root:root body button,
+html:root:root body select {
+  /* The DHIS2 font where it is installed; the build does not bundle it. */
+  font-family: Roboto, sans-serif;
+  color: var(--gs-grey900);
+}
+html:root:root body {
+  font-size: 14px;
+}
+
+/* The header, as on GeoService's own pages: 48px, the mark and the name, white on green. The
+   editor's name and version stay beside them as its credit, and open its About dialog. */
+html:root:root body #ide {
+  margin-top: var(--gs-header);
+  height: calc(100% - var(--gs-header));
+}
+html:root:root body #ide header.navbar {
+  height: var(--gs-header);
+}
+html:root:root body #ide .logo {
+  padding: 0 16px;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+html:root:root body #ide .logo img {
+  height: 28px;
+  width: 28px;
+}
+/* geoservice.js: with authentication off, there is no one to sign out. */
+html[data-geoservice-authentication="off"]:root body #UserMenu a.item:has(.fa-sign-out-alt) {
+  display: none;
+}
+/* geoservice.js: the logo and the name lead to the instance's start page. */
+html:root:root body .logo img,
+html:root:root body .logo h2 {
+  cursor: pointer;
+}
+html:root:root body .logo h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: #fff;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+html:root:root body .logo .version {
+  position: static;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.8);
+}
+html:root:root body .logo .version::before {
+  content: "openEO Web Editor ";
+}
+html:root:root body .logo .version:hover {
+  background: none;
+  color: #fff;
+  text-decoration: underline;
+}
+html:root:root body #menu li {
+  height: var(--gs-header);
+}
+html:root:root body #menu li .menuItem {
+  height: var(--gs-header);
+  box-sizing: border-box;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+}
+html:root:root body #menu li:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+html:root:root body #menu li .dropdown {
+  top: var(--gs-header);
+  border-radius: 0 0 var(--gs-radius) var(--gs-radius);
+  box-shadow: 0 4px 12px rgba(33, 41, 52, 0.15);
+}
+html:root:root body #menu li .dropdown .item {
+  color: var(--gs-grey900);
+}
+html:root:root body #menu li .dropdown a.item:hover {
+  background-color: var(--gs-grey200);
+  color: var(--gs-grey900);
+}
+
+/* Buttons and fields: flat, with the DHIS2 greys and a visible focus ring. The map's own
+   controls (zoom, full screen, swipe) keep OpenLayers' compact style. */
+html:root:root body button:not(.ol-control *),
+html:root:root body input[type="submit"],
+html:root:root body input[type="reset"] {
+  background-color: #fff;
+  border: 1px solid var(--gs-grey400);
+  border-radius: var(--gs-radius);
+  padding: 3px 8px;
+  margin: 1px;
+  color: var(--gs-grey900);
+  cursor: pointer;
+}
+html:root:root body button:hover:not(:disabled, .ol-control *) {
+  background-color: var(--gs-grey100);
+  border-color: var(--gs-grey600);
+}
+html:root:root body button:disabled {
+  color: var(--gs-grey600);
+  opacity: 0.6;
+  cursor: default;
+}
+html:root:root body input,
+html:root:root body textarea,
+html:root:root body select {
+  border: 1px solid var(--gs-grey400);
+  border-radius: var(--gs-radius);
+  /* Vertical only: some fields leave room on the left for an icon. */
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+html:root:root body input:hover,
+html:root:root body textarea:hover,
+html:root:root body select:hover {
+  border-color: var(--gs-grey600);
+}
+html:root:root body button:focus-visible,
+html:root:root body input:focus,
+html:root:root body textarea:focus,
+html:root:root body select:focus {
+  outline: 2px solid var(--gs-blue600);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+html:root:root body a {
+  color: var(--gs-blue800);
+}
+html:root:root body a:hover {
+  color: var(--gs-grey900);
+}
+
+/* The primary action on the sign-in page. */
+html:root:root body .connectContainer .connectBtn {
+  background-color: var(--gs-green800);
+  border-color: var(--gs-green800);
+  color: #fff;
+  padding: 8px 12px;
+  font-weight: 500;
+}
+html:root:root body .connectContainer .connectBtn:hover:not(:disabled) {
+  background-color: #154a19;
+  border-color: #154a19;
+}
+
+/* The sign-in page: a card. */
+html:root:root body .connectContainer {
+  border: 1px solid var(--gs-grey300);
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(33, 41, 52, 0.1), 0 4px 16px rgba(33, 41, 52, 0.06);
+  padding: 32px;
+}
+
+/* Tabs: a quiet underline for the active one, in place of boxed buttons. */
+html:root:root body .vue-component.tabs .tabsHeader {
+  border-bottom: 1px solid var(--gs-grey300);
+}
+html:root:root body .vue-component.tabs .tabItem {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  margin: 0 4px 0 0;
+  padding: 8px 12px;
+  color: var(--gs-grey700);
+  background: none;
+}
+html:root:root body .vue-component.tabs .tabItem:hover:not(:disabled) {
+  background: var(--gs-grey100);
+  border-color: transparent;
+  border-bottom-color: var(--gs-grey400);
+}
+html:root:root body .vue-component.tabs .tabItem.tabActive {
+  color: var(--gs-grey900);
+  border-bottom-color: var(--gs-green800);
+  font-weight: 500;
+}
+html:root:root body .vue-component.tabs.boxed {
+  border: 1px solid var(--gs-grey300);
+  border-radius: var(--gs-radius);
+}
+
+/* Tables: horizontal rules only, and a header row. */
+html:root:root body .tabContent table td,
+html:root:root body .tabContent table th,
+html:root:root body .tabContent .dataTable td,
+html:root:root body .tabContent .dataTable th {
+  border: 0;
+  border-bottom: 1px solid var(--gs-grey300);
+  padding: 6px 8px;
+}
+html:root:root body .tabContent table th,
+html:root:root body .tabContent .dataTable th {
+  background-color: var(--gs-grey100);
+  font-weight: 500;
+  color: var(--gs-grey700);
+  text-align: left;
+}

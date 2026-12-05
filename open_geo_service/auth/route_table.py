@@ -30,6 +30,8 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /map",
             "GET /openapi.json",
             "GET /openeo",
+            "GET /openeo/instance.js",
+            "GET /openeo/{file_path:path}",
             "GET /redoc",
             # Instance and openEO discovery
             "GET /.well-known/openeo",
@@ -159,6 +161,10 @@ UNGATED: frozenset[str] = frozenset(
         "GET /health",
         "GET /me",
         "GET /ready",
+        # The openEO editor: a guest may open it; signed-in people get their credential from instance.js.
+        "GET /openeo",
+        "GET /openeo/instance.js",
+        "GET /openeo/{file_path:path}",
         "GET /openapi.json",
         "GET /redoc",
         "GET /service_types",
@@ -167,6 +173,24 @@ UNGATED: frozenset[str] = frozenset(
         "GET /sign-in/oidc/{provider_id}/callback",
         "POST /sign-in",
         "POST /sign-out",
+    }
+)
+
+
+# openEO API routes that answer for the caller, where the session cookie is no credential: an
+# openEO client, the editor at /openeo among them, signs in with a bearer token. Code served on
+# the instance's own address sends the cookie with every request, so without this the editor
+# would act as whoever is signed in to the web interface. The routes the web interface reads
+# with the cookie, such as /collections for the map viewer, are not listed, and neither are the
+# reads of `COOKIE_READS`.
+COOKIELESS: frozenset[str] = frozenset(
+    {
+        "/me",
+        "/result",
+        "/jobs",
+        "/jobs/{path:path}",
+        "/process_graphs",
+        "/process_graphs/{path:path}",
     }
 )
 
@@ -181,6 +205,13 @@ def _compile() -> list[tuple[str, re.Pattern[str], Tier]]:
 
 
 _ENTRIES = _compile()
+# Reads on a `COOKIELESS` path that the web interface makes with the cookie: its Workflows and
+# Overview pages list the workflows, the signed-in person's own among them. Storing or removing
+# one still needs a bearer token.
+COOKIE_READS: frozenset[str] = frozenset({"GET /process_graphs", "GET /process_graphs/{path:path}"})
+
+_COOKIELESS = [compile_path(path)[0] for path in COOKIELESS]
+_COOKIE_READS = [(route.split(" ", 1)[0], compile_path(route.split(" ", 1)[1])[0]) for route in COOKIE_READS]
 _UNGATED = [(route.split(" ", 1)[0], compile_path(route.split(" ", 1)[1])[0]) for route in UNGATED]
 
 
@@ -217,3 +248,10 @@ def gated(method: str, path: str, *, page: bool) -> bool:
     if (method, path) == ("GET", "/"):
         return page
     return not any(verb == method and pattern.match(path) for verb, pattern in _UNGATED)
+
+
+def reads_cookie(method: str, path: str) -> bool:
+    """Whether the session cookie identifies the caller of this request; see `COOKIELESS`."""
+    if any(verb == method and pattern.match(path) for verb, pattern in _COOKIE_READS):
+        return True
+    return not any(pattern.match(path) for pattern in _COOKIELESS)

@@ -5,10 +5,15 @@ token. Sessions live in this process, so a restart signs everyone out; Open Geo 
 one process. A session ends at sign-out, after `LIFETIME`, or when its token is no longer
 configured with the same secret or its person's provider is no longer configured. A person's
 tier is decided on each request from the configuration, not kept in the session.
+
+Each session also has an editor token, which the openEO editor served by the instance sends as
+`Bearer session//<token>`, so a person signed in to the web interface is signed in to the editor
+too. It names the session and ends with it (docs/authentication.md#the-web-interface).
 """
 
 from __future__ import annotations
 
+import hmac
 import secrets
 import threading
 import time
@@ -19,6 +24,7 @@ from open_geo_service.auth.oidc import Person, principal_for_person
 from open_geo_service.auth.tokens import AccessSettings, NamedToken, Principal, principal_for
 
 COOKIE = "geoservice_session"
+EDITOR_CREDENTIAL = "session//"
 LIFETIME_SECONDS = 8 * 60 * 60
 
 
@@ -35,6 +41,7 @@ class _Session:
     who: NamedToken | Person
     expires: float
     through: SignedInThrough | None = None
+    editor_token: str = ""
 
 
 _sessions: dict[str, _Session] = {}
@@ -52,24 +59,48 @@ def start(who: NamedToken | Person, *, through: SignedInThrough | None = None) -
         # Expired sessions are dropped here, so the table stays bounded by recent sign-ins.
         for stale in [key for key, session in _sessions.items() if session.expires <= now]:
             del _sessions[stale]
-        _sessions[session_id] = _Session(who, now + LIFETIME_SECONDS, through)
+        _sessions[session_id] = _Session(who, now + LIFETIME_SECONDS, through, secrets.token_urlsafe(32))
     return session_id
 
 
 def resolve(session_id: str, settings: AccessSettings) -> Principal | None:
     """The principal a session id stands for; None when it is unknown, expired, or its token or provider changed."""
     with _lock:
+        return _principal(session_id, settings)
+
+
+def editor_token(session_id: str) -> str | None:
+    """The editor token of a session; None for an unknown id."""
+    with _lock:
         session = _sessions.get(session_id)
-        if session is None:
-            return None
-        principal: Principal | None = None
-        if session.expires > time.monotonic():
-            if isinstance(session.who, Person):
-                principal = principal_for_person(session.who, settings.providers)
-            elif session.who in settings.tokens:
-                principal = principal_for(session.who)
-        if principal is None:
-            del _sessions[session_id]
+    return session.editor_token if session is not None else None
+
+
+def resolve_editor_token(token: str, settings: AccessSettings) -> Principal | None:
+    """The principal of the session an editor token belongs to, as `resolve` decides it; None for any other."""
+    with _lock:
+        # Every session is compared, so the time taken does not say which token came close.
+        # As bytes: compare_digest refuses a string with characters outside ASCII, which a header can carry.
+        offered = token.encode()
+        matches = [
+            key for key, session in _sessions.items() if hmac.compare_digest(session.editor_token.encode(), offered)
+        ]
+        return _principal(matches[0], settings) if matches else None
+
+
+def _principal(session_id: str, settings: AccessSettings) -> Principal | None:
+    """Called holding the lock; drops a session that no longer stands for anyone."""
+    session = _sessions.get(session_id)
+    if session is None:
+        return None
+    principal: Principal | None = None
+    if session.expires > time.monotonic():
+        if isinstance(session.who, Person):
+            principal = principal_for_person(session.who, settings.providers)
+        elif session.who in settings.tokens:
+            principal = principal_for(session.who)
+    if principal is None:
+        del _sessions[session_id]
     return principal
 
 

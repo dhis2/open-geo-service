@@ -27,7 +27,7 @@ processes = conn.list_processes()
 print([p.id for p in processes])
 ```
 
-Or call `GET /processes` directly and search by keyword. In the [openEO Web Editor](https://editor.openeo.org), the search box filters by id and summary.
+Or call `GET /processes` directly and search by keyword. In the openEO editor at `/openeo/`, the search box filters by id and summary.
 
 ---
 

@@ -9,7 +9,6 @@ import {
     Tag,
 } from '@dhis2/ui'
 import { type ReactNode } from 'react'
-import { instanceUrl } from '../../../app/config'
 import { useMayOperate } from '../../../components/Actions'
 import { Muted } from '../../../components/Page'
 import { dateTime } from '../../../format'
@@ -76,9 +75,9 @@ export function RunTable({ pipelineId, runs }: { pipelineId: string; runs: Run[]
                                     <DataTableCell>
                                         {run.submission === 'submitted' && (
                                             <>
-                                                <a href={instanceUrl(`/jobs/${run.job_id}`)}>
+                                                <span className={styles.mono} title={`openEO job ${run.job_id}`}>
                                                     {run.job_id.slice(0, 8)}
-                                                </a>{' '}
+                                                </span>{' '}
                                             </>
                                         )}
                                         <JobState run={run} stopped={stopped} />

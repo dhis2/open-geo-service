@@ -1,11 +1,10 @@
 """Root API endpoints."""
 
 import sys
-import urllib.parse
 from importlib.metadata import version as _pkg_version
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from starlette.responses import RedirectResponse
 
 from open_geo_service import config as api_config
@@ -48,14 +47,6 @@ def maps(request: Request) -> RedirectResponse:
     """Send the map viewer's former address, and its `?dataset=`, to the web interface's map."""
     query = f"?{request.url.query}" if request.url.query else ""
     return RedirectResponse(f"{mount_prefix(request)}{APP_PATH}/map{query}", status_code=307)
-
-
-@router.get("/openeo", response_class=HTMLResponse, include_in_schema=False)
-def openeo_editor(request: Request) -> RedirectResponse:
-    """Redirect to the openEO Web Editor pre-connected to this backend."""
-    base = absolute_base(request)
-    params = urllib.parse.urlencode({"server": base, "server-title": api_config.get_name()})
-    return RedirectResponse(f"https://editor.openeo.org/?{params}", status_code=302)
 
 
 @router.get("/health")

@@ -24,7 +24,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # The web app ships built inside the package.
+      # The web app and the openEO editor ship built inside the package.
       - run: make build-app
+      - run: make build-openeo-editor
       - run: uv build --no-sources
       - uses: pypa/gh-action-pypi-publish@release/v1

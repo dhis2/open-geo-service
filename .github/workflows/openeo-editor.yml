@@ -1,0 +1,31 @@
+name: openEO editor
+
+# The editor's build is not kept in git; the Docker image and the release make it. This checks
+# that it still builds, and still loads the instance's settings, when what it is built from changes.
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - openeo-editor/**
+      - open_geo_service/static/geoservice_logo.svg
+      - Dockerfile
+      - .github/workflows/openeo-editor.yml
+  pull_request:
+    branches: [main]
+    paths: *inputs
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: make build-openeo-editor
+      - name: The build loads the instance's settings and GeoService's look, and carries its licence
+        run: |
+          out=open_geo_service/openeo/editor
+          grep -q '<script src="./instance.js"></script>' "$out/index.html"
+          grep -q 'href="./geoservice.css"' "$out/index.html"
+          test -f "$out/LICENSE" && test -f "$out/logo.svg"

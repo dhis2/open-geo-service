@@ -57,6 +57,9 @@ lint-app: ## TypeScript, ESLint and Prettier on the web app (after make build-ap
 test-app: ## Vitest on the web app (after make build-app)
 	cd app && npm test
 
+build-openeo-editor: ## Build the openEO Web Editor served at /openeo/ into the package (needs git and Node.js 22)
+	openeo-editor/build.sh
+
 # Compose bind-mounts this into the container; a missing file would make Docker
 # create a directory at the mount point, so fail early with guidance instead.
 geoservice.yaml:
