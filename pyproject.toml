@@ -71,7 +71,6 @@ server = [
     # Vendoring the identifier list instead would avoid the dependency but go stale silently;
     # this package is the one SPDX tooling in Python agrees on, and it is pure Python.
     "license-expression>=30.4",
-    "jinja2>=3.1",
     # Export-plugin destination settings are validated against the same JSON Schema that
     # drives their pipeline form; presentation metadata never becomes a second contract.
     "jsonschema>=4.23",

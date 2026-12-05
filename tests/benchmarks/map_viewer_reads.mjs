@@ -94,7 +94,7 @@ async function run(dataset) {
   };
   cdp.on("Network.loadingFinished", finish(false));
   cdp.on("Network.loadingFailed", finish(true));
-  const url = `${base}/map?dataset=${dataset}`;
+  const url = `${base}/app/map?dataset=${dataset}`;
   const cold = await load(page, url, traffic);
   const warm = await load(page, url, traffic);
   await context.close();
