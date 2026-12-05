@@ -21,5 +21,10 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match version ${version} in pyproject.toml"
             exit 1
           fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The web app ships built inside the package.
+      - run: make build-app
       - run: uv build --no-sources
       - uses: pypa/gh-action-pypi-publish@release/v1

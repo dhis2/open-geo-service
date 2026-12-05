@@ -3,8 +3,7 @@
 ``GET /automation`` opens the section's first tab, the Pipelines page, ``GET /automation/graph``
 returns the graph a pipeline's diagram is drawn from, as JSON, and ``GET /automation/recipes`` the
 derived dataset recipes with their arguments; ``GET /automation/pipelines/{id}/diagram`` draws one
-pipeline's diagram. The Pipelines and Schedules pages stay at their own
-paths and show the section tabs.
+pipeline's diagram.
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ from open_geo_service.automation.graph import AutomationGraph, build_graph, draw
 from open_geo_service.pipelines import store as pipeline_store
 from open_geo_service.shared.api_errors import error_responses
 from open_geo_service.shared.urls import mount_prefix
+from open_geo_service.system.app import APP_PATH
 
 router = APIRouter()
 
@@ -26,7 +26,7 @@ router = APIRouter()
 @router.get("", include_in_schema=False)
 def automation_section(request: Request) -> RedirectResponse:
     """The section has no page of its own; it opens on Pipelines."""
-    return RedirectResponse(f"{mount_prefix(request)}/pipelines")
+    return RedirectResponse(f"{mount_prefix(request)}{APP_PATH}/pipelines")
 
 
 @router.get("/graph", response_model=AutomationGraph)

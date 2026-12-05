@@ -1,0 +1,113 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { expect, test } from 'vitest'
+import { FRAME, renderApp } from '../../test/render'
+import { choices, pipeline, run, svg } from './fixtures'
+
+/** Picks `option` in the DHIS2 select labelled `label`. */
+async function choose(label: string, option: string) {
+    const field = screen.getByText(label).closest('[data-test="dhis2-uiwidgets-singleselectfield"]')!
+    fireEvent.click(field.querySelector('[data-test="dhis2-uicore-select-input"]')!)
+    fireEvent.click(await screen.findByText(option, { selector: '[data-test="dhis2-uicore-singleselectoption"] *' }))
+}
+
+const OPTIONS = { options: [{ value: 'LeePHYkZwBk', label: 'Rainfall total', detail: 'number' }] }
+
+test('creates a pipeline from a dataset: its fields come from the server, lookups search the destination', async () => {
+    const requests = renderApp('/pipelines/new?dataset=rain_monthly', {
+        ...FRAME,
+        'GET /pipelines/form/choices': choices,
+        'POST /pipelines/lookups/dhis2/data_elements': OPTIONS,
+        'POST /pipelines': () => new Response(JSON.stringify(pipeline), { status: 201 }),
+        'GET /pipelines/rain-to-dhis2': pipeline,
+        'GET /pipelines/rain-to-dhis2/runs': { items: [run] },
+        'GET /automation/pipelines/rain-to-dhis2/diagram': () => new Response(svg),
+    })
+    expect(await screen.findByText('Configure DHIS2', { exact: false })).toBeTruthy()
+    // The dataset the link came from is bound already.
+    expect(screen.getByText('Rain, monthly (monthly, 2025-01 to 2025-02)')).toBeTruthy()
+    expect(screen.getByPlaceholderText('Supplied by each run')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Save'))
+    expect((await screen.findAllByText('Required')).length).toBeGreaterThan(0)
+    expect(requests.some((r) => r.call === 'POST /pipelines')).toBe(false)
+
+    fireEvent.change(screen.getByLabelText('Id', { exact: false }), { target: { value: 'rain-to-dhis2' } })
+    fireEvent.change(screen.getByLabelText('Name', { exact: false }), { target: { value: 'Rain to DHIS2' } })
+    await choose('geometries', 'Districts (2 features, Polygon)')
+    await choose('Connection', 'Local DHIS2')
+    fireEvent.change(screen.getByLabelText('Data set', { exact: false }), { target: { value: 'N63vVmt2uY0' } })
+
+    // A row's lookup searches with the settings so far, and stores the id it picks.
+    const element = screen.getByLabelText('Data element', { exact: false })
+    fireEvent.focus(element)
+    fireEvent.change(element, { target: { value: 'rain' } })
+    fireEvent.mouseDown(await screen.findByText('Rainfall total'))
+    const search = requests.find((r) => r.call === 'POST /pipelines/lookups/dhis2/data_elements')
+    expect(search?.body).toMatchObject({
+        q: 'rain',
+        settings: { connection: 'local', data_set: 'N63vVmt2uY0' },
+        row: { data_element: 'rain' },
+    })
+    expect((element as HTMLInputElement).value).toBe('Rainfall total')
+
+    await act(async () => fireEvent.click(screen.getByText('Save')))
+    await waitFor(() => expect(requests.some((r) => r.call === 'POST /pipelines')).toBe(true))
+    expect(requests.find((r) => r.call === 'POST /pipelines')?.body).toEqual({
+        id: 'rain-to-dhis2',
+        name: 'Rain to DHIS2',
+        workflow: {
+            id: 'aggregate_by_features',
+            arguments: { dataset_id: 'rain_monthly', geometries: { from_features: 'districts' } },
+        },
+        destination: {
+            plugin: 'dhis2',
+            settings: { connection: 'local', data_set: 'N63vVmt2uY0', series: [{ data_element: 'LeePHYkZwBk' }] },
+        },
+        delivery: { mode: 'dry_run', policy: 'on_update' },
+    })
+    // Then the new pipeline's page.
+    expect(await screen.findByRole('heading', { name: 'Rain to DHIS2' })).toBeTruthy()
+})
+
+test('edits a stored pipeline against the revision it read, and shows the checks that refused it', async () => {
+    const requests = renderApp('/pipelines/rain-to-dhis2/edit', {
+        ...FRAME,
+        'GET /pipelines/form/choices': choices,
+        'GET /pipelines/rain-to-dhis2': pipeline,
+        'PUT /pipelines/rain-to-dhis2': () =>
+            new Response(
+                JSON.stringify({
+                    detail: {
+                        message: 'Pipeline validation failed',
+                        checks: {
+                            valid: false,
+                            checked_at: '2026-12-01T09:00:00+00:00',
+                            checks: [
+                                { id: 'workflow', status: 'pass', message: 'fine' },
+                                { id: 'dhis2_metadata', status: 'fail', message: 'data set not found' },
+                            ],
+                        },
+                    },
+                }),
+                { status: 422 },
+            ),
+    })
+    // The stored values, with the destination's names for its ids.
+    expect(await screen.findByDisplayValue('OGS test')).toBeTruthy()
+    expect(screen.getByDisplayValue('Rainfall total')).toBeTruthy()
+    expect((screen.getByLabelText('Id', { exact: false }) as HTMLInputElement).readOnly).toBe(true)
+    expect(screen.getByText('Edit rain-to-dhis2')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Name', { exact: false }), { target: { value: 'Renamed' } })
+    fireEvent.click(screen.getByText('Save'))
+    expect(await screen.findByText('The changes were not saved')).toBeTruthy()
+    expect(screen.getByText('data set not found')).toBeTruthy()
+    expect(screen.queryByText('fine')).toBeNull()
+    expect(requests.find((r) => r.call === 'PUT /pipelines/rain-to-dhis2')?.body).toEqual({
+        name: 'Renamed',
+        workflow: pipeline.spec.workflow,
+        destination: pipeline.spec.destination,
+        delivery: { mode: 'dry_run', policy: 'on_update' },
+        revision: 3,
+    })
+})

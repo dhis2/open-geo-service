@@ -35,6 +35,7 @@ from open_geo_service.scheduler import routes as scheduler_routes
 from open_geo_service.scheduler.service import get_scheduler_service
 from open_geo_service.shared import urls
 from open_geo_service.stac import routes as stac_routes
+from open_geo_service.system import app as app_files
 from open_geo_service.system import colormaps
 from open_geo_service.system import routes as system_routes
 from open_geo_service.tables import routes as table_routes
@@ -90,7 +91,7 @@ _MAINTENANCE_INTERVAL_S = 15 * 60
 
 
 async def _collect_pending_garbage_periodically() -> None:
-    """Run due store collections in a worker thread, for as long as the app runs."""
+    """Run due store collections in a worker thread, for as long as the service runs."""
     from open_geo_service.ingestions.services import collect_pending_garbage_everywhere
 
     while True:
@@ -102,7 +103,7 @@ async def _collect_pending_garbage_periodically() -> None:
 
 
 async def _recover_pipeline_runs_periodically() -> None:
-    """Retry what pipeline runs left open (bounded per run), for as long as the app runs."""
+    """Retry what pipeline runs left open (bounded per run), for as long as the service runs."""
     from open_geo_service.pipelines.runner import recover_runs
 
     while True:
@@ -126,7 +127,7 @@ async def _replay_notifications_periodically() -> None:
 
 
 async def _refresh_derived_datasets_periodically() -> None:
-    """Refresh derived datasets whose input updated while no process could, for as long as the app runs."""
+    """Refresh derived datasets whose input updated while no process could, for as long as the service runs."""
     from open_geo_service.derivations.service import reconcile
 
     while True:
@@ -142,7 +143,7 @@ _CATALOG_RETRY_INTERVAL_S = 60
 
 
 async def _retry_catalog_periodically() -> None:
-    """Rewrite the STAC catalog after a failed rewrite, for as long as the app runs, scheduler or not."""
+    """Rewrite the STAC catalog after a failed rewrite, for as long as the service runs, scheduler or not."""
     from open_geo_service.stac.catalog_files import retry_catalog_if_behind
 
     while True:
@@ -180,7 +181,7 @@ async def _measure_missing_statistics(stop: threading.Event) -> None:
 
 
 @asynccontextmanager
-async def _lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
     """Take the writer lease, or refuse every write if read-only, then run the services.
 
     Taken first, so a refused second writer starts nothing. A lease in a bucket is released once
@@ -375,28 +376,28 @@ async def _services() -> AsyncGenerator[None]:
         openeo_service.shutdown()
 
 
-def create_app() -> FastAPI:
+def create_service() -> FastAPI:
     """Create and configure the Open Geo Service FastAPI application.
 
     This is the public entry point for embedding the API in a larger application:
 
-        from open_geo_service.main import create_app
-        app = create_app()
+        from open_geo_service.main import create_service
+        service = create_service()
     """
     # `root_path` from the environment here rather than only in `cli.py`, so a deployment
     # prefix applies under `make run` and bare uvicorn as well as the `geoservice` entry
     # point. Reading the base URL once at boot surfaces an unusable value in the startup log,
     # instead of on the first request that builds a link.
-    _app = FastAPI(lifespan=_lifespan, root_path=urls.configured_root_path())
+    _service = FastAPI(lifespan=_lifespan, root_path=urls.configured_root_path())
     urls.configured_base()
-    _app.add_middleware(urls.RelativeSlashRedirects)
+    _service.add_middleware(urls.RelativeSlashRedirects)
 
     # Registered *before* CORS so it ends up innermost: Starlette applies the most recently
     # added middleware outermost, so CORS wraps this and a 401 or 403 still carries the headers
     # a browser needs in order to read it, rather than surfacing as an opaque network error.
-    _app.add_middleware(AccessMiddleware)
+    _service.add_middleware(AccessMiddleware)
 
-    _app.add_middleware(
+    _service.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
         allow_credentials=False,
@@ -409,7 +410,7 @@ def create_app() -> FastAPI:
         expose_headers=["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
     )
 
-    @_app.middleware("http")
+    @_service.middleware("http")
     async def add_browser_access_headers(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
@@ -475,46 +476,49 @@ def create_app() -> FastAPI:
     from open_geo_service.ingestions import access as dataset_access
 
     check = [Depends(dataset_access.readable_path_dataset)]
-    _app.include_router(system_routes.router, tags=["System"])
-    _app.include_router(auth_routes.router, tags=["System"])
-    _app.include_router(account.router)
-    _app.include_router(colormaps.router)
-    _app.include_router(openeo_routes.capabilities_router, tags=["openEO"])
-    _app.include_router(stac_routes.router, prefix="/stac", tags=["STAC"])
-    _app.include_router(openeo_routes.collections_router, prefix="/collections", tags=["openEO"], dependencies=check)
-    _app.include_router(openeo_routes.jobs_router, prefix="/jobs", tags=["openEO"])
-    _app.include_router(openeo_routes.udp_router, prefix="/process_graphs", tags=["openEO"])
-    _app.include_router(openeo_routes.result_router, prefix="/result", tags=["openEO"])
-    _app.include_router(extent_routes.router, prefix="/extent", tags=["Extent"])
-    _app.include_router(feature_routes.router, prefix="/features", tags=["Features"], dependencies=check)
-    _app.include_router(table_routes.router, prefix="/tables", tags=["Tables"], dependencies=check)
-    _app.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
-    _app.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
-    _app.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])
-    _app.include_router(ingestion_routes.zarr_router, prefix="/zarr", tags=["Zarr"], dependencies=check)
-    _app.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"], dependencies=check)
-    _app.include_router(ingestion_routes.sync_router, prefix="/sync", tags=["Sync"])
-    _app.include_router(scheduler_routes.router, prefix="/schedules", tags=["Schedules"])
-    _app.include_router(openeo_routes.processes_router, prefix="/processes", tags=["openEO"])
-    _app.include_router(exports_routes.router, prefix="/exports", tags=["Exports"])
-    _app.include_router(pipeline_routes.router, prefix="/pipelines", tags=["Pipelines"])
-    _app.include_router(automation_routes.router, prefix="/automation", tags=["Automation"])
+    _service.include_router(system_routes.router, tags=["System"])
+    _service.include_router(app_files.router)
+    _service.include_router(auth_routes.router, tags=["System"])
+    _service.include_router(account.router)
+    _service.include_router(colormaps.router)
+    _service.include_router(openeo_routes.capabilities_router, tags=["openEO"])
+    _service.include_router(stac_routes.router, prefix="/stac", tags=["STAC"])
+    _service.include_router(
+        openeo_routes.collections_router, prefix="/collections", tags=["openEO"], dependencies=check
+    )
+    _service.include_router(openeo_routes.jobs_router, prefix="/jobs", tags=["openEO"])
+    _service.include_router(openeo_routes.udp_router, prefix="/process_graphs", tags=["openEO"])
+    _service.include_router(openeo_routes.result_router, prefix="/result", tags=["openEO"])
+    _service.include_router(extent_routes.router, prefix="/extent", tags=["Extent"])
+    _service.include_router(feature_routes.router, prefix="/features", tags=["Features"], dependencies=check)
+    _service.include_router(table_routes.router, prefix="/tables", tags=["Tables"], dependencies=check)
+    _service.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
+    _service.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
+    _service.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])
+    _service.include_router(ingestion_routes.zarr_router, prefix="/zarr", tags=["Zarr"], dependencies=check)
+    _service.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"], dependencies=check)
+    _service.include_router(ingestion_routes.sync_router, prefix="/sync", tags=["Sync"])
+    _service.include_router(scheduler_routes.router, prefix="/schedules", tags=["Schedules"])
+    _service.include_router(openeo_routes.processes_router, prefix="/processes", tags=["openEO"])
+    _service.include_router(exports_routes.router, prefix="/exports", tags=["Exports"])
+    _service.include_router(pipeline_routes.router, prefix="/pipelines", tags=["Pipelines"])
+    _service.include_router(automation_routes.router, prefix="/automation", tags=["Automation"])
     # MCP streamable HTTP (CLIM-851): POST carries requests, GET and DELETE are part of the
     # transport. Answers 404 unless `mcp: true` in the instance config.
-    _app.router.routes.append(
+    _service.router.routes.append(
         Route("/mcp", endpoint=McpEndpoint(), methods=["GET", "POST", "DELETE"], include_in_schema=False)
     )
 
-    generate_openapi = _app.openapi
+    generate_openapi = _service.openapi
 
     def openapi() -> dict[str, Any]:
         """FastAPI's document, with the operations read-only mode refuses marked once."""
-        if _app.openapi_schema is None:
-            _app.openapi_schema = read_only.mark_closed_operations(generate_openapi())
-        return _app.openapi_schema
+        if _service.openapi_schema is None:
+            _service.openapi_schema = read_only.mark_closed_operations(generate_openapi())
+        return _service.openapi_schema
 
-    _app.openapi = openapi  # type: ignore[method-assign]
-    return _app
+    _service.openapi = openapi  # type: ignore[method-assign]
+    return _service
 
 
-app = create_app()
+service = create_service()

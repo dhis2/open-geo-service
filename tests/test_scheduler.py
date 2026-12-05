@@ -465,9 +465,6 @@ def test_another_process_reports_the_check_the_clock_ran(
     next_check = datetime.fromisoformat(row["next_check"])
     assert (next_check.hour, next_check.minute) == (6, 0)
     assert timedelta(0) < next_check - datetime.now(timezone.utc) <= timedelta(days=1)
-    page = client.get("/schedules", headers={"Accept": "text/html"}).text
-    assert "Scheduler running in another process" in page
-    assert "Automatic checks are off" not in page
     clock.shutdown()
 
 

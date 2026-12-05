@@ -209,7 +209,7 @@ from the dimension's metadata, so there's nothing extra to configure.
 
 ### Ingestable datasets
 
-Datasets that can be ingested from an external data source are specified with the `ingestion.plugin` parameter. `GET /data-sources` reports these as `ingestable`, the `/manage` ingest
+Datasets that can be ingested from an external data source are specified with the `ingestion.plugin` parameter. `GET /data-sources` reports these as `ingestable`, the web interface's ingest
 form offers only the ingestable ones, and asking to ingest one that is not ingestable returns `400` naming
 the reason. Read the flag rather than inferring it from `sync.kind`: the two are not the same
 question, e.g. `era5land_temperature_daily_normal_1991_2020` is `static` *and* ingestable.
