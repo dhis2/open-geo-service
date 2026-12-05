@@ -16,7 +16,7 @@ from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.shared.api_errors import error_responses
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
 from open_geo_service.tables import store
-from open_geo_service.tables.preview import TablePreview, latest_preview
+from open_geo_service.tables.summary import TableSummary, table_summary
 
 router = APIRouter()
 
@@ -61,17 +61,17 @@ def get_table_rows(
     return JSONResponse(jsonable_encoder({"dataset_id": dataset_id, "items": rows}))
 
 
-@router.get("/{dataset_id}/latest", response_model=TablePreview, responses=error_responses(404))
-def get_latest_table_values(dataset_id: str) -> TablePreview:
-    """Each feature's value for the latest period it has one for, the first few by feature name.
+@router.get("/{dataset_id}/summary", response_model=TableSummary, responses=error_responses(404))
+def get_table_summary(dataset_id: str) -> TableSummary:
+    """How many rows a table dataset holds, and whether the map viewer draws it.
 
-    What a table dataset's page previews, published or not, as `GET /datasets/{dataset_id}`
-    describes either; the rows of a published table are at `GET /tables/{dataset_id}/rows`.
+    Published or not, as `GET /datasets/{dataset_id}` describes either; the rows of a published
+    table are at `GET /tables/{dataset_id}/rows`.
     """
-    preview = latest_preview(dataset_id)
-    if preview is None:
+    summary = table_summary(dataset_id)
+    if summary is None:
         raise HTTPException(status_code=404, detail=f"Table dataset '{dataset_id}' not found")
-    return preview
+    return summary
 
 
 @router.get("/{dataset_id}/data.parquet", response_class=FileResponse)

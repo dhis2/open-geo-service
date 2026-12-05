@@ -1,10 +1,11 @@
 """Root API endpoints."""
 
+import importlib.resources
 import sys
 import urllib.parse
 from importlib.metadata import version as _pkg_version
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.responses import RedirectResponse
 
@@ -48,6 +49,22 @@ def read_index(request: Request) -> Response:
 def maps(request: Request) -> HTMLResponse:
     """Return the interactive map viewer."""
     return HTMLResponse(render_maps(mount_prefix(request)))
+
+
+@router.get("/map/{module}.js", include_in_schema=False)
+def map_module(module: str) -> Response:
+    """Return one of the map viewer's JavaScript modules (`open_geo_service/static/map/`).
+
+    Revalidated on every load, so a page never runs a module from before an upgrade.
+    """
+    resource = importlib.resources.files("open_geo_service") / "static" / "map" / f"{module}.js"
+    if not module.replace("_", "").isalnum() or not resource.is_file():
+        raise HTTPException(status_code=404, detail=f"No map module '{module}'")
+    return Response(
+        resource.read_text(encoding="utf-8"),
+        media_type="text/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @router.get("/openeo", response_class=HTMLResponse, include_in_schema=False)

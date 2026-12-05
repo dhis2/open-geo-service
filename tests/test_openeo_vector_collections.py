@@ -336,10 +336,10 @@ def test_raster_collections_load_as_before(rain_and_regions: None) -> None:
 
 
 def test_the_map_viewer_lists_vector_collections_beside_the_rasters(client: TestClient) -> None:
-    """The viewer groups vectors beside rasters (CLIM-1234), by the STAC catalog that lists them (CLIM-2129)."""
+    """The viewer groups vectors and tables beside rasters (CLIM-1234, CLIM-2126), by the catalog that lists them."""
     page = client.get("/map").text
 
-    assert 'const CATALOG_KINDS = { rasters: "raster", vectors: "vector" };' in page
-    assert 'const rasters = all.filter((entry) => entry.kind === "raster");' in page
-    assert 'const features = all.filter((entry) => entry.kind === "vector");' in page
+    assert 'const rasters = catalogEntries.filter((entry) => entry.kind === "raster");' in page
+    assert 'const features = catalogEntries.filter((entry) => entry.kind === "vector");' in page
+    assert 'const tables = await mappableTables(catalogEntries.filter((entry) => entry.kind === "table"));' in page
     assert "raster datasets only" not in page

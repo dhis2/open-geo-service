@@ -166,6 +166,18 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert all(column["description"] and column["type"] for column in columns.values())
     assert columns["value"]["unit"] == "mm"
     assert columns["period_start"]["type"] == "date32[day]"
+    # What each column represents and which are the key, so a client needs no column names.
+    assert (columns["feature_id"]["ogs:represents"], columns["value"]["ogs:represents"]) == ("feature_id", "value")
+    assert "ogs:represents" not in columns["class"] and "ogs:represents" not in columns["written_at"]
+    assert {name for name, column in columns.items() if column.get("ogs:key")} == set(store.schema_of(record).key)
+
+    # Drawn over its features: no source raster is published, so the default colours, and the
+    # thumbnail the write drew.
+    assert (
+        collection["renders"]["default"]["assets"] == ["data"]
+        and "colormap_name" not in collection["renders"]["default"]
+    )
+    assert collection["assets"]["thumbnail"]["roles"] == ["thumbnail"]
 
     data = collection["assets"]["data"]
     assert data["href"] == f"./{Path(record.asset_paths[0]).name}", "the file beside the collection"
@@ -225,9 +237,17 @@ def test_the_readme_documents_the_columns_and_joins_the_table_to_its_features(cl
     assert "## [Tables](./tables/catalog.json)" in client.get("/stac/README.md").text
 
 
-def test_each_features_latest_value_is_previewed(client: TestClient) -> None:
+def test_a_tables_summary_and_links_say_how_to_read_it(client: TestClient) -> None:
     _computed("precip", "districts")
 
+    # The page draws its values on the map and its thumbnail, and links its rows under Access.
+    summary = client.get("/tables/precip_districts/summary").json()
+    assert summary == {"dataset_id": "precip_districts", "row_count": 4, "reports_on_features": True}
+    assert client.get("/tables/nothing/summary").status_code == 404
+    assert client.get("/datasets/precip_districts/thumbnail.png").headers["content-type"] == "image/png"
+    links = {link["title"]: link["href"] for link in client.get("/datasets/precip_districts").json()["links"]}
+    assert links["Rows (CSV)"] == "/tables/precip_districts/rows?format=csv"
+    assert links["Rows (JSON)"] == "/tables/precip_districts/rows"
     # No template to take prose from: what it holds and what it was computed from, as in STAC.
     description = (
         "Precipitation by district: values per feature and monthly period, computed from Precipitation and Districts."
@@ -240,47 +260,6 @@ def test_each_features_latest_value_is_previewed(client: TestClient) -> None:
         ("D2", "2026-02", 22.0),
     ]
 
-    # The preview the web app's page shows; it needs no publication.
-    latest = client.get("/tables/precip_districts/latest").json()
-    assert latest["row_count"] == 4 and latest["more"] == 0
-    assert latest["periods"] == ["2026-02"] and latest["unit"] == "mm"
-    assert [(row["feature"], row["feature_id"], row["series"], row["value"]) for row in latest["values"]] == [
-        ("District D1", "D1", "mean", 12.0),
-        ("District D2", "D2", "mean", 22.0),
-    ]
-    assert client.get("/tables/nothing/latest").status_code == 404
-
-
-def test_a_feature_whose_newest_value_is_older_still_shows_it(client: TestClient) -> None:
-    """Latest per feature, not the dataset's last period, which would leave the feature out."""
-    store.write_rows(
-        dataset_id="precip_districts",
-        collection_id="districts",
-        rows=[_row("D1", 1.0, period_start="2026-02-01"), _row("D2", 2.0)],
-        period_type="monthly",
-    )
-    latest = client.get("/tables/precip_districts/latest").json()
-    assert [(row["feature_id"], row["period"]) for row in latest["values"]] == [("D1", "2026-02"), ("D2", "2026-01")]
-    assert latest["periods"] == ["2026-01", "2026-02"]
-
-
-def test_the_preview_lists_at_most_ten_latest_values(client: TestClient) -> None:
-    store.write_rows(
-        dataset_id="precip_districts",
-        collection_id="districts",
-        rows=[
-            _row(feature, 1.0, reducer=f"r{index:02d}", period_start=period)
-            for index in range(12)
-            for feature, period in (("D1", "2026-02-01"), ("D2", "2026-01-01"))
-        ],
-        period_type="monthly",
-    )
-    latest = client.get("/tables/precip_districts/latest").json()
-    assert [row["feature_id"] for row in latest["values"]] == ["D1"] * 10
-    assert latest["more"] == 14
-    # The values listed share a period, but D2's latest is older, so no one period is shared.
-    assert latest["periods"] == ["2026-01", "2026-02"]
-
 
 def test_rows_computed_from_other_datasets_are_refused() -> None:
     """The record keeps the latest write's sources only, so the stored rows would lose theirs."""
@@ -288,22 +267,6 @@ def test_rows_computed_from_other_datasets_are_refused() -> None:
     with pytest.raises(ValueError, match=r"was computed from \['districts', 'precip'\]"):
         _computed("temperature", "districts")
     _computed("precip", "districts")
-
-
-def test_the_preview_names_what_tells_a_features_values_apart(client: TestClient) -> None:
-    """Pipeline rows record no coverage, and two reducers per feature need naming per row."""
-    store.write_rows(
-        dataset_id="precip_districts",
-        collection_id="districts",
-        rows=[_row("D1", 1.0), _row("D1", 3.0, reducer="max")],
-        period_type="monthly",
-    )
-    latest = client.get("/tables/precip_districts/latest").json()
-    assert latest["periods"] == ["2026-01"]
-    assert sorted((row["series"], row["value"], row["coverage"]) for row in latest["values"]) == [
-        ("max", 3.0, None),
-        ("mean", 1.0, None),
-    ]
 
 
 def test_a_dry_run_refuses_rows_computed_from_other_datasets() -> None:
@@ -334,14 +297,6 @@ STATION_SCHEMA = """
     - {name: reading, type: double, represents: value, description: Reading of the station's other gauge.}
     - {name: unit, type: string, description: Unit of the reading.}
   key: [station, day]
-- id: district_daily
-  name: Daily district values, by a feature column named as the latest values name a period
-  columns:
-    - {name: collection_id, type: string, nullable: false}
-    - {name: _newest, type: string, required: true, nullable: false, represents: feature_id}
-    - {name: day, type: date, required: true, nullable: false, represents: period_start}
-    - {name: value, type: double}
-  key: [collection_id, _newest, day]
 """
 
 
@@ -395,6 +350,8 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     # A unit the schema declares for a column stands; the unit column gives the other values theirs.
     units = {column["name"]: column.get("unit") for column in collection["table:columns"]}
     assert (units["rainfall"], units["reading"]) == ("mm", "in")
+    meanings = {column["name"]: column.get("ogs:represents") for column in collection["table:columns"]}
+    assert (meanings["station"], meanings["day"], meanings["rainfall"]) == (None, "period_start", "value")
     assert collection["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"]]
     assert collection["extent"]["spatial"]["bbox"] == [[-180.0, -90.0, 180.0, 90.0]]
 
@@ -403,15 +360,8 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     assert "| `rainfall` | double | mm | Rainfall over the day. |" in readme
     agents = client.get("/stac/tables/stations/AGENTS.md").text
     assert "one per key: `station`, `day`" in agents and "GeoParquet" not in agents
-    # No feature column, so no latest value per feature.
-    assert client.get("/tables/stations/latest").json() == {
-        "dataset_id": "stations",
-        "row_count": 2,
-        "values": None,
-        "more": 0,
-        "periods": [],
-        "unit": None,
-    }
+    # No feature column, so nothing to draw on a map.
+    assert client.get("/tables/stations/summary").json()["reports_on_features"] is False
 
     # The dataset reads its rows by the schema it was written with. A changed schema file may
     # rename or redescribe it; changing how it reads rows needs a new id.
@@ -427,14 +377,47 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     rows = client.get("/tables/stations/rows").json()["items"]
     assert [row["rainfall"] for row in rows] == [None, 4.0, 1.0]
 
-    # A feature column named as the latest values name a period does not confuse them.
-    store.write_rows(
-        dataset_id="district_days",
-        collection_id="districts",
-        rows=[{"_newest": "D1", "day": "2026-01-01", "value": 4.0}],
-        schema="district_daily",
-        period_type="daily",
+
+def test_a_table_is_coloured_like_the_raster_its_values_come_from(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one published source raster in the table's unit gives its colours, to STAC and the thumbnail (CLIM-2126)."""
+    import numpy as np
+    from PIL import Image
+
+    from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.ingestions.schemas import ArtifactFormat
+
+    monkeypatch.setitem(PRECIP, "units", "mm")
+    monkeypatch.setitem(PRECIP, "display", {"colormap": "blues"})
+    monkeypatch.setitem(TEMPERATURE, "units", "K")
+    monkeypatch.setitem(TEMPERATURE, "display", {"colormap": "reds"})
+    published = ingestion_services.stac_eligible_artifacts_by_dataset
+
+    def with_rasters() -> dict[str, Any]:
+        records = published()
+        districts = records["districts"]
+        rasters = {
+            raster: districts.model_copy(
+                update={"dataset_id": raster, "source_dataset_id": raster, "format": ArtifactFormat.ICECHUNK}
+            )
+            for raster in ("precip", "temperature")
+        }
+        return {**records, **rasters}
+
+    monkeypatch.setattr(ingestion_services, "stac_eligible_artifacts_by_dataset", with_rasters)
+    _computed("precip", "temperature", "districts")
+
+    render = client.get("/stac/tables/precip_districts/collection.json").json()["renders"]["default"]
+    assert render["colormap_name"] == "blues", "temperature is in another unit"
+    thumbnail = client.get("/datasets/precip_districts/thumbnail.png")
+    assert thumbnail.headers["content-type"] == "image/png"
+    rgba = np.asarray(Image.open(io.BytesIO(thumbnail.content)).convert("RGBA"))
+    filled = rgba[rgba[..., 3] == 255]
+    assert len(filled) and bool((filled[:, 2] >= filled[:, 0]).all()), "blues, with green outlines"
+
+    # Two candidates in the table's unit: no telling which gave the values.
+    monkeypatch.setitem(TEMPERATURE, "units", "mm")
+    assert (
+        "colormap_name" not in client.get("/stac/tables/precip_districts/collection.json").json()["renders"]["default"]
     )
-    latest = client.get("/tables/district_days/latest").json()
-    assert latest["periods"] == ["2026-01-01"]
-    assert [(row["feature_id"], row["value"]) for row in latest["values"]] == [("D1", 4.0)]

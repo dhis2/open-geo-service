@@ -2453,63 +2453,6 @@
     "title": "JobType",
     "type": "string"
    },
-   "LatestValue": {
-    "description": "One feature's value for the latest period it has one for.",
-    "properties": {
-     "coverage": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "The share of the feature the value covers, 0 to 1, where the table says.",
-      "title": "Coverage"
-     },
-     "feature": {
-      "description": "The feature's name, or its id when the table names none.",
-      "title": "Feature",
-      "type": "string"
-     },
-     "feature_id": {
-      "title": "Feature Id",
-      "type": "string"
-     },
-     "period": {
-      "description": "The period, named as raster datasets name theirs (`2026-01`).",
-      "title": "Period",
-      "type": "string"
-     },
-     "series": {
-      "description": "What tells the feature's values for one period apart, such as a reducer or a class: the key columns other than the feature and the period, joined. Empty when there are none.",
-      "title": "Series",
-      "type": "string"
-     },
-     "value": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "The table's first value column; null for a missing value.",
-      "title": "Value"
-     }
-    },
-    "required": [
-     "feature_id",
-     "feature",
-     "period",
-     "series",
-     "value"
-    ],
-    "title": "LatestValue",
-    "type": "object"
-   },
    "LookupChoice": {
     "description": "One choice: the value stored and how the destination names it.",
     "properties": {
@@ -5022,66 +4965,30 @@
     "title": "SyncResponse",
     "type": "object"
    },
-   "TablePreview": {
-    "description": "A table dataset's size and each feature's latest value, for its page.",
+   "TableSummary": {
+    "description": "A table dataset's size, and whether its values can be drawn over the features they report on.",
     "properties": {
      "dataset_id": {
       "title": "Dataset Id",
       "type": "string"
      },
-     "more": {
-      "default": 0,
-      "description": "Latest values beyond those listed.",
-      "title": "More",
-      "type": "integer"
-     },
-     "periods": {
-      "description": "Every feature's latest period, each once, so a page can name a shared one.",
-      "items": {
-       "type": "string"
-      },
-      "title": "Periods",
-      "type": "array"
+     "reports_on_features": {
+      "description": "Whether a row is a value of one feature of a collection in one period, which the map viewer draws over the features once the table is published.",
+      "title": "Reports On Features",
+      "type": "boolean"
      },
      "row_count": {
       "description": "Rows in the whole table.",
       "title": "Row Count",
       "type": "integer"
-     },
-     "unit": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "The value column's unit, where the schema states one.",
-      "title": "Unit"
-     },
-     "values": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/LatestValue"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "The first features' latest values, by feature name. None for a table whose schema has no feature, period and value columns, which has no latest value per feature.",
-      "title": "Values"
      }
     },
     "required": [
      "dataset_id",
      "row_count",
-     "values"
+     "reports_on_features"
     ],
-    "title": "TablePreview",
+    "title": "TableSummary",
     "type": "object"
    },
    "ValidationError": {
@@ -9685,59 +9592,6 @@
     ]
    }
   },
-  "/tables/{dataset_id}/latest": {
-   "get": {
-    "description": "Each feature's value for the latest period it has one for, the first few by feature name.\n\nWhat a table dataset's page previews, published or not, as `GET /datasets/{dataset_id}`\ndescribes either; the rows of a published table are at `GET /tables/{dataset_id}/rows`.",
-    "operationId": "get_latest_table_values_tables__dataset_id__latest_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "dataset_id",
-      "required": true,
-      "schema": {
-       "title": "Dataset Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TablePreview"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "404": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ErrorDetail"
-        }
-       }
-      },
-      "description": "No such resource."
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Latest Table Values",
-    "tags": [
-     "Tables"
-    ]
-   }
-  },
   "/tables/{dataset_id}/rows": {
    "get": {
     "description": "Return a published table dataset's rows, as JSON or CSV.\n\nOne row per key of the table's schema, with its current values; `written_at` is when they\nlast changed, and `computed_at` when the job that last wrote them started. In a table with a\nperiod column, `period` names the period as raster datasets do (`2026-01`, `2026-W01`,\n`2026`), and `period_end` is its last day, beside the stored first day. A missing value is\nnull in JSON and empty in CSV. A filter on a column the table does not have is refused with 400.",
@@ -9898,6 +9752,59 @@
      }
     },
     "summary": "Get Table Rows",
+    "tags": [
+     "Tables"
+    ]
+   }
+  },
+  "/tables/{dataset_id}/summary": {
+   "get": {
+    "description": "How many rows a table dataset holds, and whether the map viewer draws it.\n\nPublished or not, as `GET /datasets/{dataset_id}` describes either; the rows of a published\ntable are at `GET /tables/{dataset_id}/rows`.",
+    "operationId": "get_table_summary_tables__dataset_id__summary_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "dataset_id",
+      "required": true,
+      "schema": {
+       "title": "Dataset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TableSummary"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "No such resource."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Table Summary",
     "tags": [
      "Tables"
     ]

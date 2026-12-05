@@ -1,0 +1,6 @@
+{
+  "name": "open-geo-service-map",
+  "private": true,
+  "type": "module",
+  "description": "The map viewer's modules, which read GeoService's STAC catalog; served at /map/<module>.js."
+}

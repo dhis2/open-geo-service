@@ -43,7 +43,9 @@ Datasets and data sources can be shown as **tiles** or as a **list**. Data sourc
 preview, since they hold no data yet.
 Each dataset shows its thumbnail, source, a short description, publication status, period,
 temporal coverage and units. A dataset ingested before thumbnails existed shows its colour
-scale instead, until its next sync renders one.
+scale instead, until its next sync renders one. A table drawn over the features it reports on
+shows its latest period, in the colours the map viewer uses, from its next write; any other table
+shows a picture of a table.
 
 ### The data source page (`/app/data-sources/{dataset_id}`)
 
@@ -410,7 +412,7 @@ for the instance in `geoservice.yaml`. On a read-only instance neither form is s
 
 The map viewer renders **published** datasets directly in the browser; only published datasets
 appear here. It reads them from the instance's STAC catalog (`/stac/catalog.json` and the
-raster and vector catalogs it links), as any STAC client would, so what the map shows is what
+raster, vector and table catalogs it links), as any STAC client would, so what the map shows is what
 the catalog describes. A dataset anyone may read from the bucket, with `storage.public_url`
 set, is read from there, its collection and files alike, without GeoService
 ([instance guide](instance_guide.md)). Rasters are read from their Icechunk repositories at the
@@ -419,12 +421,23 @@ itself, fetching only those in view. It keeps the files Icechunk names by id (ch
 snapshots and transactions) in its cache, and checks the `repo` file, which changes when a
 branch moves, on every open.
 
-- **Dataset selector** — pick any published dataset from the dropdown, grouped into raster and
-  vector datasets when the instance has both.
+- **Dataset selector** — pick any published dataset from the dropdown, grouped into raster,
+  vector and table datasets when the instance has more than one kind.
 - **Vector datasets** — drawn as filled areas, lines or points, with the feature's name shown
   on click. The viewer reads the collection's vector tiles, fetching only the tiles in view,
   and draws them with the collection's style, which carries the attribution its licence
   requires.
+- **Table datasets** — a table whose rows each hold a value of one feature in one period, such
+  as a pipeline's values per district and month, is drawn over the feature collection it
+  reports on: each feature coloured by its value, with a slider over the periods and a dropdown
+  for each other choice its rows hold (a class, the value column, the collection). The colour
+  scale spans every period, so a colour means the same value as you move the slider, and a click
+  shows the feature's name and value. Its colours are the table's STAC `renders`: a table computed
+  from a raster takes that raster's colours when they share a unit, so rainfall per district is
+  blue like the rainfall raster. A per-class table names its classes as the categorical raster
+  it was computed from (its `derived_from` link) does. The viewer finds these columns by what they represent, as
+  the table's STAC collection says, whatever they are called; a table without a feature column
+  is not listed. Its page links to the map when it can be drawn.
 - **Dimension controls** — the viewer builds one control per non-spatial dimension of the
   dataset, choosing the type from the dimension's metadata: a **slider** for a continuous,
   evenly-spaced axis (time, or a regular ordinal axis like day-of-year) and a **dropdown**
@@ -444,6 +457,11 @@ shared. A dataset page's **Open in map viewer** button uses the same link.
 
 If a dataset doesn't show up, confirm it was ingested with **Publish** enabled — only
 published datasets are listed.
+
+The code that reads the catalog, steps through a dataset's dimensions and colours a table is in
+JavaScript modules, apart from the page and the map, served at `/map/{module}.js` from
+`open_geo_service/static/map/`, so another client of GeoService can use it. They are tested with
+Node's own test runner (`tests/js/`), which `make test` runs when Node is installed.
 
 ---
 

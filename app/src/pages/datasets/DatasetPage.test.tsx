@@ -218,7 +218,7 @@ test('says why a vector dataset cannot be refreshed, and offers no colour scale'
     expect(screen.queryByText('Colour scale')).toBeNull()
 })
 
-test('previews a table dataset computed by a pipeline: each features latest value', async () => {
+test('a table computed by a pipeline: its size, its rows as CSV and JSON, and the map when it reports on features', async () => {
     renderApp('/datasets/precip_districts', {
         ...FRAME,
         'GET /datasets/precip_districts': {
@@ -229,42 +229,23 @@ test('previews a table dataset computed by a pipeline: each features latest valu
             itemType: 'table',
             license: 'other',
             license_url: null,
-        },
-        'GET /data-sources/precip_districts': new Response(JSON.stringify({ detail: 'not found' }), { status: 404 }),
-        'GET /tables/precip_districts/latest': {
-            dataset_id: 'precip_districts',
-            row_count: 4,
-            more: 0,
-            periods: ['2026-02'],
-            unit: 'mm',
-            values: [
-                {
-                    feature_id: 'D1',
-                    feature: 'District D1',
-                    period: '2026-02',
-                    series: 'mean',
-                    value: 12.0,
-                    coverage: 1,
-                },
-                {
-                    feature_id: 'D2',
-                    feature: 'District D2',
-                    period: '2026-02',
-                    series: 'mean',
-                    value: null,
-                    coverage: 0.5,
-                },
+            links: [
+                { href: '/tables/precip_districts/rows?format=csv', rel: 'rows', title: 'Rows (CSV)' },
+                { href: '/tables/precip_districts/rows', rel: 'rows', title: 'Rows (JSON)' },
             ],
         },
+        'GET /data-sources/precip_districts': new Response(JSON.stringify({ detail: 'not found' }), { status: 404 }),
+        'GET /tables/precip_districts/summary': {
+            dataset_id: 'precip_districts',
+            row_count: 1234,
+            reports_on_features: true,
+        },
     })
-    expect(await screen.findByRole('heading', { name: 'Latest value of each feature, 2026-02 (mean)' })).toBeTruthy()
-    expect(screen.getByText('District D1').getAttribute('title')).toBe('D1')
-    expect(screen.getByText('Value (mm)')).toBeTruthy()
-    expect(screen.getByText('No value')).toBeTruthy()
-    expect(screen.getByText('50%')).toBeTruthy()
-    expect(screen.queryByText('Period')).toBeNull()
-    expect(screen.getByText('CSV').getAttribute('href')).toBe('/tables/precip_districts/rows?format=csv')
+    expect(await screen.findByText('1,234')).toBeTruthy()
+    expect(screen.queryByText(/Latest value/)).toBeNull()
+    expect(screen.getByText('Rows (CSV)').getAttribute('href')).toBe('/tables/precip_districts/rows?format=csv')
+    expect(screen.getByText('Open in map viewer').getAttribute('href')).toBe('/map?dataset=precip_districts')
+    expect(screen.queryByText('Create pipeline')).toBeNull()
     expect(screen.getByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()
-    expect(screen.queryByText('Open in map viewer')).toBeNull()
 })

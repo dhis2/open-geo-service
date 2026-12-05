@@ -108,7 +108,8 @@ def test_written_rows_are_listed_as_a_table_dataset_and_served_as_json_and_csv(c
     # Named as raster datasets name their periods; the rows themselves keep the date.
     assert table["extent"]["temporal"] == {"start": "2026-01", "end": "2026-01"}
     assert table["extent"]["spatial"] == {"xmin": 30.0, "ymin": -2.0, "xmax": 32.0, "ymax": 0.0}
-    assert {"rel": "rows", "href": "/tables/precip_districts/rows", "title": "Table rows"} in table["links"]
+    assert {"rel": "rows", "href": "/tables/precip_districts/rows", "title": "Rows (JSON)"} in table["links"]
+    assert {"rel": "rows", "href": "/tables/precip_districts/rows?format=csv", "title": "Rows (CSV)"} in table["links"]
 
     rows = client.get("/tables/precip_districts/rows").json()["items"]
     assert [
@@ -249,7 +250,9 @@ def test_a_reader_during_a_write_sees_the_files_before_it(
     assert seen == [[10.0]]
     # Nothing is left behind in the staging folder, nor hidden beside the dataset's files.
     assert list(layout.staging_dir().iterdir()) == []
-    assert all(path.suffix == ".parquet" for path in (stores / "precip_districts").iterdir())
+    assert all(
+        path.suffix == ".parquet" or path.name == "thumbnail.png" for path in (stores / "precip_districts").iterdir()
+    )
     # The new record names the new file only.
     assert store.read_rows(updated).column("value").to_pylist() == [11.0]
     assert updated.asset_paths != record.asset_paths
