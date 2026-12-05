@@ -226,7 +226,8 @@ export interface paths {
          * @description The OIDC providers people sign in through; empty when none is configured.
          *
          *     A provider with an `openeo_client_id` names it as a default client, so an openEO client can
-         *     sign in without being registered itself.
+         *     sign in without being registered itself. Its redirect URL is the editor's at `/openeo/`,
+         *     which the editor needs listed to use the client.
          */
         get: operations["credentials_oidc_credentials_oidc_get"];
         put?: never;

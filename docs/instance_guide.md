@@ -421,7 +421,8 @@ an access token apart differs by provider, so `access_tokens` names the rule.
 
 `GET /credentials/oidc` lists the providers. With `openeo_client_id` set to a public client
 registered for openEO clients, and `openeo_grant_types` to the flows it allows, an openEO client
-signs in without a client id of its own. Which flow depends on the provider: with DHIS2, call
+signs in without a client id of its own. For the openEO editor at `/openeo/`, register
+`<public base URL>/openeo/` as a redirect URI of that client. Which flow depends on the provider: with DHIS2, call
 `connection.authenticate_oidc_authorization_code(provider_id="dhis2")`, and register the exact
 loopback redirect the client listens on, for example `http://localhost:8765/callback` with
 `server_address=("localhost", 8765)`. The generic `authenticate_oidc()` falls back to the device
@@ -442,6 +443,11 @@ openEO client's bearer token give the same DHIS2 user the same id):
   token carries the client it was issued to as its audience.
 - DHIS2 2.43 allows only `authorization_code` and `refresh_token` on a client, so it has no device
   flow: a script or headless openEO client keeps using a named token.
+- For the openEO editor, set `openeo_grant_types: [authorization_code+pkce]`. With
+  `refresh_token` listed the editor requests `offline_access`, which DHIS2 refuses
+  (`invalid_scope`). DHIS2 2.43.2 sends no CORS headers on its discovery, keys, token and userinfo
+  endpoints, so the browser still blocks the editor's sign-in; until it does, people sign in to the
+  editor with a named token.
 - DHIS2 2.43.2 advertises `/connect/logout`, but it answers 400 and keeps the session, even with
   the post-logout redirect URI registered (`postLogoutRedirectUris` on the client). So set
   `sign_out_url` to `<DHIS2 address>/dhis-web-commons-security/logout.action`. That ends the DHIS2

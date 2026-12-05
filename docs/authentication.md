@@ -159,8 +159,26 @@ Signed out, or signed in below the operator tier, the pages stay readable and th
 say they need an operator's sign-in.
 
 The cookie serves only the Open Geo Service interface on its own origin. A client on another origin, such as a
-browser app or the openEO Web Editor, sends a bearer token. Cross-site cookies, which would need
-`SameSite=None`, wait until a real client needs them.
+browser app, sends a bearer token. Cross-site cookies, which would need `SameSite=None`, wait until a
+real client needs them.
+
+The openEO Web Editor at `/openeo/` is served from the instance's own origin, so the browser sends
+the cookie with its requests too. On the openEO routes that answer for the caller (`/me`,
+`/result`, `/jobs`, `/process_graphs`) the cookie is not a credential, so nothing the editor does
+there happens as the web session by accident. A browser that opens one of these routes with only
+the cookie gets 401, not the sign-in page.
+
+Instead, someone signed in to the web interface is signed in to the editor with an explicit
+token. Each session has an editor token, which the editor's settings script
+(`/openeo/instance.js`) gives the editor when the editor's own page loads it, and which the editor
+sends as `Bearer session//<token>`. It names the session: it ends at sign-out, after the session's
+8 hours, or when the session's token or provider is no longer configured. Another site cannot get
+it, because the script includes it only for a request the browser marks as coming from the same
+origin (`Sec-Fetch-Site: same-origin`).
+
+The editor never shows its own sign-in. Someone not signed in opens it as a guest, who can browse
+collections and processes. Its Login leads to the instance's sign-in page, which comes back to the
+editor, and its Logout is the instance's sign-out. With authentication off there is no Logout.
 
 ## People: OIDC
 

@@ -48,8 +48,11 @@ export function Layout() {
                     <li>
                         <NavLink to="/api">API</NavLink>
                     </li>
+                    {/* An application of its own that fills the window, so it opens in a new tab. */}
                     <li className={styles.gap}>
-                        <a href={instanceUrl('/openeo')}>openEO editor</a>
+                        <a href={instanceUrl('/openeo/')} target="_blank" rel="noopener">
+                            openEO editor
+                        </a>
                     </li>
                 </ul>
             </nav>

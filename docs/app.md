@@ -10,7 +10,7 @@ which answers JSON.
 | -------------- | --------- | ---------------------------------------------------------------------------------- |
 | Overview       | `/app/`   | Instance overview, the datasets it holds, the templates and workflows it offers |
 | **Map viewer** | `/map`    | View published datasets on an interactive map                                      |
-| openEO editor  | `/openeo` | Redirects to the openEO Web Editor, pre-connected to this instance                 |
+| openEO editor  | `/openeo` | The openEO Web Editor, served by the instance and connected to it                  |
 | API docs       | `/docs`   | Interactive Swagger documentation for the REST API                                 |
 
 The interface is intended for operators setting up and curating an instance. Everything

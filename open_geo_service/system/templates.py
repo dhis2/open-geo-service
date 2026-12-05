@@ -62,13 +62,13 @@ _NAV_ITEMS = (
     ("processes", "Processes", f"{APP_PATH}/processes"),
     ("map", "Map viewer", "/map"),
     ("api", "API", f"{APP_PATH}/api"),
-    ("openeo", "openEO editor", "/openeo"),
+    ("openeo", "openEO editor", "/openeo/"),
 )
 
-# Set apart by a gap: the only entry that leaves this instance for another site.
+# Set apart by a gap: the only entry that is an application of its own rather than a page.
 _NAV_GAP_BEFORE = frozenset({"openeo"})
 
-# Leaves the instance for the hosted openEO Web Editor, so it opens in a new tab.
+# The openEO Web Editor fills the window with its own interface, so it opens in a new tab.
 _EXTERNAL_NAV_ITEMS = frozenset({"openeo"})
 
 
