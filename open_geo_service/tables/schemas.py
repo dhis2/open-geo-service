@@ -162,6 +162,16 @@ class TableSchema:
         """The column that represents *meaning*, such as `period`, or None when no column does."""
         return self.represented.get(meaning)
 
+    @property
+    def reports_on_features(self) -> bool:
+        """Whether a row is a value of one feature of a collection in one period, which a map can draw.
+
+        The map viewer decides the same from the table's STAC columns (`isMappable` in
+        `static/map/tables.js`).
+        """
+        placed = all(self.represented_by(meaning) for meaning in ("feature_id", "collection_id", "period_start"))
+        return placed and bool(self.values)
+
     def holds(self, period_type: str | None) -> str:
         """What a row holds, from its feature and period columns: 'values per feature and monthly period'."""
         period = f"{period_type} period" if period_type else "period"

@@ -268,8 +268,9 @@ def test_the_viewer_fetches_under_the_mount_prefix(mounted_client: TestClient) -
     assert 'fetch("/geoservice/extent")' in body
     # The catalog root; every collection is then resolved against the document that links it.
     assert 'new URL("/geoservice/stac/catalog.json", window.location.href)' in body
-    # The dataset's record, whose `stac` link names the bucket while the dataset is open there.
-    assert "`/geoservice/datasets/${encodeURIComponent(datasetId)}`" in body
+    # GeoService's address for the modules, which read the dataset's record from it.
+    assert 'const SERVICE = "/geoservice";' in body
+    assert 'from "/geoservice/map/catalog.js"' in body
     # The style of a collection written without one too.
     assert "`/geoservice/features/${encodeURIComponent(datasetId)}/styles/default.json`" in body
     assert _CONFIGURED not in body

@@ -1563,29 +1563,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/tables/{dataset_id}/latest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Latest Table Values
-         * @description Each feature's value for the latest period it has one for, the first few by feature name.
-         *
-         *     What a table dataset's page previews, published or not, as `GET /datasets/{dataset_id}`
-         *     describes either; the rows of a published table are at `GET /tables/{dataset_id}/rows`.
-         */
-        get: operations["get_latest_table_values_tables__dataset_id__latest_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/tables/{dataset_id}/rows": {
         parameters: {
             query?: never;
@@ -1604,6 +1581,29 @@ export interface paths {
          *     null in JSON and empty in CSV. A filter on a column the table does not have is refused with 400.
          */
         get: operations["get_table_rows_tables__dataset_id__rows_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tables/{dataset_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Table Summary
+         * @description How many rows a table dataset holds, and whether the map viewer draws it.
+         *
+         *     Published or not, as `GET /datasets/{dataset_id}` describes either; the rows of a published
+         *     table are at `GET /tables/{dataset_id}/rows`.
+         */
+        get: operations["get_table_summary_tables__dataset_id__summary_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2940,39 +2940,6 @@ export interface components {
          */
         JobType: "process";
         /**
-         * LatestValue
-         * @description One feature's value for the latest period it has one for.
-         */
-        LatestValue: {
-            /**
-             * Coverage
-             * @description The share of the feature the value covers, 0 to 1, where the table says.
-             */
-            coverage?: number | null;
-            /**
-             * Feature
-             * @description The feature's name, or its id when the table names none.
-             */
-            feature: string;
-            /** Feature Id */
-            feature_id: string;
-            /**
-             * Period
-             * @description The period, named as raster datasets name theirs (`2026-01`).
-             */
-            period: string;
-            /**
-             * Series
-             * @description What tells the feature's values for one period apart, such as a reducer or a class: the key columns other than the feature and the period, joined. Empty when there are none.
-             */
-            series: string;
-            /**
-             * Value
-             * @description The table's first value column; null for a missing value.
-             */
-            value: number | null;
-        };
-        /**
          * LookupChoice
          * @description One choice: the value stored and how the destination names it.
          */
@@ -4132,38 +4099,22 @@ export interface components {
             sync_id?: string | null;
         };
         /**
-         * TablePreview
-         * @description A table dataset's size and each feature's latest value, for its page.
+         * TableSummary
+         * @description A table dataset's size, and whether its values can be drawn over the features they report on.
          */
-        TablePreview: {
+        TableSummary: {
             /** Dataset Id */
             dataset_id: string;
             /**
-             * More
-             * @description Latest values beyond those listed.
-             * @default 0
+             * Reports On Features
+             * @description Whether a row is a value of one feature of a collection in one period, which the map viewer draws over the features once the table is published.
              */
-            more: number;
-            /**
-             * Periods
-             * @description Every feature's latest period, each once, so a page can name a shared one.
-             */
-            periods?: string[];
+            reports_on_features: boolean;
             /**
              * Row Count
              * @description Rows in the whole table.
              */
             row_count: number;
-            /**
-             * Unit
-             * @description The value column's unit, where the schema states one.
-             */
-            unit?: string | null;
-            /**
-             * Values
-             * @description The first features' latest values, by feature name. None for a table whose schema has no feature, period and value columns, which has no latest value per feature.
-             */
-            values: components["schemas"]["LatestValue"][] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -7470,46 +7421,6 @@ export interface operations {
             };
         };
     };
-    get_latest_table_values_tables__dataset_id__latest_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TablePreview"];
-                };
-            };
-            /** @description No such resource. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_table_rows_tables__dataset_id__rows_get: {
         parameters: {
             query?: {
@@ -7542,6 +7453,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_table_summary_tables__dataset_id__summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableSummary"];
+                };
+            };
+            /** @description No such resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Validation Error */

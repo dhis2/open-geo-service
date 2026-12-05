@@ -15,13 +15,13 @@ import {
     producingWorkflow,
     releaseLabel,
     useDataset,
+    useTableSummary,
     useTemplate,
     type Dataset,
     type Template,
 } from './dataset'
 import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
 import { SyncPanel } from './SyncPanel'
-import { TableValues } from './TableValues'
 import styles from './DatasetPage.module.css'
 
 /**
@@ -59,6 +59,9 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const coverage = periodRange(dataset.extent)
+    const table = useTableSummary(dataset).data ?? null
+    // Rasters and feature collections are drawn on the map; a table only when it reports on features.
+    const onMap = kind !== 'table' || Boolean(table?.reports_on_features)
     return (
         <>
             <PageHeader
@@ -87,12 +90,12 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                         <Section title={kind === 'vector' ? 'Refresh' : kind === 'table' ? 'Updates' : 'Sync'}>
                             <Updates dataset={dataset} template={template} />
                         </Section>
-                        <Access dataset={dataset} />
+                        <Access dataset={dataset} onMap={onMap} />
                         <Status dataset={dataset} template={template} />
                     </>
                 }
             >
-                {kind !== 'table' && <Thumbnail dataset={dataset} />}
+                {onMap && <Thumbnail dataset={dataset} />}
                 <Section title="Description">
                     {dataset.description ? (
                         paragraphs(dataset.description).map((text, index) => <p key={index}>{text}</p>)
@@ -101,9 +104,8 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                     )}
                 </Section>
                 <Section title="About">
-                    <Facts rows={about(dataset, template, coverage !== null)} />
+                    <Facts rows={about(dataset, template, coverage !== null, table?.row_count)} />
                 </Section>
-                {kind === 'table' && <TableValues dataset={dataset} />}
                 <Provenance dataset={dataset} />
             </Columns>
         </>
@@ -146,7 +148,12 @@ function paragraphs(text: string): string[] {
 }
 
 /** What the dataset measures, then where it came from; a fact without a value is left out. */
-function about(dataset: Dataset, template: Template | null, hasCoverage: boolean): [string, ReactNode][] {
+function about(
+    dataset: Dataset,
+    template: Template | null,
+    hasCoverage: boolean,
+    rows: number | undefined,
+): [string, ReactNode][] {
     const kind = datasetKind(dataset.itemType)
     const { xmin, ymin, xmax, ymax } = dataset.extent.spatial
     return [
@@ -155,6 +162,8 @@ function about(dataset: Dataset, template: Template | null, hasCoverage: boolean
         ['Variable', dataset.variable],
         ['Standard name', template?.standard_name],
         ['Units', dataset.units],
+        // A table's size; its rows are under Access, as CSV and JSON.
+        ['Rows', rows === undefined ? '' : rows.toLocaleString('en')],
         ['Cell methods', template?.cell_methods],
         // Under the title when there is a coverage; a climatology has none, so its period type
         // stays here rather than disappearing from the page.
@@ -257,7 +266,7 @@ function Refresh({ dataset, template }: { dataset: Dataset; template: Template |
     )
 }
 
-function Access({ dataset }: { dataset: Dataset }) {
+function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const info = useInfo()
     const id = dataset.dataset_id
     const published = dataset.publication.status === 'published'
@@ -265,15 +274,13 @@ function Access({ dataset }: { dataset: Dataset }) {
     return (
         <Section title="Access">
             <div className={styles.links}>
-                {published && dataset.itemType !== 'table' && (
-                    <>
-                        <a className={styles.primaryLink} href={instanceUrl(`/map${query}`)}>
-                            Open in map viewer
-                        </a>
-                        {info.data && !info.data.read_only && (
-                            <Link to={`/pipelines/new${query}`}>Create pipeline</Link>
-                        )}
-                    </>
+                {published && onMap && (
+                    <a className={styles.primaryLink} href={instanceUrl(`/map${query}`)}>
+                        Open in map viewer
+                    </a>
+                )}
+                {published && dataset.itemType !== 'table' && info.data && !info.data.read_only && (
+                    <Link to={`/pipelines/new${query}`}>Create pipeline</Link>
                 )}
                 {(dataset.links ?? [])
                     .filter((link) => link.rel !== 'self')

@@ -319,136 +319,34 @@
       import { Protocol as PMTilesProtocol } from "https://esm.sh/pmtiles@4.5.0";
       maplibregl.addProtocol("pmtiles", new PMTilesProtocol().tile);
 
-      // Every non-spatial dimension, in cube order, that the user steps through.
-      // Each gets its own control; the layer selector must pin all of them so the
-      // cube reduces to 2-D for rendering. Skip the synthetic openEO `bands`
-      // dimension (type "bands"): it lists the collection's variables rather than a
-      // real axis of the rendered variable, which is selected separately.
-      function getSteppingDims(dimensions) {
-        return Object.entries(dimensions ?? {})
-          .filter(([, v]) => v.type !== "spatial" && v.type !== "bands" && (Array.isArray(v.values) || v.extent))
-          .map(([key]) => key);
-      }
+      // GeoService's own modules: what reads its catalog and steps a datacube, apart from the page
+      // and the map, so another client of GeoService (DHIS2 Maps) can use the same code.
+      import { collectionIdFromHref, fetchCatalog, fetchCollection, fetchJson } from "{{ mount }}/map/catalog.js";
+      import {
+        buildSteps,
+        controlForDim,
+        dimLabel,
+        getSteppingDims,
+        indexSelection,
+        stepCount,
+        stepDisplay,
+      } from "{{ mount }}/map/dimensions.js";
+      import {
+        KEY,
+        REPRESENTS,
+        choicesOf,
+        classNames,
+        collectionsOf,
+        colorExpression,
+        columnMeanings,
+        isMappable,
+        periodsOf,
+        valueRange,
+        valuesByFeature,
+      } from "{{ mount }}/map/tables.js";
 
-      // Slider for a continuous / evenly-spaced axis (temporal, or an ordinal axis
-      // with a regular numeric `step` such as day-of-year); dropdown for a categorical
-      // or irregular one (sex, the irregular age bands). An explicit
-      // `ogs:control` on the dimension overrides the heuristic.
-      function controlForDim(dim) {
-        const hint = dim["ogs:control"];
-        if (hint === "slider" || hint === "dropdown") return hint;
-        if (dim.type === "temporal" || typeof dim.step === "number") return "slider";
-        return "dropdown";
-      }
-
-      function dimLabel(key, dim) {
-        if (dim.type === "temporal") return "Time step";
-        if (key === "dayofyear") return "Day of year";
-        return key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
-      }
-
-      // Human label for one step. Integer age bands render as ranges (0, 1–4, …, 90+).
-      function stepDisplay(key, steps, i) {
-        const v = stepLabelAt(steps, i);
-        if (key === "age_group" && Array.isArray(steps)) {
-          const next = steps[i + 1];
-          if (next === undefined) return `${v}+`;
-          return next - v === 1 ? `${v}` : `${v}–${next - 1}`;
-        }
-        return String(v);
-      }
-
-      // Build the step list for a dimension: explicit `values` (temporal or ordinal),
-      // else a temporal extent + ISO duration step.
-      function buildSteps(dimensions, dimKey) {
-        const dim = (dimensions ?? {})[dimKey];
-        if (!dim) return [];
-        if (Array.isArray(dim.values)) return dim.values;
-        const [start, end] = dim.extent ?? [];
-        const step = dim.step;
-        if (!start) return [];
-        if (!step || !end) return [start];
-        return generateDateRange(start, end, step);
-      }
-
-      function generateDateRange(start, end, step) {
-        const m = step.match(/^P(?:T(\d+)H|(\d+)D|(\d+)M|(\d+)Y)$/);
-        if (!m) return [start];
-        const sd = new Date(start);
-        const ed = new Date(end);
-        if (isNaN(sd.getTime()) || isNaN(ed.getTime())) return [start];
-        // Months and years must step by the calendar, not a fixed 30-/365-day
-        // approximation: the approximation drifts over multi-year ranges and
-        // overcounts steps, leaving the slider with more positions than the store
-        // has time slices (so the last position reads out of bounds and renders blank).
-        if (m[3]) {
-          const n = parseInt(m[3]);
-          const months =
-            (ed.getUTCFullYear() - sd.getUTCFullYear()) * 12 +
-            (ed.getUTCMonth() - sd.getUTCMonth());
-          return { lazy: true, start, calUnit: "M", n, count: Math.max(1, Math.floor(months / n) + 1) };
-        }
-        if (m[4]) {
-          const n = parseInt(m[4]);
-          const years = ed.getUTCFullYear() - sd.getUTCFullYear();
-          return { lazy: true, start, calUnit: "Y", n, count: Math.max(1, Math.floor(years / n) + 1) };
-        }
-        const inc = m[1] ? parseInt(m[1]) * 3_600_000 : parseInt(m[2]) * 86_400_000;
-        const count = Math.max(1, Math.floor((ed.getTime() - sd.getTime()) / inc) + 1);
-        return { lazy: true, start, inc, count };
-      }
-
-      // Select a step by *index*, explicitly. ZarrLayer resolves a bare value against the
-      // dimension's coordinate array first, and a CF time axis holds raw offsets (hours since
-      // epoch) that never match a slider position — so it logged a resolution failure on every
-      // layer load, then fell through to treating a numeric value as the index. That fallback
-      // happened to be what we meant, so this worked by accident (CLIM-1003).
-      //
-      // Saying it outright drops the wasted coordinate read and the logged failure, and no
-      // longer depends on a fallback that has since been removed: carbonplan/zarr-layer#87,
-      // released in 0.9.1, rejects an unresolvable *string* selector instead of silently
-      // returning index 0, and keeps the direct-index behaviour this relies on. Every write to
-      // `selector` goes through here so they cannot drift apart.
-      function indexSelection(index) {
-        return { selected: index, type: "index" };
-      }
-
-      function stepCount(steps) {
-        return Array.isArray(steps) ? steps.length : steps.count;
-      }
-
-      function stepLabelAt(steps, i) {
-        if (Array.isArray(steps)) {
-          const v = steps[i];
-          // Explicit `values` cover two kinds of axis: ordinal ones list numbers
-          // (day-of-year) or category names (sex), which pass through untouched, while an
-          // irregular temporal axis lists ISO timestamps. Those want the same granularity
-          // trimming the generated branches below apply, so a dekadal axis reads
-          // "2024-12-21" rather than "2024-12-21T00:00:00Z" on every step.
-          if (typeof v === "string") {
-            const midnight = v.match(/^(\d{4}-\d{2}-\d{2})T00:00(?::00(?:\.0+)?)?Z?$/);
-            if (midnight) return midnight[1];
-            if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return v.slice(0, 16).replace("T", " ");
-          }
-          return v;
-        }
-        const sd = new Date(steps.start);
-        // Label at the granularity of the step: year for P1Y, year-month for P1M,
-        // date for daily, date+time for sub-daily — so a yearly axis shows "2026",
-        // not "2026-01-01".
-        if (steps.calUnit === "M") {
-          const d = new Date(sd);
-          d.setUTCMonth(d.getUTCMonth() + i * steps.n);
-          return d.toISOString().slice(0, 7);
-        }
-        if (steps.calUnit === "Y") {
-          const d = new Date(sd);
-          d.setUTCFullYear(d.getUTCFullYear() + i * steps.n);
-          return d.toISOString().slice(0, 4);
-        }
-        const iso = new Date(sd.getTime() + i * steps.inc).toISOString();
-        return steps.inc < 86_400_000 ? iso.slice(0, 16).replace("T", " ") : iso.slice(0, 10);
-      }
+      // The GeoService serving this page: a path, so every request stays on the page's origin.
+      const SERVICE = "{{ mount }}";
 
       const MAP_UNAVAILABLE_MESSAGE =
         "Map rendering is unavailable in this browser session because WebGL could not be initialized. Dataset discovery still works.";
@@ -617,90 +515,6 @@
         return (item.links ?? []).some((link) => link.rel === "stac");
       }
 
-      // The datasets come from the STAC catalog GeoService writes (CLIM-2129), the one any
-      // other client reads, so the viewer works from a copy of the catalog too. The root links
-      // one catalog per kind, and a collection's kind is the catalog that lists it. Tables wait
-      // for CLIM-2126. Every href is resolved against the document it is in: a written catalog
-      // names its children and files relative to itself.
-      const CATALOG_KINDS = { rasters: "raster", vectors: "vector" };
-
-      async function fetchJson(url) {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      }
-
-      function childLinks(document, url) {
-        return (document.links ?? [])
-          .filter((link) => link.rel === "child" && link.href)
-          .map((link) => ({ href: new URL(link.href, url).href, title: link.title }));
-      }
-
-      // `.../<id>/collection.json`: the folder a collection is written in is its dataset id.
-      function collectionIdFromHref(href) {
-        const segments = new URL(href).pathname.split("/").filter(Boolean);
-        if (segments.at(-1) === "collection.json") segments.pop();
-        return decodeURIComponent(segments.at(-1) ?? "");
-      }
-
-      async function fetchCatalog() {
-        const root = new URL("{{ mount }}/stac/catalog.json", window.location.href).href;
-        const catalogs = await Promise.all(
-          childLinks(await fetchJson(root), root).map(async (link) => {
-            const catalog = await fetchJson(link.href);
-            const kind = CATALOG_KINDS[catalog.id];
-            if (!kind) return [];
-            return childLinks(catalog, link.href).map((child) => {
-              const id = collectionIdFromHref(child.href);
-              return { id, title: child.title ?? id, href: child.href, kind };
-            });
-          })
-        );
-        return catalogs.flat().filter((entry) => entry.id);
-      }
-
-      // A collection with its assets' and links' hrefs made absolute, against the URL it was read from.
-      function withAbsoluteHrefs(collection, url) {
-        const absolute = (item) => (item?.href ? { ...item, href: new URL(item.href, url).href } : item);
-        const assets = Object.fromEntries(
-          Object.entries(collection.assets ?? {}).map(([name, asset]) => [name, absolute(asset)])
-        );
-        return { ...collection, assets, links: (collection.links ?? []).map(absolute) };
-      }
-
-      // Where to read a collection: from the bucket while anyone may read the dataset there
-      // (`storage.public_url`), so its files, linked relative to it, are read from there too;
-      // else from GeoService, at *href*. The dataset's `stac` link says which: it is absolute
-      // only when it names the bucket.
-      async function collectionUrl(datasetId, href) {
-        try {
-          const res = await fetch(`{{ mount }}/datasets/${encodeURIComponent(datasetId)}`, {
-            headers: { Accept: "application/json" },
-          });
-          if (!res.ok) return href;
-          const link = ((await res.json()).links ?? []).find((link) => link.rel === "stac");
-          return link && URL.canParse(link.href) ? link.href : href;
-        } catch {
-          return href;
-        }
-      }
-
-      // The collection with absolute hrefs, read from the bucket when the dataset is public
-      // there, else from GeoService. A bucket that refuses falls back to GeoService: on AWS a
-      // new public grant takes about five minutes to apply (instance guide).
-      async function fetchCollection(datasetId, href) {
-        const url = await collectionUrl(datasetId, href);
-        if (url !== href) {
-          try {
-            const res = await fetch(url);
-            if (res.ok) return withAbsoluteHrefs(await res.json(), url);
-          } catch {}
-        }
-        const res = await fetch(href);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return withAbsoluteHrefs(await res.json(), href);
-      }
-
       function addOptions(parent, entries) {
         for (const entry of entries) {
           const opt = document.createElement("option");
@@ -711,11 +525,32 @@
         }
       }
 
+      // Every dataset the catalog lists, as { id, title, href, kind }; a table is drawn over the
+      // feature collection it reports on, found here by its id.
+      let catalogEntries = [];
+
+      // A table is offered only when its rows can be drawn: each names a feature of a collection,
+      // a period and a value, as its columns say (`ogs:represents`).
+      async function mappableTables(tables) {
+        const checked = await Promise.all(
+          tables.map(async (entry) => {
+            try {
+              return isMappable(columnMeanings(await fetchJson(entry.href))) ? entry : null;
+            } catch {
+              return null;
+            }
+          })
+        );
+        return checked.filter(Boolean);
+      }
+
       async function loadCatalog() {
         try {
-          const all = await fetchCatalog();
-          const rasters = all.filter((entry) => entry.kind === "raster");
-          const features = all.filter((entry) => entry.kind === "vector");
+          catalogEntries = await fetchCatalog(new URL("{{ mount }}/stac/catalog.json", window.location.href).href);
+          const rasters = catalogEntries.filter((entry) => entry.kind === "raster");
+          const features = catalogEntries.filter((entry) => entry.kind === "vector");
+          const tables = await mappableTables(catalogEntries.filter((entry) => entry.kind === "table"));
+          const all = [...rasters, ...features, ...tables];
           if (all.length === 0) {
             setStatus(
               "No published datasets found. Ingest and publish a dataset first."
@@ -725,16 +560,17 @@
             openRequestedDataset();
             return;
           }
-          // Grouped only when there are both, so an instance with rasters alone looks as before.
-          if (rasters.length && features.length) {
-            for (const [label, entries] of [["Raster", rasters], ["Vector", features]]) {
+          // Grouped only when there is more than one kind, so an instance with rasters alone looks as before.
+          const groups = [["Raster", rasters], ["Vector", features], ["Table", tables]].filter(([, e]) => e.length);
+          if (groups.length > 1) {
+            for (const [label, entries] of groups) {
               const group = document.createElement("optgroup");
               group.label = label;
               addOptions(group, entries);
               selectEl.appendChild(group);
             }
           } else {
-            addOptions(selectEl, rasters.length ? rasters : features);
+            addOptions(selectEl, all);
           }
           setStatus(
             mapUnavailable
@@ -760,6 +596,7 @@
           activeLayer = null;
         }
         clearFeatures();
+        tableView = null;
         dimControls.classList.add("hidden");
         dimControls.replaceChildren();
         datasetMeta.classList.add("hidden");
@@ -786,7 +623,7 @@
 
         let collection;
         try {
-          collection = await fetchCollection(datasetId, href);
+          collection = await fetchCollection(SERVICE, datasetId, href);
           if (superseded()) return;
         } catch (err) {
           if (superseded()) return;
@@ -794,6 +631,11 @@
           return;
         }
 
+        const kind = catalogEntries.find((entry) => entry.href === href)?.kind;
+        if (kind === "table") {
+          await loadTable(collection, datasetId, superseded);
+          return;
+        }
         if (collection.assets?.data?.type === "application/vnd.apache.parquet") {
           await loadFeatures(collection, datasetId, superseded);
           return;
@@ -993,43 +835,9 @@
 
       // Every published vector dataset has vector tiles: a refresh builds them with the collection.
       async function loadFeatures(collection, datasetId, superseded) {
-        if (!collection.assets?.tiles?.href) {
-          setStatus("This vector dataset has no vector tiles. Refresh it to build them.", true);
-          return;
-        }
-        // A catalog written without GEOSERVICE_BASE_URL has no style, which could name its tiles
-        // only relatively; the instance serving this page serves it, with the attribution an
-        // open licence such as ODbL requires, so the viewer never draws a collection without it.
-        const styleHref =
-          collection.assets?.style?.href ??
-          `{{ mount }}/features/${encodeURIComponent(datasetId)}/styles/default.json`;
-        let style;
-        try {
-          const res = await fetch(styleHref);
-          if (superseded()) return;
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          style = await res.json();
-          if (superseded()) return;
-        } catch (err) {
-          if (superseded()) return;
-          setStatus(`Failed to load the style: ${err.message}`, true);
-          return;
-        }
+        if (!(await addFeatureStyle(collection, datasetId, superseded))) return;
 
         const providers = (collection.providers ?? []).map((p) => p.name).filter(Boolean);
-
-        try {
-          // The source carries the attribution an open licence such as ODbL requires.
-          for (const [id, source] of Object.entries(style.sources)) map.addSource(id, source);
-          for (const layer of style.layers) map.addLayer(layer);
-          for (const layer of map.getStyle().layers) {
-            if (layer.type === "symbol") map.moveLayer(layer.id);
-          }
-        } catch (err) {
-          setStatus(`Failed to create layer: ${err.message}`, true);
-          return;
-        }
-
         metaSource.textContent = providers.join(", ") || "—";
         showUnits(null);
         showLicence(collection);
@@ -1043,13 +851,219 @@
         setStatus(`${counted}Click one to see its name.`);
       }
 
+      // Adds a vector collection's style to the map, returning whether it did; a failure is shown.
+      async function addFeatureStyle(collection, datasetId, superseded) {
+        if (!collection.assets?.tiles?.href) {
+          setStatus("This vector dataset has no vector tiles. Refresh it to build them.", true);
+          return false;
+        }
+        // A catalog written without GEOSERVICE_BASE_URL has no style, which could name its tiles
+        // only relatively; the instance serving this page serves it, with the attribution an
+        // open licence such as ODbL requires, so the viewer never draws a collection without it.
+        const styleHref =
+          collection.assets?.style?.href ??
+          `{{ mount }}/features/${encodeURIComponent(datasetId)}/styles/default.json`;
+        let style;
+        try {
+          const res = await fetch(styleHref);
+          if (superseded()) return false;
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          style = await res.json();
+          if (superseded()) return false;
+        } catch (err) {
+          if (superseded()) return false;
+          setStatus(`Failed to load the style: ${err.message}`, true);
+          return false;
+        }
+
+        try {
+          // The source carries the attribution an open licence such as ODbL requires.
+          for (const [id, source] of Object.entries(style.sources)) map.addSource(id, source);
+          for (const layer of style.layers) map.addLayer(layer);
+          for (const layer of map.getStyle().layers) {
+            if (layer.type === "symbol") map.moveLayer(layer.id);
+          }
+        } catch (err) {
+          setStatus(`Failed to create layer: ${err.message}`, true);
+          return false;
+        }
+        return true;
+      }
+
+      // A table dataset drawn over the feature collection its rows report on (CLIM-2126): each
+      // feature coloured by its value for one period, with a slider over the periods and a
+      // dropdown for each other choice its rows hold (a class, a reducer, the value column, the
+      // collection). Every row is read once; the controls only recolour the tiles.
+      let tableView = null;
+
+      async function loadTable(collection, datasetId, superseded) {
+        const meanings = columnMeanings(collection);
+        let rows;
+        try {
+          rows = (await fetchJson(`${SERVICE}/tables/${encodeURIComponent(datasetId)}/rows`)).items;
+          if (superseded()) return;
+        } catch (err) {
+          if (superseded()) return;
+          setStatus(`Failed to load the table's rows: ${err.message}`, true);
+          return;
+        }
+        const rasters = await sourceRasters(collection);
+        if (superseded()) return;
+        const names = classNames(rasters);
+        const periods = periodsOf(rows, meanings);
+        const collections = collectionsOf(rows, meanings);
+        if (!periods.length || !collections.length) {
+          setStatus("This table has no rows to draw yet.");
+          return;
+        }
+        const columns = collection["table:columns"] ?? [];
+        const choices = [
+          ...(collections.length > 1 ? [{ column: meanings.collection_id, values: collections, label: "Feature collection" }] : []),
+          ...(meanings.values.length > 1 ? [{ column: null, values: meanings.values, label: "Value" }] : []),
+          ...choicesOf(rows, meanings),
+        ];
+        tableView = {
+          datasetId,
+          meanings,
+          rows,
+          periods,
+          columns,
+          // Its colours, decided by GeoService once for every client: its source raster's, or viridis.
+          colors: Object.values(collection.renders?.default?.colormap ?? {}),
+          collection: collections[0],
+          value: meanings.values[0],
+          selection: {},
+        };
+        for (const choice of choicesOf(rows, meanings)) tableView.selection[choice.column] = choice.values[0];
+
+        if (!(await showTableCollection(tableView.collection, superseded))) return;
+
+        dimStates = [
+          {
+            key: "period",
+            steps: periods.map((p) => p.label),
+            control: "slider",
+            count: periods.length,
+            label: "Period",
+            index: periods.length - 1,
+            onChange: () => paintTable(),
+          },
+          ...choices.map((choice) => ({
+            key: choice.column ?? "value",
+            // A class code reads as its name, from the categorical raster the table was computed from.
+            steps: choice.values.map((v) => (v === null ? "(none)" : (names.get(String(v)) ?? v))),
+            control: "dropdown",
+            count: choice.values.length,
+            label: choice.label ?? columnLabel(choice.column),
+            index: 0,
+            onChange: async (i) => {
+              const picked = choice.values[i];
+              if (choice.column === meanings.collection_id) {
+                tableView.collection = picked;
+                const generation = loadGeneration;
+                if (!(await showTableCollection(picked, () => generation !== loadGeneration))) return;
+              } else if (choice.column === null) tableView.value = picked;
+              else tableView.selection[choice.column] = picked;
+              paintTable();
+            },
+          })),
+        ];
+        renderDimControls();
+
+        metaSource.textContent = (collection.providers ?? []).map((p) => p.name).filter(Boolean).join(", ") || "—";
+        showLicence(collection);
+        datasetMeta.classList.remove("hidden");
+        const description = collection.description ?? "";
+        metaDescription.textContent = description;
+        metaDescription.classList.toggle("hidden", !description);
+        paintTable();
+        setStatus("Click a feature to see its value.");
+      }
+
+      function columnLabel(name) {
+        return name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
+      }
+
+      // Draws the feature collection a table reports on, with its own style (and the attribution
+      // its licence requires), and finds the tile property its features are identified by.
+      async function showTableCollection(collectionId, superseded) {
+        const entry = catalogEntries.find((e) => e.kind === "vector" && e.id === collectionId);
+        if (!entry) {
+          setStatus(`The feature collection "${collectionId}" this table reports on is not published.`, true);
+          return false;
+        }
+        let features;
+        try {
+          features = await fetchCollection(SERVICE, collectionId, entry.href);
+          if (superseded()) return false;
+        } catch (err) {
+          if (superseded()) return false;
+          setStatus(`Failed to load the feature collection: ${err.message}`, true);
+          return false;
+        }
+        const idColumn = (features["table:columns"] ?? []).find((c) => c[REPRESENTS] === "feature_id" && c[KEY]);
+        if (!idColumn) {
+          setStatus(`The feature collection "${collectionId}" does not say which property identifies a feature.`, true);
+          return false;
+        }
+        clearFeatures();
+        if (!(await addFeatureStyle(features, collectionId, superseded))) return false;
+        tableView.idProperty = idColumn.name;
+        return true;
+      }
+
+      // The rasters a table was computed from, its `derived_from` links that lead to a datacube:
+      // where its class names come from. One that cannot be read is left out.
+      async function sourceRasters(collection) {
+        const links = (collection.links ?? []).filter((link) => link.rel === "derived_from" && link.href);
+        const read = await Promise.all(links.map((link) => fetchJson(link.href).catch(() => null)));
+        return read.filter((raster) => raster?.["cube:dimensions"] && raster["cube:variables"]);
+      }
+
+      const NO_VALUE_COLOR = "rgba(0, 0, 0, 0)";
+
+      // Colours the features by the chosen period's values, on a scale over every period, so a
+      // colour means the same value while the reader moves the slider.
+      function paintTable() {
+        const view = tableView;
+        if (!view?.idProperty || !map.getLayer("features-fill")) return;
+        const period = view.periods[dimStates[0].index].start;
+        const options = { collection: view.collection, value: view.value, selection: view.selection };
+        view.values = valuesByFeature(view.rows, view.meanings, { ...options, period });
+        const range = valueRange(view.rows, view.meanings, options) ?? [0, 1];
+        view.unit = tableUnit(view);
+        const palette = chroma.scale(view.colors.length ? view.colors : "viridis");
+        const scale = palette.domain(range[0] === range[1] ? [range[0], range[0] + 1] : range);
+        const color = (v) => scale(v).hex();
+        map.setPaintProperty("features-fill", "fill-color", colorExpression(view.idProperty, view.values, color, NO_VALUE_COLOR));
+        map.setPaintProperty("features-fill", "fill-opacity", 0.8);
+        map.setPaintProperty("features-point", "circle-color", colorExpression(view.idProperty, view.values, color, "#999"));
+        showUnits(view.unit);
+        updateLegend(scale.colors(32), range, view.unit);
+      }
+
+      // The value column's unit: declared on the column, else the unit column of its rows.
+      function tableUnit(view) {
+        const declared = view.columns.find((c) => c.name === view.value)?.unit;
+        if (declared) return declared;
+        const unitColumn = view.meanings.unit;
+        const row = unitColumn && view.rows.find((r) => r[unitColumn] != null && r[view.value] != null);
+        return row ? String(row[unitColumn]) : "";
+      }
+
       // Without a close button, a click elsewhere on the map (MapLibre's default) or Escape closes it.
       document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") featurePopup?.remove();
       });
 
       function showFeatureName(event) {
-        const label = featureLabel(event.features?.[0]?.properties ?? {});
+        const properties = event.features?.[0]?.properties ?? {};
+        let label = featureLabel(properties);
+        if (tableView?.idProperty) {
+          const value = tableView.values?.get(String(properties[tableView.idProperty]));
+          const shown = value == null ? "no value" : `${formatLegendValue(value)}${tableView.unit ? ` ${tableView.unit}` : ""}`;
+          label = label ? `${label}: ${shown}` : shown;
+        }
         featurePopup?.remove();
         if (!label) return;
         featurePopup = new maplibregl.Popup({ className: "feature-popup", closeButton: false, offset: 6 })
@@ -1180,6 +1194,16 @@
         }, 150);
       }
 
+      // A raster's control pins its dimension in the layer selector; a table's recolours the tiles.
+      function changeStep(d, i) {
+        if (d.onChange) {
+          d.onChange(i);
+          return;
+        }
+        selector[d.key] = indexSelection(i);
+        applySelector();
+      }
+
       // Render one control per non-spatial dimension with more than one step.
       // Sliders for temporal/regular-ordinal axes, dropdowns for categorical/irregular
       // ones; each writes its index into the shared `selector` and re-renders the layer.
@@ -1222,10 +1246,9 @@
             slider.addEventListener("input", (e) => {
               const i = parseInt(e.target.value, 10);
               d.index = i;
-              selector[d.key] = indexSelection(i);
               valueEl.textContent = stepDisplay(d.key, d.steps, i) ?? "—";
               count.textContent = `${i + 1} / ${d.count}`;
-              applySelector();
+              changeStep(d, i);
             });
             block.append(valueWrap, slider);
           } else {
@@ -1240,8 +1263,7 @@
             select.addEventListener("change", (e) => {
               const i = parseInt(e.target.value, 10);
               d.index = i;
-              selector[d.key] = indexSelection(i);
-              applySelector();
+              changeStep(d, i);
             });
             block.append(select);
           }

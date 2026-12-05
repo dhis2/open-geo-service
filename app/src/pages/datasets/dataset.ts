@@ -63,6 +63,28 @@ export function useTemplate(dataset: Dataset) {
     })
 }
 
+/**
+ * A table dataset's size, and whether the map viewer draws it (GET /tables/{id}/summary); null
+ * for a table with no rows written yet, and not asked for another kind of dataset.
+ */
+export function useTableSummary(dataset: Dataset) {
+    const id = dataset.dataset_id
+    return useQuery({
+        queryKey: ['table-summary', id],
+        enabled: dataset.itemType === 'table',
+        queryFn: async () => {
+            try {
+                return await unwrap(api.GET('/tables/{dataset_id}/summary', { params: { path: { dataset_id: id } } }))
+            } catch (error) {
+                if (error instanceof ApiError && error.status === 404) {
+                    return null
+                }
+                throw error
+            }
+        },
+    })
+}
+
 export function useSchedules() {
     return useQuery({ queryKey: ['schedules'], queryFn: () => unwrap(api.GET('/schedules')) })
 }
