@@ -919,12 +919,11 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     _job("job-1", 5.0, monkeypatch)
     service._execute("job-1")
 
-    def shown() -> tuple[dict[str, Any], str, dict[str, Any]]:
-        detail = client.get(f"/datasets/{_DATASET}").json()["provenance"]
-        page = client.get(f"/datasets/{_DATASET}", headers={"Accept": "text/html"}).text
-        return detail, page, client.get(f"/stac/rasters/{_DATASET}/collection.json").json()
+    def shown() -> dict[str, Any]:
+        return client.get(f"/datasets/{_DATASET}").json()["provenance"]
 
-    detail, page, collection = shown()
+    detail = shown()
+    collection = client.get(f"/stac/rasters/{_DATASET}/collection.json").json()
     # One input, though the graph read it twice; only ids leave the execution evidence.
     assert detail == {
         "producer_job_id": "job-1",
@@ -953,8 +952,6 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
             },
         ],
     }
-    assert 'href="/jobs/job-1"' in page and f'href="/datasets/{source}"' in page
-    assert "updated since" not in page
     assert [link["href"] for link in collection["links"] if link["rel"] == "derived_from"] == [
         f"../{source}/collection.json",
         "../../vectors/districts/collection.json",
@@ -996,10 +993,8 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     plugin.available.append("2026-01-03")
     synced = client.post(f"/sync/{source}", json={"end": "2026-01-03", "publish": True})
     assert synced.status_code == 200, synced.text
-    detail, page, _ = shown()
-    changed, _ = detail["inputs"]
+    changed, _ = shown()["inputs"]
     assert changed["changed"] is True and changed["current_snapshot_id"] not in {None, read}
-    assert f"{source} has been updated since this dataset was produced" in page
 
 
 def test_the_writer_returns_the_committed_snapshot(tmp_path: Path) -> None:

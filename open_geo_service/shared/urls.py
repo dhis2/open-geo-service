@@ -103,7 +103,7 @@ def configured_base() -> str:
 def configured_root_path() -> str:
     """`ROOT_PATH` normalised to a leading slash and no trailing one, or `""` when unset.
 
-    Read by `create_app`, so it applies under every launcher rather than only the
+    Read by `create_service`, so it applies under every launcher rather than only the
     `geoservice` entry point. Normalised because uvicorn joins `root_path + path`
     verbatim: a trailing slash would put `/geoservice//manage` on the scope, which routes but no
     longer matches a closed prefix in read-only mode.

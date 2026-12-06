@@ -48,7 +48,7 @@ from open_geo_service import config as api_config  # noqa: E402
 from open_geo_service import plugin_discovery, writer_lease  # noqa: E402
 from open_geo_service.features import tiles  # noqa: E402
 from open_geo_service.ingestions import services as ingestion_services  # noqa: E402
-from open_geo_service.main import app  # noqa: E402
+from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo import earthkit_processes, xclim_processes  # noqa: E402
 from open_geo_service.shared import compute, urls  # noqa: E402
 from open_geo_service.stac import catalog_files  # noqa: E402
@@ -213,14 +213,14 @@ def _unset_configured_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
     `http://testserver/...` fail — a test run whose result depends on the shell it was started
     from. Tests that need a configured origin set it themselves.
 
-    `ROOT_PATH` is the same hazard one step earlier: `create_app()` reads it when `main` is
-    imported, so the shared `app` above already carries the developer's prefix by the time this
+    `ROOT_PATH` is the same hazard one step earlier: `create_service()` reads it when `main` is
+    imported, so the shared `service` above already carries the developer's prefix by the time this
     fixture runs, and unsetting the variable alone leaves every route rendering it. The
-    attribute is reset too, since FastAPI copies `app.root_path` into each request scope.
+    attribute is reset too, since FastAPI copies `service.root_path` into each request scope.
     """
     monkeypatch.delenv("GEOSERVICE_BASE_URL", raising=False)
     monkeypatch.delenv("ROOT_PATH", raising=False)
-    monkeypatch.setattr(app, "root_path", "")
+    monkeypatch.setattr(service, "root_path", "")
 
 
 @pytest.fixture(autouse=True)
@@ -353,7 +353,7 @@ def restart_writer() -> Generator[Callable[[], None]]:
     from open_geo_service.openeo.jobs import reset_openeo_job_service
 
     def restart() -> None:
-        with TestClient(app):
+        with TestClient(service):
             pass
 
     yield restart
@@ -376,7 +376,7 @@ class CatalogWritingClient(TestClient):
 
 @pytest.fixture
 def client() -> TestClient:
-    return CatalogWritingClient(app)
+    return CatalogWritingClient(service)
 
 
 MountedClientFactory = Callable[..., TestClient]
@@ -393,7 +393,7 @@ def mounted_client_factory() -> MountedClientFactory:
     production.
     """
 
-    def make(root_path: str = "/geoservice", target: ASGIApp = app) -> TestClient:
+    def make(root_path: str = "/geoservice", target: ASGIApp = service) -> TestClient:
         async def uvicorn_shaped(scope: Scope, receive: Receive, send: Send) -> None:
             if scope["type"] == "http":
                 scope = {**scope, "root_path": root_path, "path": root_path + scope["path"]}

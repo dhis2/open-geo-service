@@ -17,3 +17,7 @@ skills-lock.json
 
 # Anchored to the repo root, so a nested tests/data/ stays visible to git.
 /data
+
+# The web app's build (`make build-app`) and its installed packages.
+/open_geo_service/app/
+/app/node_modules/

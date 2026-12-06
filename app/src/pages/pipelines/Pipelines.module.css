@@ -1,0 +1,234 @@
+.tabs {
+    margin-bottom: var(--spacers-dp16);
+}
+.toolbar {
+    display: flex;
+    gap: var(--spacers-dp8);
+    margin-bottom: var(--spacers-dp16);
+}
+.diagram {
+    margin-bottom: var(--spacers-dp16);
+}
+.diagramTitle {
+    display: flex;
+    align-items: center;
+    gap: var(--spacers-dp8);
+    margin: var(--spacers-dp16) 0 var(--spacers-dp8);
+    font-size: 16px;
+    font-weight: 500;
+}
+.emptyTitle {
+    margin: 0 0 var(--spacers-dp8);
+    font-size: 16px;
+    font-weight: 500;
+}
+.note {
+    margin: 0 0 var(--spacers-dp12);
+    color: var(--colors-grey700);
+}
+.mono {
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+}
+.flow {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--spacers-dp8);
+    margin: 0 0 var(--spacers-dp16);
+    padding: 0;
+    list-style: none;
+}
+.flow li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--spacers-dp12);
+    background: var(--colors-white);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+}
+.flowLabel {
+    color: var(--colors-grey700);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+@media (max-width: 720px) {
+    .flow {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.fold {
+    margin-bottom: var(--spacers-dp16);
+    background: var(--colors-white);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+    box-shadow: 0 1px 2px rgba(33, 41, 52, 0.06);
+    overflow-wrap: anywhere;
+}
+.fold > summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp8);
+    padding: var(--spacers-dp12) var(--spacers-dp16);
+    border-left: 4px solid var(--colors-grey500);
+    border-radius: 4px;
+    list-style: none;
+    cursor: pointer;
+}
+.fold > summary::-webkit-details-marker {
+    display: none;
+}
+.fold[open] > summary {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+.fold > summary h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+.fold > summary.pass {
+    border-left-color: var(--colors-green800);
+    background: var(--colors-green100);
+}
+.fold > summary.fail {
+    border-left-color: var(--colors-red600);
+    background: var(--colors-red050);
+}
+/* A chevron that points down when the fold is open. */
+.marker {
+    width: 8px;
+    height: 8px;
+    margin-inline-end: var(--spacers-dp4);
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.15s;
+}
+.fold[open] > summary > .marker {
+    transform: rotate(45deg);
+}
+.foldBody {
+    padding: var(--spacers-dp16);
+    border-top: 1px solid var(--colors-grey300);
+}
+.fold h3 {
+    margin: var(--spacers-dp16) 0 var(--spacers-dp8);
+    font-size: 14px;
+    font-weight: 500;
+}
+.pre {
+    margin: 0 0 var(--spacers-dp8);
+    padding: var(--spacers-dp12);
+    overflow-x: auto;
+    background: var(--colors-grey100);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 3px;
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+}
+.checks {
+    margin: 0 0 var(--spacers-dp12);
+    padding: 0;
+    list-style: none;
+}
+.checks li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacers-dp8);
+    padding: var(--spacers-dp4) 0;
+}
+.checks small {
+    display: block;
+    color: var(--colors-grey700);
+}
+.stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--spacers-dp8);
+    margin: var(--spacers-dp16) 0;
+}
+.stats div {
+    padding: var(--spacers-dp12);
+    background: var(--colors-grey100);
+    border-radius: 4px;
+    text-align: center;
+}
+.stats strong,
+.stats span {
+    display: block;
+}
+.stats strong {
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+}
+.stats span {
+    color: var(--colors-grey700);
+    font-size: 12px;
+}
+/* A result's facts, set apart from the sample below them. */
+.resultFacts {
+    margin-bottom: var(--spacers-dp16);
+}
+.resultFacts dl > div {
+    grid-template-columns: 140px 1fr;
+}
+/* Fields in equal columns, the submit button in the last one, level with the inputs. */
+.formRow {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    align-items: start;
+    gap: var(--spacers-dp12);
+    margin-top: var(--spacers-dp16);
+}
+.formRow .actions {
+    flex-direction: column;
+    align-items: flex-start;
+    margin-top: 0;
+    padding-top: 21px;
+}
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp8);
+    margin-top: var(--spacers-dp8);
+}
+.cellActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacers-dp4);
+    margin-top: var(--spacers-dp4);
+}
+.error {
+    color: var(--colors-red700);
+    font-size: 12px;
+}
+.settingsRows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.settingsRows li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacers-dp12);
+}
+.tableWrap {
+    margin-bottom: var(--spacers-dp12);
+    overflow-x: auto;
+}
+/* Headers keep to one line; a narrow column wraps its cells instead. */
+.tableWrap table th {
+    white-space: nowrap;
+}
+.compact table th,
+.compact table td {
+    padding-top: var(--spacers-dp8);
+    padding-bottom: var(--spacers-dp8);
+}
+.automationTabs {
+    margin-bottom: var(--spacers-dp16);
+}

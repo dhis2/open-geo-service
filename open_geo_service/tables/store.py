@@ -467,62 +467,6 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
 
 
-class LatestValues(NamedTuple):
-    """Each feature's rows for the latest period it has a row for, for a table dataset's page."""
-
-    rows: pa.Table
-    """The first rows by feature name, at most the limit asked for."""
-    row_count: int
-    """The latest rows of every feature."""
-    periods: list[date]
-    """Every feature's latest period, each once."""
-
-
-def latest_values(record: ArtifactRecord, limit: int) -> LatestValues | None:
-    """Each feature's rows for the latest period it has a row for, ordered by feature name.
-
-    None for a table without a feature or a period column. Per feature, not the
-    dataset's last period: a feature whose newest value is older still has one. A feature with
-    several values per period (per class, reducer or forecast) keeps them all. Whole rows are
-    read for the first *limit* only; the latest periods are found from a few columns.
-    """
-    declared = schema_of(record)
-    collection, feature, period = (
-        declared.represented_by(meaning) for meaning in ("collection_id", "feature_id", "period_start")
-    )
-    if collection is None or feature is None or period is None:
-        return None
-    if not record.asset_paths:
-        return LatestValues(declared.arrow.empty_table(), 0, [])
-    name = declared.represented_by("feature_name")
-    by_name = [*([(name, "ascending")] if name else []), (feature, "ascending")]
-    dataset = _dataset(record, declared)
-    keys = [collection, feature]
-    # Aggregated under a name no declared column has, so no two columns below share a name.
-    newest_input = "_newest"
-    while {newest_input, f"{newest_input}_max"} & set(dataset.schema.names):
-        newest_input = f"_{newest_input}"
-    newest_column = f"{newest_input}_max"
-    narrow = dataset.to_table(columns=[*keys, *([name] if name else []), period])
-    renamed = narrow.select([*keys, period]).rename_columns([*keys, newest_input])
-    newest = renamed.group_by(keys).aggregate([(newest_input, "max")])
-    latest = narrow.join(newest, keys=keys).filter(pc.field(period) == pc.field(newest_column)).sort_by(by_name)
-    shown_keys = [*keys, newest_column]
-    shown = latest.slice(0, limit).select(shown_keys).group_by(shown_keys).aggregate([])
-    candidates = dataset.to_table(
-        filter=pc.field(feature).isin(shown.column(feature)) & pc.field(period).isin(shown.column(newest_column))
-    )
-    # A feature's rows of another shown feature's period are not its latest.
-    rows = (
-        candidates.join(shown, keys=keys)
-        .filter(pc.field(period) == pc.field(newest_column))
-        .drop_columns([newest_column])
-        .sort_by(by_name)
-        .slice(0, limit)
-    )
-    return LatestValues(rows, latest.num_rows, newest.column(newest_column).unique().to_pylist())
-
-
 def _order(declared: TableSchema) -> list[tuple[str, str]]:
     """How rows are stored and returned: by collection, feature and period, as the schema has them.
 

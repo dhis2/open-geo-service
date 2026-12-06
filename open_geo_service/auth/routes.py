@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from open_geo_service.auth import oidc, sessions
 from open_geo_service.auth.middleware import log_rejected_credential, page_origins, session_cookie_path
+from open_geo_service.auth.sign_in_page import SIGN_IN_NEEDS_HTTPS, render_sign_in_page
 from open_geo_service.auth.tokens import (
     OidcProvider,
     access_settings,
@@ -83,7 +84,6 @@ def _local_path(candidate: str | None, mount: str) -> str:
 def sign_in_page(request: Request, next: str | None = None) -> HTMLResponse:
     """The form that takes a token; it returns to *next*, or else the page the visitor came from."""
     _require_authentication()
-    from open_geo_service.system.templates import SIGN_IN_NEEDS_HTTPS, render_sign_in_page
 
     mount = mount_prefix(request)
     referer = urllib.parse.urlsplit(request.headers.get("referer", ""))
@@ -100,7 +100,6 @@ def sign_in(request: Request, token: Annotated[str, Form()], next: Annotated[str
     """Exchange a token for a session cookie, then return to *next*."""
     if not configured_tokens():
         raise HTTPException(status_code=404)
-    from open_geo_service.system.templates import SIGN_IN_NEEDS_HTTPS, render_sign_in_page
 
     mount = mount_prefix(request)
     if not _secure_page(request):
@@ -122,7 +121,6 @@ def sign_in_with_provider(request: Request, provider_id: str, next: str | None =
     """Send the browser to the provider to sign in; it comes back to the callback below."""
     _require_authentication()
     provider = _provider_or_404(provider_id)
-    from open_geo_service.system.templates import SIGN_IN_NEEDS_HTTPS, render_sign_in_page
 
     mount = mount_prefix(request)
     next_path = _local_path(next, mount)
@@ -155,7 +153,6 @@ def provider_callback(
     """Where the provider returns the browser: exchange its code for the person, and start their session."""
     _require_authentication()
     provider = _provider_or_404(provider_id)
-    from open_geo_service.system.templates import render_sign_in_page
 
     mount = mount_prefix(request)
     next_path = f"{mount}/"

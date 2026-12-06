@@ -1,0 +1,71 @@
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--spacers-dp12);
+    margin-bottom: var(--spacers-dp16);
+}
+.stat {
+    display: block;
+    padding: var(--spacers-dp16);
+    background: var(--colors-white);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+    box-shadow: 0 1px 2px rgba(33, 41, 52, 0.06);
+    color: inherit;
+    text-decoration: none;
+}
+.stat:hover {
+    border-color: var(--colors-grey500);
+}
+.value {
+    display: block;
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--colors-grey900);
+}
+.label {
+    color: var(--colors-grey700);
+}
+.instance {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacers-dp16);
+}
+.facts {
+    flex: 1;
+    min-width: 0;
+}
+.note {
+    margin: var(--spacers-dp12) 0 0;
+    color: var(--colors-grey700);
+}
+.note p {
+    margin: 0;
+}
+/* The map may shrink, never grow, so it cannot push the facts into a column of single words. */
+.globe {
+    flex: 0 1 auto;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+}
+.ocean {
+    fill: var(--colors-blue100);
+}
+.land {
+    fill: color-mix(in srgb, var(--colors-grey500) 70%, var(--colors-white));
+}
+/* The viewBox is scaled up about 1.8 times on screen, so this lands near 2 device pixels. */
+.extent {
+    fill: none;
+    stroke: black;
+    stroke-width: 1.2;
+    stroke-linejoin: round;
+}
+@media (max-width: 720px) {
+    .instance {
+        flex-direction: column;
+    }
+}

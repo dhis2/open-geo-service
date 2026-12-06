@@ -42,7 +42,7 @@ from open_geo_service.ingestions.schemas import (  # noqa: E402
     CoverageTemporal,
     PublicationStatus,
 )
-from open_geo_service.main import app  # noqa: E402
+from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo.jobs import _result_assets  # noqa: E402
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus  # noqa: E402
 from open_geo_service.shared.time import utc_now  # noqa: E402
@@ -99,7 +99,7 @@ def live_server() -> Generator[str, None, None]:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        server = uvicorn.Server(uvicorn.Config(service, log_level="warning"))
         thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
         deadline = time.monotonic() + 10

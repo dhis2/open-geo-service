@@ -1,0 +1,45 @@
+.prose p {
+    margin: 0;
+}
+.prose p + p {
+    margin-top: var(--spacers-dp8);
+}
+.note {
+    margin: 0 0 var(--spacers-dp8);
+    color: var(--colors-grey700);
+}
+.hint {
+    margin: 0 0 var(--spacers-dp12);
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.formGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--spacers-dp12);
+    margin-bottom: var(--spacers-dp12);
+}
+.checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacers-dp16);
+    margin-bottom: var(--spacers-dp12);
+}
+.formActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp12);
+    margin-bottom: var(--spacers-dp8);
+}
+.formActions .note {
+    margin: 0;
+    font-size: 13px;
+}
+.progress {
+    margin-top: var(--spacers-dp12);
+}
+.licence {
+    margin: 0 0 var(--spacers-dp8);
+    font-weight: 500;
+}

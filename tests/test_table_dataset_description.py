@@ -111,8 +111,6 @@ def test_a_source_licence_without_an_spdx_identifier_makes_the_table_other_and_l
         COPERNICUS_LICENCE,
         "https://spdx.org/licenses/ODbL-1.0.html",
     ]
-    page = client.get("/datasets/precip_districts", params={"f": "html"}).text
-    assert "Licence to Use Copernicus Products, ODbL-1.0" in page
 
 
 def test_a_source_that_declares_no_licence_leaves_the_table_undeclared(client: TestClient) -> None:
@@ -227,31 +225,13 @@ def test_the_readme_documents_the_columns_and_joins_the_table_to_its_features(cl
     assert "## [Tables](./tables/catalog.json)" in client.get("/stac/README.md").text
 
 
-def test_the_dataset_page_shows_each_features_latest_value(client: TestClient) -> None:
+def test_a_computed_table_is_described_and_its_rows_read_by_feature(client: TestClient) -> None:
     _computed("precip", "districts")
 
-    page = client.get("/datasets/precip_districts", params={"f": "html"}).text
-    # One period and one reducer for every row are said once, in the heading, not in a column.
-    assert "Latest value of each feature, 2026-02 (mean)</h3>" in page
-    assert (
-        ">Period</th>" not in page
-        and "Value of" not in page
-        and ">Coverage</th>" in page
-        and '<th scope="col" class="numeric">Value (mm)</th>' in page
-    )
-    assert (
-        '<td title="D1">District D1</td>' in page
-        and '<td class="numeric">12</td>' in page
-        and '<td class="numeric">22</td>' in page
-    )
-    assert '<td class="numeric">10</td>' not in page
-    assert "Open in map viewer" not in page
-    assert "UCSB Climate Hazards Center, Overture Maps" in page
     # No template to take prose from: what it holds and what it was computed from, as in STAC.
     description = (
         "Precipitation by district: values per feature and monthly period, computed from Precipitation and Districts."
     )
-    assert description in page
     assert client.get("/stac/tables/precip_districts/collection.json").json()["description"] == description
 
     rows = client.get("/tables/precip_districts/rows", params={"feature": "D2"}).json()["items"]
@@ -261,72 +241,12 @@ def test_the_dataset_page_shows_each_features_latest_value(client: TestClient) -
     ]
 
 
-def test_a_feature_whose_newest_value_is_older_still_shows_it(client: TestClient) -> None:
-    """Latest per feature, not the dataset's last period, which would leave the feature out."""
-    store.write_rows(
-        dataset_id="precip_districts",
-        collection_id="districts",
-        rows=[_row("D1", 1.0, period_start="2026-02-01"), _row("D2", 2.0)],
-        period_type="monthly",
-    )
-    page = client.get("/datasets/precip_districts", params={"f": "html"}).text
-    assert "Latest value of each feature (mean)</h3>" in page
-    assert ">Period</th>" in page and "<td>2026-01</td>" in page and "<td>2026-02</td>" in page
-
-
-def test_the_page_shows_at_most_ten_latest_values(client: TestClient) -> None:
-    store.write_rows(
-        dataset_id="precip_districts",
-        collection_id="districts",
-        rows=[
-            _row(feature, 1.0, reducer=f"r{index:02d}", period_start=period)
-            for index in range(12)
-            for feature, period in (("D1", "2026-02-01"), ("D2", "2026-01-01"))
-        ],
-        period_type="monthly",
-    )
-    page = client.get("/datasets/precip_districts", params={"f": "html"}).text
-    assert page.count('<td title="D1') == 10
-    assert "14 more latest values." in page
-    # The rows shown share a period, but D2's latest is older, so the heading names none.
-    assert "Latest value of each feature</h3>" in page and ">Period</th>" in page
-
-
 def test_rows_computed_from_other_datasets_are_refused() -> None:
     """The record keeps the latest write's sources only, so the stored rows would lose theirs."""
     _computed("precip", "districts")
     with pytest.raises(ValueError, match=r"was computed from \['districts', 'precip'\]"):
         _computed("temperature", "districts")
     _computed("precip", "districts")
-
-
-def test_the_preview_shows_a_column_only_where_it_tells_rows_apart(client: TestClient) -> None:
-    """Pipeline rows record no coverage, and two reducers per feature need naming per row."""
-    store.write_rows(
-        dataset_id="precip_districts",
-        collection_id="districts",
-        rows=[_row("D1", 1.0), _row("D1", 3.0, reducer="max")],
-        period_type="monthly",
-    )
-    page = client.get("/datasets/precip_districts", params={"f": "html"}).text
-    assert "Latest value of each feature, 2026-01</h3>" in page
-    assert ">Value of</th>" in page and ">Coverage</th>" not in page
-
-
-def test_the_listing_filters_tables_and_draws_no_map_placeholder_for_one(client: TestClient) -> None:
-    _computed("precip", "districts")
-    listing = client.get("/datasets", params={"f": "html"}).text
-    assert '<option value="table">Table</option>' in listing
-    tile = listing.split('data-kind="table"', 1)[1].split("</article>", 1)[0]
-    assert "thumb-table" in tile and "No preview yet" not in tile
-
-
-def test_every_tile_names_its_kind(client: TestClient) -> None:
-    _computed("precip", "districts")
-    listing = client.get("/datasets", params={"f": "html"}).text
-    for kind in ("table", "vector"):
-        tile = listing.split(f'data-kind="{kind}"', 1)[1].split("</article>", 1)[0]
-        assert f'<span class="chip">{kind}</span>' in tile
 
 
 def test_a_dry_run_refuses_rows_computed_from_other_datasets() -> None:
@@ -357,14 +277,6 @@ STATION_SCHEMA = """
     - {name: reading, type: double, represents: value, description: Reading of the station's other gauge.}
     - {name: unit, type: string, description: Unit of the reading.}
   key: [station, day]
-- id: district_daily
-  name: Daily district values, by a feature column named as the latest values name a period
-  columns:
-    - {name: collection_id, type: string, nullable: false}
-    - {name: _newest, type: string, required: true, nullable: false, represents: feature_id}
-    - {name: day, type: date, required: true, nullable: false, represents: period_start}
-    - {name: value, type: double}
-  key: [collection_id, _newest, day]
 """
 
 
@@ -426,9 +338,6 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     assert "| `rainfall` | double | mm | Rainfall over the day. |" in readme
     agents = client.get("/stac/tables/stations/AGENTS.md").text
     assert "one per key: `station`, `day`" in agents and "GeoParquet" not in agents
-    page = client.get("/datasets/stations", params={"f": "html"}).text
-    assert "Station rainfall" in page and "Latest value of each feature" not in page
-    assert "2 rows in all" in page and "no rows yet" not in page
 
     # The dataset reads its rows by the schema it was written with. A changed schema file may
     # rename or redescribe it; changing how it reads rows needs a new id.
@@ -443,14 +352,3 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
         write([{"station": "S1", "day": "2026-01-04", "precipitation": 1.0}])
     rows = client.get("/tables/stations/rows").json()["items"]
     assert [row["rainfall"] for row in rows] == [None, 4.0, 1.0]
-
-    # A feature column named as the latest values name a period does not confuse them.
-    store.write_rows(
-        dataset_id="district_days",
-        collection_id="districts",
-        rows=[{"_newest": "D1", "day": "2026-01-01", "value": 4.0}],
-        schema="district_daily",
-        period_type="daily",
-    )
-    page = client.get("/datasets/district_days", params={"f": "html"}).text
-    assert "Latest value of each feature, 2026-01-01</h3>" in page and '<td class="numeric">4</td>' in page

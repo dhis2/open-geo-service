@@ -1,0 +1,131 @@
+.header {
+    margin-bottom: var(--spacers-dp16);
+}
+.crumbs {
+    margin-bottom: var(--spacers-dp8);
+    color: var(--colors-grey700);
+}
+.titleRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp8);
+}
+.title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 500;
+}
+.actions {
+    margin-left: auto;
+    display: flex;
+    gap: var(--spacers-dp8);
+}
+.lead {
+    margin-top: var(--spacers-dp8);
+    color: var(--colors-grey700);
+}
+.section {
+    margin-bottom: var(--spacers-dp16);
+    padding: var(--spacers-dp16);
+    background: var(--colors-white);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+    box-shadow: 0 1px 2px rgba(33, 41, 52, 0.06);
+    overflow-wrap: anywhere;
+}
+.sectionHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacers-dp8);
+    margin-bottom: var(--spacers-dp8);
+}
+.sectionHead h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+.sectionHead + p {
+    margin-top: 0;
+}
+.section > :last-child {
+    margin-bottom: 0;
+}
+.facts {
+    margin: 0;
+    display: grid;
+    gap: var(--spacers-dp4);
+}
+.facts > div {
+    display: grid;
+    grid-template-columns: minmax(110px, 30%) 1fr;
+    gap: var(--spacers-dp12);
+}
+.facts dt {
+    color: var(--colors-grey700);
+}
+.facts dd {
+    margin: 0;
+}
+.columns {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+    gap: var(--spacers-dp16);
+    align-items: start;
+}
+.column {
+    min-width: 0;
+}
+@media (max-width: 960px) {
+    .columns {
+        grid-template-columns: 1fr;
+    }
+}
+.muted {
+    color: var(--colors-grey700);
+}
+.code {
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: var(--colors-grey200);
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+}
+
+/* A side section's links, as full-width buttons; the first may be the primary action. */
+.links {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacers-dp8);
+}
+div.links a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 var(--spacers-dp12);
+    border: 1px solid var(--colors-grey500);
+    border-radius: 4px;
+    background: var(--colors-white);
+    color: var(--colors-grey900);
+    text-decoration: none;
+}
+div.links a:hover {
+    background: var(--colors-grey100);
+    border-color: var(--colors-grey600);
+}
+div.links a.primaryLink {
+    border-color: var(--colors-blue900);
+    background: linear-gradient(180deg, var(--colors-blue700) 0%, var(--colors-blue800) 100%);
+    color: var(--colors-white);
+    font-weight: 500;
+}
+div.links a.primaryLink:hover {
+    background: var(--colors-blue800);
+}
+/* A note under the links, such as why a dataset is not on the map. */
+.links + p {
+    margin-top: var(--spacers-dp12);
+    margin-bottom: 0;
+}

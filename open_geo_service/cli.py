@@ -16,7 +16,7 @@ def main() -> None:
 
     Host, port and trusted proxy addresses come from HOST, PORT and FORWARDED_ALLOW_IPS,
     defaulting to 0.0.0.0:9000 and uvicorn's own 127.0.0.1. ROOT_PATH is read by the app
-    itself (`create_app`), so it applies under every launcher, not only this one.
+    itself (`create_service`), so it applies under every launcher, not only this one.
 
     `startup` is imported above, before the environment is read, because uvicorn builds its
     config from the process environment as `run()` is called, earlier than the app import that
@@ -31,7 +31,7 @@ def main() -> None:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s - %(message)s")
 
     uvicorn.run(
-        "open_geo_service.main:app",
+        "open_geo_service.main:service",
         host=host,
         port=port,
         forwarded_allow_ips=forwarded_allow_ips,

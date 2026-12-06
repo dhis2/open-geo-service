@@ -147,15 +147,11 @@ def approved(record: PipelineRecord) -> bool:
     )
 
 
-def choices(viewer: Principal, *, inputs: bool = True) -> dict[str, Any]:
-    """What the create form offers *viewer*: pipeline-ready workflows, inputs and destinations.
+def choices(viewer: Principal) -> dict[str, Any]:
+    """What the create form offers *viewer*: pipeline-ready workflows and destinations.
 
-    A stored workflow is offered only to its owner and operators, as `GET /process_graphs` lists
-    it. With `inputs=False` the datasets and collections are left out, which saves reading every
-    store's record and every collection's GeoParquet footer.
+    A stored workflow is offered only to its owner and operators, as `GET /process_graphs` lists it.
     """
-    from open_geo_service.features.services import list_feature_collections
-    from open_geo_service.ingestions.services import list_datasets
     from open_geo_service.openeo.workflows import list_workflows
 
     workflows = [
@@ -168,35 +164,7 @@ def choices(viewer: Principal, *, inputs: bool = True) -> dict[str, Any]:
         for record in list_workflows(visible_to=viewer).processes
         if workflow_binding.pipeline_ready(record)
     ]
-    if not inputs:
-        return {"workflows": workflows, "destinations": destination_choices()}
-    datasets = [
-        {
-            "id": item.dataset_id,
-            "name": item.dataset_name,
-            "variable": item.variable,
-            "cadence": item.period_type,
-            "coverage": item.extent.temporal,
-            "item_type": item.item_type,
-        }
-        for item in list_datasets().items
-        if item.publication.status == "published" and item.item_type in ("coverage", "table")
-    ]
-    collections = [
-        {
-            "id": record.id,
-            "name": record.name,
-            "feature_count": record.feature_count,
-            "geometry_types": record.geometry_types,
-        }
-        for record in list_feature_collections().items
-    ]
-    return {
-        "workflows": workflows,
-        "datasets": datasets,
-        "collections": collections,
-        "destinations": destination_choices(),
-    }
+    return {"workflows": workflows, "destinations": destination_choices()}
 
 
 def destination_choices() -> list[dict[str, Any]]:

@@ -1,304 +1,14 @@
 import json
-from collections.abc import Callable, Coroutine
-from typing import cast
+from pathlib import Path
 
 import pytest
-from fastapi import Request
 from fastapi.testclient import TestClient
-from jinja2 import TemplateNotFound
-from starlette.responses import StreamingResponse
+from starlette.staticfiles import StaticFiles
 
-from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.system import routes as system_routes
+from open_geo_service.system import app as app_files
 from open_geo_service.system import templates as system_templates
 
-
-class _FakeRequest:
-    """Enough of a Request for the /manage form handlers.
-
-    `scope` is part of that surface, not an extra: the handlers read `root_path` from it to
-    build mount-relative redirects, so a double without it passes tests the real object would
-    fail. Defaults to an unmounted instance; pass `root_path` for a prefixed deployment.
-    """
-
-    def __init__(self, form_data: dict[str, str], root_path: str = "") -> None:
-        self._form_data = form_data
-        self.scope = {"root_path": root_path}
-
-    async def form(self) -> dict[str, str]:
-        return self._form_data
-
-
-@pytest.fixture(autouse=True)
-def _clear_template_cache() -> None:
-    system_templates._cache.clear()
-
-
-@pytest.mark.parametrize("name", ["../config.py", "subdir/page.html", r"subdir\page.html", "geoservice_ui.css"])
-def test_template_loader_refuses_names_outside_bundled_html(name: str) -> None:
-    with pytest.raises(TemplateNotFound):
-        system_templates._template_source(name)
-    with pytest.raises(TemplateNotFound):
-        system_templates.get_template(name)
-
-
-def test_missing_included_template_is_reported_as_template_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
-    from unittest.mock import MagicMock
-
-    resource = MagicMock()
-    resource.__truediv__.return_value = resource
-    resource.read_text.side_effect = FileNotFoundError("missing include")
-    monkeypatch.setattr(system_templates.importlib.resources, "files", lambda _: resource)
-
-    with pytest.raises(TemplateNotFound, match="missing.html"):
-        system_templates._template_source("missing.html")
-
-
-@pytest.mark.anyio  # pyright: ignore[reportUntypedFunctionDecorator]
-async def test_manage_sync_forwards_provided_end(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: dict[str, object] = {}
-    scheduled: list[Coroutine[object, object, None]] = []
-
-    def fake_sync_dataset(
-        *,
-        dataset_id: str,
-        end: str | None,
-        publish: bool,
-        on_progress: Callable[[int | None, int | None, str | None], None],
-    ) -> None:
-        captured["dataset_id"] = dataset_id
-        captured["end"] = end
-        captured["publish"] = publish
-        on_progress(1, 1, "done")
-
-    async def fake_to_thread(func: Callable[[], None]) -> None:
-        func()
-
-    def fake_create_task(coro: Coroutine[object, object, None]) -> None:
-        scheduled.append(coro)
-        return None
-
-    monkeypatch.setattr(ingestion_services, "sync_dataset", fake_sync_dataset)
-    monkeypatch.setattr(ingestion_services, "get_latest_artifact_for_dataset_or_404", lambda dataset_id: object())
-    monkeypatch.setattr(system_routes.asyncio, "to_thread", fake_to_thread)
-    monkeypatch.setattr(system_routes.asyncio, "create_task", fake_create_task)
-
-    response = await system_routes.manage_sync(
-        cast(Request, _FakeRequest({"dataset_id": "chirps3_precipitation_daily", "end": "2026-02-10", "publish": "on"}))
-    )
-
-    assert isinstance(response, StreamingResponse)
-    assert len(scheduled) == 1
-    await scheduled[0]
-    assert captured == {
-        "dataset_id": "chirps3_precipitation_daily",
-        "end": "2026-02-10",
-        "publish": True,
-    }
-
-
-@pytest.mark.anyio  # pyright: ignore[reportUntypedFunctionDecorator]
-async def test_manage_sync_treats_blank_end_as_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: dict[str, object] = {}
-    scheduled: list[Coroutine[object, object, None]] = []
-
-    def fake_sync_dataset(
-        *,
-        dataset_id: str,
-        end: str | None,
-        publish: bool,
-        on_progress: Callable[[int | None, int | None, str | None], None],
-    ) -> None:
-        captured["dataset_id"] = dataset_id
-        captured["end"] = end
-        captured["publish"] = publish
-        on_progress(1, 1, "done")
-
-    async def fake_to_thread(func: Callable[[], None]) -> None:
-        func()
-
-    def fake_create_task(coro: Coroutine[object, object, None]) -> None:
-        scheduled.append(coro)
-        return None
-
-    monkeypatch.setattr(ingestion_services, "sync_dataset", fake_sync_dataset)
-    # Resolved before the stream opens, so an unknown id is a refusal rather than an event.
-    monkeypatch.setattr(ingestion_services, "get_latest_artifact_for_dataset_or_404", lambda dataset_id: object())
-    monkeypatch.setattr(system_routes.asyncio, "to_thread", fake_to_thread)
-    monkeypatch.setattr(system_routes.asyncio, "create_task", fake_create_task)
-
-    response = await system_routes.manage_sync(
-        cast(Request, _FakeRequest({"dataset_id": "  chirps3_precipitation_daily  ", "end": "", "publish": "on"}))
-    )
-
-    assert isinstance(response, StreamingResponse)
-    assert len(scheduled) == 1
-    await scheduled[0]
-    assert captured == {
-        "dataset_id": "chirps3_precipitation_daily",
-        "end": None,
-        "publish": True,
-    }
-
-
-@pytest.mark.anyio  # pyright: ignore[reportUntypedFunctionDecorator]
-async def test_manage_sync_rejects_blank_dataset_id() -> None:
-    response = await system_routes.manage_sync(
-        cast(
-            Request,
-            _FakeRequest(
-                {
-                    "dataset_id": "   ",
-                    "end": "",
-                }
-            ),
-        )
-    )
-
-    # A refusal, not a redirect: the page that posted shows the message in place, so the
-    # stream only ever opens once the request is known to be runnable.
-    assert response.status_code == 400
-    assert json.loads(bytes(response.body)) == {"error": "Dataset ID is required"}
-
-
-@pytest.mark.anyio  # pyright: ignore[reportUntypedFunctionDecorator]
-async def test_manage_ingest_strips_string_inputs_and_treats_blank_end_as_none(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, object] = {}
-    scheduled: list[Coroutine[object, object, None]] = []
-
-    def fake_create_artifact(
-        *,
-        dataset: dict[str, object],
-        start: str,
-        end: str | None,
-        bbox: list[float],
-        country_code: str | None,
-        overwrite: bool,
-        publish: bool,
-        on_progress: Callable[[int | None, int | None, str | None], None],
-        **_: object,
-    ) -> None:
-        captured["dataset"] = dataset
-        captured["start"] = start
-        captured["end"] = end
-        captured["bbox"] = bbox
-        captured["country_code"] = country_code
-        captured["overwrite"] = overwrite
-        captured["publish"] = publish
-        on_progress(1, 1, "done")
-
-    async def fake_to_thread(func: Callable[[], None]) -> None:
-        func()
-
-    def fake_create_task(coro: Coroutine[object, object, None]) -> None:
-        scheduled.append(coro)
-        return None
-
-    # Ingestability is checked before the stream opens, so the stub needs a plugin.
-    template = {
-        "id": "chirps3_precipitation_daily",
-        "name": "CHIRPS3 precipitation",
-        "period_type": "daily",
-        "ingestion": {"plugin": "open_geo_service.plugins.rasters.chirps3.CHIRPS3DailyPlugin"},
-    }
-    monkeypatch.setattr(system_routes.asyncio, "to_thread", fake_to_thread)
-    monkeypatch.setattr(system_routes.asyncio, "create_task", fake_create_task)
-    monkeypatch.setattr(ingestion_services, "create_artifact", fake_create_artifact)
-    monkeypatch.setattr(
-        "open_geo_service.data_registry.services.datasets.get_dataset",
-        lambda dataset_id: template if dataset_id == template["id"] else None,
-    )
-    monkeypatch.setattr(
-        "open_geo_service.extents.services.get_extent_or_404",
-        lambda: {"bbox": [0.0, 1.0, 2.0, 3.0], "country_code": "SLE"},
-    )
-
-    response = await system_routes.manage_ingest(
-        cast(
-            Request,
-            _FakeRequest(
-                {
-                    "dataset_id": "  chirps3_precipitation_daily  ",
-                    "start": " 2024-02-01 ",
-                    "end": "   ",
-                    "publish": "on",
-                }
-            ),
-        )
-    )
-
-    assert isinstance(response, StreamingResponse)
-    assert len(scheduled) == 1
-    await scheduled[0]
-    assert captured == {
-        "dataset": template,
-        "start": "2024-02-01",
-        "end": None,
-        "bbox": [0.0, 1.0, 2.0, 3.0],
-        "country_code": "SLE",
-        "overwrite": False,
-        "publish": True,
-    }
-
-
-@pytest.mark.anyio  # pyright: ignore[reportUntypedFunctionDecorator]
-async def test_manage_ingest_rejects_blank_start(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "open_geo_service.data_registry.services.datasets.get_dataset",
-        # Ingestability is checked before the stream opens, so the stub needs a plugin.
-        lambda dataset_id: {
-            "id": dataset_id,
-            "name": "CHIRPS3 precipitation",
-            "period_type": "daily",
-            "sync": {"kind": "temporal"},
-            "ingestion": {"plugin": "open_geo_service.plugins.rasters.chirps3.CHIRPS3DailyPlugin"},
-        },
-    )
-    monkeypatch.setattr(
-        "open_geo_service.extents.services.get_extent_or_404",
-        lambda: {"bbox": [0.0, 1.0, 2.0, 3.0], "country_code": "SLE"},
-    )
-
-    response = await system_routes.manage_ingest(
-        cast(
-            Request,
-            _FakeRequest(
-                {
-                    "dataset_id": "chirps3_precipitation_daily",
-                    "start": "   ",
-                    "end": "",
-                }
-            ),
-        )
-    )
-
-    # Refused before the stream opens: inside it, this would arrive as an error event on a 200.
-    assert response.status_code == 400
-    # The rejection is dataset-aware: only a forecast (temporal_direction: future) may omit the
-    # start, so a historical template is still refused.
-    detail = json.loads(bytes(response.body))["error"]
-    assert "requires a start period" in detail
-    assert "chirps3_precipitation_daily" in detail
-
-
-def test_ingestable_templates_excludes_static_workflow_outputs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Templates with no ingestion.plugin (e.g. workflow outputs) are not ingestable."""
-    monkeypatch.setattr(
-        system_templates,
-        "_load_templates",
-        lambda: [
-            {"id": "chirps3_precipitation_daily", "ingestion": {"plugin": "pkg.Plugin"}},
-            {"id": "worldpop_population_yearly", "ingestion": {"plugin": "pkg.Plugin"}},
-            {"id": "worldpop_population_change", "sync": {"kind": "static"}},  # derived, no plugin
-        ],
-    )
-
-    ingestable_ids = [t["id"] for t in system_templates._ingestable_templates(system_templates._load_templates())]
-
-    assert "worldpop_population_change" not in ingestable_ids
-    assert ingestable_ids == ["chirps3_precipitation_daily", "worldpop_population_yearly"]
+from .conftest import MountedClientFactory
 
 
 def test_the_shared_navigation_marks_the_current_page_and_carries_the_mount() -> None:
@@ -319,6 +29,47 @@ def test_the_navigation_links_only_where_this_instance_serves_a_page() -> None:
         assert path in nav
 
 
+def test_the_web_app_is_served_under_app_and_the_api_answers_json_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mounted_client_factory: MountedClientFactory
+) -> None:
+    """The API never depends on the app: unbuilt, a page says how to build it and nothing else changes."""
+    monkeypatch.setattr(app_files, "APP_DIR", tmp_path)
+    monkeypatch.setattr(app_files, "_files", StaticFiles(directory=tmp_path))
+    client = mounted_client_factory("/geoservice")
+    browser = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+
+    unbuilt = client.get("/app/datasets", headers=browser)
+    assert unbuilt.status_code == 503 and "make build-app" in unbuilt.text
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text('<html><head></head><script src="./assets/app.js"></script></html>')
+    (tmp_path / "assets" / "app.js").write_text("app")
+    # The instance's address opens the app; `/app` gains the slash its relative files need.
+    for address, target in (("/", "/geoservice/app/"), ("/app", "/geoservice/app/")):
+        moved = client.get(address, headers=browser, follow_redirects=False)
+        assert moved.status_code == 307 and moved.headers["location"] == target, address
+    page = client.get("/app/", headers=browser).text
+    assert "./assets/app.js" in page and '<base href="/geoservice/app/">' in page
+    assert '<meta name="geoservice-mount" content="/geoservice">' in page
+    assert '<meta name="geoservice-app-base" content="/geoservice/app">' in page
+    assert client.get("/app/assets/app.js").text == "app"
+    # Any address under /app/ that names no file is one of its pages; a missing file is still missing.
+    assert "./assets/app.js" in client.get("/app/data-sources/chirps3_precipitation_daily").text
+    assert client.get("/app/assets/missing.js").status_code == 404
+    # The API answers a browser with the same JSON as any client.
+    for address in ("/datasets", "/data-sources", "/processes/load_collection", "/schedules", "/pipelines"):
+        response = client.get(address, headers=browser)
+        assert response.headers["content-type"].startswith("application/json"), address
+    for page_only in ("/api", "/workflows", "/pipelines/new/edit"):
+        assert client.get(page_only, headers=browser).status_code == 404, page_only
+
+
+def test_the_web_apps_copy_of_the_openapi_document_is_current(client: TestClient) -> None:
+    """The web app's types are generated from `app/openapi.json`, so a route change must update it."""
+    committed = json.loads((Path(__file__).parent.parent / "app" / "openapi.json").read_text())
+    assert committed == client.get("/openapi.json").json(), "run `make app-api-types` and commit the result"
+
+
 def test_the_map_viewer_wears_the_shared_chrome(client: TestClient) -> None:
     response = client.get("/map")
 
@@ -334,7 +85,7 @@ def test_the_header_is_a_way_back_to_the_landing_page(client: TestClient) -> Non
     """The mark and the instance name link home, as the title did before the header was shared."""
     body = client.get("/map").text
 
-    assert '<a class="home" href="/">' in body
+    assert '<a class="home" href="/app/">' in body
     assert body.index('<a class="home"') < body.index('<svg class="logo"'), "the mark is inside the link"
 
 
@@ -368,7 +119,7 @@ def test_the_map_panel_links_to_the_dataset_page(client: TestClient) -> None:
     body = client.get("/map").text
 
     assert 'id="dataset-link"' in body
-    assert "datasetLink.href = `/datasets/${encodeURIComponent(id)}`" in body
+    assert "datasetLink.href = `/app/datasets/${encodeURIComponent(id)}`" in body
 
 
 def test_an_unpublished_dataset_in_the_address_is_reported_not_ignored(client: TestClient) -> None:
@@ -500,22 +251,3 @@ def test_map_viewer_initializes_at_latest_timestep(client: TestClient) -> None:
     assert "function renderDimControls()" in response.text
     # ...and a slider-type dimension (e.g. time) defaults to its last index (latest step).
     assert 'control === "slider" ? Math.max(0, count - 1) : 0' in response.text
-
-
-@pytest.mark.anyio  # pyright: ignore[reportUntypedFunctionDecorator]
-async def test_a_refusal_names_no_url_at_all() -> None:
-    """What replaced the console redirects, and why the mount-prefix bug cannot return.
-
-    A refusal used to be a 303 to `/manage?error=...`, which had to be built mount-relative or
-    it 404'd behind a proxy (CLIM-974). The page that posts now shows the message itself, so the
-    refusal carries a message and no location — there is no URL left to get wrong.
-    """
-    response = await system_routes.manage_sync(
-        cast("Request", _FakeRequest({"dataset_id": "  "}, root_path="/geoservice")),
-    )
-
-    assert response.status_code == 400
-    assert "location" not in response.headers
-    body = bytes(response.body).decode()
-    assert json.loads(body) == {"error": "Dataset ID is required"}
-    assert "/manage" not in body and "://" not in body

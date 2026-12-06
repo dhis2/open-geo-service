@@ -1,29 +1,27 @@
-"""Pipelines: pages and JSON for creating, editing, validating, dry-running, running and deleting one."""
+"""Pipelines: JSON for creating, editing, validating, dry-running, running and deleting one."""
 
 from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Callable
 from dataclasses import asdict
 from functools import partial
 from typing import Any, Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from open_geo_service import config as api_config
 from open_geo_service.auth.middleware import principal_of
-from open_geo_service.pipelines import forms, runner, service, store, views
+from open_geo_service.pipelines import runner, service, store, views
 from open_geo_service.pipelines.form_options import (
     LookupChoice,
     LookupChoices,
     LookupRequest,
     PipelineDestinations,
     PipelineWorkflows,
-    form_selection,
     pipeline_destinations,
     pipeline_workflows,
 )
@@ -42,15 +40,12 @@ from open_geo_service.pipelines.schemas import (
     ValidationResult,
 )
 from open_geo_service.shared.api_errors import ErrorDetail, body_error, error_responses
-from open_geo_service.shared.negotiation import wants_json
 from open_geo_service.shared.time import utc_now
 from open_geo_service.shared.urls import mount_prefix
 
 router = APIRouter()
 
-_HTML = {"text/html": {"schema": {"type": "string"}}}
 
-# Runs answer JSON clients with the run and the page with a redirect; OpenAPI shows the JSON.
 _RUN_STARTED: dict[int | str, dict[str, Any]] = {
     202: {
         "model": PipelineRunView,
@@ -75,10 +70,6 @@ def _record_or_404(pipeline_id: str) -> PipelineRecord:
     return record
 
 
-def _json_request(request: Request) -> bool:
-    return "application/json" in request.headers.get("content-type", "")
-
-
 def _public(request: Request, record: PipelineRecord) -> dict[str, Any]:
     """The pipeline for a client: resolved, with only its latest run, since runs are a resource of their own."""
     return views.pipeline_view(record, mount_prefix(request), views.Names()).model_dump(mode="json")
@@ -93,20 +84,13 @@ def _run_or_404(record: PipelineRecord, run_id: str) -> PipelineRun:
 
 def _started(request: Request, pipeline_id: str, run: PipelineRun) -> Response:
     """A run accepted for asynchronous execution: 202, with the run to poll as its Location."""
-    mount = mount_prefix(request)
-    if not wants_json(request) and not _json_request(request):
-        return RedirectResponse(f"{mount}/pipelines/{pipeline_id}#runs", status_code=303)
-    view = runner.run_view(pipeline_id, run, mount)
+    view = runner.run_view(pipeline_id, run, mount_prefix(request))
     return JSONResponse(status_code=202, content=view.model_dump(mode="json"), headers={"Location": view.links.self})
 
 
 def _changed(request: Request, pipeline_id: str, run: PipelineRun) -> Response:
-    """A run an operator action changed: the run for a JSON client, back to the runs for the page."""
-    return _done(
-        request,
-        f"/pipelines/{pipeline_id}#runs",
-        lambda: runner.run_view(pipeline_id, run, mount_prefix(request)).model_dump(mode="json"),
-    )
+    """A run an operator action changed, as it is now."""
+    return JSONResponse(runner.run_view(pipeline_id, run, mount_prefix(request)).model_dump(mode="json"))
 
 
 def _failures(validation: ValidationResult) -> str:
@@ -114,111 +98,45 @@ def _failures(validation: ValidationResult) -> str:
 
 
 def _body_schema(model: type[BaseModel]) -> dict[str, Any]:
-    """OpenAPI for a body the route reads itself, so page forms can post to the same route."""
+    """OpenAPI for a body the route reads itself."""
     return {"requestBody": {"required": True, "content": {"application/json": {"schema": model.model_json_schema()}}}}
 
 
-async def _form_body(request: Request) -> tuple[dict[str, Any], int | None]:
-    """The page's form turned into the pipeline shape, with the revision it edits."""
-    form = await request.form()
-    field = {key: str(value) for key, value in form.items() if isinstance(value, str)}
-    choices = service.choices(principal_of(request), inputs=False)
-    selection = form_selection(choices, field.get("workflow"), field.get("destination"))
-    workflow_id = field.get("workflow") or (selection["workflow"] or {}).get("id", "")
+_Body = TypeVar("_Body", LookupRequest, RunInterval, RunRequest)
+
+
+async def _json_body(request: Request, model: type[_Body]) -> _Body:
+    """The JSON body held to ``model``; invalid fields are reported as FastAPI reports a typed body."""
     try:
-        arguments = forms.read_arguments(field, selection["parameter_fields"])
-        settings = forms.read_settings(field, selection["settings_fields"])
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    revision = field.get("revision", "").strip()
-    return (
-        {
-            "id": field.get("id", "").strip(),
-            "name": field.get("name", "").strip() or None,
-            "workflow": {"id": workflow_id, "arguments": arguments},
-            "destination": {"plugin": field.get("destination", ""), "settings": settings},
-            "delivery": {"mode": field.get("mode", "dry_run"), "policy": field.get("policy", "on_update")},
-        },
-        int(revision) if revision.isdigit() else None,
-    )
+        return model.model_validate(await request.json())
+    except ValidationError as exc:
+        raise body_error(exc) from exc
+    except ValueError as exc:  # not JSON
+        raise HTTPException(status_code=400, detail=f"The body is not JSON: {exc}") from exc
 
 
-def _render_page(
-    request: Request,
-    tab: Literal["list", "create"],
-    *,
-    error: str | None = None,
-    checks: ValidationResult | None = None,
-    draft: dict[str, Any] | None = None,
-    editing: str | None = None,
-    revision: int | None = None,
-    labels: dict[str, dict[str, str]] | None = None,
-    status_code: int | None = None,
-) -> HTMLResponse:
-    from open_geo_service.system.templates import render_pipelines_page
-
-    choices = service.choices(principal_of(request)) if tab == "create" else {}
-    draft = draft or {}
-    params = request.query_params
-    workflow_id = params.get("workflow") or (draft.get("workflow") or {}).get("id")
-    plugin_id = params.get("destination") or (draft.get("destination") or {}).get("plugin")
-    if params.get("workflow") and workflow_id != (draft.get("workflow") or {}).get("id"):
-        draft = {**draft, "workflow": {"id": workflow_id, "arguments": {}}}
-    if params.get("destination") and plugin_id != (draft.get("destination") or {}).get("plugin"):
-        draft = {**draft, "destination": {"plugin": plugin_id, "settings": {}}}
-    if params.get("dataset") and not draft.get("workflow"):
-        draft = {**draft, "prefill_dataset": params["dataset"]}
-    return HTMLResponse(
-        render_pipelines_page(
-            store.list_records(),
-            choices,
-            mount_prefix(request),
-            tab=tab,
-            error=error,
-            checks=checks,
-            draft=draft,
-            editing=editing,
-            revision=revision,
-            selection=form_selection(choices, workflow_id, plugin_id) if tab == "create" else {},
-            labels=labels,
-        ),
-        status_code=status_code or (400 if error else 200),
-    )
-
-
-def _spec_from(
-    body: dict[str, Any], request: Request, *, editing: str | None, revision: int | None
-) -> PipelineSpec | HTMLResponse:
-    """Parse a spec, or the page that shows why it did not parse."""
+def _spec_from(body: dict[str, Any]) -> PipelineSpec:
     try:
         return PipelineSpec.model_validate(body)
     except ValidationError as exc:
         message = "; ".join(f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors())
-        if _json_request(request):
-            raise HTTPException(status_code=422, detail=message) from exc
-        return _render_page(request, "create", error=message, draft=body, editing=editing, revision=revision)
+        raise HTTPException(status_code=422, detail=message) from exc
 
 
-def _done(
-    request: Request, location: str, content: Callable[[], Any], status_code: int = 200, *, by_body: bool = False
-) -> Response:
-    """JSON for an API caller, a redirect for the page. ``by_body`` decides by the request body alone.
-
-    ``content`` builds the JSON, so a page's redirect does not pay for a body it never sends.
-    """
-    if _json_request(request) or (not by_body and wants_json(request)):
-        return JSONResponse(status_code=status_code, content=content())
-    return RedirectResponse(f"{mount_prefix(request)}{location}", status_code=303)
+def _refuse_invalid(validation: ValidationResult) -> None:
+    if not validation.valid:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "Pipeline validation failed", "checks": validation.model_dump(mode="json")},
+        )
 
 
-@router.get("", response_class=Response, responses={200: {"model": PipelineList, "content": _HTML}})
+@router.get("", response_class=Response, responses={200: {"model": PipelineList}})
 def pipelines(request: Request) -> Response:
-    """The pipelines page, or the list as JSON."""
-    if wants_json(request):
-        names, mount = views.Names(), mount_prefix(request)
-        items = [views.pipeline_view(record, mount, names) for record in store.list_records()]
-        return JSONResponse(PipelineList(items=items).model_dump(mode="json"))
-    return _render_page(request, "list")
+    """The stored pipelines."""
+    names, mount = views.Names(), mount_prefix(request)
+    items = [views.pipeline_view(record, mount, names) for record in store.list_records()]
+    return JSONResponse(PipelineList(items=items).model_dump(mode="json"))
 
 
 @router.get("/workflows", response_model=PipelineWorkflows)
@@ -257,32 +175,14 @@ async def lookup_options(request: Request, plugin_id: str, lookup: str) -> Looku
 
     Takes the settings entered so far with ``q``, so the search follows the connection and the
     other settings chosen; the plugin reads from them what it needs. For a column of a list of
-    rows, ``row`` holds that row's values. The server-rendered form posts its fields form-encoded
-    instead, with ``field`` naming the asking input.
+    rows, ``row`` holds that row's values.
     """
     _require_writable()
     plugin = service.destination_plugins().get(plugin_id)
     if plugin is None:
         raise HTTPException(status_code=404, detail=f"'{plugin_id}' is not a pipeline destination plugin")
-    if _json_request(request):
-        try:
-            body = LookupRequest.model_validate(await request.json())
-        except ValidationError as exc:
-            raise body_error(exc) from exc
-        except ValueError as exc:  # not JSON
-            raise HTTPException(status_code=400, detail=f"The body is not JSON: {exc}") from exc
-        query, settings, row = body.q, body.settings, body.row
-    else:
-        form = await request.form()
-        field = {key: str(value) for key, value in form.items() if isinstance(value, str)}
-        query = field.pop("q", "")
-        asking = field.pop("field", "")
-        fields = service.settings_fields(plugin)
-        try:
-            settings = forms.read_settings(field, fields)
-            row = forms.read_row(field, fields, asking)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    body = await _json_body(request, LookupRequest)
+    query, settings, row = body.q, body.settings, body.row
     search = partial(plugin.lookup_options, lookup, settings, query)
     # A plugin written before rows were passed takes three arguments; it is searched without the row.
     if row is not None and "row" in inspect.signature(plugin.lookup_options).parameters:
@@ -296,12 +196,6 @@ async def lookup_options(request: Request, plugin_id: str, lookup: str) -> Looku
     except Exception as exc:  # the destination, its connection, or its token
         raise HTTPException(status_code=502, detail=f"the destination could not be searched: {exc}") from exc
     return LookupChoices(options=[LookupChoice(**asdict(option)) for option in options])
-
-
-@router.get("/new", response_class=HTMLResponse, include_in_schema=False)
-def new_pipeline(request: Request) -> HTMLResponse:
-    """The creation tab; ``?workflow=``, ``?destination=`` and ``?dataset=`` preselect its inputs."""
-    return _render_page(request, "create")
 
 
 @router.post(
@@ -319,74 +213,28 @@ def new_pipeline(request: Request) -> HTMLResponse:
 )
 async def create_pipeline(request: Request, spec: PipelineSpec) -> Response:
     """Save a new pipeline. It is validated first and refused with its checks when any fails."""
-    return _create(request, spec.model_dump(mode="json"))
-
-
-@router.post("/new", response_class=Response, include_in_schema=False)
-async def create_pipeline_form(request: Request) -> Response:
-    """The create form; the same as POST /pipelines."""
-    body, _ = await _form_body(request)
-    return _create(request, body)
-
-
-def _create(request: Request, body: dict[str, Any]) -> Response:
     _require_writable()
-    parsed = _spec_from(body, request, editing=None, revision=None)
-    if isinstance(parsed, HTMLResponse):
-        return parsed
-    if store.get_record(parsed.id) is not None:
-        if _json_request(request):
-            raise HTTPException(status_code=409, detail=f"A pipeline with id '{parsed.id}' already exists")
-        return _render_page(request, "create", error=f"A pipeline with id '{parsed.id}' already exists", draft=body)
-    candidate = PipelineRecord(spec=parsed, created_at=utc_now().isoformat())
+    if store.get_record(spec.id) is not None:
+        raise HTTPException(status_code=409, detail=f"A pipeline with id '{spec.id}' already exists")
+    candidate = PipelineRecord(spec=spec, created_at=utc_now().isoformat())
     validation = service.validate_pipeline(candidate)
-    if not validation.valid:
-        if _json_request(request):
-            raise HTTPException(
-                status_code=422,
-                detail={"message": "Pipeline validation failed", "checks": validation.model_dump(mode="json")},
-            )
-        return _render_page(request, "create", error="The pipeline was not saved", checks=validation, draft=body)
+    _refuse_invalid(validation)
     try:
-        record = store.create_record(parsed, validation)
+        record = store.create_record(spec, validation)
     except ValueError as exc:
-        if _json_request(request):
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return _render_page(request, "create", error=str(exc), draft=body)
-    if _json_request(request):
-        view = _public(request, record)
-        return JSONResponse(status_code=201, content=view, headers={"Location": view["links"]["self"]})
-    return RedirectResponse(f"{mount_prefix(request)}/pipelines/{record.spec.id}", status_code=303)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    view = _public(request, record)
+    return JSONResponse(status_code=201, content=view, headers={"Location": view["links"]["self"]})
 
 
 @router.get(
     "/{pipeline_id}",
     response_class=Response,
-    responses={200: {"model": PipelineView, "content": _HTML}, **error_responses(404)},
+    responses={200: {"model": PipelineView}, **error_responses(404)},
 )
 def pipeline(request: Request, pipeline_id: str) -> Response:
     """Read one stored pipeline without revalidating it or changing its record."""
-    record = _record_or_404(pipeline_id)
-    if wants_json(request):
-        return JSONResponse(_public(request, record))
-    from open_geo_service.system.templates import render_pipeline_page
-
-    runs = [view.model_dump(mode="json") for view in runner.run_views(record, mount_prefix(request))]
-    return HTMLResponse(render_pipeline_page(record, runs, mount_prefix(request)))
-
-
-@router.get("/{pipeline_id}/edit", response_class=HTMLResponse, include_in_schema=False)
-def edit_pipeline(request: Request, pipeline_id: str) -> HTMLResponse:
-    """The create form, prefilled with a stored pipeline."""
-    record = _record_or_404(pipeline_id)
-    return _render_page(
-        request,
-        "create",
-        draft=record.spec.model_dump(mode="json"),
-        editing=pipeline_id,
-        revision=record.revision,
-        labels=record.validation.labels if record.validation else None,
-    )
+    return JSONResponse(_public(request, _record_or_404(pipeline_id)))
 
 
 @router.put(
@@ -400,62 +248,28 @@ async def save_pipeline(request: Request, pipeline_id: str, change: PipelineChan
     record = _record_or_404(pipeline_id)
     if change.id not in (None, pipeline_id):
         raise HTTPException(status_code=422, detail=f"id '{change.id}' does not match the pipeline '{pipeline_id}'")
-    return _save(request, record, change.model_dump(mode="json", exclude={"revision"}), change.revision)
-
-
-@router.post("/{pipeline_id}/edit", response_class=Response, include_in_schema=False)
-async def save_pipeline_form(request: Request, pipeline_id: str) -> Response:
-    """The edit form; the same as PUT /pipelines/{id}."""
-    _require_writable()
-    record = _record_or_404(pipeline_id)
-    body, revision = await _form_body(request)
-    return _save(request, record, body, revision)
-
-
-def _save(request: Request, record: PipelineRecord, body: dict[str, Any], revision: int | None) -> Response:
-    pipeline_id = record.spec.id
-    body["id"] = pipeline_id
-    parsed = _spec_from(body, request, editing=pipeline_id, revision=revision)
-    if isinstance(parsed, HTMLResponse):
-        return parsed
+    parsed = _spec_from({**change.model_dump(mode="json", exclude={"revision"}), "id": pipeline_id})
     candidate = record.model_copy(deep=True)
     candidate.spec = parsed
     validation = service.validate_pipeline(candidate)
-    if not validation.valid:
-        if _json_request(request):
-            raise HTTPException(
-                status_code=422,
-                detail={"message": "Pipeline validation failed", "checks": validation.model_dump(mode="json")},
-            )
-        return _render_page(
-            request,
-            "create",
-            error="The changes were not saved",
-            checks=validation,
-            draft=body,
-            editing=pipeline_id,
-            revision=revision,
-        )
+    _refuse_invalid(validation)
 
     def _apply(current: PipelineRecord) -> None:
-        judged = current.revision if revision is None else revision
         # The validation judged `parsed` itself; it becomes the verdict on the revision `parsed` creates.
-        store.replace_spec(current, parsed, expected_revision=judged)
+        store.replace_spec(current, parsed, expected_revision=change.revision)
         current.validation = validation.model_copy(update={"revision": current.revision})
         # The approval names the bindings it judged; it lapses by itself when they change,
-        # and is dropped so the page does not show a dry run for something else.
+        # and is dropped so the pipeline does not show a dry run for something else.
         if current.dry_run is not None and current.dry_run.bindings != validation.bindings:
             current.dry_run = None
 
     try:
         saved, _ = store.update_record(pipeline_id, _apply)
     except store.StaleRevision as exc:
-        if _json_request(request):
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return _render_page(request, "create", error=str(exc), draft=body, editing=pipeline_id, status_code=409)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return _done(request, f"/pipelines/{pipeline_id}", lambda: _public(request, saved), by_body=True)
+    return JSONResponse(_public(request, saved))
 
 
 @router.delete("/{pipeline_id}", status_code=204)
@@ -465,18 +279,6 @@ def delete_pipeline(pipeline_id: str) -> Response:
     _record_or_404(pipeline_id)
     store.delete_record(pipeline_id)
     return Response(status_code=204)
-
-
-@router.post("/{pipeline_id}/delete", response_class=Response, include_in_schema=False)
-async def delete_pipeline_form(request: Request, pipeline_id: str) -> Response:
-    """The page's delete action; needs the confirmation box ticked."""
-    _require_writable()
-    _record_or_404(pipeline_id)
-    form = await request.form()
-    if str(form.get("confirm", "")).strip().lower() not in {"yes", "on", "true"}:
-        raise HTTPException(status_code=400, detail="Tick the confirmation to delete the pipeline")
-    store.delete_record(pipeline_id)
-    return RedirectResponse(f"{mount_prefix(request)}/pipelines", status_code=303)
 
 
 @router.post(
@@ -500,28 +302,7 @@ async def validate_pipeline(request: Request, pipeline_id: str) -> Response:
         store.update_record(pipeline_id, _apply)
     except store.StaleRevision as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return _done(request, f"/pipelines/{pipeline_id}#validation", lambda: validation.model_dump(mode="json"))
-
-
-_Body = TypeVar("_Body", RunInterval, RunRequest)
-
-
-async def _interval(request: Request, model: type[_Body]) -> _Body:
-    """The body as ``model``: a JSON body is held to it, a page form gives only the fields it names."""
-    if _json_request(request):
-        try:
-            return model.model_validate(await request.json())
-        except ValidationError as exc:
-            raise body_error(exc) from exc
-        except ValueError as exc:  # not JSON
-            raise HTTPException(status_code=400, detail=f"The body is not JSON: {exc}") from exc
-    form = await request.form()
-    fields = {key: str(value).strip() for key in model.model_fields if isinstance(value := form.get(key), str)}
-    try:
-        return model.model_validate(fields)
-    except ValidationError as exc:
-        message = "; ".join(f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors())
-        raise HTTPException(status_code=400, detail=message) from exc
+    return JSONResponse(validation.model_dump(mode="json"))
 
 
 @router.post(
@@ -537,7 +318,7 @@ async def dry_run_pipeline(request: Request, pipeline_id: str) -> Response:
     """Run the workflow over a bounded range and dry-run the result at the destination; nothing is stored there."""
     _require_writable()
     record = _record_or_404(pipeline_id)
-    interval = await _interval(request, RunInterval)
+    interval = await _json_body(request, RunInterval)
     result = await run_in_threadpool(service.dry_run_pipeline, record, interval.start, interval.end)
 
     def _apply(current: PipelineRecord) -> None:
@@ -549,7 +330,7 @@ async def dry_run_pipeline(request: Request, pipeline_id: str) -> Response:
         store.update_record(pipeline_id, _apply)
     except store.StaleRevision as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return _done(request, f"/pipelines/{pipeline_id}#dry-run", lambda: json.loads(result.model_dump_json()))
+    return JSONResponse(json.loads(result.model_dump_json()))
 
 
 def _start(pipeline_id: str, context: runner.RunContext) -> Any:
@@ -572,7 +353,7 @@ async def run_pipeline(request: Request, pipeline_id: str) -> Response:
     """Run once over an explicit range: a batch job of the workflow, delivered when it finishes."""
     _require_writable()
     _record_or_404(pipeline_id)
-    body = await _interval(request, RunRequest)
+    body = await _json_body(request, RunRequest)
     caller = principal_of(request)  # recorded on the run for audit, with a person's name
     context = runner.RunContext(
         intervals=[(body.start, body.end)], mode=body.mode, started_by=caller.owner_id, started_by_name=caller.name
@@ -721,4 +502,4 @@ def set_delivery_mode(request: Request, pipeline_id: str, mode: Literal["dry_run
         # Resuming, or going live, releases the held deliveries that are eligible now.
         runner.release_held(pipeline_id)
         saved = store.get_record(pipeline_id) or saved
-    return _done(request, f"/pipelines/{pipeline_id}#delivery", lambda: _public(request, saved))
+    return JSONResponse(_public(request, saved))
