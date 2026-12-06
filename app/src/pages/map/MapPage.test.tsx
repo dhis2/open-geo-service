@@ -10,6 +10,7 @@ const drawn = vi.hoisted(() => ({
     sources: [] as string[],
     zarr: [] as Record<string, unknown>[],
     opened: [] as [string, unknown][],
+    paint: [] as [string, string, unknown][],
 }))
 
 vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: 'worker.js' }))
@@ -54,6 +55,9 @@ vi.mock('maplibre-gl', () => {
             return { layers: [] }
         }
         moveLayer() {}
+        setPaintProperty(layer: string, property: string, value: unknown) {
+            drawn.paint.push([layer, property, value])
+        }
         setProjection() {}
         getCanvas() {
             return { style: {} }
@@ -89,6 +93,7 @@ beforeEach(() => {
     drawn.sources = []
     drawn.zarr = []
     drawn.opened = []
+    drawn.paint = []
 })
 
 // The catalog as GeoService writes it: each document names its children relative to itself.
@@ -101,6 +106,7 @@ const catalog = {
         links: [
             { rel: 'child', href: './rasters/catalog.json' },
             { rel: 'child', href: './vectors/catalog.json' },
+            { rel: 'child', href: './tables/catalog.json' },
         ],
     },
     'GET /stac/rasters/catalog.json': {
@@ -113,6 +119,36 @@ const catalog = {
     'GET /stac/vectors/catalog.json': {
         id: 'vectors',
         links: [{ rel: 'child', href: './districts/collection.json', title: 'Districts' }],
+    },
+    'GET /stac/tables/catalog.json': {
+        id: 'tables',
+        links: [
+            { rel: 'child', href: './cover_by_district/collection.json', title: 'Land cover by district' },
+            { rel: 'child', href: './national/collection.json', title: 'National totals' },
+        ],
+    },
+    // A per-class table, with its own column names: each says what it represents.
+    'GET /stac/tables/cover_by_district/collection.json': {
+        id: 'tables/cover_by_district',
+        description: 'Share of each district under each land cover class.',
+        providers: [{ name: 'Test GeoService', roles: ['producer'] }],
+        renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
+        links: [{ rel: 'derived_from', href: '../../rasters/landcover/collection.json' }],
+        'table:columns': [
+            { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
+            { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
+            { name: 'month', 'ogs:represents': 'period_start', 'ogs:key': true },
+            { name: 'class', 'ogs:key': true },
+            { name: 'share', 'ogs:represents': 'value', unit: '%' },
+        ],
+    },
+    // Without a feature column there is nothing to draw it over, so it is not listed.
+    'GET /stac/tables/national/collection.json': {
+        id: 'tables/national',
+        'table:columns': [
+            { name: 'month', 'ogs:represents': 'period_start' },
+            { name: 'total', 'ogs:represents': 'value' },
+        ],
     },
     'GET /extent': { id: 'npl', name: 'Nepal', bbox: [80, 26, 88, 30] },
 }
@@ -145,6 +181,7 @@ test('lists the published rasters and feature collections from the STAC catalog,
     expect(groups).toEqual([
         ['Raster', ['Precipitation (CHIRPS3, monthly)', 'Land cover']],
         ['Vector', ['Districts']],
+        ['Table', ['Land cover by district']],
     ])
     // Opened on the instance's extent, not the world.
     expect(drawn.mapOptions[0]?.bounds).toEqual([
@@ -258,4 +295,60 @@ test('choosing a dataset draws it, and choosing none takes it down', async () =>
     fireEvent.change(screen.getByLabelText('Dataset'), { target: { value: '' } })
     await waitFor(() => expect(drawn.layers).toEqual([]))
     expect(screen.getByText('Select a dataset to visualise it on the map.')).toBeTruthy()
+})
+
+test("colours a table's features by their value, and recolours them for the class chosen", async () => {
+    const rows = [
+        { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 10, share: 20 },
+        { area: 'districts', district: 'D2', month: '2024-01-01', period: '2024-01', class: 10, share: 60 },
+        { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 12, share: 80 },
+        { area: 'districts', district: 'D1', month: '2024-02-01', period: '2024-02', class: 10, share: 30 },
+    ]
+    renderApp('/map?dataset=cover_by_district', {
+        ...catalog,
+        'GET /tables/cover_by_district/rows': { dataset_id: 'cover_by_district', items: rows },
+        'GET /stac/rasters/landcover/collection.json': {
+            'cube:dimensions': {},
+            'cube:variables': { lc: {} },
+            assets: {
+                icechunk: {
+                    href: './icechunk/repo',
+                    'classification:classes': [
+                        { value: 10, description: 'Cropland' },
+                        { value: 12, description: 'Tree cover' },
+                    ],
+                },
+            },
+        },
+        'GET /stac/vectors/districts/collection.json': {
+            id: 'vectors/districts',
+            assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
+            'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
+        },
+        'GET /stac/vectors/districts/style.json': {
+            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
+            layers: [{ id: 'features-fill' }, { id: 'features-line' }],
+        },
+    })
+    expect(await screen.findByText('Click a feature to see its value.')).toBeTruthy()
+    // The latest period, the first class, on a scale over every period of that class.
+    expect(screen.getByText('2024-02')).toBeTruthy()
+    const fills = () =>
+        drawn.paint.filter(([layer, property]) => layer === 'features-fill' && property === 'fill-color')
+    const colour = expect.stringMatching(/^#[0-9a-f]{6}$/)
+    expect(fills().at(-1)?.[2]).toEqual(['match', ['to-string', ['get', 'code']], 'D1', colour, 'rgba(0, 0, 0, 0)'])
+    expect(screen.getByText('20')).toBeTruthy()
+    expect(screen.getByText('60')).toBeTruthy()
+    expect(screen.getByText('(%)')).toBeTruthy()
+    // A class code reads as its name, from the raster the table was computed from.
+    const classes = screen.getByLabelText('Class')
+    expect([...classes.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+        'Cropland',
+        'Tree cover',
+    ])
+    fireEvent.change(classes, { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '0' } })
+    // One value is a range of one: drawn in the scale's first colour.
+    await waitFor(() => expect(screen.getAllByText('80')).toHaveLength(2))
+    expect(fills().at(-1)?.[2]).toEqual(['match', ['to-string', ['get', 'code']], 'D1', '#ffffff', 'rgba(0, 0, 0, 0)'])
 })

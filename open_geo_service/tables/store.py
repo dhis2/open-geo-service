@@ -215,7 +215,13 @@ def write_rows(
             storage.remove(written)
             raise
         versions.remove_unneeded(storage.files(_dataset_root(dataset_id), ".parquet"), registered)
-        return registered
+    # Last, and never raising: a table that cannot be drawn is still written. The catalog was
+    # rewritten with the record, before the thumbnail it describes.
+    from open_geo_service.tables.display import write_table_thumbnail
+
+    if write_table_thumbnail(registered) is not None:
+        ingestion_services.rewrite_catalog()
+    return registered
 
 
 def require_writer(dataset_id: str, pipeline_id: str | None, existing: ArtifactRecord | None = None) -> None:
