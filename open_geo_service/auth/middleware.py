@@ -20,7 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from open_geo_service import config as api_config
 from open_geo_service import read_only
 from open_geo_service.auth import oidc, sessions
-from open_geo_service.auth.route_table import gated, listed_tier
+from open_geo_service.auth.route_table import gated, listed_tier, reads_cookie
 from open_geo_service.auth.tokens import (
     ANONYMOUS,
     OPEN,
@@ -110,7 +110,7 @@ class AccessMiddleware:
         if settings.on:
             headers = Headers(scope=scope)
             authorization = headers.get("authorization")
-            session_id = _session_id(headers)
+            session_id = _session_id(headers) if reads_cookie(path) else None
             if authorization is None and session_id is not None:
                 session = sessions.resolve(session_id, settings)
                 if session is None:
@@ -149,7 +149,14 @@ class AccessMiddleware:
                 needed = Tier.AUTHENTICATED
             if principal.tier < needed:
                 tier = needed.name.lower()
-                if principal is ANONYMOUS and method in _SAFE_METHODS and _asks_for_page(scope, path):
+                # Not on a route that ignores the cookie: signing in would bring the browser back to
+                # the same refusal.
+                if (
+                    principal is ANONYMOUS
+                    and method in _SAFE_METHODS
+                    and reads_cookie(path)
+                    and _asks_for_page(scope, path)
+                ):
                     # A signed-out browser is sent to sign in and brought back, not shown JSON.
                     await _to_sign_in(Request(scope), path)(scope, receive, send)
                 elif principal is ANONYMOUS:
@@ -172,14 +179,18 @@ class AccessMiddleware:
 
 
 async def _authenticate(authorization: str | None, settings: AccessSettings) -> Principal | None:
-    """The principal an ``Authorization`` header names, as `tokens.authenticate` decides it, or a person.
+    """The principal an ``Authorization`` header names, as `tokens.authenticate` decides it, a person, or a session.
 
     Raises oidc.ProviderUnavailable when the provider cannot be reached to check a token.
 
     A person sends an OIDC access token as openEO's ``Bearer oidc/<provider>/<token>``, or as a
     plain ``Bearer <token>`` that a configured provider issued. Checking it may fetch the
-    provider's keys, so it runs off the event loop.
+    provider's keys, so it runs off the event loop. The openEO editor sends a session's editor
+    token as ``Bearer session//<token>``.
     """
+    scheme, _, credential = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and credential.strip().startswith(sessions.EDITOR_CREDENTIAL):
+        return sessions.resolve_editor_token(credential.strip().removeprefix(sessions.EDITOR_CREDENTIAL), settings)
     provider, token = _oidc_credential(authorization, settings.providers)
     if provider is None:
         return authenticate(authorization, settings.tokens)

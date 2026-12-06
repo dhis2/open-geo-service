@@ -5178,7 +5178,7 @@
   },
   "/credentials/oidc": {
    "get": {
-    "description": "The OIDC providers people sign in through; empty when none is configured.\n\nA provider with an `openeo_client_id` names it as a default client, so an openEO client can\nsign in without being registered itself.",
+    "description": "The OIDC providers people sign in through; empty when none is configured.\n\nA provider with an `openeo_client_id` names it as a default client, so an openEO client can\nsign in without being registered itself. Its redirect URL is the editor's at `/openeo/`,\nwhich the editor needs listed to use the client.",
     "operationId": "credentials_oidc_credentials_oidc_get",
     "responses": {
      "200": {
