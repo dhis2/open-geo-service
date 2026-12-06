@@ -4,6 +4,9 @@ Each store runs on both its JSON file and its SQLite table where the two share t
 the stores whose file code is part of its caller run on SQLite alone.
 """
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,9 +14,21 @@ from typing import Any
 
 import pytest
 
-from open_geo_service import config
+from open_geo_service import config, writer_lease
 from open_geo_service.exports import reservations, reservations_sqlite
+from open_geo_service.ingestions import access_sqlite, records_sqlite
 from open_geo_service.ingestions import collection_markers_sqlite as markers
+from open_geo_service.ingestions.access_policy import DatasetAccess
+from open_geo_service.ingestions.schemas import (
+    ArtifactCoverage,
+    ArtifactFormat,
+    ArtifactPublication,
+    ArtifactRecord,
+    ArtifactRequestScope,
+    CoverageSpatial,
+    CoverageTemporal,
+    PublicationStatus,
+)
 from open_geo_service.notifications import state_sqlite as notifications
 from open_geo_service.openeo import workflows_sqlite
 from open_geo_service.pipelines import store as pipelines
@@ -24,7 +39,7 @@ from open_geo_service.scheduler import store as schedules
 from open_geo_service.scheduler import store_sqlite as schedules_sqlite
 from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult
 from open_geo_service.scheduler.store import StoredSchedule
-from open_geo_service.state import migrate
+from open_geo_service.state import db, migrate
 
 
 @pytest.fixture
@@ -192,3 +207,115 @@ def test_collection_markers_keep_the_latest_time(database: Path):
     assert markers.marked_at("rain") == later and markers.pending() == ["heat", "rain"]
     markers.clear("rain")
     assert markers.marked_at("rain") is None and markers.pending() == ["heat"]
+
+
+def _record(
+    artifact_id: str, data_root: Path, status: PublicationStatus = PublicationStatus.UNPUBLISHED
+) -> ArtifactRecord:
+    return ArtifactRecord(
+        artifact_id=artifact_id,
+        dataset_id=f"{artifact_id}_data",
+        dataset_name=artifact_id,
+        variable="precip",
+        variables=["precip"],
+        format=ArtifactFormat.ICECHUNK,
+        path=str(data_root / f"catalog/rasters/{artifact_id}/{artifact_id}.icechunk"),
+        request_scope=ArtifactRequestScope(start="2026-01-01", end="2026-01-10", bbox=(1.0, 2.0, 3.0, 4.0)),
+        coverage=ArtifactCoverage(
+            temporal=CoverageTemporal(start="2026-01-01", end="2026-01-10"),
+            spatial=CoverageSpatial(xmin=1.0, ymin=2.0, xmax=3.0, ymax=4.0),
+        ),
+        created_at=datetime(2026, 1, 11, tzinfo=UTC),
+        publication=ArtifactPublication(status=PublicationStatus.UNPUBLISHED),
+    )
+
+
+def test_records_keep_the_list_a_mutation_leaves(database: Path):
+    """Each mutation's list is what the next one reads, in its order: changed, added, moved and removed."""
+    a, b, c = (_record(artifact_id, database) for artifact_id in ("a", "b", "c"))
+    records_sqlite.mutate_records(lambda records: records.extend([a, b, c]))
+    published = b.model_copy(update={"publication": ArtifactPublication(status=PublicationStatus.PUBLISHED)})
+
+    def publish(records: list[ArtifactRecord]) -> None:
+        records[1] = published
+
+    def move_to_end(records: list[ArtifactRecord]) -> None:
+        records[:] = [record for record in records if record.artifact_id != "a"]
+        records.append(a)  # as the upsert replaces a store's records
+
+    expected = [a, b, c]
+    for mutation, after in ((publish, [a, published, c]), (move_to_end, [published, c, a])):
+        version = records_sqlite.records_version()
+        records_sqlite.mutate_records(mutation)
+        mutation(expected)
+        assert expected == after and records_sqlite.load_records() == after
+        assert records_sqlite.records_version() != version
+    # Paths are stored relative to the data root, and the queried columns follow the record.
+    assert (
+        db.connection().execute("SELECT record FROM records WHERE artifact_id = 'a'").fetchone()[0].count(str(database))
+        == 0
+    )
+    assert db.connection().execute("SELECT artifact_id, published FROM records ORDER BY seq").fetchall() == [
+        ("b", 1),
+        ("c", 0),
+        ("a", 0),
+    ]
+
+    # Writing nothing changes nothing, a failed mutation leaves the records as they were, and an id is stored once.
+    version = records_sqlite.records_version()
+    assert records_sqlite.mutate_records(lambda records: len(records)) == 3
+    assert records_sqlite.records_version() == version
+
+    def fail(records: list[ArtifactRecord]) -> None:
+        records.clear()
+        raise RuntimeError("refused")
+
+    for mutation, error in ((fail, RuntimeError), (lambda records: records.append(a), ValueError)):
+        with pytest.raises(error):
+            records_sqlite.mutate_records(mutation)
+    assert records_sqlite.load_records() == [published, c, a]
+
+
+def test_access_policies_and_the_records_digest(database: Path, monkeypatch: pytest.MonkeyPatch):
+    """A policy written by any process is read, and the digest follows both the records and the policies,
+    including a write that passed its last lease check when the digest was asked for."""
+    restricted = DatasetAccess(mode="restricted", readers=["token:caps"])
+    digest = records_sqlite.records_digest()
+    assert access_sqlite.restricted_datasets() == {}
+    access_sqlite.store_policy("rain", restricted)
+    assert access_sqlite.restricted_datasets() == {"rain": restricted}
+    assert records_sqlite.records_digest() != digest
+
+    # Another process's write: its own connection, and none of this process's state.
+    other = db.connect(db.database_path(database))
+    with db.write_transaction(other):
+        other.execute("INSERT INTO dataset_access VALUES ('heat', ?)", (restricted.model_dump_json(),))
+        db.bump_version(other, access_sqlite.VERSION_KEY)
+    other.close()
+    assert sorted(access_sqlite.restricted_datasets()) == ["heat", "rain"]
+
+    for dataset_id in ("heat", "rain"):
+        access_sqlite.store_policy(dataset_id, DatasetAccess(mode="unrestricted"))
+    assert access_sqlite.restricted_datasets() == {} and records_sqlite.records_digest() == digest
+
+    checked, commit, checks = threading.Event(), threading.Event(), []
+
+    def pause_after_the_last_check() -> None:
+        if threading.current_thread() is writer and len(checks) == 1:
+            checked.set()
+            commit.wait(10)
+        checks.append(threading.current_thread())
+
+    monkeypatch.setattr(writer_lease, "ensure_held", pause_after_the_last_check)
+    writer = threading.Thread(
+        target=records_sqlite.mutate_records, args=(lambda records: records.append(_record("a", database)),)
+    )
+    writer.start()
+    assert checked.wait(10)
+    with ThreadPoolExecutor(1) as pool:
+        taken = pool.submit(records_sqlite.records_digest)
+        time.sleep(0.2)
+        assert not taken.done()  # waits for the write, as the records lock made it wait
+        commit.set()
+        writer.join(10)
+        assert taken.result(10) != digest and taken.result() == records_sqlite.records_digest()
