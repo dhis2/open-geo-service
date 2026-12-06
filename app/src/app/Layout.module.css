@@ -88,6 +88,20 @@
 .main a {
     color: var(--colors-blue800);
 }
+/* A page that fills the frame, as the map does: one screen high, no margins, no scrolling. */
+.fill {
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+}
+.mainFill {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+}
+.mainFill a {
+    color: var(--colors-blue800);
+}
 @media (max-width: 720px) {
     .frame {
         grid-template-columns: 1fr;
@@ -108,4 +122,13 @@
 /* @dhis2/ui draws tab bars on white; here they sit on the page's own grey, as the old tabs did. */
 .main :global([data-test='dhis2-uicore-tabbar-tabs']) {
     background: transparent;
+}
+/* After the narrow-screen rule, so the map's row still shrinks to the screen there. */
+.fill {
+    grid-template-rows: 48px minmax(0, 1fr);
+}
+@media (max-width: 720px) {
+    .fill {
+        grid-template-rows: 48px auto minmax(0, 1fr);
+    }
 }

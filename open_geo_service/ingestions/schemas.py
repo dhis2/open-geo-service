@@ -497,7 +497,7 @@ class ArtifactStatistics(BaseModel):
     so a statistic added later is None on records measured before it rather than a migration.
 
     Each field can be named in a template's `display.range`, so a new one also needs its hover
-    text in `STATISTIC_TITLES` (`system/templates.py`).
+    text in the web app (`app/src/components/Display.tsx`).
     """
 
     min: float | None = None

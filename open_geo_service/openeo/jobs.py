@@ -2767,7 +2767,7 @@ def _write_dhis2_json(df: Any, results_dir: Any, options: dict[str, Any]) -> str
 def _write_png(ds: Any, results_dir: Any) -> str | None:
     """Render an xr.Dataset as a styled PNG using the collection's render settings.
 
-    Applies the same colormap, rescale range and NaN transparency as the /map viewer,
+    Applies the same colormap, rescale range and NaN transparency as the map viewer,
     through the shared renderer in ``shared/thumbnails.py``. Squeezes to a 2-D slice by
     taking the first step of each leading dimension: this is a *result* the caller asked
     for, so it shows the front of the cube they computed, where a catalogue thumbnail of a

@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { dataSourceRoutes } from '../pages/dataSources/routes'
 import { datasetRoutes } from '../pages/datasets/routes'
+import { mapRoutes } from '../pages/map/routes'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { overviewRoutes } from '../pages/overview/routes'
 import { pipelineRoutes } from '../pages/pipelines/routes'
@@ -26,6 +27,7 @@ export function AppRoutes() {
                 {dataSourceRoutes}
                 {pipelineRoutes}
                 {workflowRoutes}
+                {mapRoutes}
                 <Route path="*" element={<NotFoundPage />} />
             </Route>
         </Routes>

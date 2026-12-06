@@ -83,7 +83,7 @@ CHIRPS3 (daily precipitation) requires no API key and is a good one to start wit
 it, enter a start date, and ingest (leave **Publish** checked). Progress streams live, and
 the dataset's page opens when it finishes.
 
-Then open **`http://127.0.0.1:9000/map`** to view it on the map, stepping through time with
+Then open **`http://127.0.0.1:9000/app/map`** to view it on the map, stepping through time with
 the slider.
 
 See [Using the web interface](app.md) for a full walkthrough of the management

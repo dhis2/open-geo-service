@@ -8,7 +8,7 @@ import { Logo } from './Logo'
 import { PageBoundary } from './PageBoundary'
 import styles from './Layout.module.css'
 
-// The app's own pages; the map viewer and the openEO editor stay pages of the instance.
+// The app's own pages; the openEO editor stays a page of the instance.
 const SECTIONS = [
     { to: '/', label: 'Overview', end: true },
     { to: '/datasets', label: 'Datasets' },
@@ -17,6 +17,7 @@ const SECTIONS = [
     { to: '/pipelines', label: 'Pipelines', also: '/schedules' },
     { to: '/workflows', label: 'Workflows' },
     { to: '/processes', label: 'Processes' },
+    { to: '/map', label: 'Map viewer' },
 ]
 
 /**
@@ -27,8 +28,10 @@ export function Layout() {
     // The catalog's title is the instance's name, as STAC readers see it.
     const name = useCatalog().data?.title ?? 'GeoService'
     const { pathname } = useLocation()
+    // The map fills the page below the header, without scrolling.
+    const fill = pathname === '/map'
     return (
-        <div className={styles.frame}>
+        <div className={fill ? `${styles.frame} ${styles.fill}` : styles.frame}>
             <header className={styles.header}>
                 <Link className={styles.home} to="/">
                     <Logo />
@@ -46,9 +49,6 @@ export function Layout() {
                         </li>
                     ))}
                     <li>
-                        <a href={instanceUrl('/map')}>Map viewer</a>
-                    </li>
-                    <li>
                         <NavLink to="/api">API</NavLink>
                     </li>
                     <li className={styles.gap}>
@@ -56,7 +56,7 @@ export function Layout() {
                     </li>
                 </ul>
             </nav>
-            <main className={styles.main}>
+            <main className={fill ? styles.mainFill : styles.main}>
                 <PageBoundary key={pathname}>
                     <Suspense fallback={<CircularLoader small />}>
                         <Outlet />

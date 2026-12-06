@@ -186,7 +186,7 @@ def test_list_datasets_reports_rasters_and_area_collections(mcp: TestClient, rai
     assert datasets["rain"]["time_step"] == "P1M"
     assert datasets["rain"]["time_start"] == "2025-01-01T00:00:00Z"
     assert datasets["rain"]["dataset_url"] == "http://testserver/datasets/rain"
-    assert datasets["rain"]["map_url"] == "http://testserver/map?dataset=rain"
+    assert datasets["rain"]["map_url"] == "http://testserver/app/map?dataset=rain"
     assert datasets["rain"]["stac_url"] == "http://testserver/stac/rasters/rain/collection.json"
     assert datasets["regions"]["stac_url"] == "http://testserver/stac/vectors/regions/collection.json"
     assert datasets["regions"]["kind"] == "areas"
@@ -323,10 +323,10 @@ def test_links_carry_the_mount_prefix(
 
     result = timeseries()
     assert result["dataset_url"] == "http://testserver/ocs/datasets/rain"
-    assert result["map_url"] == "http://testserver/ocs/map?dataset=rain"
+    assert result["map_url"] == "http://testserver/ocs/app/map?dataset=rain"
     assert [row["value"] for row in result["rows"]] == [1.0, 1.0]
 
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://geo.example.org/ocs")
     proxied = timeseries()
-    assert proxied["map_url"] == "https://geo.example.org/ocs/map?dataset=rain"
+    assert proxied["map_url"] == "https://geo.example.org/ocs/app/map?dataset=rain"
     assert [row["value"] for row in proxied["rows"]] == [1.0, 1.0]

@@ -1127,8 +1127,11 @@ def test_a_table_template_in_an_installed_plugin_package_is_discovered(
 
     (tmp_path / "tables").mkdir()
     (tmp_path / "tables" / "rainfall.yaml").write_text(RAINFALL_TEMPLATE, encoding="utf-8")
+    # Only the tables folder: the raster templates, read to check ids, would refuse a table template.
     monkeypatch.setattr(
-        plugin_discovery, "iter_plugin_subdirs", lambda _sub: iter([("met", "met", tmp_path / "tables")])
+        plugin_discovery,
+        "iter_plugin_subdirs",
+        lambda sub: iter([("met", "met", tmp_path / "tables")] if sub == "tables" else []),
     )
     reset_table_template_caches()
     try:
