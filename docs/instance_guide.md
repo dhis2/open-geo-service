@@ -257,6 +257,31 @@ It also refuses on an instance still on the layout before `rasters/` and `vector
 `migrate_layout` of a release from before November 2026 first. Running it again once done
 changes nothing.
 
+### Moving to the state database
+
+Releases after 0.2.0 keep the dataset records, jobs, schedules, pipelines and the rest of
+GeoService's state in one database, `state.sqlite3` in the data folder
+([The state database](data_folder_layout.md#the-state-database)), instead of JSON files. The move
+downloads nothing and changes no API:
+
+1. Stop every server on the data folder, and copy the data folder if you want a way back.
+2. Run `migrate_layout` as above. The writer refuses to start until it has.
+3. Start the writable server. On its first start it imports the JSON files in one transaction
+   and renames each `<name>.imported`. A file it cannot read stops startup and names it; put it
+   right and start again. Then start the read-only servers, which answer `503` until the
+   writer has created the database.
+
+With `catalog/` in a bucket, the writer takes the lease the previous release released, as the
+import keeps the digest of the records file it read.
+
+To go back before the new writer has written anything: stop it, rename the `.imported` files
+back, remove `state.sqlite3`, its `-wal` and `-shm` files and `state.initialized`, and start the
+previous release. With a bucket, also delete `writer.json` under its prefix, and start the
+previous release once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`: the new writer released the
+lease with a digest the previous release cannot match. After the new writer has written, restore
+the copy of the data folder, which loses everything written since; with a bucket, which has moved
+on with the writer, fix forward instead.
+
 ### Troubleshooting
 
 - **Always run inside the synced environment** — use `make run` or `uv run uvicorn …`, never a bare `uvicorn`/`python`. If a stray virtual environment is activated (`echo $VIRTUAL_ENV`), deactivate it; uv warns when `VIRTUAL_ENV` doesn't match the project's `.venv`.
@@ -746,7 +771,8 @@ the CDN's copy of its folder once those five minutes have passed: `rasters/`, `v
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
 volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
-else in `data_dir` is needed. Also copy the dataset restrictions somewhere outside the volume
+else in `data_dir` is needed. To copy the state database on its own, use SQLite's backup, not a
+file copy ([The state database](data_folder_layout.md#the-state-database)). Also copy the dataset restrictions somewhere outside the volume
 whenever they change, as a snapshot's copy may grant a reader removed since:
 `python -m open_geo_service.restrictions export restrictions.json` writes them to a file, and
 runs beside the writer.

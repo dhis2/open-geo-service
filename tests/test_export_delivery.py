@@ -202,13 +202,13 @@ def test_submit_delivery_deduplicates_by_idempotency_key(saved: Path, monkeypatc
 
     class FakeService:
         def submit_callable_job(
-            self: Any, *, func: Any, label: str, request: dict[str, Any], job_id: str, **_: Any
+            self: Any, *, func: Any, label: str, request: dict[str, Any], job_id: str, with_rows: Any, **_: Any
         ) -> JobRecord:
             submitted.append({"func": func, "label": label, "request": request})
             record = JobRecord(
                 job_id=job_id, process_id=label, status=JobStatus.ACCEPTED, created_at=utc_now(), request=request
             )
-            return native_store.create_job_record(record)
+            return native_store.create_job_record(record, with_rows=with_rows)
 
     monkeypatch.setattr(job_service_module, "get_job_service", lambda: FakeService())
 
@@ -228,10 +228,9 @@ def test_submit_delivery_conflicts_on_reused_key_with_different_content(
     saved: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class FakeService:
-        def submit_callable_job(self: Any, **kwargs: Any) -> JobRecord:
-            return JobRecord(
-                job_id="delivery-1", process_id="export:rain", status=JobStatus.ACCEPTED, created_at=utc_now()
-            )
+        def submit_callable_job(self: Any, *, job_id: str, with_rows: Any, **_: Any) -> JobRecord:
+            record = JobRecord(job_id=job_id, process_id="export:rain", status=JobStatus.ACCEPTED, created_at=utc_now())
+            return native_store.create_job_record(record, with_rows=with_rows)
 
     monkeypatch.setattr(job_service_module, "get_job_service", lambda: FakeService())
 
@@ -336,7 +335,7 @@ def test_dry_run_preserves_rejection_and_uncertainty(status_code: int, summary: 
     assert report.dry_run
 
 
-def test_concurrent_submissions_reserve_before_enqueue(
+def test_concurrent_submissions_make_one_delivery(
     saved: Path, fake_send: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ):
     from concurrent.futures import ThreadPoolExecutor
@@ -344,43 +343,40 @@ def test_concurrent_submissions_reserve_before_enqueue(
     from open_geo_service.exports.reservations import find_delivery
 
     service = job_service_module.get_job_service()
-    original = service.submit_callable_job
-
-    def submit(**kwargs: Any):
-        reservation = find_delivery("concurrent")
-        assert reservation is not None
-        assert reservation["delivery_job_id"] == kwargs["job_id"]
-        return original(**kwargs)
-
-    monkeypatch.setattr(service, "submit_callable_job", submit)
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda _: submit_delivery("rain", "source", False, "concurrent"), range(4)))
     assert len({job_id for job_id, _ in results}) == 1
     assert sum(not reused for _, reused in results) == 1
+    reservation = find_delivery("concurrent")
+    assert reservation is not None and reservation["delivery_job_id"] == results[0][0]
     _await_terminal(service, results[0][0])
     assert len(fake_send) == 1
 
 
-def test_retry_repairs_reservation_after_enqueue_failure(
+def test_a_delivery_whose_job_is_not_written_leaves_no_reservation(
     saved: Path, fake_send: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ):
     from open_geo_service.exports.reservations import find_delivery
+    from open_geo_service.jobs import store as job_store
 
     service = job_service_module.get_job_service()
-    original = service.submit_callable_job
+    create = job_store.create_job_record
 
-    def fail(**kwargs: Any):
-        raise RuntimeError("simulated crash before job creation")
+    def fail(record: JobRecord, *, with_rows: Any = None) -> JobRecord:
+        def written_then_crash(connection: Any) -> None:
+            with_rows(connection)
+            raise RuntimeError("simulated crash before the commit")
 
-    monkeypatch.setattr(service, "submit_callable_job", fail)
+        return create(record, with_rows=written_then_crash)
+
+    monkeypatch.setattr(job_store, "create_job_record", fail)
     with pytest.raises(RuntimeError):
         submit_delivery("rain", "source", False, "recover")
-    reservation = find_delivery("recover")
-    assert reservation
-    monkeypatch.setattr(service, "submit_callable_job", original)
+    assert find_delivery("recover") is None
+    monkeypatch.setattr(job_store, "create_job_record", create)
     job_id, reused = submit_delivery("rain", "source", False, "recover")
-    assert job_id == reservation["delivery_job_id"]
-    assert reused
+    reservation = find_delivery("recover")
+    assert not reused and reservation is not None and reservation["delivery_job_id"] == job_id
     _await_terminal(service, job_id)
     assert len(fake_send) == 1
 

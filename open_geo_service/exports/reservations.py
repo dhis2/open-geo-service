@@ -1,11 +1,11 @@
-"""Delivery reservations in the state database, one row per idempotency key, written before a delivery is enqueued."""
+"""Delivery reservations in the state database, one row per idempotency key, written with the delivery's job."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from typing import cast
 
@@ -17,9 +17,9 @@ _submission = threading.Lock()
 
 @contextmanager
 def submission_lock() -> Generator[None]:
-    """Serialize reservation, job creation and enqueue in the writer.
+    """Serialize a submission's lookup, verification, and the write of its job and reservation, in the writer.
 
-    A lock rather than one transaction: the job is created in a transaction of its own.
+    A lock as well as the write's transaction: the source is verified between the lookup and the write.
     """
     with _submission:
         yield
@@ -35,7 +35,7 @@ def find_delivery(idempotency_key: str) -> dict[str, object] | None:
     return None if row is None else cast(dict[str, object], json.loads(row[0]))
 
 
-def reserve_delivery(
+def reservation(
     idempotency_key: str,
     *,
     delivery_job_id: str,
@@ -43,8 +43,8 @@ def reserve_delivery(
     source_job_id: str,
     dry_run: bool,
     fingerprint: str,
-) -> None:
-    """Persist one delivery reservation, refusing a duplicate key."""
+) -> Callable[[sqlite3.Connection], None]:
+    """The write of one delivery reservation, for the transaction that creates its job; refuses a duplicate key."""
     record = {
         "delivery_job_id": delivery_job_id,
         "export_id": export_id,
@@ -52,11 +52,14 @@ def reserve_delivery(
         "dry_run": dry_run,
         "fingerprint": fingerprint,
     }
-    try:
-        with db.store_write() as connection:
+
+    def write(connection: sqlite3.Connection) -> None:
+        try:
             connection.execute(
                 "INSERT INTO delivery_reservations VALUES (?, ?, ?)",
                 (idempotency_key, delivery_job_id, json.dumps(record)),
             )
-    except sqlite3.IntegrityError as exc:
-        raise ValueError("Delivery reservation already exists") from exc
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Delivery reservation already exists") from exc
+
+    return write

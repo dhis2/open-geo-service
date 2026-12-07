@@ -163,6 +163,9 @@ def test_only_the_writer_writes_and_a_reader_runs_beside_it(
         refused = client.get("/datasets")
         assert refused.status_code == 503 and "the writer creates it" in refused.json()["detail"]
         assert str(tmp_path) not in refused.text, "an anonymous caller is not told where the data folder is"
+        # Alive, and not ready, which the container's health check reads.
+        assert client.get("/health").status_code == 200
+        assert client.get("/ready").status_code == 503
         # The catalog is the writer's to write; until then there is none, as on a static host.
         assert client.get("/stac/catalog.json").status_code == 404
         assert list(tmp_path.iterdir()) == []

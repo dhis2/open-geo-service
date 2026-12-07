@@ -276,7 +276,7 @@ def test_submit_callable_job_uses_default_jobs_base(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("open_geo_service.jobs.service.JobService._enqueue_job", lambda self, job_id: None)
     monkeypatch.setattr(
         "open_geo_service.jobs.store.create_job_record",
-        lambda record: persisted.setdefault(record.job_id, record),
+        lambda record, with_rows=None: persisted.setdefault(record.job_id, record),
     )
     monkeypatch.setattr("open_geo_service.jobs.store.get_job_record", lambda job_id: persisted.get(job_id))
 
@@ -295,7 +295,7 @@ def test_submit_callable_job_normalizes_custom_jobs_base(monkeypatch: pytest.Mon
     monkeypatch.setattr("open_geo_service.jobs.service.JobService._enqueue_job", lambda self, job_id: None)
     monkeypatch.setattr(
         "open_geo_service.jobs.store.create_job_record",
-        lambda record: persisted.setdefault(record.job_id, record),
+        lambda record, with_rows=None: persisted.setdefault(record.job_id, record),
     )
     monkeypatch.setattr("open_geo_service.jobs.store.get_job_record", lambda job_id: persisted.get(job_id))
 
@@ -315,7 +315,7 @@ def test_successful_job_persists_result_and_events_atomically(monkeypatch: pytes
     monkeypatch.setattr("open_geo_service.jobs.service.JobService._enqueue_job", lambda self, job_id: None)
     monkeypatch.setattr(
         "open_geo_service.jobs.store.create_job_record",
-        lambda record: persisted.setdefault(record.job_id, record),
+        lambda record, with_rows=None: persisted.setdefault(record.job_id, record),
     )
     monkeypatch.setattr("open_geo_service.jobs.store.get_job_record", lambda job_id: persisted.get(job_id))
 

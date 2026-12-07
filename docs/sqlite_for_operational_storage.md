@@ -1,14 +1,13 @@
 # SQLite for operational state
 
-**Status:** planned, in CLIM-927 (the database and the move) and CLIM-1329 (dataset records and
-lookups). Until it ships, Open Geo Service keeps this state in the JSON files described in
-[Data folder layout](data_folder_layout.md).
+**Status:** in place since the release after 0.2.0 (CLIM-927 and CLIM-1329), up to step 3 of the
+[plan](#plan). Indexed dataset lookups (step 4) and the [follow-ups](#follow-ups) remain.
 
-Open Geo Service will keep all its operational state in one SQLite database,
-`<data_dir>/state.sqlite3`, instead of eleven separate files. A write then changes only the rows
-it touches, and writes that today span two files, such as a delivery reservation and its job,
-become one transaction. It ships in one release: on its first start, the new writer imports the
-old files, and the API does not change.
+Open Geo Service keeps all its operational state in one SQLite database,
+`<data_dir>/state.sqlite3`, instead of eleven separate files. A write changes only the rows
+it touches, and writes that spanned two files, such as a delivery reservation and its job,
+are one transaction. It shipped in one release: on its first start, the new writer imports the
+old files, and the API did not change.
 
 ## Why
 
@@ -46,7 +45,8 @@ Out of scope:
 - a database shared across machines (CLIM-1583);
 - keeping the catalog's rebuild state across a restart;
 - job-to-dataset relations;
-- backups beyond a snapshot of the writer's volume, or copying `data_dir` with the writer stopped.
+- backups beyond a snapshot of the writer's volume, SQLite's backup, or copying `data_dir` with
+  every server stopped.
 
 ## Design
 
@@ -138,8 +138,10 @@ a request is not held behind a job's write.
 The writer's volume is backed up with snapshots (see the
 [instance guide](instance_guide.md)). A block snapshot is safe while the writer runs: it captures
 the database and its `-wal` file at one instant, and SQLite recovers it as after a power cut. A
-file copy of a live database is not, so copy `data_dir` only with the writer stopped, or use
-`sqlite3 .backup`.
+file copy of a live database is not, so use SQLite's backup, or copy `data_dir` with its `-wal`
+file only once every server on it has stopped, the read-only ones too: a committed change can
+stay in the `-wal` file until the last connection closes
+([Data folder layout](data_folder_layout.md#the-state-database)).
 
 ## What must not change
 
@@ -166,8 +168,9 @@ through the routes and services, not through the store functions.
 
 Stop the old server, and copy `data_dir` if you want a way back.
 
-On its first start, the new writer imports all eleven stores in one transaction, before it
-serves requests or recovers jobs. A file that fails validation stops startup and names the file.
+Run `migrate_layout` first if the instance needs it: the writer refuses to import a data folder
+it has not moved, as the import reads the paths it rewrites. On its first start, the new writer
+then imports all eleven stores in one transaction, before it serves requests or recovers jobs. A file that fails validation stops startup and names the file.
 An absent file is an empty store. The same transaction sets `PRAGMA user_version` to 1, and
 stores the digest of `artifacts/records.json` for the bucket lease.
 
@@ -186,7 +189,8 @@ At each start, the writer checks these rows in order:
 | missing, or version 0 | absent | present | imports them. Version 0 is an import that was interrupted and rolled back |
 | missing | absent | absent | creates an empty database |
 
-A reader reads only a database at this release's version, and fails readiness otherwise.
+A reader reads only a database at this release's version, and fails readiness
+(`GET /ready`, `503` with the reason) otherwise. `GET /health` stays a liveness check.
 
 Rolling back depends on whether the new writer has written anything since the move:
 
@@ -216,7 +220,10 @@ digest, where today only a record change does.
 If the writer crashes between the import commit and its first lease release, the bucket still
 holds the old digest. So at startup, before reconciliation or cleanup, the writer accepts either
 its own digest or the import digest it stored. A database restored from just after the import is
-still refused once any SQLite writer has released the lease.
+still refused once any SQLite writer has released the lease. A previous release with no records
+file released the lease with the digest `none`; a writer with no records and no policies accepts
+it too. `migrate_layout`, which runs before the database exists, takes and releases the lease
+with the digest of `artifacts/records.json` as it leaves it, which the import then stores.
 
 On `docker stop` or a Kubernetes pod stop (SIGTERM), the writer refuses new writes, waits up to
 5 s for its bucket writes in flight, then releases the lease. If they have not finished, it
@@ -249,13 +256,14 @@ next start still needs the takeover setting until CLIM-2082.
 ## Acceptance
 
 - [ ] A write killed part way leaves the previous state readable, on Windows too.
-- [ ] A job's progress write costs the same with 10 jobs as with 1,000. Listing a few hundred
-  datasets is a query.
-- [ ] A reader reads while the writer writes. On a read-only mount with the writer
+- [ ] A job's progress write costs the same with 10 jobs as with 1,000 (done: 1.05 ms with 10,
+  1,000 and 10,000 jobs, against 11, 49 and 487 ms on JSON). Listing a few hundred datasets is a
+  query (step 4).
+- [x] A reader reads while the writer writes. On a read-only mount with the writer
   stopped, it fails readiness with a clear reason.
-- [ ] An existing instance upgrades without downloading data, and keeps its datasets, ids, URLs,
+- [x] An existing instance upgrades without downloading data, and keeps its datasets, ids, URLs,
   jobs and policies.
-- [ ] An interrupted import is retried at the next start. After the commit, an emptied table
+- [x] An interrupted import is retried at the next start. After the commit, an emptied table
   brings no legacy records back. A missing database with `.imported` files present refuses to
   start.
 - [ ] A policy set before ingestion survives the cutover, a sync and a republish. Readers keep

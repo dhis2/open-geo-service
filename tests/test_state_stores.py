@@ -126,10 +126,10 @@ def test_schedules_and_their_shared_results(database: Path, tmp_path: Path, monk
 
 def test_a_delivery_is_reserved_once(database: Path):
     arguments: dict[str, Any] = dict(export_id="rain", source_job_id="source", dry_run=False, fingerprint="a")
-    with reservations.submission_lock():
-        reservations.reserve_delivery("first", delivery_job_id="job-1", **arguments)
-        with pytest.raises(ValueError, match="already exists"):
-            reservations.reserve_delivery("first", delivery_job_id="job-2", **arguments)
+    with db.store_write() as connection:
+        reservations.reservation("first", delivery_job_id="job-1", **arguments)(connection)
+    with pytest.raises(ValueError, match="already exists"), db.store_write() as connection:
+        reservations.reservation("first", delivery_job_id="job-2", **arguments)(connection)
     assert reservations.find_delivery("first") == {"delivery_job_id": "job-1", **arguments}
     assert reservations.find_delivery("second") is None
 

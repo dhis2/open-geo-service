@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import sqlite3
 import threading
 from collections.abc import Generator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -232,13 +233,15 @@ class JobService:
         job_href_base: str = "/jobs",
         job_id: str | None = None,
         outcome_source: str | None = None,
+        with_rows: Callable[[sqlite3.Connection], None] | None = None,
     ) -> JobRecord:
         """Submit a callable directly as a background job — no YAML registry needed.
 
         ``func`` must be a module-level function so its dotted path can be stored
         in the job record and re-imported on restart.  ``label`` is the human-readable
         process name shown in GET /jobs/{id} as ``processID``. With ``outcome_source``, the
-        job persists an automation event with its final outcome, success or failure.
+        job persists an automation event with its final outcome, success or failure. *with_rows*
+        is as for `store.create_job_record`.
         """
         qualname = getattr(func, "__qualname__", "")
         if "<locals>" in qualname:
@@ -255,6 +258,7 @@ class JobService:
             job_href_base=job_href_base,
             job_id=job_id,
             outcome_source=outcome_source,
+            with_rows=with_rows,
         )
 
     def record_completed_job(
@@ -347,6 +351,7 @@ class JobService:
         job_href_base: str,
         job_id: str | None = None,
         outcome_source: str | None = None,
+        with_rows: Callable[[sqlite3.Connection], None] | None = None,
     ) -> JobRecord:
         job_id = job_id or str(uuid4())
         record = JobRecord(
@@ -360,7 +365,7 @@ class JobService:
             outcome_source=outcome_source,
             links=_job_links(job_id, href_base=job_href_base),
         )
-        store.create_job_record(record)
+        store.create_job_record(record, with_rows=with_rows)
         self._enqueue_job(record.job_id)
         return self.get_job_or_404(record.job_id)
 

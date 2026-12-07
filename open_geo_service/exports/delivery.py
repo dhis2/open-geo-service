@@ -162,7 +162,7 @@ def submit_delivery(
     reused with different content, and 404/409 for invalid source jobs or
     mappings via :func:`lease_export_input`.
     """
-    from open_geo_service.exports.reservations import find_delivery, reserve_delivery, submission_lock
+    from open_geo_service.exports.reservations import find_delivery, reservation, submission_lock
     from open_geo_service.jobs import store
     from open_geo_service.jobs.service import get_job_service
 
@@ -199,9 +199,10 @@ def submit_delivery(
             fingerprint = json_digest({"manifest": digest, "dry_run": dry_run})
         if existing is not None and existing.get("fingerprint") != fingerprint:
             raise HTTPException(status_code=409, detail="Idempotency key reused with different delivery content")
+        # A reservation without its job was imported from before the two were written together.
         delivery_id = str(existing["delivery_job_id"]) if existing is not None else str(uuid4())
-        if existing is None:
-            reserve_delivery(
+        reserving = (
+            reservation(
                 idempotency_key,
                 delivery_job_id=delivery_id,
                 export_id=export_id,
@@ -209,6 +210,9 @@ def submit_delivery(
                 dry_run=dry_run,
                 fingerprint=fingerprint,
             )
+            if existing is None
+            else None
+        )
         record = get_job_service().submit_callable_job(
             func=deliver_named_export,
             label=f"export:{export_id}",
@@ -220,6 +224,7 @@ def submit_delivery(
             },
             job_href_base=f"/exports/{export_id}/jobs",
             job_id=delivery_id,
+            with_rows=reserving,
         )
         link_source_job(source_job_id, export_id, record.job_id)
         return record.job_id, existing is not None

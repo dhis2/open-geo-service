@@ -29,14 +29,15 @@ data/
       <id>/
         collection.json  README.md  AGENTS.md
         <stamp>-<uuid>.parquet   the current Parquet file; a replaced one stays a minute
-  artifacts/                     records.json, the dataset records, which name each dataset's
-                                 current files; access.json, the restricted datasets' readers
-  gc-pending/<id>                stores with unreachable data due for collection
+  state.sqlite3                  the state database: the dataset records, which name each
+                                 dataset's current files, the restricted datasets' readers,
+                                 jobs, schedules, pipelines and the rest of GeoService's state
+  state.sqlite3-wal  -shm        its write-ahead log, while a process has it open
+  state.initialized              says the instance has a database: keep it (see below)
   tmp/                           files being written
   cache/                         source downloads kept for reuse
-  jobs/  openeo_jobs/  process_graphs/  pipelines/  derivations/  exports/
-  schedules.json  schedule_results.json  notifications.json
-                                 jobs, schedules, pipelines and other state
+  jobs/  openeo_jobs/            job results, and the leases of running jobs
+  derivations/  exports/         locks of derived datasets and of deliveries in progress
   writer.lock  writer.json       the writer lease
 ```
 
@@ -51,7 +52,7 @@ data/
 - **Every file is written through one object interface** (the `storage` package), flushed to disk before
   the write returns. At its start the writer removes the vector and table files a write stopped
   before their record left behind, in a folder whose dataset has a record; a folder no record
-  names is left alone, as when `catalog/` is restored before `artifacts/records.json`.
+  names is left alone, as when `catalog/` is restored before the state database.
 - **A folder of `catalog/` may be a mount of its own.** A file moved there from `tmp/` on
   another filesystem is copied beside its target first, so the last step is still a rename
   within one filesystem and a reader sees the old file or the new one.
@@ -66,8 +67,10 @@ data/
 ## In an S3 bucket
 
 `catalog/` can be in an S3-compatible bucket instead of the data folder, set with a `storage`
-block in `geoservice.yaml`. Only `catalog/` moves: the records, job state, `tmp/` and the
-download cache stay in `data_dir` on the writer's disk, so `data_dir` is still required.
+block in `geoservice.yaml`. Only `catalog/` moves: the state database, `tmp/` and the
+download cache stay in `data_dir` on the writer's disk, so `data_dir` is still required. The
+database is never in the bucket, nor on a network file system (NFS, EFS), where SQLite's locking
+is unreliable.
 Without the block, `catalog/` is in `data_dir` as above.
 
 ```yaml
@@ -131,12 +134,9 @@ Docker when Docker is running, and are skipped otherwise.
 ## Records and the catalog
 
 The dataset records decide what GeoService advertises. The STAC catalog in `catalog/` is a view
-of them that can be rebuilt from them at any time. The records are kept behind their own
-interface in `ingestions/services.py`, separate from the file storage interface, so they can
-move from `artifacts/records.json` to a database without changing the catalog layout or the
-data formats. Today the file is written through the `storage` package like any other, but it stays on the
-instance's disk when the datasets move to object storage. Code reads the records through that
-interface, not the file; only `migrate_layout` edits the file itself.
+of them that can be rebuilt from them at any time. The records are rows of the state database
+(`ingestions/records.py`), separate from the file storage interface, and stay on the instance's
+disk when the datasets move to object storage. Code reads them through `ingestions/services.py`.
 
 - **For an Icechunk raster, `main` moves first and the record follows.** Publishing, a sync of a
   published store and a rollback move `main`, then write the record. After a crash between the
@@ -146,6 +146,37 @@ interface, not the file; only `migrate_layout` edits the file itself.
   returns. If the rewrite fails, the records stay written and the catalog lags them: the
   writer retries every minute, with or without the scheduler, and removes no replaced vector or
   table file until a rewrite succeeds, so every file the catalog links stays.
+
+## The state database
+
+`state.sqlite3` holds everything GeoService keeps about the datasets and its own work: the dataset
+records and restrictions, native and openEO jobs, stored process graphs, pipelines, schedules and
+their last results, the notification queue, delivery reservations, and the stores due for
+collection. Each store is a table, and each write one short transaction, so a write killed part
+way leaves the previous state. The design is in
+[SQLite for operational state](sqlite_for_operational_storage.md).
+
+- **The writer creates it** when it takes the writer lease, and writes `state.initialized` beside
+  it. A read-only server only reads it, and answers `503` until the writer has created it, on
+  `GET /ready` too, which the container's health check reads; `GET /health` answers whenever the
+  process does.
+- **Keep `state.initialized`.** With the marker present and the database missing, the writer
+  refuses to start rather than begin with no state: restore the database from a backup. Remove
+  the marker only to start again with no state on purpose.
+- **An instance from before the database is moved on the writer's first start.** It imports the
+  JSON files of release 0.2.0 and earlier (`artifacts/records.json`, `jobs/jobs.json`,
+  `schedules.json` and the rest) in one transaction, and renames each `<name>.imported`. A file
+  it cannot read stops startup, names the file, and imports nothing. It imports only after
+  `migrate_layout` has moved the data folder ([below](#moving-an-instance-to-this-layout)).
+- **Back it up with the volume** (a block snapshot is safe while servers run), or with SQLite's
+  backup, which is safe while any server has the database open:
+  `python -c "import sqlite3; sqlite3.connect('state.sqlite3').backup(sqlite3.connect('copy.sqlite3'))"`,
+  or `sqlite3 state.sqlite3 ".backup copy.sqlite3"` where the `sqlite3` tool is installed. A
+  committed change can still be only in `state.sqlite3-wal`: SQLite moves it into the database
+  when the last process with it open closes it, and a read-only server keeps it open after the
+  writer stops. So copy the data folder as files only with every server on it stopped, the
+  read-only ones too, and with the `-wal` file. `state.sqlite3` alone holds everything only when
+  no `-wal` file is beside it, or it is empty. The instance guide's "Backups" has the rest.
 
 ## The catalog
 

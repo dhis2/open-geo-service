@@ -11,6 +11,7 @@ from starlette.responses import RedirectResponse
 from open_geo_service import config as api_config
 from open_geo_service.openeo.schemas import OpenEOCapabilities
 from open_geo_service.shared.urls import absolute_base, mount_prefix
+from open_geo_service.state import db
 
 from .app import APP_PATH, opens_app, require_app
 from .schemas import AppInfo, HealthStatus, Status
@@ -59,7 +60,18 @@ def openeo_editor(request: Request) -> RedirectResponse:
 
 @router.get("/health")
 def health() -> HealthStatus:
-    """Return health status for container health checks."""
+    """Say the process answers, for a liveness check; `/ready` says whether it can serve."""
+    return HealthStatus(status=Status.HEALTHY)
+
+
+@router.get("/ready", responses={503: {"description": "The state database cannot be read yet; the reason."}})
+def ready() -> HealthStatus:
+    """Say whether this server can read the state database, for a readiness check and the container's.
+
+    503 with the reason until it can, as on a read-only server started before the writer has
+    created the database.
+    """
+    db.connection().execute("SELECT 1 FROM state_meta LIMIT 1")
     return HealthStatus(status=Status.HEALTHY)
 
 

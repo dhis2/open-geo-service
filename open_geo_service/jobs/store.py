@@ -31,13 +31,19 @@ def get_job_record(job_id: str) -> JobRecord | None:
     return None if row is None else _decode(row[0])
 
 
-def create_job_record(record: JobRecord) -> JobRecord:
-    """Persist a newly created job record; raises ValueError when its id is taken."""
-    try:
-        with db.store_write() as connection:
+def create_job_record(record: JobRecord, *, with_rows: Callable[[sqlite3.Connection], None] | None = None) -> JobRecord:
+    """Persist a newly created job record; raises ValueError when its id is taken.
+
+    *with_rows* writes rows that belong with the job in the same transaction, such as a delivery's
+    reservation (`exports/reservations.py`): both are stored, or neither.
+    """
+    with db.store_write() as connection:
+        try:
             connection.execute(_INSERT, _values(record))
-    except sqlite3.IntegrityError as exc:
-        raise ValueError(f"Job '{record.job_id}' already exists") from exc
+        except sqlite3.IntegrityError as exc:
+            raise ValueError(f"Job '{record.job_id}' already exists") from exc
+        if with_rows is not None:
+            with_rows(connection)
     return record
 
 

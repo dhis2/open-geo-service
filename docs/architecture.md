@@ -42,7 +42,7 @@ An **artifact** is the internal record of a completed data ingestion. It is the 
 
 Multiple artifacts can exist for the same data source if data was ingested at different times (they form the version history). The most recent artifact for a given `dataset_id` is what the public API serves.
 
-Artifacts are stored in `{data_dir}/artifacts/records.json`, where `data_dir` is the path configured in `geoservice.yaml`. This is an internal implementation detail — consumers should never depend on artifact IDs or artifact paths directly.
+Artifacts are stored in the state database, `{data_dir}/state.sqlite3`, where `data_dir` is the path configured in `geoservice.yaml` (see [Data folder layout](data_folder_layout.md#the-state-database)). This is an internal implementation detail — consumers should never depend on artifact IDs or artifact paths directly.
 
 Store paths are persisted relative to `data_dir` (`catalog/rasters/foo/foo.icechunk`, see [Data folder layout](data_folder_layout.md)) and resolved to absolute paths when records are loaded, so the data directory stays portable: it can be moved, copied to another host, or written in a container at `/app/data` and read from the host. Records written before this convention hold absolute paths and are re-rooted onto the current `data_dir` on read, then rewritten in relative form on the next update. Stores kept outside `data_dir` are recorded as absolute paths.
 
@@ -103,8 +103,7 @@ treated as public merely because reading them does not mutate state. See
 [Authentication](instance_guide.md#authentication) for configuring it, and
 [Authentication and authorization](authentication.md) for the design.
 
-Schedule definitions come from the single `<data_dir>/schedules.json` store, whether
-prepared before startup or saved through the web interface or API. The instance-wide
+Schedule definitions are kept in the state database, saved through the web interface or API. The instance-wide
 clock switch and timezone remain in `geoservice.yaml`. See
 [Scheduled dataset synchronization](scheduled_sync.md) for configuration, the
 schedule API and the reload rules.
@@ -325,7 +324,7 @@ When a new ingestion request arrives, the framework plans against the periods al
 
 If the union extends forward, only missing periods are appended. A non-adjacent request also fetches the intervening source-valid periods. If the union starts before existing coverage, or the committed coordinate is gapped or out of order, the framework rematerializes the union on a temporary branch of the same Icechunk repository and moves `main` to it only after successful validation and normalization, so readers never see a partial store. `request_scope` records what the caller asked for; artifact `coverage` records the cumulative realized store.
 
-The artifact store keeps the full history of records for sync deduplication and provenance. Old artifacts are not deleted automatically. For long-running instances, `records.json` grows over time. The long-term direction is a proper transactional store, but for the current scale (tens of artifacts per instance) a JSON file is adequate.
+The artifact store keeps the full history of records for sync deduplication and provenance. Old artifacts are not deleted automatically. Each record is a row of the state database, so a write changes only its own row however many there are.
 
 ---
 

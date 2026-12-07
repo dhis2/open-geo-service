@@ -71,7 +71,7 @@ write; it never changes a route's tier. This is the server's role, not an access
 
 Reads stay public by default. A private deployment gates them with `authentication.require_for_read`:
 every public route then needs the authenticated tier, except the few a client needs to find out
-how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/me`,
+how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/ready`, `/me`,
 `/account` and sign-in itself). A browser opening a page of the web interface
 (`/app/...`) without signing in is sent to the sign-in page. The table's tiers do not change, so a reader, which reads
 them, still serves reads to a token.
