@@ -180,9 +180,8 @@ So do not serve `catalog/` itself from a static host or a public bucket: it woul
 unpublished datasets too, and a restricted dataset's files, which `/stac` serves only to its
 readers. A public copy needs an export of the published datasets, which GeoService does not have
 yet. The documents of an instance that requires sign-in also name its
-sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. The dataset
-pages and `/datasets/{id}` give the `/icechunk` URL either way, and openEO's `/collections` are
-still built on request, with absolute links.
+sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. openEO's
+`/collections` are still built on request, with absolute links.
 
 ## Icechunk format version
 

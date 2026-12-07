@@ -178,17 +178,17 @@ def test_list_datasets_groups_artifacts_by_managed_dataset_id(monkeypatch: pytes
     assert dataset.units == "mm"
     assert dataset.extent.temporal.end == "2026-01-11"
     assert dataset.publication.status == PublicationStatus.PUBLISHED
-    assert any(link.href == f"/icechunk/{dataset.dataset_id}/" for link in dataset.links)
     assert any(link.href == f"/stac/rasters/{dataset.dataset_id}/collection.json" for link in dataset.links)
 
 
-def test_dataset_links_include_icechunk_and_stac_for_a_published_raster() -> None:
+def test_dataset_links_name_the_stac_collection_of_a_published_raster() -> None:
+    """Not the repository itself: the collection's asset names it, with how to open it."""
     links = services._dataset_links(
         "chirps3_precipitation_daily", _artifact(artifact_id="a1"), published=_artifact(artifact_id="a1")
     )
 
-    assert {link.rel: link.href for link in links if link.rel in {"icechunk", "stac"}} == {
-        "icechunk": "/icechunk/chirps3_precipitation_daily/",
+    assert {link.rel: link.href for link in links} == {
+        "self": "/datasets/chirps3_precipitation_daily",
         "stac": "/stac/rasters/chirps3_precipitation_daily/collection.json",
     }
 
@@ -201,7 +201,7 @@ def test_dataset_links_omit_catalogue_links_for_unpublished() -> None:
     # state an unpublished-only dataset is actually in.
     links = services._dataset_links("chirps3_precipitation_daily", unpublished, published=None)
 
-    assert all(link.rel not in {"icechunk", "stac"} for link in links)
+    assert all(link.rel != "stac" for link in links)
 
 
 def test_icechunk_route_serves_the_published_artifact_when_a_newer_one_is_unpublished(

@@ -3215,7 +3215,7 @@ def _dataset_links(
     """Build the access links for a dataset, each keyed on the artifact its route resolves.
 
     Two different artifacts answer here, which is why `published` is separate from `latest`.
-    Every published-data route — `/icechunk`, `/stac`, `/features` — resolves the latest
+    Every published-data route — `/stac`, `/features`, `/tables` — resolves the latest
     *published* artifact, so an ingest with `publish: false` over an already-published dataset
     leaves those routes serving the earlier record. Keying the links on `latest` instead made
     `/datasets` withhold links to collections STAC was still advertising: the newest artifact was
@@ -3224,12 +3224,11 @@ def _dataset_links(
     `download` stays on `latest`, because `download_artifact_file` resolves the latest artifact
     regardless of publication. The rule is the same throughout: a link says what its own route
     will do.
+
+    A raster has no link to its Icechunk repository: the STAC collection's `icechunk` asset names
+    it, with the arguments that open it, and the repository's folder is no page to follow.
     """
     links = [DatasetAccessLink(href=f"/datasets/{_segment(dataset_id)}", rel="self", title="Dataset detail")]
-    if published is not None and published.format in LOADABLE_RASTER_FORMATS:
-        links.append(
-            DatasetAccessLink(href=f"/icechunk/{_segment(dataset_id)}/", rel="icechunk", title="Icechunk repository")
-        )
     # Where the catalog writes the collection of every published dataset, in the bucket when anyone
     # may read it there. It is missing while the writer has not yet written it, or when the
     # collection could not be described (logged).

@@ -882,7 +882,6 @@ def test_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
     assert list(ingestion_services.stac_eligible_artifacts_by_dataset()) == ["chirps3_precipitation_daily"]
     links = {link["rel"] for link in client.get("/datasets/chirps3_precipitation_daily").json()["links"]}
     assert "stac" in links
-    assert "icechunk" in links, "the icechunk route resolves the latest published artifact too"
 
 
 def test_dataset_links_stay_absent_when_nothing_is_published(

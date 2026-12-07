@@ -2001,9 +2001,9 @@ export interface components {
              *             "title": "Dataset detail"
              *           },
              *           {
-             *             "href": "/icechunk/chirps3_precipitation_daily_sle/",
-             *             "rel": "icechunk",
-             *             "title": "Icechunk repository"
+             *             "href": "/stac/rasters/chirps3_precipitation_daily_sle/collection.json",
+             *             "rel": "stac",
+             *             "title": "STAC collection"
              *           }
              *         ],
              *         "period_type": "daily",

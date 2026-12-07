@@ -148,12 +148,7 @@ Example response:
         "title": "Dataset detail"
       },
       {
-        "href": "/icechunk/chirps3_precipitation_daily/",
-        "rel": "icechunk",
-        "title": "Icechunk repository"
-      },
-      {
-        "href": "/stac/chirps3_precipitation_daily/collection.json",
+        "href": "/stac/rasters/chirps3_precipitation_daily/collection.json",
         "rel": "stac",
         "title": "STAC collection"
       }
@@ -259,9 +254,9 @@ Example response:
           "title": "Dataset detail"
         },
         {
-          "href": "/icechunk/chirps3_precipitation_daily/",
-          "rel": "icechunk",
-          "title": "Icechunk repository"
+          "href": "/stac/rasters/chirps3_precipitation_daily/collection.json",
+          "rel": "stac",
+          "title": "STAC collection"
         }
       ],
       "publication": {

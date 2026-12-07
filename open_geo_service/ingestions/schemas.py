@@ -952,9 +952,9 @@ class DatasetListResponse(BaseModel):
                             "title": "Dataset detail",
                         },
                         {
-                            "href": "/icechunk/chirps3_precipitation_daily_sle/",
-                            "rel": "icechunk",
-                            "title": "Icechunk repository",
+                            "href": "/stac/rasters/chirps3_precipitation_daily_sle/collection.json",
+                            "rel": "stac",
+                            "title": "STAC collection",
                         },
                     ],
                     "publication": {"status": "published", "published_at": "2026-03-27T08:40:24.346357Z"},

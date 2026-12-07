@@ -24,7 +24,6 @@ const chirps = {
     last_updated: '2026-09-01T07:58:03Z',
     links: [
         { href: '/datasets/chirps3_monthly', rel: 'self', title: 'Dataset detail' },
-        { href: '/icechunk/chirps3_monthly/', rel: 'icechunk', title: 'Icechunk repository' },
         { href: '/stac/rasters/chirps3_monthly/collection.json', rel: 'stac', title: 'STAC collection' },
     ],
     publication: { status: 'published', published_at: '2026-09-01T07:58:03Z' },
@@ -137,7 +136,9 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('Create pipeline').closest('a')?.getAttribute('href')).toBe(
         '/new-pipeline?dataset=chirps3_monthly',
     )
-    expect(screen.getByText('Icechunk repository').getAttribute('href')).toBe('/icechunk/chirps3_monthly/')
+    expect(screen.getByText('STAC collection').getAttribute('href')).toBe(
+        '/stac/rasters/chirps3_monthly/collection.json',
+    )
     expect(screen.queryByText('Dataset detail')).toBeNull()
     // Status and display: the range rule as the template states it, and the scale's name.
     expect(screen.getByText('New periods are added as the source publishes them')).toBeTruthy()
