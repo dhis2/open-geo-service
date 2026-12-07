@@ -181,7 +181,12 @@ class AccessSettings:
     @property
     def on(self) -> bool:
         """Whether authentication is on: enabled, or a token or OIDC provider is configured."""
-        return self.enabled or bool(self.tokens or self.providers)
+        return self.enabled or self.can_sign_in
+
+    @property
+    def can_sign_in(self) -> bool:
+        """Whether a caller can sign in at all: a token or OIDC provider is configured."""
+        return bool(self.tokens or self.providers)
 
 
 def _settings() -> _AuthenticationConfig | None:

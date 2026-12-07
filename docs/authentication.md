@@ -327,8 +327,9 @@ folder, `catalog/{kind}/{id}/`, is served through the check only. Answers to sig
 callers are marked `Cache-Control: private`, as [Tiers and the route table](#tiers-and-the-route-table) says.
 
 A restriction would admit everyone while authentication is off, since every caller then has the
-operator tier. So setting one is refused then, and an instance with restricted datasets refuses to
-start without authentication.
+operator tier, and would admit no one with authentication on through `enabled` alone. So setting
+one needs a token or OIDC provider, and an instance with restricted datasets refuses to start
+without one.
 
 Browser map readers and object storage come later. Signed links work in QGIS, Python and browser
 readers alike, where a cookie serves only the Open Geo Service web interface: a Zarr store gets one

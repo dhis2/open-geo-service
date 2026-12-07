@@ -527,8 +527,8 @@ from it are held to its readers, including results made before it was restricted
 published to another dataset or delivered through an export or a pipeline. So a derived dataset
 whose `produced_by` recipe loads a restricted dataset fails on every sync, even when it is
 restricted to the same readers (CLIM-2095). A restriction needs
-authentication: it is refused while authentication is off, and an instance with restricted
-datasets will not start without it. While any dataset is restricted, serve `catalog/` only
+a token or OIDC provider for its readers to sign in with: it is refused without one, and an
+instance with restricted datasets will not start without one. While any dataset is restricted, serve `catalog/` only
 through Open Geo Service, never from a static host or bucket, which would serve its files to
 anyone. With `catalog/` in an S3 bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)),
 keep the bucket private and its credentials with the writer alone: anyone who can read the
