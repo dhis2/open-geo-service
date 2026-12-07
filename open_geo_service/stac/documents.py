@@ -20,7 +20,6 @@ from open_geo_service.shared import layout
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import absolute_url, path_segment
 from open_geo_service.stac import services
-from open_geo_service.stac.media_types import data_group_open_kwargs
 
 if TYPE_CHECKING:
     from open_geo_service.tables.schemas import TableSchema
@@ -189,7 +188,7 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, request: Request) 
     The Icechunk store is in the catalog folder beside this file.
     """
     # The same group the STAC `icechunk` asset names in its `xarray:open_kwargs`.
-    data_group = data_group_open_kwargs(services._zarr_media_type(artifact))
+    data_group = services.data_group(artifact)
     icechunk_href = absolute_url(request, f"/icechunk/{path_segment(dataset_id)}/")
     lines = [
         f"# Reading {artifact.dataset_name}",

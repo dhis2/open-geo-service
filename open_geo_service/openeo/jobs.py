@@ -88,7 +88,6 @@ from open_geo_service.shared.vectors import (
     feature_id_field,
     vector_dim,
 )
-from open_geo_service.stac.media_types import data_group_open_kwargs, zarr_media_type
 from open_geo_service.streaming.store import COMPLETE_VERSION
 
 _T = TypeVar("_T")
@@ -2316,24 +2315,23 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
         # The raster gate rather than the STAC one, even though the asset points at STAC:
         # the record is dereferenced as a store just below, to name the group the collection's
         # own asset names.
-        try:
-            from open_geo_service.ingestions import services as _ingestion_services
-            from open_geo_service.stac.services import collection_path
+        from open_geo_service.ingestions import services as _ingestion_services
+        from open_geo_service.stac.services import collection_path, data_group
 
+        try:
             artifact = _ingestion_services.latest_published_raster_artifacts_by_dataset().get(dataset_id)
-            if artifact is not None:
-                assets["stac"] = {
-                    "href": collection_path(layout.Kind.RASTER, dataset_id),
-                    "type": "application/json",
-                    "title": "STAC collection",
-                    "roles": ["metadata"],
-                }
-                # Uncached, unlike the STAC side: a job-result read is rare enough not to warrant one.
-                store_path = artifact.path or (artifact.asset_paths[0] if artifact.asset_paths else None)
-                if store_path:
-                    assets["icechunk"]["xarray:open_kwargs"].update(data_group_open_kwargs(zarr_media_type(store_path)))
         except Exception:
             logger.debug("Could not resolve STAC publication for managed dataset '%s'", dataset_id, exc_info=True)
+            artifact = None
+        if artifact is not None:
+            assets["stac"] = {
+                "href": collection_path(layout.Kind.RASTER, dataset_id),
+                "type": "application/json",
+                "title": "STAC collection",
+                "roles": ["metadata"],
+            }
+            # A 503 rather than arguments that open a pyramid's empty root.
+            assets["icechunk"]["xarray:open_kwargs"].update(data_group(artifact))
         return assets
     if output_path.endswith(".zarr"):
         return {

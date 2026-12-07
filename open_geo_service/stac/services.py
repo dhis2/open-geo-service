@@ -525,7 +525,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
         "xarray:open_kwargs": {
             "zarr_format": 3,
             "consolidated": False,
-            **data_group_open_kwargs(_zarr_media_type(artifact)),
+            **data_group(artifact),
         },
     }
     if thumbnail is not None:
@@ -1328,6 +1328,15 @@ def _build_collection_with_xstac(
         ) from exc
     finally:
         ds.close()
+
+
+def data_group(artifact: ArtifactRecord) -> dict[str, str]:
+    """The `xarray:open_kwargs` that reach the artifact's data: its full-resolution level, for a pyramid.
+
+    What every asset naming the store says, the STAC collection's and an openEO job result's. A
+    503 when the store's root can't be read (`_zarr_media_type`).
+    """
+    return data_group_open_kwargs(_zarr_media_type(artifact))
 
 
 def _zarr_media_type(artifact: ArtifactRecord) -> str:
