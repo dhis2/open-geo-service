@@ -325,6 +325,21 @@ def test_updates_handled_at_once_start_one_refresh(instance: _Instance, monkeypa
     assert [job.status for job in instance.openeo.jobs.values()] == [OpenEOJobStatus.QUEUED, OpenEOJobStatus.CREATED]
 
 
+def test_a_restart_creates_the_range_a_stop_left_uncreated_after_a_later_update(instance: _Instance) -> None:
+    instance.created.add("rain_anomaly")
+    instance.log.append(_update(2, "rain_anomaly"))
+    instance.arrive(_update(3, "rain", ("2026-01", "2026-01"), ("2026-03", "2026-03")))
+    left = instance.job(1)
+    del instance.openeo.jobs[left.id]  # the process stopped after creating the first range's job
+    instance.arrive(_update(4))  # handled before the restart
+
+    derivations.reconcile()
+    assert instance.openeo.jobs[left.id].process["process_graph"] == _graph("2026-03", "2026-03")
+    assert len(instance.openeo.jobs) == 3
+    derivations.reconcile()
+    assert len(instance.openeo.jobs) == 3
+
+
 def test_a_refresh_left_unstarted_waits_while_another_runs(instance: _Instance) -> None:
     """A process that stopped between creating and starting a refresh leaves it CREATED; the
     maintenance pass starts it, but not beside a refresh another process queued since."""

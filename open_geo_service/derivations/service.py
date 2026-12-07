@@ -22,14 +22,16 @@ created it covers the updates before it.
 Each refresh is one job whose id is derived from the driving update, its range (or ``full``),
 the recipe's digest and the digest of the workflow definition it runs, frozen with its nested
 workflows. The job carries that frozen graph, so it runs what was current when it was
-submitted, and submitting it again finds the same job. An update is handled once a job names it.
-Refreshes of one derived dataset run one at a time, since each writes the same store: the others
-wait as created jobs and start in the order they were created, the next when one finishes.
+submitted, and submitting it again finds the same job. An update is handled once a job names
+each of its ranges, or a full refresh names it. Refreshes of one derived dataset run one at a
+time, since each writes the same store: the others wait as created jobs and start in the order
+they were created, the next when one finishes.
 
 `consume` handles the updates just persisted. `reconcile`, at startup, reads the event log once
-for updates a stopped process missed: those after the newest refresh job, or after the dataset's
-creation when it has none. `start_waiting`, on the maintenance interval, starts a refresh left
-waiting, such as one queued behind a refresh that failed, without reading the log.
+and handles again every update of the input since the derived dataset was created, so a range
+a stopped process never got to is still refreshed, whichever update came after it.
+`start_waiting`, on the maintenance interval, starts a refresh left waiting, such as one queued
+behind a refresh that failed, without reading the log.
 """
 
 from __future__ import annotations
@@ -311,27 +313,33 @@ def _create_full(recipe: Recipe, definition: _Definition, update: JobEvent) -> l
 
 
 def _plan(
-    recipe: Recipe, definition: _Definition, update: JobEvent, jobs: list[OpenEOJobRecord]
+    recipe: Recipe, definition: _Definition, update: JobEvent, jobs: list[OpenEOJobRecord], named: set[str]
 ) -> list[OpenEOJobRecord]:
-    """Create the refresh jobs one update of the input calls for: none once a job names it."""
+    """Create the refresh jobs one update of the input calls for that no job names yet.
+
+    ``named`` holds the spans of the jobs that name the update. None is created once a full
+    refresh names it or a job names each of its ranges. A stop part way through creating them
+    leaves the rest to create here, when `reconcile` handles the update again.
+    """
     from open_geo_service.ingestions.processes import update_intervals
 
-    if any((source := _Source.of(job)) is not None and source.event_id == update.event_id for job in jobs):
+    ranges = [f"{start}/{end}" for start, end in update_intervals(update.data)]
+    if _FULL in named or (named and named.issuperset(ranges)):
         return []
     if _full_due(jobs, recipe, definition, after_failure=True):
         return _create_full(recipe, definition, update)
-    ranges = update_intervals(update.data)
     if not ranges:
         logger.warning("Not refreshing %s: update %s lists no changed periods", recipe.output, update.event_id)
     return [
         _create(
             recipe,
             definition,
-            _Source(update.event_id, f"{start}/{end}", recipe.digest, definition.digest),
-            [start, end],
+            _Source(update.event_id, span, recipe.digest, definition.digest),
+            span.split("/"),
             merge=True,
         )
-        for start, end in ranges
+        for span in ranges
+        if span not in named
     ]
 
 
@@ -363,11 +371,17 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
             return []
         definition = _definition(recipe)
         jobs = _jobs(recipe.output)
+        named: dict[str, set[str]] = {}  # the spans of the jobs that name each update
+        for job in jobs:
+            if (source := _Source.of(job)) is not None:
+                named.setdefault(source.event_id, set()).add(source.span)
         created: list[OpenEOJobRecord] = []
         for update in updates:
             if since is not None and _utc(update.time) < since:
                 continue
-            new = _plan(recipe, definition, update, jobs)
+            mine = named.setdefault(update.event_id, set())
+            new = _plan(recipe, definition, update, jobs, mine)
+            mine.update(source.span for job in new if (source := _Source.of(job)) is not None)
             jobs.extend(new)
             created.extend(new)
         if since is not None and not created and updates and _full_due(jobs, recipe, definition, after_failure=False):
@@ -401,10 +415,12 @@ def consume(events: list[JobEvent]) -> None:
 def reconcile() -> None:
     """At startup, refresh each derived dataset for the updates of its input a stopped process missed.
 
-    Reads the event log once. Updates before the newest refresh job were handled when they
-    arrived, and those before the dataset was created are covered by the run that created it.
-    An update stamped before the read but persisted after it can only come from a native job
-    still unfinished, so the bound moves back to the oldest of those.
+    Reads the event log once and handles again every update since the dataset was created;
+    those before are covered by the run that created it. One already handled creates nothing
+    (`_plan`), so an update whose ranges a stopped process left part-created is completed,
+    even after a later update was handled. An update stamped before the read but persisted
+    after it can only come from a native job still unfinished, so the bound moves back to the
+    oldest of those.
     """
     from open_geo_service.jobs.events import read_event_log
 
@@ -417,13 +433,17 @@ def reconcile() -> None:
     for recipe in found:
         updates = [event for event in log.events if _is_update(event) and event.data["dataset_id"] == recipe.input]
         try:
+            created = next(
+                (
+                    _utc(event.time)
+                    for event in log.events
+                    if _is_update(event) and event.data["dataset_id"] == recipe.output
+                ),
+                None,
+            )
             jobs = _jobs(recipe.output)
-            created = [
-                _utc(event.time)
-                for event in log.events
-                if _is_update(event) and event.data["dataset_id"] == recipe.output
-            ]
-            since = jobs[-1].created if jobs else (created[0] if created else None)
+            # A dataset whose creation is no longer in the log: its first refresh bounds it.
+            since = created if created is not None else (jobs[0].created if jobs else None)
             if since is None:
                 continue  # never published, so nothing to keep current
             since = _utc(since) if log.open_since is None else min(_utc(since), _utc(log.open_since))

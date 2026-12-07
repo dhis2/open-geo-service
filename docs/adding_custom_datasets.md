@@ -312,7 +312,10 @@ Give `produced_by` the whole recipe instead, and Open Geo Service can run it:
   of periods the update changed (see [Workflow automation](workflow_automation.md)), filling the
   workflow's one temporal-interval parameter, which the recipe leaves out, and writes those
   periods into the dataset. Updates of the other datasets it reads, such as the normal above, do
-  not refresh it.
+  not refresh it. Use it only for a workflow that computes each period from the same periods
+  of its input, as an anomaly does: one that needs other periods (SPI, totals over time,
+  normals) gets wrong values this way (see the
+  [limitation](workflow_automation.md#when-an-update-is-announced)).
 - Without `refresh_on` the recipe has a fixed range: set the temporal-interval parameter in
   `arguments`, as for a normal. Open Geo Service checks such a recipe at startup but never runs it; an
   operator runs the workflow when the dataset is needed.
@@ -327,9 +330,10 @@ those for later ranges or updates wait as created jobs and start in order as eac
 
 A refresh recomputes the whole history instead, replacing the store, in two cases: the recipe or
 the workflow changed since the last refresh (at startup, or at the input's next update for a
-workflow edited while Open Geo Service runs), and the update after a refresh that failed or was
-cancelled, whose periods were never written. A failed refresh is not retried by itself beyond its
-job's attempts. Updates missed while Open Geo Service was stopped are caught up at startup.
+workflow edited while Open Geo Service runs), and after a refresh that failed or was cancelled,
+whose periods were never written (at the input's next update, or at startup). A failed refresh
+is not retried by itself beyond its job's attempts. Updates missed while Open Geo Service was
+stopped, or whose refreshes a stop left part-created, are caught up at startup.
 
 The recipe is checked at startup, against the registered workflows: an unknown workflow or
 argument, a missing argument, a time range set where `refresh_on` should fill it (or left open
