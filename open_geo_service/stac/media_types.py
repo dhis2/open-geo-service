@@ -9,13 +9,10 @@ filesystem and Icechunk access the writer's pure geometry helpers do not.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from typing import Any
 
 from open_geo_service import storage
-
-logger = logging.getLogger(__name__)
 
 # --- Media type: telling a STAC client whether the store is pyramided ---------------------#
 # STAC has no way to distinguish a flat store from a pyramided one through the plain Zarr
@@ -98,18 +95,13 @@ def read_root_attributes(store_path: str) -> Mapping[str, Any]:
 
 
 def zarr_media_type(store_path: str) -> str:
-    """The media type to advertise for the store at *store_path*.
+    """The media type of the store at *store_path*: flat, or a pyramid when it declares levels.
 
-    Falls back to the flat :data:`ZARR_V3_MEDIA_TYPE` whenever the pyramid cannot be confirmed.
-    The asymmetry is deliberate: understating is harmless — a client opens the store the ordinary
-    way — while overstating sends a renderer looking for levels that do not exist. A locked or
-    corrupt store must never take the STAC collection down with it.
+    Raises when the root cannot be read, rather than calling the store flat: a pyramid described
+    as flat sends every reader to its root, which has no data variables, and the description is
+    cached and written into the catalog.
     """
-    try:
-        attributes = read_root_attributes(store_path)
-    except Exception:  # noqa: BLE001 — any read failure degrades to the flat type
-        logger.debug("Could not read root attributes of store %r", store_path, exc_info=True)
-        return ZARR_V3_MEDIA_TYPE
+    attributes = read_root_attributes(store_path)
     if attributes_declare_multiscales(attributes):
         return WEB_OPTIMIZED_ZARR_MEDIA_TYPE
     return ZARR_V3_MEDIA_TYPE

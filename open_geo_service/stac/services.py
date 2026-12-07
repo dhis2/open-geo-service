@@ -1334,7 +1334,8 @@ def _zarr_media_type(artifact: ArtifactRecord) -> str:
     """The Zarr media type of the artifact's store, naming a pyramid only when there is one.
 
     Decides which group the `icechunk` asset tells xarray to open (`data_group_open_kwargs`).
-    Falls back to the flat type whenever the store can't be inspected.
+    A store whose root can't be read is a 503, as for a store that can't be opened, so no
+    collection describes a pyramid as flat.
 
     Cached because detection reads the store's root group, and this is called from the collection
     *template*, which is rebuilt on every request — so it sits outside the xstac payload cache.
@@ -1347,7 +1348,14 @@ def _zarr_media_type(artifact: ArtifactRecord) -> str:
         store_path = _artifact_store_path(artifact)
     except HTTPException:
         return ZARR_V3_MEDIA_TYPE
-    media_type = zarr_media_type(store_path)
+    try:
+        media_type = zarr_media_type(store_path)
+    except Exception as exc:
+        logger.exception("Failed to read the root group of artifact '%s'", artifact.artifact_id)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Published Zarr store for artifact '{artifact.artifact_id}' is temporarily unavailable",
+        ) from exc
     _cache_by_artifact(_zarr_media_type_cache, _written(artifact), media_type)
     return media_type
 

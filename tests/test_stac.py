@@ -1167,23 +1167,27 @@ def test_media_type_detection_is_cached_per_request(client: TestClient, monkeypa
     """Detection reads the store's root group; that must not happen on every STAC request.
 
     The media type is set on the collection *template*, which is rebuilt per request — so it
-    sits outside the xstac payload cache and needs its own.
+    sits outside the xstac payload cache and needs its own. A read that fails is not cached as a
+    flat store: that would send every reader of a pyramid to its empty root.
     """
     reads = 0
 
     def counting_media_type(store_path: str) -> str:
         nonlocal reads
         reads += 1
-        return "application/vnd.zarr; version=3"
+        if reads == 1:
+            raise OSError("the bucket did not answer")
+        return "application/vnd.zarr; version=3; profile=multiscales"
 
     artifact = _artifact(artifact_id="cache1")
     _stub_collection_build(monkeypatch, artifact)
     monkeypatch.setattr(stac_services, "zarr_media_type", counting_media_type)
 
-    client.get("/stac/rasters/chirps3_precipitation_daily/collection.json")
-    client.get("/stac/rasters/chirps3_precipitation_daily/collection.json")
+    assert client.get("/collections/chirps3_precipitation_daily").status_code == 503
+    collections = [client.get("/collections/chirps3_precipitation_daily").json() for _ in range(2)]
 
-    assert reads == 1
+    assert [c["assets"]["icechunk"]["xarray:open_kwargs"]["group"] for c in collections] == ["0", "0"]
+    assert reads == 2
 
 
 def test_media_type_cache_is_keyed_by_artifact_not_store_path(
