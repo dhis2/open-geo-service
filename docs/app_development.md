@@ -16,7 +16,7 @@ Without a build, the API works as before and `/app/` says how to build the app. 
 
 ## Running without it
 
-An instance used only through its API, by the DHIS2 Maps app or other clients, can leave the app out in two ways:
+An instance used only through its API can leave the app out in two ways:
 
 - **No build.** Started from the repository without `make build-app`, `/app/` answers 503 and says how to build the app. Everything else is as with the app: `/` still sends a browser to `/app/`, and the sign-in page is served.
 - **`app: false`** in `geoservice.yaml`, which also works for the Docker image. `/app/...`, `/map`, `/automation` and the sign-in page answer 404, `/` answers a browser with the openEO capabilities as it answers any client, and with [reads gated](instance_guide.md#authentication) a browser without a token is refused with 401 rather than sent to sign in.
