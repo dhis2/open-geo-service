@@ -37,6 +37,8 @@ from open_geo_service.storage import s3_lease
 from open_geo_service.tables.store import write_rows
 from open_geo_service.writer_lease import WriterLeaseHeld
 
+from .conftest import CONNECT_WRITER
+
 _HOLD = """
 import sys
 from open_geo_service import writer_lease
@@ -163,6 +165,13 @@ def test_only_the_writer_writes_and_a_reader_runs_beside_it(
         # The catalog is the writer's to write; until then there is none, as on a static host.
         assert client.get("/stac/catalog.json").status_code == 404
         assert list(tmp_path.iterdir()) == []
+
+    # A script that only reads there is told the same, and takes no lease, which would keep the writer from starting.
+    monkeypatch.setattr(api_config, "is_read_only", lambda: False)
+    monkeypatch.setattr(db, "_connect_writer", CONNECT_WRITER)
+    with pytest.raises(db.StateDatabaseUnavailable, match="the writer creates it"):
+        record_store.load_records()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_opening_a_store_drops_only_the_concurrent_commits_warning(tmp_path: Path) -> None:

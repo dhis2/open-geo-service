@@ -12,7 +12,9 @@ stopped, as when restoring the writer's volume from a snapshot (docs/instance_gu
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import uuid
 from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
@@ -24,6 +26,16 @@ from open_geo_service.ingestions.access_policy import DatasetAccess
 _POLICIES = TypeAdapter(dict[str, DatasetAccess])
 
 
+def _replace(path: Path, data: bytes) -> None:
+    """Write *data* to *path* whole or not at all, so a failed export keeps the previous copy."""
+    staged = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")  # beside it, for an atomic rename
+    try:
+        staged.write_bytes(data)
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Export the configured instance's restrictions to a file, or restore them from one."""
     parser = argparse.ArgumentParser(description="Export or restore the dataset restrictions.")
@@ -33,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.action == "export":
             stored = access.stored_policies()
-            args.file.write_bytes(_POLICIES.dump_json(stored, indent=2) + b"\n")
+            _replace(args.file, _POLICIES.dump_json(stored, indent=2) + b"\n")
             print(f"Exported {len(stored)} restriction(s) to {args.file}.")
             return 0
         policies = _POLICIES.validate_json(args.file.read_bytes())

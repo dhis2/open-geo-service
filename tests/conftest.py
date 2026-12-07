@@ -5,6 +5,7 @@ import os
 import shutil
 import socket
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Callable, Generator
@@ -395,6 +396,30 @@ def back_to_json_records() -> None:
     db._local.opened = None
     for path in [*root.glob(f"{db.DATABASE_NAME}*"), root / state_migrate.MARKER]:
         path.unlink()
+
+
+CONNECT_WRITER = db._connect_writer
+"""The database's own connection, which never sets the database up; for a test of that."""
+
+
+_setting_up = threading.Lock()
+
+
+def _connect_set_up(path: Path) -> Any:
+    with _setting_up:  # a test's requests may read on several threads at once
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            state_migrate.prepare(path.parent)
+    return CONNECT_WRITER(path)
+
+
+@pytest.fixture(autouse=True)
+def _database_set_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set a test instance's database up on its first read, as the writer's start would have.
+
+    A read never sets it up (`db.connection`); most tests read an instance no writer started.
+    """
+    monkeypatch.setattr(db, "_connect_writer", _connect_set_up)
 
 
 class CatalogWritingClient(TestClient):
