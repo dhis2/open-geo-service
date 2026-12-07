@@ -3,8 +3,8 @@
 The same two functions as the store in `ingestions/services.py`, which keeps the records in
 `artifacts/records.json`: `load_records` and `mutate_records`, which hands a mutation the whole
 list. Only the rows the mutation changed are written, and each row's `seq` follows the list's
-order. The catalog rewrite after a write stays with the caller. Nothing calls this module until
-the switch to the state database.
+order. The catalog rewrite after a write stays with the caller. Nothing calls the store functions
+until the switch to the state database; the JSON store and the import already use the codec.
 
 A record is stored as the file stores it: its paths relative to the data root.
 """

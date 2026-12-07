@@ -210,7 +210,8 @@ takeover is asked.
 Today the digest is the SHA-256 of `artifacts/records.json`. After the move, it comes from one
 SQLite snapshot, as canonical JSON: the records in `seq` order, then the access policies in
 dataset id order. The policies are included because a writer with different policies would
-publish the catalog without their restriction marks.
+publish the catalog without their restriction marks. So a policy change alone changes the
+digest, where today only a record change does.
 
 If the writer crashes between the import commit and its first lease release, the bucket still
 holds the old digest. So at startup, before reconciliation or cleanup, the writer accepts either
