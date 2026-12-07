@@ -116,7 +116,7 @@ def _refuse_pending_layout_migration() -> None:
     if (reason := pending_migration()) is not None:
         raise LayoutMigrationPending(
             f"The data folder needs `python -m open_geo_service.migrate_layout` before its state is imported: "
-            f"{reason}. Stop every server on it and run it, then start this one."
+            f"{reason}. Starting the server runs it, or run it by hand."
         )
 
 

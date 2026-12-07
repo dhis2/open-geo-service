@@ -153,8 +153,9 @@ async def _measure_missing_statistics(stop: threading.Event) -> None:
 async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
     """Take the writer lease, or refuse every write on a reader, then run the services.
 
-    Taken first, so a refused second writer starts nothing. A lease in a bucket is released once
-    the services have stopped; job workers are stopped without waiting, and one still running is
+    The writer first moves a data folder from before ``catalog/`` into it, under the lease too.
+    The lease is taken first, so a refused second writer starts nothing. A lease in a bucket is
+    released once the services have stopped; job workers are stopped without waiting, and one still running is
     refused its next write. The lock in the data folder is kept until the process exits. A
     reader may run beside the writer on the same data folder, and never becomes the writer.
     """
@@ -162,6 +163,9 @@ async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
     if api_config.is_reader():
         writer_lease.refuse_writes()
     else:
+        from open_geo_service.migrate_layout import migrate_on_start
+
+        migrate_on_start()
         writer_lease.ensure_held("server")
     try:
         async with _services():
@@ -211,16 +215,14 @@ async def _services() -> AsyncGenerator[None]:
     notification_replay: asyncio.Task[None] | None = None
     derived_refresh: asyncio.Task[None] | None = None
     catalog_retry: asyncio.Task[None] | None = None
-    from open_geo_service.migrate_layout import pending_migration
+    if api_config.is_reader():
+        from open_geo_service.migrate_layout import pending_migration
 
-    if (reason := pending_migration()) is not None:
-        message = (
-            f"The data folder needs `python -m open_geo_service.migrate_layout`: {reason}. Records still "
-            "name the old paths, while ingests and syncs write to catalog/. Stop every server on it and run it."
-        )
-        if not api_config.is_reader():
-            raise RuntimeError(message)
-        logger.warning(message)
+        if (reason := pending_migration()) is not None:
+            # The writer moves it when it starts (`migrate_on_start`).
+            logger.warning(
+                "The data folder is not in catalog/ yet; no store is served until the writer moves it: %s", reason
+            )
     if not api_config.is_reader():
         # A reader shares its data directory with a writing one, so it leaves
         # the stores alone.

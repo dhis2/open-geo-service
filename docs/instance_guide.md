@@ -230,57 +230,44 @@ open-geo-service = { git = "https://github.com/dhis2/open-geo-service.git", rev 
 
 Pinning to a released version (`==X.Y.Z`) is recommended over tracking `main`: a release is reproducible, whereas `main`'s dependency tree shifts over time and can change under you between syncs.
 
-### Moving to a new data folder layout
+### Moving an instance to a new release
 
-A release that changes the [data folder layout](data_folder_layout.md) reads only the new one.
-A writable server refuses to start until the data is moved, as its syncs would otherwise download
-the data again into the new layout; a reader logs a warning. Move the data with
-`migrate_layout`, which renames files on the same disk and downloads nothing:
+Upgrade and start the server; it moves the instance itself. Releases after 0.2.0 keep datasets in
+`catalog/` ([data folder layout](data_folder_layout.md)) and GeoService's state (records, jobs,
+schedules, pipelines and the rest) in one database, `state.sqlite3`
+([The state database](data_folder_layout.md#the-state-database)), instead of JSON files. On its
+first start the writer:
 
-1. Stop every server on the data folder, the readers too.
-2. Back up the data folder.
-3. From the directory the instance's `.env` is in, see what would change:
-   `uv run python -m open_geo_service.migrate_layout --dry-run`
-4. Run it without `--dry-run`, then start the writer before any reader: the writer writes the
-   catalog in `catalog/` at startup, and a reader serves only what is there.
+1. Moves each dataset from `rasters/`, `vectors/`, `tables/` and `thumbnails/` into its folder in
+   `catalog/`, by renaming, and rewrites the paths that name it. Each raster store written before
+   the `ingest` branch existed gets that branch, with `main` as its published version.
+2. Imports the JSON files into the database, and renames each `<name>.imported`.
 
-It also gives each raster store written before the `ingest` branch existed that branch, and
-makes `main` its published version; until then no server reads the store. If a store fails, it
-says which: run it again, and it continues where it stopped.
+Nothing is downloaded again, and the API does not change. The log lists each move. Start the
+writer before any reader: a reader serves only what the writer has moved, and
+answers `503` until the database exists.
 
-It refuses to run while a dataset's id breaks the id rule (lowercase letters, digits, `_` and
-`-`, starting with a letter), and names each one: delete it, or ingest it again under a valid id.
-It refuses when `catalog/`, or a folder in it, is on another disk than the data folder, as it
-moves by renaming: run it with `catalog/` on the same disk, then move `catalog/` or its folders.
-It also refuses on an instance still on the layout before `rasters/` and `vectors/` (with
-`downloads/` or `features/` in the data folder, or `datasets/` in `plugins_dir`): run
-`migrate_layout` of a release from before November 2026 first. Running it again once done
-changes nothing.
+It refuses to start, says why, and changes nothing, when:
 
-### Moving to the state database
+- **A dataset's id breaks the id rule** (lowercase letters, digits, `_` and `-`, starting with a
+  letter). It names each one: delete it, or ingest it again under a valid id.
+- **`catalog/`, or a folder in it, is on another disk than the data folder.** Start it with
+  `catalog/` on the same disk, then move `catalog/` or its folders.
+- **The instance is on the layout before `rasters/` and `vectors/`** (`downloads/` or `features/`
+  in the data folder, or `datasets/` in `plugins_dir`). Run
+  `python -m open_geo_service.migrate_layout` of a release from before November 2026 first.
+- **A JSON file cannot be read.** It names the file. Put the file right and start it again.
 
-Releases after 0.2.0 keep the dataset records, jobs, schedules, pipelines and the rest of
-GeoService's state in one database, `state.sqlite3` in the data folder
-([The state database](data_folder_layout.md#the-state-database)), instead of JSON files. The move
-downloads nothing and changes no API:
+If a raster store cannot be given its write branch, startup stops naming it; start again, and it
+continues where it stopped.
 
-1. Stop every server on the data folder, and copy the data folder if you want a way back.
-2. Run `migrate_layout` as above. The writer refuses to start until it has.
-3. Start the writable server. On its first start it imports the JSON files in one transaction
-   and renames each `<name>.imported`. A file it cannot read stops startup and names it; put it
-   right and start again. Then start the read-only servers, which answer `503` until the
-   writer has created the database.
+To see the moves without making them, run
+`uv run python -m open_geo_service.migrate_layout --dry-run` from the directory the instance's
+`.env` is in. Without `--dry-run` it makes them, as the server would.
 
-With `catalog/` in a bucket, the writer takes the lease the previous release released, as the
-import keeps the digest of the records file it read.
-
-To go back before the new writer has written anything: stop it, rename the `.imported` files
-back, remove `state.sqlite3`, its `-wal` and `-shm` files and `state.initialized`, and start the
-previous release. With a bucket, also delete `writer.json` under its prefix, and start the
-previous release once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`: the new writer released the
-lease with a digest the previous release cannot match. After the new writer has written, restore
-the copy of the data folder, which loses everything written since; with a bucket, which has moved
-on with the writer, fix forward instead.
+To keep a way back, copy the data folder before the first start. Going back to the previous
+release means restoring that copy, which loses everything written since. With `catalog/` in a
+bucket, the bucket moves on with the new release, so fix forward instead.
 
 ### Troubleshooting
 

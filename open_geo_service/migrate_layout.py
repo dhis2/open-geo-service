@@ -1,10 +1,13 @@
 """Move an instance onto the catalog layout (docs/data_folder_layout.md).
 
-Run once per instance, with its server stopped, from the directory its ``.env`` is in. It
-refuses while a server that holds the writer lease runs, but a server from before the lease
-holds none, so during an upgrade stopping the server is up to you:
+The writer runs it when it starts on a data folder that needs it (`migrate_on_start`), so an
+upgrade is to start the new release. Run by hand, from the directory the instance's ``.env`` is
+in, it reports what would change, or migrates without starting a server:
 
     python -m open_geo_service.migrate_layout [--dry-run]
+
+It refuses while a server that holds the writer lease runs, but a server from before the lease
+holds none, so stopping that one is up to you.
 
 Every dataset moves from ``rasters/``, ``vectors/``, ``tables/`` and ``thumbnails/`` into a folder
 of its own, ``catalog/<kind>/<id>/``, with its thumbnail. Pending-collection markers move to
@@ -16,8 +19,8 @@ until then no server reads the store. It refuses to run while a record's id brea
 which the routes would refuse to serve from its new folder, and while ``catalog/`` or a folder in
 it is on another filesystem than the folders it moves from, as it moves by renaming.
 
-Open Geo Service reads only the catalog layout, so an instance that has not been migrated starts
-with no stores. Running it again once done changes nothing. It refuses to run when a file or
+Open Geo Service reads only the catalog layout, so a reader on a folder the writer has
+not migrated yet serves no stores. Running it again once done changes nothing. It refuses to run when a file or
 folder it would move to already exists, rather than merging. An instance still on the layout
 before ``rasters/`` and ``vectors/`` (CLIM-1253) runs ``migrate_layout`` of a release from before
 November 2026 first; this one refuses until it has.
@@ -27,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import re
 import sys
 from contextlib import nullcontext
@@ -39,6 +43,8 @@ from open_geo_service import config as api_config
 from open_geo_service import storage, writer_lease
 from open_geo_service.shared import layout
 from open_geo_service.shared.urls import ID_RULE, is_segment_safe_id
+
+logger = logging.getLogger(__name__)
 
 _PATH_FIELDS = ("path", "asset_paths")
 
@@ -335,15 +341,41 @@ def pending_migration() -> str | None:
     return f"its raster stores {stores} were written before their write branch, and are not read until moved to it"
 
 
-def apply_catalog(plan: CatalogPlan) -> None:
-    """Rewrite the paths, delete, move, then adopt the write branch, so a run cut short is completed by the next.
-
-    Deleted first, so nothing discarded is carried into ``catalog/`` inside a table's folder.
-    """
+def _checked_plan() -> CatalogPlan:
+    """The plan, refused when an id breaks the rule or a move crosses filesystems."""
+    plan = build_catalog_plan()
     if plan.invalid_ids:
         raise MigrationError(_invalid_ids_message(plan.invalid_ids))
     if plan.cross_device:
         raise MigrationError(_cross_device_message(plan.cross_device))
+    return plan
+
+
+def migrate_on_start() -> None:
+    """Move the data folder into ``catalog/`` when it needs it; run by the writer before it takes its lease.
+
+    Before, so the state database imports the records with their new paths. Raises
+    :class:`MigrationError`, saying what to do, when the folder cannot be moved without a decision.
+    """
+    if pending_migration() is None:
+        return
+    # As the command takes it, and released before the server takes its own, which sets the database up.
+    with writer_lease.hold("server, moving the data folder into catalog/", state=False):
+        plan = _checked_plan()
+        for line in describe_catalog(plan):
+            logger.info("Moving into catalog/: %s", line)
+        for path in plan.leftovers:
+            logger.warning("Moving into catalog/: leaving %s, not a dataset file this migration knows", path)
+        apply_catalog(plan)
+    logger.info("Moved the data folder into catalog/")
+
+
+def apply_catalog(plan: CatalogPlan) -> None:
+    """Rewrite the paths, delete, move, then adopt the write branch, so a run cut short is completed by the next.
+
+    Deleted first, so nothing discarded is carried into ``catalog/`` inside a table's folder.
+    *plan* is one `_checked_plan` returned.
+    """
     for index, items in filter(None, (plan.records, plan.jobs)):
         storage.write_state(index, f"{json.dumps(items, indent=2)}\n".encode())
     for path in plan.deletions:
@@ -406,11 +438,7 @@ def main(argv: list[str] | None = None) -> int:
         # Without the state database, which imports the files this rewrites once they are moved.
         writing = not args.dry_run and api_config.get_data_root().is_dir()
         with writer_lease.hold("migrate_layout", state=False) if writing else nullcontext():
-            catalog = build_catalog_plan()
-            if catalog.invalid_ids:
-                raise MigrationError(_invalid_ids_message(catalog.invalid_ids))
-            if catalog.cross_device:
-                raise MigrationError(_cross_device_message(catalog.cross_device))
+            catalog = _checked_plan()
             if catalog.empty:
                 print("Nothing to migrate: this instance already uses the catalog layout.")
             else:
@@ -425,7 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     except (MigrationError, writer_lease.WriterLeaseHeld) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print("Done. Restart the server.")
+    print("Done. Start the server.")
     return 0
 
 

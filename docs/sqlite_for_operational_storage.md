@@ -168,9 +168,8 @@ through the routes and services, not through the store functions.
 
 Stop the old server, and copy `data_dir` if you want a way back.
 
-Run `migrate_layout` first if the instance needs it: the writer refuses to import a data folder
-it has not moved, as the import reads the paths it rewrites. On its first start, the new writer
-then imports all eleven stores in one transaction, before it serves requests or recovers jobs. A file that fails validation stops startup and names the file.
+On its first start, the new writer first moves a data folder from before `catalog/` into it
+(`migrate_on_start`), as the import reads the paths that move rewrites. It then imports all eleven stores in one transaction, before it serves requests or recovers jobs. A file that fails validation stops startup and names the file.
 An absent file is an empty store. The same transaction sets `PRAGMA user_version` to 1, and
 stores the digest of `artifacts/records.json` for the bucket lease.
 
@@ -190,7 +189,8 @@ At each start, the writer checks these rows in order:
 | missing | absent | absent | creates an empty database |
 
 A reader reads only a database at this release's version, and fails readiness
-(`GET /ready`, `503` with the reason) otherwise. `GET /health` stays a liveness check.
+(`GET /ready`, `503` with the reason) otherwise, or while it finds restrictions with no token or
+OIDC provider configured. `GET /health` stays a liveness check.
 
 Rolling back depends on whether the new writer has written anything since the move:
 
@@ -222,8 +222,9 @@ holds the old digest. So at startup, before reconciliation or cleanup, the write
 its own digest or the import digest it stored. A database restored from just after the import is
 still refused once any SQLite writer has released the lease. A previous release with no records
 file released the lease with the digest `none`; a writer with no records and no policies accepts
-it too. `migrate_layout`, which runs before the database exists, takes and releases the lease
-with the digest of `artifacts/records.json` as it leaves it, which the import then stores.
+it too. `migrate_layout`, which runs before the database exists (at the writer's start, or by
+hand), takes and releases the lease with the digest of `artifacts/records.json` as it leaves it,
+which the import then stores.
 
 On `docker stop` or a Kubernetes pod stop (SIGTERM), the writer refuses new writes, waits up to
 5 s for its bucket writes in flight, then releases the lease. If they have not finished, it

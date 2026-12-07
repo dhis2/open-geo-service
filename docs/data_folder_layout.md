@@ -157,7 +157,7 @@ way leaves the previous state. The design is in
 [SQLite for operational state](sqlite_for_operational_storage.md).
 
 - **The writer creates it** when it takes the writer lease, and writes `state.initialized` beside
-  it. A read-only server only reads it, and answers `503` until the writer has created it, on
+  it. A reader only reads it, and answers `503` until the writer has created it, on
   `GET /ready` too, which the container's health check reads; `GET /health` answers whenever the
   process does.
 - **Keep `state.initialized`.** With the marker present and the database missing, the writer
@@ -166,16 +166,16 @@ way leaves the previous state. The design is in
 - **An instance from before the database is moved on the writer's first start.** It imports the
   JSON files of release 0.2.0 and earlier (`artifacts/records.json`, `jobs/jobs.json`,
   `schedules.json` and the rest) in one transaction, and renames each `<name>.imported`. A file
-  it cannot read stops startup, names the file, and imports nothing. It imports only after
-  `migrate_layout` has moved the data folder ([below](#moving-an-instance-to-this-layout)).
+  it cannot read stops startup, names the file, and imports nothing. It first moves the data
+  folder into this layout ([below](#moving-an-instance-to-this-layout)).
 - **Back it up with the volume** (a block snapshot is safe while servers run), or with SQLite's
   backup, which is safe while any server has the database open:
   `python -c "import sqlite3; sqlite3.connect('state.sqlite3').backup(sqlite3.connect('copy.sqlite3'))"`,
   or `sqlite3 state.sqlite3 ".backup copy.sqlite3"` where the `sqlite3` tool is installed. A
   committed change can still be only in `state.sqlite3-wal`: SQLite moves it into the database
-  when the last process with it open closes it, and a read-only server keeps it open after the
+  when the last process with it open closes it, and a reader keeps it open after the
   writer stops. So copy the data folder as files only with every server on it stopped, the
-  read-only ones too, and with the `-wal` file. `state.sqlite3` alone holds everything only when
+  readers too, and with the `-wal` file. `state.sqlite3` alone holds everything only when
   no `-wal` file is beside it, or it is empty. The instance guide's "Backups" has the rest.
 
 ## The catalog
@@ -239,6 +239,7 @@ the QGIS Datacube Viewer), and say in the release notes which of them it leaves 
 
 An instance written by an earlier version keeps its datasets in `rasters/`, `vectors/`,
 `tables/` and `thumbnails/` at the top of the data folder, and its raster stores without the
-`ingest` write branch: their `main` is the newest write, not the published version. A writer
-refuses to start until they are moved, and a reader logs a warning and reads none
-of those stores. Move them with `migrate_layout`; nothing is downloaded again. See [Upgrading](instance_guide.md#moving-to-a-new-data-folder-layout).
+`ingest` write branch: their `main` is the newest write, not the published version. The writer
+moves them when it starts (`migrate_on_start` in `migrate_layout.py`), before it imports its state,
+and nothing is downloaded again; a reader reads none of those stores until then. See
+[Moving an instance to a new release](instance_guide.md#moving-an-instance-to-a-new-release).

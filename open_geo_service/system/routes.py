@@ -68,9 +68,9 @@ def health() -> HealthStatus:
 def ready() -> HealthStatus:
     """Say whether this server can serve datasets, for a readiness check and the container's.
 
-    503 with the reason while it cannot read the state database, as on a read-only server started
-    before the writer has created it, or cannot enforce the stored restrictions, with
-    authentication off.
+    503 with the reason while it cannot read the state database, as on a reader started before
+    the writer has created it, or cannot enforce the stored restrictions, with no token or OIDC
+    provider configured.
     """
     access.restricted_datasets()
     return HealthStatus(status=Status.HEALTHY)

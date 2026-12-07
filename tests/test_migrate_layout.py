@@ -276,9 +276,6 @@ def old_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     old_data: Path, client: TestClient, restart_writer: Callable[[], None]
 ) -> None:
-    # A writer refuses to start before the migration, so no sync writes a second store into catalog/.
-    with pytest.raises(RuntimeError, match="migrate_layout"):
-        restart_writer()
     # As a run stopped after moving the store and before its pending-collection marker left it.
     moved = old_data / "catalog" / "rasters" / "rain" / "rain.icechunk"
     moved.parent.mkdir(parents=True)
@@ -286,23 +283,23 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     # The thumbnail of a removed dataset, which nothing serves, goes with the old folder.
     (old_data / "thumbnails" / "removed.png").write_bytes(b"\x89PNG\r\n\x1a\n")
 
-    assert migrate_layout.main([]) == 0
+    restart_writer()  # the writer's start moves it, before its state is imported with the new paths
 
-    assert sorted(p.name for p in old_data.iterdir()) == [
-        "artifacts",
-        "catalog",
-        "gc-pending",
-        "openeo_jobs",
-        "tmp",
-        "writer.lock",
-    ]
-    catalog = sorted(p.relative_to(old_data / "catalog").as_posix() for p in (old_data / "catalog").rglob("*"))
+    old_folders = {"rasters", "vectors", "tables", "thumbnails"}
+    assert not old_folders & {p.name for p in old_data.iterdir()}
+    catalog = sorted(
+        p.relative_to(old_data / "catalog").as_posix()
+        for p in (old_data / "catalog").rglob("*")
+        if p.name not in portolan.DOCUMENT_NAMES  # written by the start, after the move
+    )
     assert [name for name in catalog if name.count("/") == 2 and not name.endswith(".parquet")] == [
         "rasters/rain/rain.icechunk",
         "rasters/rain/thumbnail.png",
         "vectors/districts/thumbnail.png",
     ], "nothing but the data and its thumbnail: no lock, marker or staging file"
-    assert sorted(p.name for p in (old_data / "gc-pending").iterdir()) == ["rain"], "a marker of a deleted store goes"
+    assert sorted(p.name for p in (old_data / "gc-pending.imported").iterdir()) == ["rain"], (
+        "a marker of a deleted store goes"
+    )
 
     assert client.get("/icechunk/rain/repo").status_code == 200
     assert client.get("/features/districts/data.parquet").status_code == 200
@@ -322,7 +319,7 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
 
 
 def test_a_dataset_whose_id_breaks_the_rule_stops_the_migration(
-    old_data: Path, capsys: pytest.CaptureFixture[str]
+    old_data: Path, capsys: pytest.CaptureFixture[str], restart_writer: Callable[[], None]
 ) -> None:
     index = old_data / "artifacts" / "records.json"
     records = json.loads(index.read_text())
@@ -333,5 +330,7 @@ def test_a_dataset_whose_id_breaks_the_rule_stops_the_migration(
     assert "'Rain.v2'" in capsys.readouterr().err
     assert migrate_layout.main([]) == 1
     assert "'Rain.v2'" in capsys.readouterr().err
+    with pytest.raises(migrate_layout.MigrationError, match="'Rain.v2'"):
+        restart_writer()  # nor does the writer start
 
     assert sorted(p.relative_to(old_data).as_posix() for p in old_data.rglob("*")) == before, "nothing moved"
