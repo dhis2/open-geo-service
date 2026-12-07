@@ -121,6 +121,11 @@ plugin import surface), alongside `BaseDatasetPlugin`.
   listing data sources needs no key, and pass it in a header or the reader's own session rather
   than in the URL, where it leaks into error messages and logs. The built-in plugins share theirs
   per provider in `open_geo_service/plugins/rasters/providers`; a plugin of your own need not use it.
+- **Errors** — when the instance lacks access (a key not set, a licence not accepted, an
+  application not approved), raise `PermissionError` with a message saying what to do. Let an
+  HTTP client's own status error propagate (httpx, requests, aiohttp or urllib). The caller gets either
+  as a `502` that says why, and an async job records the same message
+  ([managed data API guide](managed_data_api_guide.md#4-ingestion-failure-behavior)).
 - **Tuning** — set the class attributes `max_concurrency` (default 1) and
   `commit_batch_size` (default 1) only when the defaults don't fit.
 - **Grid inference** — the framework infers the store grid from the

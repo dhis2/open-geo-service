@@ -33,6 +33,7 @@ from open_geo_service.shared.compute import get_job_slots, max_concurrent_jobs
 from open_geo_service.shared.dynamic_import import get_dynamic_function
 from open_geo_service.shared.persistence import execution_lease
 from open_geo_service.shared.time import utc_now
+from open_geo_service.shared.upstream_errors import upstream_failure
 
 logger = logging.getLogger(__name__)
 
@@ -710,7 +711,7 @@ class JobService:
             return None
         except Exception as exc:
             logger.exception("Job %s failed", job_id)
-            error = JobError(type=type(exc).__name__, message=str(exc))
+            error = JobError(type=type(exc).__name__, message=upstream_failure(exc) or str(exc))
             if started.attempt < started.max_attempts:
                 retry_after = _retry_delay_seconds(started.attempt)
                 store.mutate_job_record(

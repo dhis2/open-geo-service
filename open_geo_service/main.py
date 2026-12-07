@@ -33,7 +33,7 @@ from open_geo_service.openeo.jobs import get_openeo_job_service
 from open_geo_service.pipelines import routes as pipeline_routes
 from open_geo_service.scheduler import routes as scheduler_routes
 from open_geo_service.scheduler.service import get_scheduler_service
-from open_geo_service.shared import urls
+from open_geo_service.shared import upstream_errors, urls
 from open_geo_service.stac import routes as stac_routes
 from open_geo_service.system import app as app_files
 from open_geo_service.system import routes as system_routes
@@ -390,6 +390,7 @@ def create_service() -> FastAPI:
     _service = FastAPI(lifespan=_lifespan, root_path=urls.configured_root_path())
     urls.configured_base()
     _service.add_middleware(urls.RelativeSlashRedirects)
+    upstream_errors.install_handlers(_service)
 
     # Registered *before* CORS so it ends up innermost: Starlette applies the most recently
     # added middleware outermost, so CORS wraps this and a 401 or 403 still carries the headers
