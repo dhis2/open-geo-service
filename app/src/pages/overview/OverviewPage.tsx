@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, ApiError, unwrap } from '../../api/client'
 import { useAccount, useDatasets, useDataSources, useExtent, useInfo } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
-import { Actions } from '../../components/Actions'
+import { Actions, READER_NOTE } from '../../components/Actions'
 import { Code, Facts, PageHeader, Section } from '../../components/Page'
 import { GLOBE_HEIGHT, GLOBE_WIDTH, globe } from './globe'
 import styles from './OverviewPage.module.css'
@@ -61,18 +61,18 @@ function Instance() {
     const noExtent = extentQuery.error instanceof ApiError && extentQuery.error.status === 404
     const extent = extentQuery.data
     const drawn = extent ? globe(extent.bbox) : null
-    const readOnly = info.data?.read_only
+    const reader = info.data?.role === 'reader'
     return (
         <Section title="Instance">
             <div className={styles.instance}>
                 <div className={styles.facts}>
-                    {/* Access and version are stated whether or not an extent is configured: an
+                    {/* Role and version are stated whether or not an extent is configured: an
                         instance without one is the one an operator is still setting up. */}
                     <Facts
                         rows={[
                             ['Extent', extent ? extent.name || 'Unnamed extent' : null],
                             ['Bounding box', extent ? <Code>{extent.bbox.map(coordinate).join(', ')}</Code> : null],
-                            ['Access', readOnly === undefined ? null : readOnly ? 'Read-only' : 'Read and write'],
+                            ['Role', reader ? 'Reader' : null],
                             ['Version', info.data ? <Code>{info.data.app_version}</Code> : null],
                         ]}
                     />
@@ -82,10 +82,8 @@ function Instance() {
                             <a href={instanceUrl('/docs')}>API docs</a> for details.
                         </p>
                     )}
-                    {readOnly ? (
-                        <p className={styles.note}>
-                            This instance is read-only: data can be browsed and processed, but not ingested.
-                        </p>
+                    {reader ? (
+                        <p className={styles.note}>{READER_NOTE}</p>
                     ) : (
                         account.data?.actions_closed === 'sign-in' && (
                             <div className={styles.note}>

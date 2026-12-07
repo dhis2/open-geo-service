@@ -283,7 +283,7 @@ function Access({ dataset }: { dataset: Dataset }) {
                             Open in map viewer
                         </Link>
                         {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
-                        {datasetKind(dataset.itemType) === 'raster' && info.data && !info.data.read_only && (
+                        {datasetKind(dataset.itemType) === 'raster' && info.data && info.data.role !== 'reader' && (
                             <Link to={`/new-pipeline${query}`}>Create pipeline</Link>
                         )}
                     </>

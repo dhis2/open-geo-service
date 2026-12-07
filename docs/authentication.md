@@ -14,11 +14,10 @@ app needs it, a trusted DHIS2 route. Authorization, ownership and audit stay ins
 once, in one middleware, over one table of routes.
 
 Authentication stays optional. It is on when at least one token or OIDC provider is configured,
-and off otherwise:
+or with `authentication.enabled: true`, and off otherwise:
 
 - **Off:** no credential is checked and tiers are not enforced. Every request runs as `anonymous`,
-  which only labels records. Read-only mode still applies. This is today's behaviour, and right
-  for a laptop.
+  which only labels records. This is right for a laptop.
 - **On:** a request without a valid credential is `anonymous` and gets the public tier only.
 
 ## Who calls Open Geo Service
@@ -61,17 +60,20 @@ new plugin route or form endpoint, gets the operator tier, and a test over every
 application serves fails until it is listed. The test covers routes left out of the OpenAPI
 document, such as the pipeline form's lookups. A path no route serves is answered `404`.
 
-Read-only mode is a separate check over the same table. It refuses every route above public,
-except `POST /result`, which it lets through because computing a result changes nothing. It never
-changes a route's tier. With authentication on, `POST /result` still needs the authenticated
-tier. Only with authentication off is it open to anyone, as public read-only instances serve the
-openEO Web Editor today.
+The tiers are the only access policy. A public instance turns authentication on and hands out no
+operator credential, with `enabled: true` when it hands out none at all. `POST /result` keeps the
+authenticated tier there too: it is the costliest route, and no limit bounds it yet (CLIM-863,
+CLIM-864), so the openEO Web Editor signs in with a token to compute.
+
+A reader server (`role: reader`) serves a data folder another process writes. After the tier
+check it answers every route above public with `503`, except `POST /result`, since it cannot
+write; it never changes a route's tier. This is the server's role, not an access policy.
 
 Reads stay public by default. A private deployment gates them with `authentication.require_for_read`:
 every public route then needs the authenticated tier, except the few a client needs to find out
 how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/me`,
 `/account` and sign-in itself). A browser opening a page of the web interface
-(`/app/...`) without signing in is sent to the sign-in page. The table's tiers do not change, so read-only mode, which reads
+(`/app/...`) without signing in is sent to the sign-in page. The table's tiers do not change, so a reader, which reads
 them, still serves reads to a token.
 
 Responses to a signed-in caller, and every response while reads are gated, are marked
@@ -97,8 +99,8 @@ the Zarr, PMTiles and GeoParquet assets.
 ## Where it is enforced
 
 One ASGI middleware decides every request before the application reads the request body. It
-finds the credential, resolves the principal, applies read-only mode, and compares the
-principal's tier with the route's. A missing or invalid credential gets `401` with
+finds the credential, resolves the principal, compares the principal's tier with the route's,
+and on a reader refuses what only the writer does. A missing or invalid credential gets `401` with
 `WWW-Authenticate: Bearer`, and a principal without the tier gets `403`. An OIDC token whose
 provider cannot be reached to check it gets `503`, so a client keeps the token and retries. Routes never check
 credentials themselves.
@@ -265,8 +267,8 @@ did not exist. A job's result files follow the same rule: they are the owner's, 
 with the link. Pipeline runs and derived datasets, which no client starts, can run every stored
 process graph. Records from before owners were recorded, or stored while authentication was
 off, have none, and only operators reach them. `GET /me` reports the caller, and `GET /account`
-what the caller may do: their tier, and whether actions are closed to them and why (read-only, or
-not signed in).
+what the caller may do: their tier, and whether actions are closed to them and why (this server is a
+reader, or they are not signed in).
 
 Pipeline runs, delivery records and dataset updates are reached only with the operator tier, so
 ownership does not limit them. A run records who started it, as `started_by`: the caller of a run

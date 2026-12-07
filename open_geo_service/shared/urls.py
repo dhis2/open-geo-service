@@ -106,7 +106,7 @@ def configured_root_path() -> str:
     Read by `create_service`, so it applies under every launcher rather than only the
     `geoservice` entry point. Normalised because uvicorn joins `root_path + path`
     verbatim: a trailing slash would put `/geoservice//ingestions` on the scope, which routes but no
-    longer matches a closed prefix in read-only mode.
+    longer matches a route in the route table.
     """
     value = os.getenv(ROOT_PATH_ENV, "").strip().strip("/")
     return f"/{value}" if value else ""

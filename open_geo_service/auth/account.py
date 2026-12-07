@@ -18,7 +18,7 @@ from open_geo_service.auth.tokens import Principal, Tier, authentication_on
 
 router = APIRouter(tags=["System"])
 
-ActionsClosed = Literal["read-only", "sign-in"]
+ActionsClosed = Literal["reader", "sign-in"]
 TierName = Literal["public", "authenticated", "operator"]
 _TIER_NAMES: dict[Tier, TierName] = {
     Tier.PUBLIC: "public",
@@ -37,8 +37,9 @@ class AccountView(BaseModel):
     """The token id or username the header shows; None when not signed in."""
     tier: TierName
     actions_closed: ActionsClosed | None
-    """Why the caller cannot ingest, sync, schedule or change pipelines: the instance is
-    read-only, or the caller must sign in as an operator; None when they can."""
+    """Why the caller cannot ingest, sync, schedule or change pipelines: this server is a reader
+    (`role: reader`), which signing in does not change, or the caller must sign in as an operator;
+    None when they can."""
 
 
 def actions_closed(principal: Principal) -> ActionsClosed | None:
@@ -47,8 +48,8 @@ def actions_closed(principal: Principal) -> ActionsClosed | None:
     Every action the web interface offers goes to an operator route, so the operator tier is
     what decides.
     """
-    if api_config.is_read_only():
-        return "read-only"
+    if api_config.is_reader():
+        return "reader"
     if authentication_on() and principal.tier < Tier.OPERATOR:
         return "sign-in"
     return None

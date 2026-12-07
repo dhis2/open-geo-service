@@ -70,5 +70,5 @@ def info() -> AppInfo:
         app_version=_pkg_version("open-geo-service"),
         python_version=sys.version,
         uvicorn_version=_pkg_version("uvicorn"),
-        read_only=api_config.is_read_only(),
+        role="reader" if api_config.is_reader() else "writer",
     )

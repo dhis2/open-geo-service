@@ -95,10 +95,10 @@ def test_a_feature_template_is_fetchable_by_id_and_reports_whether_it_was_fetche
     assert client.get("/data-sources/demo_regions").json()["has_data"] is True
 
 
-def test_a_read_only_instance_refuses_fetching(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_config, "is_read_only", lambda: True)
+def test_a_reader_refuses_fetching(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_config, "is_reader", lambda: True)
 
-    assert client.post("/features/demo_regions/refresh").status_code == 403
+    assert client.post("/features/demo_regions/refresh").status_code == 503
 
 
 # --- fetching ------------------------------------------------------------------------------

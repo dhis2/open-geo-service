@@ -20,8 +20,8 @@ type Operation = {
     tags?: string[]
     summary?: string
     description?: string
-    // Set by the server (read_only.py) on what read-only mode refuses.
-    'x-closed-when-read-only'?: boolean
+    // Set by the server (reader.py) on what a reader refuses.
+    'x-closed-on-reader'?: boolean
 }
 type OpenApi = { paths?: Record<string, Record<string, unknown>> }
 type Endpoint = { method: string; path: string; summary: string; closed: boolean }
@@ -49,7 +49,7 @@ export function ApiPage() {
         },
         staleTime: Infinity,
     })
-    const readOnly = useInfo().data?.read_only === true
+    const reader = useInfo().data?.role === 'reader'
     return (
         <>
             <PageHeader
@@ -64,17 +64,17 @@ export function ApiPage() {
                     </a>
                 ))}
             </div>
-            {readOnly && (
+            {reader && (
                 <div className={styles.notice}>
                     <NoticeBox>
-                        This instance is read-only. Endpoints marked <Tag neutral>closed</Tag> refuse with 403;
-                        everything else answers normally.
+                        This server is a reader of data another process writes. Endpoints marked{' '}
+                        <Tag neutral>closed</Tag> refuse with 503; everything else answers normally.
                     </NoticeBox>
                 </div>
             )}
             <Loaded query={schema} what="the API description">
                 {(document) =>
-                    groups(document, readOnly).map((group) => (
+                    groups(document, reader).map((group) => (
                         <Section key={group.name} title={group.name}>
                             {group.note && <p className={styles.groupNote}>{group.note}</p>}
                             <Endpoints endpoints={group.endpoints} />
@@ -119,7 +119,7 @@ function Endpoints({ endpoints }: { endpoints: Endpoint[] }) {
 }
 
 /** The operations grouped by their first tag, in the notes' order, each sorted by path and method. */
-function groups(document: OpenApi, readOnly: boolean): Group[] {
+function groups(document: OpenApi, reader: boolean): Group[] {
     const byTag = new Map<string, Endpoint[]>()
     for (const [path, item] of Object.entries(document.paths ?? {})) {
         for (const [method, value] of Object.entries(item)) {
@@ -133,7 +133,7 @@ function groups(document: OpenApi, readOnly: boolean): Group[] {
                 method: method.toUpperCase(),
                 path,
                 summary: summary(operation),
-                closed: readOnly && operation['x-closed-when-read-only'] === true,
+                closed: reader && operation['x-closed-on-reader'] === true,
             })
             byTag.set(name, endpoints)
         }

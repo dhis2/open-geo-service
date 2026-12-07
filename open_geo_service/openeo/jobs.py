@@ -120,8 +120,8 @@ def _jobs_index() -> Path:
 def _load_raw_records() -> list[dict[str, object]]:
     """The stored records; none before the first write.
 
-    No lock: the index is replaced whole, and taking the lock would create files a read-only
-    server may not write.
+    No lock: the index is replaced whole, and taking the lock would create files a reader
+    may not write.
     """
     try:
         with open(_jobs_index(), encoding="utf-8") as fh:

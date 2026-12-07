@@ -168,7 +168,7 @@ def _fake_scheduler(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     scheduler.get_jobs.return_value = []
     scheduler.get_job.return_value = None
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     return scheduler
 
 

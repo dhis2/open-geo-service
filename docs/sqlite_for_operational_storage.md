@@ -37,7 +37,7 @@ instance with months of history (CLIM-1932), and the first step of the plan meas
 - Looking up a dataset is an indexed query.
 - A delivery reservation and its job, and a schedule and its last result, are each written in one
   transaction. A pipeline run and its job may follow (see [Plan](#plan)).
-- A read-only server on the same machine keeps reading while the writer writes (CLIM-1329).
+- A reader (`role: reader`) on the same machine keeps reading while the writer writes (CLIM-1329).
 - An existing instance upgrades without downloading data, and keeps its dataset ids, URLs, jobs
   and reader policies.
 
@@ -121,7 +121,7 @@ connection settings and the numbered schema steps, tracked in `PRAGMA user_versi
 shared module.
 
 The database runs in WAL mode, so readers keep reading during a commit. The writer creates the
-database and its `-wal` and `-shm` files. A read-only server opens it with `mode=ro` and creates
+database and its `-wal` and `-shm` files. A reader opens it with `mode=ro` and creates
 no tables or state. It may create those two files if they are missing. If it cannot, for example
 on a read-only mount while the writer is stopped, it fails readiness and says why. The database
 is never opened over NFS or EFS, where SQLite's locking is unreliable.
@@ -131,7 +131,7 @@ is never opened over NFS or EFS, where SQLite's locking is unreliable.
 With `catalog/` in a bucket, the database stays in `data_dir` on the writer's persistent block
 volume (EBS, or a Kubernetes persistent volume with one replica), never in the bucket. On EC2
 that is an EBS volume holding all of `data_dir`, not the instance store, which is lost when the
-instance stops. Read-only servers on other machines have no database to read (CLIM-1583), so the
+instance stops. Readers on other machines have no database to read (CLIM-1583), so the
 writer serves every read itself. Reads therefore use their own connections, not the writer's, so
 a request is not held behind a job's write.
 
@@ -186,7 +186,7 @@ At each start, the writer checks these rows in order:
 | missing, or version 0 | absent | present | imports them. Version 0 is an import that was interrupted and rolled back |
 | missing | absent | absent | creates an empty database |
 
-A read-only server reads only a database at this release's version, and fails readiness otherwise.
+A reader reads only a database at this release's version, and fails readiness otherwise.
 
 Rolling back depends on whether the new writer has written anything since the move:
 
@@ -251,7 +251,7 @@ next start still needs the takeover setting until CLIM-2082.
 - [ ] A write killed part way leaves the previous state readable, on Windows too.
 - [ ] A job's progress write costs the same with 10 jobs as with 1,000. Listing a few hundred
   datasets is a query.
-- [ ] A read-only server reads while the writer writes. On a read-only mount with the writer
+- [ ] A reader reads while the writer writes. On a read-only mount with the writer
   stopped, it fails readiness with a clear reason.
 - [ ] An existing instance upgrades without downloading data, and keeps its datasets, ids, URLs,
   jobs and policies.
@@ -272,7 +272,7 @@ next start still needs the takeover setting until CLIM-2082.
 | Choice | Turned down | Chosen | Why |
 | --- | --- | --- | --- |
 | Scope | Three stores first, the rest later | All eleven in one release | Three stores keep a delivery reservation and its job apart, and leave a second migration to come. |
-| Journal | Rollback journal (`DELETE` mode), so readers need no WAL files | WAL on a local volume | In `DELETE` mode, a commit blocks readers, and a crashed writer's hot journal blocks a read-only server. |
+| Journal | Rollback journal (`DELETE` mode), so readers need no WAL files | WAL on a local volume | In `DELETE` mode, a commit blocks readers, and a crashed writer's hot journal blocks a reader. |
 | Migration | An offline command with a dry run, a cutover marker, a SQLite backup and S3 version inventories | Import on first start, with `user_version` as the receipt | There is no backward-compatibility promise yet, the stores are small, and a copy of `data_dir` gives the same way back. |
 
 ## Follow-ups

@@ -1221,8 +1221,8 @@ def test_lookup_route_searches_the_destination_with_the_form_so_far(
     in_row = {**folder, "row": {"target": ""}}
     assert client.post("/pipelines/lookups/legacy/folders", json=in_row).json() == legacy.json()
 
-    monkeypatch.setattr(api_config, "is_read_only", lambda: True)
-    assert client.post("/pipelines/lookups/dhis2/data_sets", json={"settings": local}).status_code == 403
+    monkeypatch.setattr(api_config, "is_reader", lambda: True)
+    assert client.post("/pipelines/lookups/dhis2/data_sets", json={"settings": local}).status_code == 503
 
 
 def test_validation_keeps_lookup_labels_and_the_pipeline_shows_them(
@@ -2166,7 +2166,7 @@ def test_a_missing_delivery_record_is_unknown_and_resolved_by_an_operator(
     run = runner.run_pipeline("rain-to-dhis2", runner.RunContext(intervals=[("2025-01-01", "2025-01-31")]))[0]
     runner.on_job_finished(openeo.finish(run.job_id))
     deliveries.outcomes["delivery-1"] = ("missing", None)
-    # Read as unknown before recovery records it, which a read-only instance never does.
+    # Read as unknown before recovery records it, which a reader never does.
     polled = client.get(f"/pipelines/rain-to-dhis2/runs/{run.run_id}", headers=json_only).json()
     assert polled["status"] == "needs_attention" and "no longer exists" in polled["failure"]["message"]
     runner.recover_runs()

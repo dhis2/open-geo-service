@@ -446,8 +446,8 @@ def _refresh_feature_collection_from_provider(
     check-then-release-then-run, which would let two different providers each pass the check
     before either has written anything.
 
-    Refuses outright on a read-only instance, before the lock and before the provider is ever
-    invoked: read-only instances serve what they already hold and never fetch or write, and a
+    Refuses outright on a reader, before the lock and before the provider is ever
+    invoked: readers serve what they already hold and never fetch or write, and a
     provider call is squarely a fetch.
 
     Ownership rules, read from `FeatureDetail.provider` on the *current* record:
@@ -466,10 +466,10 @@ def _refresh_feature_collection_from_provider(
     says, so editing `provider:` in a template does not adopt a collection someone else (or no
     one) wrote. Adopting one is a deliberate, separate action this function does not perform.
     """
-    if api_config.is_read_only():
+    if api_config.is_reader():
         raise ValueError(
-            f"This instance is read-only: provider '{provider_name}' cannot be run to refresh "
-            f"feature collection {template.get('id')!r}. A read-only instance serves what it "
+            f"This server is a reader: provider '{provider_name}' cannot be run to refresh "
+            f"feature collection {template.get('id')!r}. A reader serves what it "
             "already holds and never fetches or writes."
         )
     dataset_id = _validated_collection_id(template)

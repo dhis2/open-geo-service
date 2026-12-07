@@ -1,7 +1,7 @@
 """MCP tools and resources over the OGS API: the first, read-only slice of CLIM-851.
 
 Every tool calls OGS's own HTTP routes in-process, never its services, so a call is subject to
-the read-only middleware and the same rules as any outside client. The numbers come from a
+the access middleware and the same rules as any outside client. The numbers come from a
 process graph OGS executed, and each result carries that graph and the dataset's links, so an
 answer can be reproduced without the assistant.
 """

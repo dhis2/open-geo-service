@@ -21,7 +21,7 @@ class ErrorDetail(BaseModel):
 
 _DESCRIPTIONS = {
     400: "The request was malformed.",
-    403: "This instance is read-only.",
+    403: "The credential does not carry the tier this route needs.",
     404: "No such resource.",
     409: "Refused in the resource's current state; the detail says why.",
     422: "The body does not fit its schema, or the change failed a check; the detail says which.",

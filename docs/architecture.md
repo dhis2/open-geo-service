@@ -82,7 +82,7 @@ Open Geo Service owns two web surfaces with distinct purposes:
   JSON only, and the root URL sends a browser on to `/app/`.
 - **The same pages provide operator administration** to an operator: ingestion,
   synchronization, schedules and pipelines, through the same API any client uses (see
-  [The web app](app_development.md)). The actions are closed when the instance is read-only.
+  [The web app](app_development.md)). The actions are closed to callers without an operator credential, and on a reader server.
 
 See [Using the web interface](app.md) for the available views and actions.
 
@@ -94,16 +94,14 @@ The access model distinguishes three classes:
 | --- | --- |
 | Public read | Discover and consume published datasets and instance metadata through the public API and the web interface. |
 | Operator read and write | Inspect operational state and perform ingestion, synchronization, and lifecycle actions through the Open Geo Service API and the web interface. |
-| Host operator | Configure the instance, including read-only policy and schedule definitions, and perform host maintenance. |
+| Host operator | Configure the instance, including authentication, the server's role and schedule definitions, and perform host maintenance. |
 
-Network-exposed operator reads and writes must be protected by authentication and
-authorization. This is a design requirement; built-in authentication and
-authorization are not yet implemented. Read-only mode is an HTTP access policy,
-not an identity or permissions system. Operational diagnostics such as job errors
-must not be treated as public merely because reading them does not mutate state.
-See [Read-only instances](instance_guide.md#read-only-instances) for the current
-deployment behavior, and [Authentication and authorization](authentication.md) for
-the planned design.
+Network-exposed operator reads and writes are protected by built-in authentication:
+named tokens and OIDC sign-in, with every route in one table of tiers (public,
+authenticated, operator). Operational diagnostics such as job errors must not be
+treated as public merely because reading them does not mutate state. See
+[Authentication](instance_guide.md#authentication) for configuring it, and
+[Authentication and authorization](authentication.md) for the design.
 
 Schedule definitions come from the single `<data_dir>/schedules.json` store, whether
 prepared before startup or saved through the web interface or API. The instance-wide
@@ -112,7 +110,7 @@ clock switch and timezone remain in `geoservice.yaml`. See
 schedule API and the reload rules.
 
 The current CLI starts the server. Commands for ingestion, job inspection,
-and maintenance of read-only deployments are planned. Such commands must use the
+and host maintenance are planned. Such commands must use the
 shared domain services and may call them directly while the HTTP server is stopped.
 
 Every write of a managed Icechunk store (ingestion, sync, and openEO jobs publishing a

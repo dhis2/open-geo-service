@@ -5,7 +5,7 @@ A route the application serves that the table does not list gets the operator ti
 application, which answers 404. HEAD is decided as GET.
 
 With `authentication.require_for_read`, every public route outside `UNGATED` needs the authenticated
-tier. The table's tiers stay as listed, since read-only mode reads them.
+tier. The table's tiers stay as listed, since a reader's refusals (`reader.py`) read them.
 """
 
 from __future__ import annotations

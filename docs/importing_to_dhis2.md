@@ -83,7 +83,7 @@ only non-secret settings and works without the optional client or a configured t
 The tested client retries GET responses with server errors; it does not
 automatically replay POST requests or retry transport exceptions. Delivery jobs
 will own import recovery and reports. This connection helper does not introduce
-an export endpoint, bypass read-only guards, or authorize operations: the calling
+an export endpoint, bypass access checks, or authorize operations: the calling
 operator command or future HTTP route remains responsible for those controls.
 
 ## 1. Create a pipeline

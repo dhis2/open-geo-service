@@ -264,15 +264,15 @@ def test_a_provider_returning_broken_identity_fails_before_anything_is_written()
     assert ingestion_services._load_records() == []
 
 
-def test_a_read_only_instance_never_invokes_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_reader_never_invokes_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     """Refuses before the lock and before the callable, and leaves nothing behind.
 
-    A read-only instance serves what it already holds and never fetches or writes -- and a
+    A reader serves what it already holds and never fetches or writes -- and a
     provider call is squarely a fetch, so this is refused unconditionally, whether or not a
     record already exists and regardless of who would own the result.
     """
     original = api_config.get_config
-    monkeypatch.setattr(api_config, "get_config", lambda: {**original(), "read_only": True})
+    monkeypatch.setattr(api_config, "get_config", lambda: {**original(), "role": "reader"})
 
     called = []
 
@@ -280,7 +280,7 @@ def test_a_read_only_instance_never_invokes_the_provider(monkeypatch: pytest.Mon
         called.append(True)
         return _collection()
 
-    with pytest.raises(ValueError, match="read-only"):
+    with pytest.raises(ValueError, match="reader"):
         feature_services._refresh_feature_collection_from_provider(
             template=DISTRICTS_TEMPLATE, provider_name="dhis2", provider=dhis2
         )

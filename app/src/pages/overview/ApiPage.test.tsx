@@ -11,16 +11,16 @@ const openapi = {
         },
         '/datasets': { get: { tags: ['Datasets'], summary: 'List Datasets' } },
         '/ingestions': {
-            post: { tags: ['Ingestions'], summary: 'Create Ingestion', 'x-closed-when-read-only': true },
+            post: { tags: ['Ingestions'], summary: 'Create Ingestion', 'x-closed-on-reader': true },
         },
         '/plugin': { get: { tags: ['Plugin'], summary: 'From A Plugin' } },
     },
 }
 
-test('lists the endpoints by group, in order, and marks those a read-only instance closes', async () => {
+test('lists the endpoints by group, in order, and marks those a reader closes', async () => {
     const requests = renderApp('/api', {
         ...FRAME,
-        'GET /info': { ...FRAME['GET /info'], read_only: true },
+        'GET /info': { ...FRAME['GET /info'], role: 'reader' },
         'GET /openapi.json': openapi,
     })
     expect(await screen.findByText('Get managed dataset metadata.')).toBeTruthy()

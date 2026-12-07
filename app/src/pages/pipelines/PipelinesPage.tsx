@@ -46,23 +46,23 @@ export function PipelinesPage() {
 
 /**
  * The tabs of the pipeline pages: the list, the create form, and the edit form when one is open.
- * The forms are left out on a read-only instance.
+ * The forms are left out on a reader.
  */
 export function PipelineTabs({ current, editing }: { current: 'list' | 'create' | 'edit'; editing?: string }) {
     const navigate = useNavigate()
-    const readOnly = useAccount().data?.actions_closed === 'read-only'
+    const reader = useAccount().data?.actions_closed === 'reader'
     return (
         <div className={styles.tabs}>
             <TabBar>
                 <Tab selected={current === 'list'} onClick={() => navigate('/pipelines')}>
                     Configured pipelines
                 </Tab>
-                {!readOnly && (
+                {!reader && (
                     <Tab selected={current === 'create'} onClick={() => navigate('/new-pipeline')}>
                         Create pipeline
                     </Tab>
                 )}
-                {!readOnly && editing && <Tab selected>Edit {editing}</Tab>}
+                {!reader && editing && <Tab selected>Edit {editing}</Tab>}
             </TabBar>
         </div>
     )
@@ -186,14 +186,14 @@ function dryRunVerdict(pipeline: Pipeline): string | null {
 
 function Empty() {
     const navigate = useNavigate()
-    const readOnly = useAccount().data?.actions_closed === 'read-only'
+    const reader = useAccount().data?.actions_closed === 'reader'
     return (
         <Section>
             <h3 className={styles.emptyTitle}>No pipelines yet</h3>
             <p className={styles.note}>
                 Create one from a dataset&apos;s page, or here, when its inputs and destination are ready.
             </p>
-            {!readOnly && (
+            {!reader && (
                 <Button primary onClick={() => navigate('/new-pipeline')}>
                     Create pipeline
                 </Button>

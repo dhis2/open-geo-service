@@ -8,7 +8,7 @@
       "anyOf": [
        {
         "enum": [
-         "read-only",
+         "reader",
          "sign-in"
         ],
         "type": "string"
@@ -69,10 +69,14 @@
       "title": "Python Version",
       "type": "string"
      },
-     "read_only": {
-      "default": false,
-      "title": "Read Only",
-      "type": "boolean"
+     "role": {
+      "default": "writer",
+      "enum": [
+       "writer",
+       "reader"
+      ],
+      "title": "Role",
+      "type": "string"
      },
      "uvicorn_version": {
       "title": "Uvicorn Version",
@@ -267,7 +271,7 @@
      "submitted",
      "not_materialized",
      "already_running",
-     "read_only",
+     "reader",
      "error"
     ],
     "title": "CheckOutcome",
@@ -5379,7 +5383,7 @@
     "tags": [
      "Datasets"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "put": {
     "description": "Restrict the dataset to operators and named readers, or lift the restriction. Operators only.\n\nAllowed on a dataset id nothing has been ingested or published to yet, so sensitive data is\nrestricted before its first version exists. The policy holds for every later version of the\ndataset (`docs/authentication.md`, \"Private data\"). Refused with 409 while authentication is\noff, when it would admit everyone. 503 when the policy is saved but the bucket may still let\nanyone read the dataset (`storage.public_reads`); GeoService keeps trying to close it.",
@@ -5431,7 +5435,7 @@
     "tags": [
      "Datasets"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/datasets/{dataset_id}/thumbnail.png": {
@@ -5538,7 +5542,7 @@
      "Exports",
      "Exports"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/exports/{export_id}/jobs/{delivery_job_id}": {
@@ -5594,7 +5598,7 @@
      "Exports",
      "Exports"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/extent": {
@@ -5758,7 +5762,7 @@
   },
   "/features/{collection_id}/refresh": {
    "post": {
-    "description": "Fetch a feature collection from its template's provider, creating or replacing it.\n\nPass ``Prefer: respond-async`` to queue it as a background job and get 202 with\n``Location: /ingestions/jobs/{id}``, as for ``POST /ingestions``. Refused with 404 for an\nunknown template and 400 for one naming no provider this instance has, before anything is\nqueued; refused on a read-only instance like every other write.",
+    "description": "Fetch a feature collection from its template's provider, creating or replacing it.\n\nPass ``Prefer: respond-async`` to queue it as a background job and get 202 with\n``Location: /ingestions/jobs/{id}``, as for ``POST /ingestions``. Refused with 404 for an\nunknown template and 400 for one naming no provider this instance has, before anything is\nqueued; refused on a reader like every other write.",
     "operationId": "refresh_feature_collection_features__collection_id__refresh_post",
     "parameters": [
      {
@@ -5826,7 +5830,7 @@
     "tags": [
      "Features"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/features/{collection_id}/styles/default.json": {
@@ -6067,7 +6071,7 @@
     "tags": [
      "Ingestions"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/ingestions/jobs/{job_id}": {
@@ -6111,7 +6115,7 @@
     "tags": [
      "Ingestions"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "get": {
     "description": "Return the status of an async ingestion or sync job, to whoever may read the dataset it writes.",
@@ -6219,7 +6223,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "post": {
     "description": "Create a new openEO job, owned by the caller.",
@@ -6261,7 +6265,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/jobs/{job_id}": {
@@ -6299,7 +6303,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "get": {
     "description": "Return one openEO job.",
@@ -6342,7 +6346,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "patch": {
     "description": "Update job metadata (title, description, process, etc.).",
@@ -6388,7 +6392,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/jobs/{job_id}/logs": {
@@ -6465,7 +6469,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/jobs/{job_id}/results": {
@@ -6503,7 +6507,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "get": {
     "description": "Return result links for a finished job.",
@@ -6546,7 +6550,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "post": {
     "description": "Queue a job for processing.",
@@ -6587,7 +6591,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/jobs/{job_id}/results/result.geojson": {
@@ -6630,7 +6634,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/jobs/{job_id}/results/result.zarr/{zarr_path}": {
@@ -6682,7 +6686,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/jobs/{job_id}/results/{filename}": {
@@ -6734,7 +6738,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/me": {
@@ -6823,7 +6827,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "409": {
       "content": {
@@ -6850,7 +6854,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/destinations": {
@@ -6968,7 +6972,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -7005,7 +7009,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/workflows": {
@@ -7064,7 +7068,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "get": {
     "description": "Read one stored pipeline without revalidating it or changing its record.",
@@ -7160,7 +7164,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -7197,7 +7201,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/{pipeline_id}/dry-run": {
@@ -7275,7 +7279,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -7312,7 +7316,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/{pipeline_id}/mode/{mode}": {
@@ -7363,7 +7367,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -7400,7 +7404,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/{pipeline_id}/runs": {
@@ -7547,7 +7551,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -7584,7 +7588,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/{pipeline_id}/runs/{run_id}": {
@@ -7692,7 +7696,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -7729,7 +7733,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/{pipeline_id}/runs/{run_id}/deliver": {
@@ -7775,7 +7779,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -7822,7 +7826,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/{pipeline_id}/runs/{run_id}/redeliver": {
@@ -7868,7 +7872,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -7915,7 +7919,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/{pipeline_id}/runs/{run_id}/retry": {
@@ -7969,7 +7973,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -8006,7 +8010,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/pipelines/{pipeline_id}/validate": {
@@ -8043,7 +8047,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -8080,7 +8084,7 @@
     "tags": [
      "Pipelines"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/process_graphs": {
@@ -8141,7 +8145,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "get": {
     "description": "Return one workflow (user-defined process).",
@@ -8238,7 +8242,7 @@
      "openEO",
      "openEO"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/processes": {
@@ -8487,7 +8491,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "409": {
       "content": {
@@ -8524,7 +8528,7 @@
     "tags": [
      "Schedules"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/schedules/sync/{dataset_id}": {
@@ -8554,7 +8558,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -8601,7 +8605,7 @@
     "tags": [
      "Schedules"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    },
    "get": {
     "description": "One dataset's sync schedule and runtime status; ``links.last_job`` leads to the sync it last submitted.",
@@ -8734,7 +8738,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -8781,7 +8785,7 @@
     "tags": [
      "Schedules"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/schedules/sync/{dataset_id}/pause": {
@@ -8818,7 +8822,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -8865,7 +8869,7 @@
     "tags": [
      "Schedules"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/schedules/sync/{dataset_id}/resume": {
@@ -8902,7 +8906,7 @@
         }
        }
       },
-      "description": "This instance is read-only."
+      "description": "The credential does not carry the tier this route needs."
      },
      "404": {
       "content": {
@@ -8949,7 +8953,7 @@
     "tags": [
      "Schedules"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/service_types": {
@@ -9080,7 +9084,7 @@
     "tags": [
      "Sync"
     ],
-    "x-closed-when-read-only": true
+    "x-closed-on-reader": true
    }
   },
   "/sync/{dataset_id}/plan": {

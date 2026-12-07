@@ -5,7 +5,8 @@ import { instanceUrl } from '../app/config'
 
 /**
  * Shows `children` (a page's forms) when the viewer may use the operator actions, and otherwise
- * says why not: the instance is read-only, or a prompt to sign in as an operator.
+ * says why not: this server is a reader of data another process writes, or a prompt to sign in
+ * as an operator.
  *
  * `action` completes "to ...", for example "ingest data here". The server refuses the actions
  * regardless; this only saves a visitor from forms they cannot use.
@@ -15,14 +16,17 @@ export function Actions({ action, children }: { action: string; children: ReactN
     if (!data) {
         return null
     }
-    if (data.actions_closed === 'read-only') {
-        return <NoticeBox title="Read-only">This instance is read-only.</NoticeBox>
+    if (data.actions_closed === 'reader') {
+        return <NoticeBox title="Reader">{READER_NOTE}</NoticeBox>
     }
     if (data.actions_closed === 'sign-in') {
         return <SignInNote action={action} signedInAs={data.signed_in ? data.name : null} />
     }
     return <>{children}</>
 }
+
+export const READER_NOTE =
+    'This server serves data that another GeoService process writes. Data is ingested, synced and scheduled there.'
 
 /** Whether the viewer may use the operator actions, for a page that only hides a button. */
 export function useMayOperate(): boolean {

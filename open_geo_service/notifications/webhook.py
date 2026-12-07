@@ -95,7 +95,7 @@ def _read(since: datetime) -> State:
 
 
 def _enabled() -> str | None:
-    return None if api_config.is_read_only() else webhook_url()
+    return None if api_config.is_reader() else webhook_url()
 
 
 def consume(events: list[JobEvent]) -> None:

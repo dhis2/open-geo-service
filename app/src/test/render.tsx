@@ -50,7 +50,7 @@ export const FRAME = {
         app_version: '0',
         python_version: '3',
         uvicorn_version: '0',
-        read_only: false,
+        role: 'writer',
     },
     'GET /account': { authentication: false, signed_in: false, name: null, tier: 'operator', actions_closed: null },
 }

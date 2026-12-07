@@ -724,7 +724,7 @@ def recover_runs() -> None:
     from open_geo_service.openeo.jobs import store_get_job
     from open_geo_service.openeo.schemas import OpenEOJobStatus
 
-    if api_config.is_read_only():
+    if api_config.is_reader():
         return
     for record in store.list_records():
         pipeline_id = record.spec.id
@@ -973,7 +973,7 @@ def consume(events: list[Any]) -> None:
     """Decide the dataset updates just persisted, for every pipeline."""
     from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE
 
-    if api_config.is_read_only():
+    if api_config.is_reader():
         return
     updates = [event for event in events if event.type == DATASET_UPDATED_EVENT_TYPE]
     if not updates:
@@ -999,7 +999,7 @@ def reconcile_events() -> None:
     from open_geo_service.jobs.events import read_event_log
     from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE
 
-    if api_config.is_read_only():
+    if api_config.is_reader():
         return
     scan_start = utc_now()
     automating = [record for record in store.list_records() if store.automates(record.spec)]

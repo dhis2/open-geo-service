@@ -162,6 +162,7 @@ class _OidcConfig(BaseModel):
 class _AuthenticationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
+    enabled: bool | None = None
     tokens: list[_TokenConfig] = []
     oidc: list[_OidcConfig] = []
     require_for_read: bool = False
@@ -174,11 +175,13 @@ class AccessSettings:
     tokens: tuple[NamedToken, ...] = ()
     providers: tuple[OidcProvider, ...] = ()
     require_for_read: bool = False
+    enabled: bool = False
+    """Set by `authentication.enabled: true`: on even without a token or provider."""
 
     @property
     def on(self) -> bool:
-        """Whether authentication is on: at least one token or OIDC provider is configured."""
-        return bool(self.tokens or self.providers)
+        """Whether authentication is on: enabled, or a token or OIDC provider is configured."""
+        return self.enabled or bool(self.tokens or self.providers)
 
 
 def _settings() -> _AuthenticationConfig | None:
@@ -206,7 +209,7 @@ def configured_tokens() -> tuple[NamedToken, ...]:
 
 
 def authentication_on() -> bool:
-    """Whether authentication is on: at least one token or OIDC provider is configured."""
+    """Whether authentication is on: enabled, or a token or OIDC provider is configured."""
     return access_settings().on
 
 
@@ -216,12 +219,17 @@ def access_settings() -> AccessSettings:
     Raises ValueError on an invalid block, an unset variable, a secret shorter than
     MIN_SECRET_LENGTH, or a repeated id or secret, so startup refuses a configuration that would
     leave a client unable to authenticate or two clients indistinguishable. Also raises when
-    `require_for_read` is set without a token or provider, which would leave reads open while seeming
-    private.
+    `require_for_read` is set without a token or provider, which would leave reads open or let no one
+    read, and when `enabled: false` sits beside a token or provider, which turn authentication on.
     """
     settings = _settings()
     if settings is None:
         return AccessSettings()
+    if settings.enabled is False and (settings.tokens or settings.oidc):
+        raise ValueError(
+            "authentication.enabled is false, but tokens or oidc are configured, which turn authentication on. "
+            "Remove them to turn it off."
+        )
     if settings.require_for_read and not (settings.tokens or settings.oidc):
         raise ValueError("authentication.require_for_read needs a token in authentication.tokens or a provider in oidc")
     tokens: list[NamedToken] = []
@@ -237,7 +245,7 @@ def access_settings() -> AccessSettings:
         if any(hmac.compare_digest(token.secret, secret) for token in tokens):
             raise ValueError(f"{where}: the secret in {item.token_env} is used by an earlier token")
         tokens.append(NamedToken(id=item.id, tier=Tier[item.tier.upper()], secret=secret))
-    return AccessSettings(tuple(tokens), _providers(settings.oidc), settings.require_for_read)
+    return AccessSettings(tuple(tokens), _providers(settings.oidc), settings.require_for_read, settings.enabled is True)
 
 
 def _providers(items: list[_OidcConfig]) -> tuple[OidcProvider, ...]:

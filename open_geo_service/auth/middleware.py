@@ -18,7 +18,7 @@ from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from open_geo_service import config as api_config
-from open_geo_service import read_only
+from open_geo_service import reader
 from open_geo_service.auth import oidc, sessions
 from open_geo_service.auth.route_table import gated, listed_tier
 from open_geo_service.auth.tokens import (
@@ -80,7 +80,7 @@ def session_cookie_path(request: Request) -> str:
 
 
 class AccessMiddleware:
-    """Resolve the caller, apply read-only mode, and compare the caller's tier with the route's.
+    """Resolve the caller, compare the caller's tier with the route's, and refuse writes on a reader.
 
     Registered inside CORS, so a refusal still carries the headers a browser needs to read it.
     `OPTIONS` preflights pass, so a browser learns about the refusal from the real request.
@@ -100,10 +100,6 @@ class AccessMiddleware:
         if required is None and not _served(scope):
             # Answered 404 by the application, rather than refused as if it were a gated route.
             await self.app(scope, receive, send)
-            return
-        if api_config.is_read_only() and read_only.is_blocked(method, path):
-            message = read_only.MESSAGE.format(method=method, path=path)
-            await _refuse(403, "read-only", "PermissionsInsufficient", message)(scope, receive, send)
             return
         principal = OPEN
         settings = access_settings()
@@ -164,6 +160,10 @@ class AccessMiddleware:
                 # The answer can be for this caller alone (their stored workflows and jobs, the
                 # datasets they may read), so a shared cache in front must not keep it.
                 send = _private(send)
+        if api_config.is_reader() and reader.refuses(method, path):
+            message = reader.MESSAGE.format(method=method, path=path)
+            await _refuse(503, "reader", "ServiceUnavailable", message)(scope, receive, send)
+            return
         scope.setdefault("state", {})["principal"] = principal
         reset = _viewer.set(principal)
         try:

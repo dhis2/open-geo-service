@@ -55,8 +55,8 @@ The page also has an **ingest form**. It takes a start and an optional end, pref
 kind of source — the past year for historical data, blank (meaning "from now") for a forecast,
 and the full declared range for a source that runs into the future. Progress is shown on the
 page; when ingestion finishes the page links to the new dataset, and an error is shown in place. Data is
-always fetched for the instance's configured extent. The form is not shown on a read-only
-instance or when no extent is configured.
+always fetched for the instance's configured extent. The form is not shown on a reader
+server or when no extent is configured.
 
 A **feature collection template** (boundaries or points, labelled *Features* in the list) has a
 page of its own: the provider, the pinned release, any filters such as the administrative level,
@@ -71,7 +71,7 @@ The API page is built from the instance's own OpenAPI schema, so it lists the en
 instance actually serves, grouped by area — datasets, ingestion, sync, Zarr and Icechunk
 access, STAC, openEO, and the rest — each with what it does. It also links the STAC catalogue,
 the openEO capabilities and collections, the Swagger documentation and the OpenAPI schema. On
-a read-only instance the endpoints that refuse are marked.
+a reader server the endpoints that refuse are marked.
 
 ### The workflow page (`/app/workflows/{workflow_id}`)
 
@@ -135,8 +135,8 @@ its status (scheduled, paused, or unable to run
 with the reason), the next check and the last one. Check
 results are kept in the data directory, so they survive a restart and show on every process
 that shares it; the sync jobs a check submits are linked from the row. The timezone is the
-instance's `scheduler.timezone`. When the clock runs in another process, such as a writable
-worker beside a read-only public instance, the page says so. When no process runs it,
+instance's `scheduler.timezone`. When the clock runs in another process, such as a private
+worker beside a public reader, the page says so. When no process runs it,
 schedules can still be saved and are listed, and the page explains that an operator
 enables checks by setting `enabled: true` under `scheduler:` in `geoservice.yaml` and
 restarting Open Geo Service. If a change cannot be applied, the page shows why.
@@ -412,7 +412,7 @@ There is no separate console: data is added from the page of the thing it concer
   instance is listed on the [Schedules page](#the-schedules-page-appschedules).
 
 You do **not** enter a bounding box — ingestion always uses the spatial extent configured
-for the instance in `geoservice.yaml`. On a read-only instance neither form is shown.
+for the instance in `geoservice.yaml`. On a reader server neither form is shown.
 
 ---
 

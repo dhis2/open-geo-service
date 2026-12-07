@@ -30,7 +30,7 @@ export function PipelinePage() {
 function PipelineView({ pipeline }: { pipeline: Pipeline }) {
     const navigate = useNavigate()
     const spec = pipeline.spec
-    const readOnly = useAccount().data?.actions_closed === 'read-only'
+    const reader = useAccount().data?.actions_closed === 'reader'
     const range = useDefaultRange(pipeline)
     return (
         <>
@@ -39,7 +39,7 @@ function PipelineView({ pipeline }: { pipeline: Pipeline }) {
                 crumbs={[{ to: '/pipelines', label: 'Pipelines' }]}
                 current={spec.id}
                 actions={
-                    !readOnly && (
+                    !reader && (
                         <Button primary onClick={() => navigate(`/pipelines/${encodeURIComponent(spec.id)}/edit`)}>
                             Edit pipeline
                         </Button>
@@ -61,7 +61,7 @@ function PipelineView({ pipeline }: { pipeline: Pipeline }) {
             <DryRunFold pipeline={pipeline} range={range} />
             <Delivery pipeline={pipeline} />
             <Runs pipeline={pipeline} range={range} />
-            {!readOnly && <Delete pipeline={pipeline} />}
+            {!reader && <Delete pipeline={pipeline} />}
         </>
     )
 }

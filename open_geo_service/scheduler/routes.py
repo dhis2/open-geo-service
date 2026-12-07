@@ -18,7 +18,6 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from open_geo_service import config as api_config
 from open_geo_service.scheduler import store
 from open_geo_service.scheduler.schemas import (
     ScheduleChange,
@@ -42,11 +41,6 @@ router = APIRouter()
 
 _EDITABLE = {"cron", "publish", "max_attempts", "enabled"}
 T = TypeVar("T")
-
-
-def _require_writable() -> None:
-    if api_config.is_read_only():
-        raise HTTPException(status_code=403, detail="This instance is read-only; schedules cannot be changed")
 
 
 def _reading(action: Callable[[], T]) -> T:
@@ -189,7 +183,6 @@ async def create_sync_schedule(request: Request) -> Response:
     A ``409`` either refuses a second schedule for the dataset, or reports that the schedule was
     saved but the clock could not apply it (``stored: true, applied: false``).
     """
-    _require_writable()
     parsed = _parse(await _body(request, ScheduleCreate))
     _check_target(parsed)
     try:
@@ -206,7 +199,6 @@ def get_sync_schedule(request: Request, dataset_id: str) -> ScheduleView:
 
 
 async def _update(request: Request, dataset_id: str) -> Response:
-    _require_writable()
     existing = _stored_or_404(dataset_id)
     # Settings the caller left out are kept.
     body = {**existing.model_dump(include=_EDITABLE), **await _body(request, ScheduleChange), "dataset_id": dataset_id}
@@ -235,7 +227,6 @@ async def update_sync_schedule(request: Request, dataset_id: str) -> Response:
 )
 async def pause_sync_schedule(request: Request, dataset_id: str) -> Response:
     """Stop a stored sync schedule from firing without removing it."""
-    _require_writable()
     try:
         _reading(lambda: store.set_enabled(dataset_id, False))
     except ValueError as exc:
@@ -248,7 +239,6 @@ async def pause_sync_schedule(request: Request, dataset_id: str) -> Response:
 )
 async def resume_sync_schedule(request: Request, dataset_id: str) -> Response:
     """Let a paused stored sync schedule fire again."""
-    _require_writable()
     try:
         _reading(lambda: store.set_enabled(dataset_id, True))
     except ValueError as exc:
@@ -259,7 +249,6 @@ async def resume_sync_schedule(request: Request, dataset_id: str) -> Response:
 @router.delete("/sync/{dataset_id}", status_code=204, responses=error_responses(403, 404, 409, 503))
 def delete_sync_schedule(dataset_id: str) -> Response:
     """Remove a stored sync schedule."""
-    _require_writable()
     if not _reading(lambda: store.delete_schedule(dataset_id)):
         raise HTTPException(status_code=404, detail=f"No stored sync schedule for dataset '{dataset_id}'")
     service = get_scheduler_service()

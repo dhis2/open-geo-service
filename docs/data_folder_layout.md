@@ -153,8 +153,8 @@ The writer keeps a STAC catalog of the published datasets in `catalog/`, in the 
 Portolan catalog: the root `catalog.json`, a sub-catalog per kind of dataset, and a
 `collection.json` beside each dataset's data, each with a `README.md` and an `AGENTS.md`. It
 rewrites them whenever a record changes, before the write returns, and all of them when it
-starts, which picks up an upgrade, a changed template or a changed public address. A read-only
-server writes none of it, so after an upgrade the writer starts first.
+starts, which picks up an upgrade, a changed template or a changed public address. A reader
+writes none of it, so after an upgrade the writer starts first.
 
 - **Only what is published is listed.** A dataset written but not yet published has its folder
   and data, but no `collection.json`, and no catalog links to it.
@@ -210,6 +210,6 @@ the QGIS Datacube Viewer), and say in the release notes which of them it leaves 
 
 An instance written by an earlier version keeps its datasets in `rasters/`, `vectors/`,
 `tables/` and `thumbnails/` at the top of the data folder, and its raster stores without the
-`ingest` write branch: their `main` is the newest write, not the published version. A writable
-server refuses to start until they are moved, and a read-only one logs a warning and reads none
+`ingest` write branch: their `main` is the newest write, not the published version. A writer
+refuses to start until they are moved, and a reader logs a warning and reads none
 of those stores. Move them with `migrate_layout`; nothing is downloaded again. See [Upgrading](instance_guide.md#moving-to-a-new-data-folder-layout).

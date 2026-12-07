@@ -1,4 +1,4 @@
-"""Tests for read-only mode (CLIM-861)."""
+"""Tests for a reader server, `role: reader` (CLIM-2104)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
 from open_geo_service.main import service
-from open_geo_service.read_only import is_blocked
+from open_geo_service.reader import refuses
 
 from .conftest import MountedClientFactory
 
@@ -48,7 +48,7 @@ _MUTATING_ROUTES = [
     ("POST", "/sync/{dataset_id}"),
 ]
 
-# Mutating routes deliberately left open by read-only mode.
+# Mutating routes a reader deliberately leaves open.
 # /mcp: MCP sends every message as a POST; its tools reach the API through this policy (CLIM-851).
 _OPEN_WRITES = {("POST", "/result"), ("POST", "/mcp"), ("DELETE", "/mcp")}
 
@@ -59,7 +59,7 @@ def _concrete(path: str) -> str:
 
 
 # Reads a casual visitor must keep. Status is not asserted — only that the request is not
-# refused by read-only mode, since several depend on ingested data this test suite lacks.
+# refused by a reader, since several depend on ingested data this test suite lacks.
 _PUBLIC_READS = [
     "/",
     "/health",
@@ -78,10 +78,10 @@ _PUBLIC_READS = [
 
 
 @pytest.fixture
-def read_only() -> Iterator[None]:
-    """Force the instance read-only for the duration of a test."""
+def reader() -> Iterator[None]:
+    """Make the server a reader for the duration of a test."""
     original = api_config.get_config
-    api_config.get_config = lambda: {**original(), "read_only": True}  # type: ignore[assignment]
+    api_config.get_config = lambda: {**original(), "role": "reader"}  # type: ignore[assignment]
     try:
         yield
     finally:
@@ -89,7 +89,7 @@ def read_only() -> Iterator[None]:
 
 
 @pytest.fixture
-def ro_client(read_only: None) -> Generator[TestClient, None, None]:
+def reader_client(reader: None) -> Generator[TestClient, None, None]:
     from open_geo_service.jobs.service import reset_job_service
     from open_geo_service.openeo.jobs import reset_openeo_job_service
 
@@ -105,80 +105,72 @@ def ro_client(read_only: None) -> Generator[TestClient, None, None]:
 
 @pytest.mark.parametrize(("method", "path"), _MUTATING_ROUTES)
 def test_policy_blocks_every_mutating_route(method: str, path: str) -> None:
-    assert is_blocked(method, _concrete(path))
+    assert refuses(method, _concrete(path))
 
 
 def test_policy_allows_synchronous_result_execution() -> None:
     """POST /result is a POST only because the graph travels in the body."""
-    assert not is_blocked("POST", "/result")
-    assert not is_blocked("POST", "/result/")  # trailing slash is the same rule
+    assert not refuses("POST", "/result")
+    assert not refuses("POST", "/result/")  # trailing slash is the same rule
 
 
-def test_policy_closes_batch_jobs_for_reads_too() -> None:
-    """There is no request identity, so the job namespace is shared between visitors."""
-    assert is_blocked("GET", "/jobs")
-    assert is_blocked("GET", "/jobs/abc")
-    assert is_blocked("GET", "/jobs/abc/results")
-    assert is_blocked("GET", "/jobs/abc/results/result.zarr/zarr.json")
-
-
-def test_policy_closes_export_delivery_for_reads_too() -> None:
-    """Delivery exposes server credentials, so status and reports are closed too."""
-    assert is_blocked("GET", "/exports")
-    assert is_blocked("GET", "/exports/rainfall-monthly/jobs/abc")
+def test_policy_closes_jobs_and_delivery_for_reads_too() -> None:
+    """Every route above the public tier, reads included: the jobs and deliveries are the writer's."""
+    assert refuses("GET", "/jobs")
+    assert refuses("GET", "/jobs/abc/results/result.zarr/zarr.json")
+    assert refuses("GET", "/exports/rainfall-monthly/jobs/abc")
 
 
 @pytest.mark.parametrize("path", _PUBLIC_READS)
 def test_policy_allows_public_reads(path: str) -> None:
-    assert not is_blocked("GET", path)
+    assert not refuses("GET", path)
 
 
 def test_policy_allows_data_endpoints() -> None:
-    assert not is_blocked("GET", "/zarr/some_dataset/zarr.json")
-    assert not is_blocked("GET", "/icechunk/some_dataset/refs/branch.main/ref.json")
-    assert not is_blocked("GET", "/stac/rasters/some_dataset/collection.json")
+    assert not refuses("GET", "/zarr/some_dataset/zarr.json")
+    assert not refuses("GET", "/icechunk/some_dataset/refs/branch.main/ref.json")
+    assert not refuses("GET", "/stac/rasters/some_dataset/collection.json")
 
 
 def test_policy_never_blocks_cors_preflight() -> None:
-    """A rejected preflight surfaces as an opaque CORS error instead of a readable 403."""
-    assert not is_blocked("OPTIONS", "/ingestions")
-    assert not is_blocked("OPTIONS", "/jobs")
+    """A rejected preflight surfaces as an opaque CORS error instead of a readable refusal."""
+    assert not refuses("OPTIONS", "/ingestions")
+    assert not refuses("OPTIONS", "/jobs")
 
 
 def test_declared_expectations_match_the_policy() -> None:
     """Every route declared blocked is blocked, and every route declared open is open."""
-    assert [(m, p) for m, p in _MUTATING_ROUTES if not is_blocked(m, p)] == []
-    assert [(m, p) for m, p in _OPEN_WRITES if is_blocked(m, p)] == []
+    assert [(m, p) for m, p in _MUTATING_ROUTES if not refuses(m, p)] == []
+    assert [(m, p) for m, p in _OPEN_WRITES if refuses(m, p)] == []
 
 
 # --- enforcement over HTTP -----------------------------------------------------------
 
 
 @pytest.mark.parametrize(("method", "path"), _MUTATING_ROUTES)
-def test_mutating_routes_are_refused_with_403(ro_client: TestClient, method: str, path: str) -> None:
-    response = ro_client.request(method, _concrete(path), json={})
-    assert response.status_code == 403, response.text
+def test_mutating_routes_are_refused_with_503(reader_client: TestClient, method: str, path: str) -> None:
+    response = reader_client.request(method, _concrete(path), json={})
+    assert response.status_code == 503, response.text
     body = response.json()
-    assert body["code"] == "PermissionsInsufficient"
-    assert "read-only" in body["message"]
+    assert (body["id"], body["code"]) == ("reader", "ServiceUnavailable")
     # The message should name what the caller can do instead.
     assert "/result" in body["message"]
 
 
 @pytest.mark.parametrize("path", ["/health", "/info", "/collections", "/processes"])
-def test_public_reads_still_work(ro_client: TestClient, path: str) -> None:
-    assert ro_client.get(path).status_code == 200
+def test_public_reads_still_work(reader_client: TestClient, path: str) -> None:
+    assert reader_client.get(path).status_code == 200
 
 
-def test_refusal_carries_cors_headers(ro_client: TestClient) -> None:
-    """CORS must wrap the refusal, or a browser sees a network error rather than the 403."""
-    response = ro_client.post("/ingestions", json={}, headers={"Origin": "https://example.org"})
-    assert response.status_code == 403
+def test_refusal_carries_cors_headers(reader_client: TestClient) -> None:
+    """CORS must wrap the refusal, or a browser sees a network error rather than the 503."""
+    response = reader_client.post("/ingestions", json={}, headers={"Origin": "https://example.org"})
+    assert response.status_code == 503
     assert response.headers.get("access-control-allow-origin") == "*"
 
 
-def test_preflight_for_a_blocked_route_still_succeeds(ro_client: TestClient) -> None:
-    response = ro_client.options(
+def test_preflight_for_a_blocked_route_still_succeeds(reader_client: TestClient) -> None:
+    response = reader_client.options(
         "/ingestions",
         headers={
             "Origin": "https://example.org",
@@ -189,9 +181,9 @@ def test_preflight_for_a_blocked_route_still_succeeds(ro_client: TestClient) -> 
     assert response.headers.get("access-control-allow-origin") == "*"
 
 
-def test_info_and_account_advertise_read_only(ro_client: TestClient) -> None:
-    assert ro_client.get("/info").json()["read_only"] is True
-    assert ro_client.get("/account").json()["actions_closed"] == "read-only"
+def test_info_and_account_advertise_the_reader(reader_client: TestClient) -> None:
+    assert reader_client.get("/info").json()["role"] == "reader"
+    assert reader_client.get("/account").json()["actions_closed"] == "reader"
 
 
 def _capabilities(client: TestClient) -> dict[str, list[str]]:
@@ -206,8 +198,8 @@ def _capabilities(client: TestClient) -> dict[str, list[str]]:
     return {e["path"]: e["methods"] for e in response.json()["endpoints"]}
 
 
-def test_capabilities_omit_the_write_endpoints(ro_client: TestClient) -> None:
-    endpoints = _capabilities(ro_client)
+def test_capabilities_omit_the_write_endpoints(reader_client: TestClient) -> None:
+    endpoints = _capabilities(reader_client)
     assert "/jobs" not in endpoints
     assert "/jobs/{job_id}" not in endpoints
     assert "/jobs/{job_id}/logs" not in endpoints
@@ -217,70 +209,65 @@ def test_capabilities_omit_the_write_endpoints(ro_client: TestClient) -> None:
     assert endpoints["/collections"] == ["GET"]
 
 
-# --- default (writable) behaviour is unchanged ---------------------------------------
+# --- a writer, the default, refuses nothing ---------------------------------------
 
 
-def test_disabled_by_default() -> None:
-    assert api_config.is_read_only() is False
+def test_a_writer_by_default() -> None:
+    assert api_config.is_reader() is False
 
 
-def test_writable_instance_does_not_refuse(client: TestClient) -> None:
-    """Without the flag, a mutating route reaches its handler (and fails on its own terms)."""
+def test_a_writer_does_not_refuse(client: TestClient) -> None:
+    """On a writer, a mutating route reaches its handler (and fails on its own terms)."""
     response = client.post("/ingestions", json={})
-    assert response.status_code != 403
+    assert response.status_code != 503
 
 
-def test_writable_capabilities_keep_the_write_endpoints(client: TestClient) -> None:
+def test_a_writers_capabilities_keep_the_write_endpoints(client: TestClient) -> None:
     endpoints = _capabilities(client)
     assert endpoints["/jobs"] == ["GET", "POST"]
     assert endpoints["/jobs/{job_id}"] == ["GET", "PATCH", "DELETE"]
     assert endpoints["/process_graphs/{process_graph_id}"] == ["GET", "PUT", "DELETE"]
 
 
-def test_info_reports_writable_by_default(client: TestClient) -> None:
-    assert client.get("/info").json()["read_only"] is False
+def test_info_reports_a_writer_by_default(client: TestClient) -> None:
+    assert client.get("/info").json()["role"] == "writer"
 
 
-def test_the_api_document_marks_what_read_only_closes(client: TestClient) -> None:
-    """Marked on a writable instance too, so the API page can say what read-only would refuse."""
+def test_the_api_document_marks_what_a_reader_closes(client: TestClient) -> None:
+    """Marked on a writer too, so the API page can say what a reader would refuse."""
     paths = client.get("/openapi.json").json()["paths"]
-    assert paths["/ingestions"]["post"]["x-closed-when-read-only"] is True
-    assert paths["/jobs/{job_id}"]["get"]["x-closed-when-read-only"] is True
-    assert "x-closed-when-read-only" not in paths["/result"]["post"]
-    assert "x-closed-when-read-only" not in paths["/datasets"]["get"]
+    assert paths["/ingestions"]["post"]["x-closed-on-reader"] is True
+    assert paths["/jobs/{job_id}"]["get"]["x-closed-on-reader"] is True
+    assert "x-closed-on-reader" not in paths["/result"]["post"]
+    assert "x-closed-on-reader" not in paths["/datasets"]["get"]
 
 
 # --- config parsing -------------------------------------------------------------------
 
 
-def test_rejects_a_non_boolean_value() -> None:
+@pytest.mark.parametrize(
+    ("setting", "error"),
+    [
+        ({"role": "Reader"}, "must be writer or reader"),
+        # Ignored, the setting it replaced would open every route it used to close.
+        ({"read_only": True}, "read_only in GEOSERVICE_CONFIG was removed"),
+        ({"read_only": False}, "read_only in GEOSERVICE_CONFIG was removed"),
+    ],
+)
+def test_refuses_an_unknown_role_and_the_removed_setting(
+    monkeypatch: pytest.MonkeyPatch, setting: dict[str, object], error: str
+) -> None:
     original = api_config.get_config
-    api_config.get_config = lambda: {**original(), "read_only": "true"}  # type: ignore[assignment]
-    try:
-        with pytest.raises(ValueError, match="must be true or false"):
-            api_config.is_read_only()
-    finally:
-        api_config.get_config = original  # type: ignore[assignment]
-
-
-def test_accepts_an_explicit_false() -> None:
-    original = api_config.get_config
-    api_config.get_config = lambda: {**original(), "read_only": False}  # type: ignore[assignment]
-    try:
-        assert api_config.is_read_only() is False
-    finally:
-        api_config.get_config = original  # type: ignore[assignment]
-
-
-def test_policy_is_inert_when_the_flag_is_off(client: TestClient) -> None:
-    """is_blocked() describes the policy; the middleware only applies it when configured."""
-    assert is_blocked("POST", "/ingestions")  # policy says yes...
-    assert client.post("/ingestions", json={}).status_code != 403  # ...but it is not applied
+    monkeypatch.setattr(api_config, "get_config", lambda: {**original(), **setting})
+    with pytest.raises(ValueError, match=error):
+        api_config.is_reader()
+    with pytest.raises(ValueError, match=error), TestClient(service):
+        pass
 
 
 @pytest.mark.parametrize("root_path", ["/geoservice", "/geoservice/"])
-def test_read_only_applies_the_policy_under_a_mount_prefix(
-    read_only: None, mounted_client_factory: MountedClientFactory, root_path: str
+def test_a_reader_refuses_under_a_mount_prefix(
+    reader: None, mounted_client_factory: MountedClientFactory, root_path: str
 ) -> None:
     """The policy matches route paths as the app declares them, so the prefix must come off.
 
@@ -291,12 +278,12 @@ def test_read_only_applies_the_policy_under_a_mount_prefix(
     """
     mounted = mounted_client_factory(root_path)
 
-    assert mounted.post("/sync/abc", json={}).status_code == 403
-    assert mounted.get("/jobs").status_code == 403
-    assert mounted.get("/stac/catalog.json").status_code != 403
+    assert mounted.post("/sync/abc", json={}).status_code == 503
+    assert mounted.get("/jobs").status_code == 503
+    assert mounted.get("/stac/catalog.json").status_code != 503
 
 
-def test_a_configured_base_url_path_cannot_bypass_read_only(read_only: None, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_configured_base_url_path_cannot_bypass_a_reader(reader: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """The policy reads the ASGI path, never the path of `GEOSERVICE_BASE_URL`.
 
     That path is a statement about the public origin, not about the incoming path. Stripping
@@ -305,5 +292,5 @@ def test_a_configured_base_url_path_cannot_bypass_read_only(read_only: None, mon
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://public.example/jobs")
     client = TestClient(service)
 
-    assert client.get("/jobs").status_code == 403
-    assert client.post("/sync/abc", json={}).status_code == 403
+    assert client.get("/jobs").status_code == 503
+    assert client.post("/sync/abc", json={}).status_code == 503

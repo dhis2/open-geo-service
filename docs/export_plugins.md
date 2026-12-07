@@ -330,7 +330,7 @@ manifest records payload and mapping digests, renderer identity and version, rec
 counts and periods, the source job, public configuration references, a credential-free
 target fingerprint, and execution provenance available from Open Geo Service processes. The
 payload and manifest are both exposed as job result assets. Synchronous rendering
-still returns the payload directly and remains available in read-only mode.
+still returns the payload directly and remains available on a reader.
 
 Execution provenance records observed managed artifacts, Icechunk snapshot IDs, hashes of 
 inline spatial features, and the method of each spatial aggregation call — both built-in 
@@ -380,8 +380,8 @@ export are serialized; different exports may still overlap in their destination
 keys, so operators must coordinate those mappings. `submitted` counts attempted
 values, including uncertain writes, rather than the full planned payload.
 
-Delivery and reports require a writable instance and are closed in read-only mode.
-Writable deployments must put these endpoints behind an operator access boundary;
+Delivery and reports need the operator tier and are closed on a reader.
+Writers must put these endpoints behind an operator access boundary;
 Open Geo Service does not yet provide per-user authorization. Downloaded JSON remains usable
 through the existing client workflow.
 

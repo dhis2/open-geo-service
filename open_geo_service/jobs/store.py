@@ -76,8 +76,8 @@ def mutate_job_record(job_id: str, mutation: Callable[[JobRecord], JobRecord]) -
 
 
 def _load_records() -> list[dict[str, object]]:
-    # No lock: the index is replaced whole, and taking the lock would create files a read-only
-    # server may not write.
+    # No lock: the index is replaced whole, and taking the lock would create files a reader
+    # may not write.
     return _read_records_from_disk()
 
 

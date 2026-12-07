@@ -13,7 +13,6 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from open_geo_service import config as api_config
 from open_geo_service.auth.middleware import principal_of
 from open_geo_service.pipelines import runner, service, store, views
 from open_geo_service.pipelines.form_options import (
@@ -56,11 +55,6 @@ _RUN_STARTED: dict[int | str, dict[str, Any]] = {
 _RUN_CHANGED: dict[int | str, dict[str, Any]] = {
     200: {"model": PipelineRunView, "description": "The run as it is now."}
 }
-
-
-def _require_writable() -> None:
-    if api_config.is_read_only():
-        raise HTTPException(status_code=403, detail="This instance is read-only; pipelines cannot be changed or run")
 
 
 def _record_or_404(pipeline_id: str) -> PipelineRecord:
@@ -177,7 +171,6 @@ async def lookup_options(request: Request, plugin_id: str, lookup: str) -> Looku
     other settings chosen; the plugin reads from them what it needs. For a column of a list of
     rows, ``row`` holds that row's values.
     """
-    _require_writable()
     plugin = service.destination_plugins().get(plugin_id)
     if plugin is None:
         raise HTTPException(status_code=404, detail=f"'{plugin_id}' is not a pipeline destination plugin")
@@ -213,7 +206,6 @@ async def lookup_options(request: Request, plugin_id: str, lookup: str) -> Looku
 )
 async def create_pipeline(request: Request, spec: PipelineSpec) -> Response:
     """Save a new pipeline. It is validated first and refused with its checks when any fails."""
-    _require_writable()
     if store.get_record(spec.id) is not None:
         raise HTTPException(status_code=409, detail=f"A pipeline with id '{spec.id}' already exists")
     candidate = PipelineRecord(spec=spec, created_at=utc_now().isoformat())
@@ -244,7 +236,6 @@ def pipeline(request: Request, pipeline_id: str) -> Response:
 )
 async def save_pipeline(request: Request, pipeline_id: str, change: PipelineChange) -> Response:
     """Replace a pipeline's definition. Validated first; a change that fails any check, or a stale edit, is refused."""
-    _require_writable()
     record = _record_or_404(pipeline_id)
     if change.id not in (None, pipeline_id):
         raise HTTPException(status_code=422, detail=f"id '{change.id}' does not match the pipeline '{pipeline_id}'")
@@ -275,7 +266,6 @@ async def save_pipeline(request: Request, pipeline_id: str, change: PipelineChan
 @router.delete("/{pipeline_id}", status_code=204)
 def delete_pipeline(pipeline_id: str) -> Response:
     """Remove a stored pipeline and its run history. Jobs and deliveries already made are kept."""
-    _require_writable()
     _record_or_404(pipeline_id)
     store.delete_record(pipeline_id)
     return Response(status_code=204)
@@ -291,7 +281,6 @@ def delete_pipeline(pipeline_id: str) -> Response:
 )
 async def validate_pipeline(request: Request, pipeline_id: str) -> Response:
     """Re-check every binding the pipeline relies on, in OGS and at its destination, and keep the result."""
-    _require_writable()
     record = _record_or_404(pipeline_id)
     validation = service.validate_pipeline(record)
 
@@ -316,7 +305,6 @@ async def validate_pipeline(request: Request, pipeline_id: str) -> Response:
 )
 async def dry_run_pipeline(request: Request, pipeline_id: str) -> Response:
     """Run the workflow over a bounded range and dry-run the result at the destination; nothing is stored there."""
-    _require_writable()
     record = _record_or_404(pipeline_id)
     interval = await _json_body(request, RunInterval)
     result = await run_in_threadpool(service.dry_run_pipeline, record, interval.start, interval.end)
@@ -351,7 +339,6 @@ def _start(pipeline_id: str, context: runner.RunContext) -> Any:
 )
 async def run_pipeline(request: Request, pipeline_id: str) -> Response:
     """Run once over an explicit range: a batch job of the workflow, delivered when it finishes."""
-    _require_writable()
     _record_or_404(pipeline_id)
     body = await _json_body(request, RunRequest)
     caller = principal_of(request)  # recorded on the run for audit, with a person's name
@@ -383,7 +370,6 @@ def pipeline_run(request: Request, pipeline_id: str, run_id: str) -> PipelineRun
 )
 def retry_pipeline_run(request: Request, pipeline_id: str, run_id: str) -> Response:
     """Run a failed or unwanted run's interval again, in the same mode, as a new run."""
-    _require_writable()
     record = _record_or_404(pipeline_id)
     previous = next((item for item in record.runs if run_id in (item.run_id, item.job_id)), None)
     if previous is None:
@@ -408,7 +394,6 @@ def retry_pipeline_run(request: Request, pipeline_id: str, run_id: str) -> Respo
 )
 def deliver_pipeline_run(request: Request, pipeline_id: str, run_id: str) -> Response:
     """Submit the delivery a finished run still owes: a missed hand-off, a held one or a failed one."""
-    _require_writable()
     _record_or_404(pipeline_id)
     try:
         run = runner.deliver_run(pipeline_id, run_id, operator=True)
@@ -431,7 +416,6 @@ def deliver_pipeline_run(request: Request, pipeline_id: str, run_id: str) -> Res
 )
 def redeliver_pipeline_run(request: Request, pipeline_id: str, run_id: str) -> Response:
     """Send a run again whose delivery job failed at the destination, as a new delivery."""
-    _require_writable()
     _record_or_404(pipeline_id)
     try:
         run = runner.deliver_run(pipeline_id, run_id, operator=True, redeliver=True)
@@ -454,7 +438,6 @@ def redeliver_pipeline_run(request: Request, pipeline_id: str, run_id: str) -> R
 )
 def acknowledge_pipeline_delivery(request: Request, pipeline_id: str, run_id: str) -> Response:
     """Record that the destination was checked and an unconfirmed delivery is settled; nothing is sent."""
-    _require_writable()
     _record_or_404(pipeline_id)
     try:
         run = runner.acknowledge_delivery(pipeline_id, run_id)
@@ -476,7 +459,6 @@ def set_delivery_mode(request: Request, pipeline_id: str, mode: Literal["dry_run
     Going live re-runs every check, the destination's included, and needs a dry run that
     passed for the bindings being validated.
     """
-    _require_writable()
     record = _record_or_404(pipeline_id)
     candidate = record.model_copy(deep=True)
     candidate.spec = candidate.spec.model_copy(

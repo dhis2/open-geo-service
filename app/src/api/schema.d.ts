@@ -492,7 +492,7 @@ export interface paths {
          *     Pass ``Prefer: respond-async`` to queue it as a background job and get 202 with
          *     ``Location: /ingestions/jobs/{id}``, as for ``POST /ingestions``. Refused with 404 for an
          *     unknown template and 400 for one naming no provider this instance has, before anything is
-         *     queued; refused on a read-only instance like every other write.
+         *     queued; refused on a reader like every other write.
          */
         post: operations["refresh_feature_collection_features__collection_id__refresh_post"];
         delete?: never;
@@ -1558,7 +1558,7 @@ export interface components {
          */
         AccountView: {
             /** Actions Closed */
-            actions_closed: ("read-only" | "sign-in") | null;
+            actions_closed: ("reader" | "sign-in") | null;
             /** Authentication */
             authentication: boolean;
             /** Name */
@@ -1581,10 +1581,11 @@ export interface components {
             /** Python Version */
             python_version: string;
             /**
-             * Read Only
-             * @default false
+             * Role
+             * @default writer
+             * @enum {string}
              */
-            read_only: boolean;
+            role: "writer" | "reader";
             /** Uvicorn Version */
             uvicorn_version: string;
         };
@@ -1690,7 +1691,7 @@ export interface components {
          * @description Outcome of one scheduled dataset check.
          * @enum {string}
          */
-        CheckOutcome: "submitted" | "not_materialized" | "already_running" | "read_only" | "error";
+        CheckOutcome: "submitted" | "not_materialized" | "already_running" | "reader" | "error";
         /**
          * ClockStatus
          * @description A clock that runs on this data directory, as it last reported.
@@ -5379,7 +5380,7 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5483,7 +5484,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5605,7 +5606,7 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5716,7 +5717,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5775,7 +5776,7 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5906,7 +5907,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6006,7 +6007,7 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineRunView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6065,7 +6066,7 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineRunView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6133,7 +6134,7 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineRunView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6203,7 +6204,7 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineRunView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6261,7 +6262,7 @@ export interface operations {
                     "application/json": components["schemas"]["ValidationResult"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6590,7 +6591,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6712,7 +6713,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6777,7 +6778,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6844,7 +6845,7 @@ export interface operations {
                     "application/json": components["schemas"]["ScheduleView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6911,7 +6912,7 @@ export interface operations {
                     "application/json": components["schemas"]["ScheduleView"];
                 };
             };
-            /** @description This instance is read-only. */
+            /** @description The credential does not carry the tier this route needs. */
             403: {
                 headers: {
                     [name: string]: unknown;

@@ -37,21 +37,21 @@ test('counts what the instance holds and describes the instance, with its extent
     expect(stat('Workflows')).toBe('1')
 
     expect(screen.getByText('-13.5, 6.9, -10.1, 10.0')).toBeTruthy()
-    expect(screen.getByText('Read and write')).toBeTruthy()
+    expect(screen.queryByText('Reader')).toBeNull()
     const map = screen.getByRole('img', { name: 'Map centred on Sierra Leone' })
     expect(map.querySelectorAll('path')).toHaveLength(2)
 })
 
-test('says when no extent is configured, and that a read-only instance cannot ingest', async () => {
+test('says when no extent is configured, and that a reader does not ingest', async () => {
     renderApp('/', {
         ...routes,
-        'GET /info': { ...FRAME['GET /info'], read_only: true },
+        'GET /info': { ...FRAME['GET /info'], role: 'reader' },
         'GET /extent': new Response(JSON.stringify({ detail: 'No extent configured' }), { status: 404 }),
         'GET /datasets': { items: [], restricted: [] },
     })
     expect(await screen.findByText(/No extent configured/)).toBeTruthy()
-    expect(await screen.findByText('Read-only')).toBeTruthy()
-    expect(screen.getByText(/data can be browsed and processed, but not ingested/)).toBeTruthy()
+    expect(await screen.findByText('Reader')).toBeTruthy()
+    expect(screen.getByText(/Data is ingested, synced and scheduled there/)).toBeTruthy()
     expect(screen.queryByRole('img', { name: /Map centred/ })).toBeNull()
 })
 

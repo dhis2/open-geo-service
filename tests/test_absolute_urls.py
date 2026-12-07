@@ -290,7 +290,7 @@ def test_the_app_reads_the_root_path_itself(monkeypatch: pytest.MonkeyPatch) -> 
 @pytest.mark.parametrize("root_path", ["/geoservice", "/geoservice/"])
 def test_the_route_path_strips_the_prefix_the_way_starlette_does(root_path: str) -> None:
     """A trailing slash in `root_path` doubles the slash on the joined path. Starlette routes
-    `/geoservice//manage` under `/geoservice/` to `/manage`; the read-only policy must see the same path."""
+    `/geoservice//manage` under `/geoservice/` to `/manage`; the route table must see the same path."""
     from open_geo_service.shared.urls import route_path, self_url
 
     request = _fake_request("http://host/", root_path + "/manage", root_path=root_path)

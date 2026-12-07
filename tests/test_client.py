@@ -373,7 +373,7 @@ def test_open_dataset_names_the_missing_collection(client: TestClient) -> None:
 
 
 def test_a_raster_the_catalog_has_not_written_opens_from_openeo(tmp_path: Path) -> None:
-    """As on a read-only server before the writer has written `catalog/`."""
+    """As on a reader before the writer has written `catalog/`."""
     store = tmp_path / "rain.zarr"
     xr.Dataset({"precip": (["x"], np.ones(2, dtype="float32"))}).to_zarr(str(store), mode="w", consolidated=True)
 

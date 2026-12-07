@@ -15,7 +15,7 @@ from starlette.routing import Route
 
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from open_geo_service import config as api_config
-from open_geo_service import read_only, storage, writer_lease
+from open_geo_service import reader, storage, writer_lease
 from open_geo_service.auth import account
 from open_geo_service.auth import routes as auth_routes
 from open_geo_service.auth.middleware import AccessMiddleware
@@ -181,15 +181,15 @@ async def _measure_missing_statistics(stop: threading.Event) -> None:
 
 @asynccontextmanager
 async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
-    """Take the writer lease, or refuse every write if read-only, then run the services.
+    """Take the writer lease, or refuse every write on a reader, then run the services.
 
     Taken first, so a refused second writer starts nothing. A lease in a bucket is released once
     the services have stopped; job workers are stopped without waiting, and one still running is
     refused its next write. The lock in the data folder is kept until the process exits. A
-    read-only process may run beside the writer on the same data folder, and never becomes the writer.
+    reader may run beside the writer on the same data folder, and never becomes the writer.
     """
     storage.backend_settings()  # a malformed `storage` block stops startup, not the first request
-    if api_config.is_read_only():
+    if api_config.is_reader():
         writer_lease.refuse_writes()
     else:
         writer_lease.ensure_held("server")
@@ -245,11 +245,11 @@ async def _services() -> AsyncGenerator[None]:
             f"The data folder needs `python -m open_geo_service.migrate_layout`: {reason}. Records still "
             "name the old paths, while ingests and syncs write to catalog/. Stop every server on it and run it."
         )
-        if not api_config.is_read_only():
+        if not api_config.is_reader():
             raise RuntimeError(message)
         logger.warning(message)
-    if not api_config.is_read_only():
-        # A read-only instance may share its data directory with a writing one, so it leaves
+    if not api_config.is_reader():
+        # A reader shares its data directory with a writing one, so it leaves
         # the stores alone.
         from open_geo_service.ingestions.services import (
             clean_up_interrupted_ingests,
@@ -294,7 +294,7 @@ async def _services() -> AsyncGenerator[None]:
         catalog_retry = asyncio.create_task(_retry_catalog_periodically())
     job_service = get_job_service()
     # Recovery requeues and takes over jobs, which only the writer runs.
-    if not api_config.is_read_only():
+    if not api_config.is_reader():
         job_service.recover_pending_jobs()
     openeo_service = get_openeo_job_service()
     from open_geo_service.jobs import dispatch
@@ -315,7 +315,7 @@ async def _services() -> AsyncGenerator[None]:
         derivations.on_job_finished(record)
 
     openeo_service.set_finished_listener(_job_finished)
-    if not api_config.is_read_only():
+    if not api_config.is_reader():
         openeo_service.recover_pending_jobs()
         try:
             # A job whose last attempt failed after its commit still owes that publication's event.
@@ -337,11 +337,9 @@ async def _services() -> AsyncGenerator[None]:
     scheduler_service = get_scheduler_service()
     scheduler_service.start()
     process_registry = asyncio.create_task(_warm_process_registry())
-    # Writes records, so not on a read-only instance, which may share a writer's data directory.
+    # Writes records, so not on a reader, which shares a writer's data directory.
     statistics_stop = threading.Event()
-    statistics = (
-        None if api_config.is_read_only() else asyncio.create_task(_measure_missing_statistics(statistics_stop))
-    )
+    statistics = None if api_config.is_reader() else asyncio.create_task(_measure_missing_statistics(statistics_stop))
     try:
         yield
     finally:
@@ -511,9 +509,9 @@ def create_service() -> FastAPI:
     generate_openapi = _service.openapi
 
     def openapi() -> dict[str, Any]:
-        """FastAPI's document, with the operations read-only mode refuses marked once."""
+        """FastAPI's document, with the operations a reader refuses marked once."""
         if _service.openapi_schema is None:
-            _service.openapi_schema = read_only.mark_closed_operations(generate_openapi())
+            _service.openapi_schema = reader.mark_closed_operations(generate_openapi())
         return _service.openapi_schema
 
     _service.openapi = openapi  # type: ignore[method-assign]

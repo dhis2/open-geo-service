@@ -73,9 +73,9 @@ def _concrete(path: str) -> str:
 
 
 def _configure(
-    monkeypatch: pytest.MonkeyPatch, tokens: list[dict[str, Any]], *, require_for_read: bool = False
+    monkeypatch: pytest.MonkeyPatch, tokens: list[dict[str, Any]], *, require_for_read: bool = False, **settings: Any
 ) -> None:
-    authentication = {"tokens": tokens, "require_for_read": require_for_read}
+    authentication = {"tokens": tokens, "require_for_read": require_for_read, **settings}
     monkeypatch.setattr(api_config, "_cache", {**api_config.get_config(), "authentication": authentication})
 
 
@@ -347,13 +347,19 @@ def test_a_mount_prefix_does_not_hide_a_gated_route(
     assert mounted.get("/stac/catalog.json").status_code == 200
 
 
-def test_read_only_applies_before_the_tier(auth_on: None, monkeypatch: pytest.MonkeyPatch, client: TestClient) -> None:
-    monkeypatch.setitem(api_config._cache or {}, "read_only", True)
+def test_a_reader_refuses_writes_after_the_tier(
+    auth_on: None, monkeypatch: pytest.MonkeyPatch, client: TestClient
+) -> None:
+    monkeypatch.setitem(api_config._cache or {}, "role", "reader")
 
-    assert client.post("/sync/abc", json={}, headers=_bearer(OPERATOR_SECRET)).json()["id"] == "read-only"
-    # Read-only lets POST /result through, but never lowers its tier.
+    # A caller without the tier learns that first; one with it, that this server is not the one to ask.
+    assert client.post("/sync/abc", json={}).status_code == 401
+    refused = client.post("/sync/abc", json={}, headers=_bearer(OPERATOR_SECRET))
+    assert (refused.status_code, refused.json()["id"]) == (503, "reader")
+    assert client.get("/account", headers=_bearer(OPERATOR_SECRET)).json()["actions_closed"] == "reader"
+    # A reader lets POST /result through, but never lowers its tier.
     assert client.post("/result", json={}).status_code == 401
-    assert client.post("/result", json={}, headers=_bearer(CLIENT_SECRET)).status_code != 401
+    assert client.post("/result", json={}, headers=_bearer(CLIENT_SECRET)).status_code not in (401, 503)
 
 
 # --- ownership --------------------------------------------------------------------------
@@ -874,8 +880,8 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
         monkeypatch.setattr(ingestion_services, "serve_icechunk_file", lambda *_, r=own_caching: r)
         assert client.get("/icechunk/abc/repo", headers=cookie).headers["cache-control"] == sent
 
-    # Read-only refuses writes by the table's tiers, so gated reads still answer a token.
-    monkeypatch.setitem(api_config._cache or {}, "read_only", True)
+    # A reader refuses writes by the table's tiers, so gated reads still answer a token.
+    monkeypatch.setitem(api_config._cache or {}, "role", "reader")
     assert client.get("/datasets", headers={**JSON, **_bearer(CLIENT_SECRET)}).status_code == 200
 
     # STAC declares both schemes and marks what is on this instance, not a source elsewhere.
@@ -992,6 +998,27 @@ def test_an_unusable_token_refuses_startup(
     assert OPERATOR_SECRET not in str(raised.value)
     with pytest.raises(ValueError, match=error), TestClient(service):
         pass
+
+
+def test_enabled_without_a_credential_refuses_every_change(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> None:
+    """A public server that hands out no operator credential, and no token or provider to sign in with."""
+    _configure(monkeypatch, [], enabled=True)
+
+    assert client.post("/sync/abc", json={}).status_code == 401
+    assert client.post("/result", json={}).status_code == 401
+    assert client.get("/datasets").status_code == 200
+    account = client.get("/account").json()
+    assert (account["authentication"], account["actions_closed"]) == (True, "sign-in")
+    page = client.get("/sign-in").text
+    assert "This instance offers no sign-in." in page and "<form" not in page
+
+    # A token or provider turns authentication on, so `enabled: false` beside one is a mistake.
+    monkeypatch.setenv("GEOSERVICE_TEST_OPERATOR_TOKEN", OPERATOR_SECRET)
+    _configure(
+        monkeypatch, [{"id": "a", "token_env": "GEOSERVICE_TEST_OPERATOR_TOKEN", "tier": "operator"}], enabled=False
+    )
+    with pytest.raises(ValueError, match="enabled is false"):
+        configured_tokens()
 
 
 @pytest.mark.parametrize(

@@ -56,8 +56,12 @@ def render_sign_in_page(mount: str, *, next_path: str, error: str | None = None,
     with_token = "with an API token from this instance's configuration"
     if providers:
         lead = f"Sign in with your account{f', or {with_token}' if tokens else ''}."
-    else:
+    elif tokens:
         lead = f"Sign in {with_token}."
+    else:
+        # `authentication.enabled` with nothing to sign in with: a public instance that changes nothing.
+        lead = "This instance offers no sign-in."
+        form = False
     parts = [f"<p>{escape(lead)} Ingesting, syncing and pipelines need an operator's sign-in.</p>"]
     if error:
         parts.append(f'<div class="notice" role="alert">{escape(error)}</div>')

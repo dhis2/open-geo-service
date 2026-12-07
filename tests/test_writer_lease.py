@@ -117,7 +117,7 @@ def interrupted_job() -> JobRecord:
     )
 
 
-def test_only_the_writer_writes_and_a_read_only_server_runs_beside_it(
+def test_only_the_writer_writes_and_a_reader_runs_beside_it(
     interrupted_job: JobRecord, other_writer: subprocess.Popen[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # A script or notebook on the host, writing each kind of data and a record without taking the lease first.
@@ -135,11 +135,11 @@ def test_only_the_writer_writes_and_a_read_only_server_runs_beside_it(
     with pytest.raises(WriterLeaseHeld, match=refused):
         delete_pipeline_record("monthly_export")
 
-    monkeypatch.setattr(api_config, "is_read_only", lambda: True)
+    monkeypatch.setattr(api_config, "is_reader", lambda: True)
     with TestClient(service) as client:
-        assert client.get("/info").json()["read_only"] is True
+        assert client.get("/info").json()["role"] == "reader"
         assert job_store.get_job_record("interrupted") == interrupted_job, "the writer's job is left to the writer"
-        with pytest.raises(WriterLeaseHeld, match="This server is read-only"):
+        with pytest.raises(WriterLeaseHeld, match="This server is a reader"):
             job_store.upsert_job_record(interrupted_job.model_copy(update={"status": JobStatus.FAILED}))
 
         # Started before the writer has created any index: reads serve none and create none.

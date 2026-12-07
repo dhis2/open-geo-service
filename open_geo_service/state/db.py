@@ -1,6 +1,6 @@
 """The state database: how it is opened, written and laid out.
 
-The writer opens it read-write and runs the schema steps; a read-only server on the same machine
+The writer opens it read-write and runs the schema steps; a reader on the same machine
 opens it read-only and creates nothing but SQLite's own `-wal` and `-shm` files. A connection
 belongs to one thread, and a write is one short `BEGIN IMMEDIATE` transaction with no network or
 compute work inside it.
@@ -25,7 +25,7 @@ BUSY_TIMEOUT_SECONDS = 5.0
 
 
 class StateDatabaseUnavailable(RuntimeError):
-    """A read-only server cannot read the database: not set up, of another schema, or without its WAL files."""
+    """A reader cannot read the database: not set up, of another schema, or without its WAL files."""
 
 
 class StateDatabaseTooNew(RuntimeError):
@@ -96,12 +96,12 @@ _local = threading.local()
 def connection() -> sqlite3.Connection:
     """This thread's connection to the configured instance's database, opened on first use.
 
-    Read-write in the writer, read-only on a read-only server (`read_only: true`). The writer sets
+    Read-write in the writer, read-only on a reader (`role: reader`). The writer sets
     the database up at its start (`migrate.prepare`); until then this raises
     :class:`StateDatabaseUnavailable` rather than create an empty one.
     """
     path = database_path(api_config.get_data_root())
-    key = (path, api_config.is_read_only())
+    key = (path, api_config.is_reader())
     opened: tuple[tuple[Path, bool], sqlite3.Connection] | None = getattr(_local, "opened", None)
     if opened is not None and opened[0] == key:
         return opened[1]
@@ -148,7 +148,7 @@ def connect_read_only(path: Path) -> sqlite3.Connection:
         version = schema_version(connection)
     except sqlite3.OperationalError as exc:
         raise StateDatabaseUnavailable(
-            f"cannot read {path}: {exc}. A read-only server needs the writer running, "
+            f"cannot read {path}: {exc}. A reader needs the writer running, "
             f"or write access to {path.parent} for SQLite's -wal and -shm files"
         ) from exc
     if version != SCHEMA_VERSION:

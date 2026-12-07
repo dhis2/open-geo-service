@@ -106,7 +106,7 @@ function Schedules({ status }: { status: ScheduleList }) {
 
 function Table({ schedules, names, loaded }: { schedules: Schedule[]; names: Map<string, string>; loaded: boolean }) {
     const mayOperate = useMayOperate()
-    const readOnly = useInfo().data?.read_only ?? false
+    const reader = useInfo().data?.role === 'reader'
     return (
         <DataTable>
             <DataTableHead>
@@ -117,7 +117,7 @@ function Table({ schedules, names, loaded }: { schedules: Schedule[]; names: Map
                     <DataTableColumnHeader>Status</DataTableColumnHeader>
                     <DataTableColumnHeader>Next check</DataTableColumnHeader>
                     <DataTableColumnHeader>Last check</DataTableColumnHeader>
-                    {!readOnly && <DataTableColumnHeader>Actions</DataTableColumnHeader>}
+                    {!reader && <DataTableColumnHeader>Actions</DataTableColumnHeader>}
                 </DataTableRow>
             </DataTableHead>
             <DataTableBody>
@@ -198,7 +198,7 @@ function Table({ schedules, names, loaded }: { schedules: Schedule[]; names: Map
                                     <span className={styles.note}>No checks yet</span>
                                 )}
                             </DataTableCell>
-                            {!readOnly && (
+                            {!reader && (
                                 <DataTableCell>
                                     {mayOperate && (
                                         <div className={styles.rowActions}>

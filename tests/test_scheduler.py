@@ -104,7 +104,7 @@ def test_due_schedule_enqueues_retryable_native_job(monkeypatch: pytest.MonkeyPa
     submit = MagicMock(return_value=_job())
     job_service = MagicMock()
     job_service.list_jobs.return_value.jobs = []
-    monkeypatch.setattr("open_geo_service.scheduler.dispatcher.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.dispatcher.api_config.is_reader", lambda: False)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher.get_job_service", lambda: job_service)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher._dataset_is_materialized", lambda _: True)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher.submit_sync_job", submit)
@@ -126,7 +126,7 @@ def test_due_schedule_enqueues_retryable_native_job(monkeypatch: pytest.MonkeyPa
 def test_unmaterialized_dataset_skips_submission(monkeypatch: pytest.MonkeyPatch) -> None:
     """A registered-but-never-ingested dataset must not burn worker retries (CLIM-849)."""
     submit = MagicMock()
-    monkeypatch.setattr("open_geo_service.scheduler.dispatcher.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.dispatcher.api_config.is_reader", lambda: False)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher._active_writer_job", lambda _: None)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher._dataset_is_materialized", lambda _: False)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher.submit_sync_job", submit)
@@ -170,7 +170,7 @@ def test_active_writer_job_prevents_duplicate_submission(process_id: str, monkey
     submit = MagicMock()
     job_service = MagicMock()
     job_service.list_jobs.return_value.jobs = [_job(process_id=process_id, status=JobStatus.RUNNING)]
-    monkeypatch.setattr("open_geo_service.scheduler.dispatcher.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.dispatcher.api_config.is_reader", lambda: False)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher.get_job_service", lambda: job_service)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher.submit_sync_job", submit)
 
@@ -180,21 +180,21 @@ def test_active_writer_job_prevents_duplicate_submission(process_id: str, monkey
     submit.assert_not_called()
 
 
-def test_read_only_check_does_not_submit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_check_on_a_reader_does_not_submit(monkeypatch: pytest.MonkeyPatch) -> None:
     submit = MagicMock()
-    monkeypatch.setattr("open_geo_service.scheduler.dispatcher.api_config.is_read_only", lambda: True)
+    monkeypatch.setattr("open_geo_service.scheduler.dispatcher.api_config.is_reader", lambda: True)
     monkeypatch.setattr("open_geo_service.scheduler.dispatcher.submit_sync_job", submit)
 
     result = enqueue_sync(_schedule())
 
-    assert result.outcome == CheckOutcome.READ_ONLY
+    assert result.outcome == CheckOutcome.READER
     submit.assert_not_called()
 
 
 def test_service_registers_coalesced_non_overlapping_cron_job(monkeypatch: pytest.MonkeyPatch) -> None:
     scheduler = MagicMock()
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True),
         store_loader=lambda: [_stored_schedule()],
@@ -214,7 +214,7 @@ def test_service_registers_coalesced_non_overlapping_cron_job(monkeypatch: pytes
 def test_start_loads_clock_config_once(monkeypatch: pytest.MonkeyPatch) -> None:
     scheduler = MagicMock()
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     load_config = MagicMock(return_value=SchedulerConfig(enabled=True))
     service = SchedulerService(
         config_loader=load_config,
@@ -228,7 +228,7 @@ def test_start_loads_clock_config_once(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.anyio  # pyright: ignore[reportUntypedFunctionDecorator]
 async def test_real_scheduler_computes_timezone_aware_next_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(
             enabled=True,
@@ -252,7 +252,7 @@ def test_service_skips_future_facing_schedule_without_failing_startup(monkeypatc
     scheduler = MagicMock()
     scheduler.get_jobs.return_value = []
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True),
         store_loader=lambda: [_stored_schedule()],
@@ -271,7 +271,7 @@ def test_service_skips_static_schedule_without_failing_startup(monkeypatch: pyte
     scheduler = MagicMock()
     scheduler.get_jobs.return_value = []
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True),
         store_loader=lambda: [_stored_schedule()],
@@ -291,7 +291,7 @@ def test_service_skips_missing_template_without_failing_startup(monkeypatch: pyt
     warning = MagicMock()
     scheduler.get_jobs.return_value = []
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     monkeypatch.setattr("open_geo_service.scheduler.service.logger.warning", warning)
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True),
@@ -316,10 +316,10 @@ def test_service_skips_missing_template_without_failing_startup(monkeypatch: pyt
     assert len(native_store.list_job_records()) == 1
 
 
-def test_service_does_not_start_on_read_only_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_service_does_not_start_on_a_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     scheduler_factory = MagicMock()
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", scheduler_factory)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: True)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: True)
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True), store_loader=lambda: [_stored_schedule()]
     )
@@ -334,7 +334,7 @@ def test_status_exposes_next_and_last_check(monkeypatch: pytest.MonkeyPatch) -> 
     scheduler = MagicMock()
     scheduler.get_jobs.return_value = [MagicMock(id=_schedule().schedule_id, next_run_time=next_check)]
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     result = CheckResult(
         schedule_id=_schedule().schedule_id,
         dataset_id=_schedule().dataset_id,
@@ -421,7 +421,7 @@ def _clock_process(
     scheduler = MagicMock()
     scheduler.get_jobs.return_value = []
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True),
         store_loader=lambda: [_stored_schedule()],
@@ -527,8 +527,8 @@ def test_a_stopped_clock_clears_its_heartbeat(monkeypatch: pytest.MonkeyPatch, t
     assert _other_process(store).status().clock is None
 
 
-def test_a_read_only_process_never_writes_results(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: True)
+def test_a_reader_never_writes_results(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: True)
     store = SharedResultsStore(tmp_path / "schedule_results.json")
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True),
@@ -560,7 +560,7 @@ def test_another_process_reads_the_cron_in_the_clocks_timezone(monkeypatch: pyte
     scheduler = MagicMock()
     scheduler.get_jobs.return_value = []
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)
-    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_read_only", lambda: False)
+    monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: False)
     clock = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True, timezone="Asia/Kathmandu"),
         store_loader=lambda: [_stored_schedule()],
