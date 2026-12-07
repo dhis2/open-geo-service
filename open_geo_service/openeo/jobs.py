@@ -1502,13 +1502,17 @@ def complete_managed_publication(job_id: str, snapshot_id: str) -> OpenEOJobReco
 
 
 def _coverage_point(label: str | None) -> Any:
-    """A coverage boundary as a timestamp, or None when the label cannot be read as a date."""
-    import pandas as pd
+    """A coverage boundary as the start of its period, or None when the label names no date.
+
+    Parsed as a period, so a dataset published with dates (``2025-12-29``) and rewritten with
+    periods (``2026-W01``) compares by when they start, not by their text.
+    """
+    from open_geo_service.shared.time import parse_period_string_to_datetime
 
     if label is None:
         return None
     try:
-        return pd.Timestamp(label)
+        return parse_period_string_to_datetime(label)
     except (ValueError, TypeError):
         return None
 
@@ -1607,7 +1611,7 @@ def _refuse_coverage_shrink(record: Any) -> None:
                 "rewrite replaces the whole store. Publish a result over the full range, or to a new dataset_id"
             )
         held_at, new_at = _coverage_point(held_label), _coverage_point(new_label)
-        # Dates where both read as dates; otherwise periods compare lexically, as in sync.
+        # By when they start where both name a date; otherwise (ordinal days) as text, as in sync.
         later = (new_at > held_at) if held_at is not None and new_at is not None else (new_label > held_label)
         earlier = (new_at < held_at) if held_at is not None and new_at is not None else (new_label < held_label)
         if (direction == 1 and later) or (direction == -1 and earlier):

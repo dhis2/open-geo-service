@@ -406,6 +406,25 @@ def test_a_rewrite_that_would_shrink_a_published_dataset_is_refused(
     assert received == [first_event]
 
 
+def test_a_coverage_recorded_as_dates_is_compared_with_periods_by_when_they_start(
+    service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _job("first", 5.0, monkeypatch, start="2025-12-29", freq="W-MON")
+    service._execute("first")
+    [before] = _artifacts()
+    assert (before.coverage.temporal.start, before.coverage.temporal.end) == ("2026-W01", "2026-W03")
+    # As a dataset published before coverage was named in periods recorded it.
+    dated = before.coverage.temporal.model_copy(update={"start": "2025-12-29", "end": "2026-01-12"})
+    redated = before.model_copy(update={"coverage": before.coverage.model_copy(update={"temporal": dated})})
+    ingestion_services._save_records(
+        [redated if r.artifact_id == before.artifact_id else r for r in ingestion_services._load_records()]
+    )
+
+    _job("second", 7.0, monkeypatch, start="2025-12-29", freq="W-MON")
+    service._execute("second")
+    assert _record("second").status == OpenEOJobStatus.FINISHED  # "2026-W01" > "2025-12-29" as text only
+
+
 def test_a_result_without_temporal_coverage_cannot_replace_a_published_temporal_dataset(
     service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
 ) -> None:
