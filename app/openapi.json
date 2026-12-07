@@ -5901,7 +5901,7 @@
   },
   "/health": {
    "get": {
-    "description": "Return health status for container health checks.",
+    "description": "Say the process answers, for a liveness check; `/ready` says whether it can serve.",
     "operationId": "health_health_get",
     "responses": {
      "200": {
@@ -8313,6 +8313,31 @@
     "tags": [
      "openEO",
      "openEO"
+    ]
+   }
+  },
+  "/ready": {
+   "get": {
+    "description": "Say whether this server can serve datasets, for a readiness check and the container's.\n\n503 with the reason while it cannot read the state database, as on a reader started before\nthe writer has created it, or cannot enforce the stored restrictions, with no token or OIDC\nprovider configured.",
+    "operationId": "ready_ready_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HealthStatus"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "503": {
+      "description": "This server cannot serve datasets yet; the reason."
+     }
+    },
+    "summary": "Ready",
+    "tags": [
+     "System"
     ]
    }
   },
