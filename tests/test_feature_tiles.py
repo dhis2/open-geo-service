@@ -37,9 +37,6 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Keep collections, records and thumbnails out of the developer's data directory."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
     root = layout.kind_root(layout.Kind.VECTOR)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
     monkeypatch.setattr(api_config, "get_crs", lambda: "EPSG:4326")
     return root

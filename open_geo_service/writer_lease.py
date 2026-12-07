@@ -21,7 +21,7 @@ import logging
 import os
 import socket
 import threading
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -49,6 +49,8 @@ class _Hold:
     """The writer lease this process holds on one data folder: its file lock, and its lease in the bucket."""
 
     lock: portalocker.Lock
+    digest: Callable[[], str]
+    """The digest the bucket's lease is released with: of the state database, or of the JSON files before it."""
     bucket: S3Lease | None = None
 
 
@@ -67,16 +69,20 @@ class WriterLeaseHeld(RuntimeError):
 
 
 @contextmanager
-def hold(role: str) -> Generator[None]:
+def hold(role: str, *, state: bool = True, bucket: bool = True) -> Generator[None]:
     """Hold the writer lease of the configured data folder for the block.
 
     *role* says what this process is (``"server"``, ``"migrate_layout"``), so a process
     that is refused can name the holder. Raises :class:`WriterLeaseHeld` without waiting
     when another process holds it. If this process already holds it, the block runs under
-    that lease and leaves it held.
+    that lease and leaves it held. Taking it sets the state database up, as for
+    :func:`ensure_held`, unless *state* is False, for a command that edits the files the
+    database imports; the bucket's lease is then handed on with the digest those files had
+    before the database. Without *bucket*, only the data folder's lock is taken, for a command
+    that writes the state database alone, before the writer starts.
     """
     data_root = api_config.get_data_root()
-    taken = _acquire(data_root, role)
+    taken = _acquire(data_root, role, state=state, bucket=bucket)
     try:
         yield
     finally:
@@ -89,10 +95,10 @@ def ensure_held(role: str = "a script or notebook") -> None:
 
     Called by the writing server at startup and before every write to a store or a record.
     *role* is as for :func:`hold`. Raises :class:`WriterLeaseHeld` when another process holds
-    it, or when this process is a reader.
+    it, or when this process is a reader, by its config or by :func:`refuse_writes`.
     """
     data_root = api_config.get_data_root()
-    if _reader:
+    if _reader or api_config.is_reader():
         raise WriterLeaseHeld(f"This server is a reader (role: reader) and does not write to {data_root}.")
     if _acquire(data_root, role):
         # A warning for a script or notebook, so it shows under the default logging: while it
@@ -132,8 +138,13 @@ def release_all() -> None:
         _release(data_root)
 
 
-def _acquire(data_root: Path, role: str) -> bool:
-    """Take the lease of *data_root*; return False when this process already holds it."""
+def _acquire(data_root: Path, role: str, *, state: bool = True, bucket: bool = True) -> bool:
+    """Take the lease of *data_root*; return False when this process already holds it.
+
+    Between the lock and the lease in a bucket, sets the state database up (`state.migrate.prepare`)
+    unless *state* is False: under the lock, so no other writer changes the files it imports, and
+    before the bucket's lease, which is handed on with a digest of the database.
+    """
     with _held_mutex:
         if data_root in _held:
             return False
@@ -154,16 +165,29 @@ def _acquire(data_root: Path, role: str) -> bool:
         try:
             # Not atomic: a refused process that reads it half-written names "another process".
             (data_root / HOLDER_NAME).write_text(json.dumps(holder), encoding="utf-8")
-            bucket = _acquire_bucket(holder)
+            from open_geo_service.state import migrate
+
+            if state:
+                migrate.prepare(data_root)
+                accepted, digest = _accepted_digests, _records_digest
+            else:
+                # The JSON files' digest: opening the database, which may not exist yet, would take this lease again.
+                def digest() -> str:
+                    return migrate.json_records_digest(data_root)
+
+                def accepted() -> set[str]:
+                    return {digest()}
+
+            lease = _acquire_bucket(holder, accepted) if bucket else None
         except BaseException:
             (data_root / HOLDER_NAME).unlink(missing_ok=True)
             lock.release()
             raise
-        _held[data_root] = _Hold(lock, bucket)
+        _held[data_root] = _Hold(lock, digest, lease)
         return True
 
 
-def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
+def _acquire_bucket(holder: Mapping[str, object], accepted: Callable[[], set[str]]) -> S3Lease | None:
     """Take the lease in the bucket `catalog/` is in, or None when it is on the local disk."""
     from open_geo_service import storage
     from open_geo_service.storage import s3_lease
@@ -173,7 +197,7 @@ def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
         return None
     lease = s3_lease.S3Lease(storage.s3.store(settings), holder)
     try:
-        lease.acquire(_records_digest(), force=os.environ.get(TAKE_OVER_ENV) == "1")
+        lease.acquire(accepted(), force=os.environ.get(TAKE_OVER_ENV) == "1")
     except s3_lease.LeaseRefusedError as exc:
         raise WriterLeaseHeld(
             f"{exc}, in bucket {settings.bucket}. One process per instance writes: to run a second server "
@@ -184,23 +208,39 @@ def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
 
 
 def _records_digest() -> str:
-    from open_geo_service.ingestions.services import records_digest
+    from open_geo_service.ingestions.records import records_digest
 
     return records_digest()
 
 
-def _release_bucket(bucket: S3Lease) -> None:
-    """Release *bucket* with the digest of the records as this writer leaves them.
+def _accepted_digests() -> set[str]:
+    """The digests this writer takes the bucket's lease with: its records', and the one its import took.
 
-    Writes are refused first, so none lands after the digest. Taken under the records lock, so a
-    record write already holding it finishes first; one waiting for it is refused once it has it.
+    The import's, as the lease names it when a writer stopped between the import and its first
+    release of the lease (docs/sqlite_for_operational_storage.md, "Bucket writer lease"). With no
+    records and no policies, also the digest a writer of the JSON files released with when it had
+    none, which leaves no file to import.
+    """
+    from open_geo_service.ingestions.records import EMPTY_DIGEST, imported_records_digest
+    from open_geo_service.state.migrate import NO_RECORDS_DIGEST
+
+    current = _records_digest()
+    empty = [NO_RECORDS_DIGEST] if current == EMPTY_DIGEST else []
+    return {current, *filter(None, [imported_records_digest()]), *empty}
+
+
+def _release_bucket(bucket: S3Lease, digest: Callable[[], str]) -> None:
+    """Release *bucket* with *digest*, of the records as this writer leaves them.
+
+    Writes are refused first, so none lands after the digest. Taken under the database's write
+    lock, so a record write holding it ends first: its commit's lease check refuses it.
     """
     bucket.refuse_writes()
     if not bucket.drain():
         # Still renewed while the write runs; released at exit if it has finished by then.
         logger.warning("A bucket write is still in flight, so the writer lease is not released yet")
         return
-    bucket.release(_records_digest())
+    bucket.release(digest())
 
 
 @contextmanager
@@ -238,7 +278,7 @@ def _release(data_root: Path) -> None:
         hold = _held.pop(data_root, None)
         if hold is not None:
             if hold.bucket is not None:
-                _release_bucket(hold.bucket)
+                _release_bucket(hold.bucket, hold.digest)
             (data_root / HOLDER_NAME).unlink(missing_ok=True)
             hold.lock.release()
 
@@ -271,7 +311,7 @@ def release_buckets() -> None:
     """
     for hold in list(_held.values()):
         if hold.bucket is not None:
-            _release_bucket(hold.bucket)
+            _release_bucket(hold.bucket, hold.digest)
 
 
 atexit.register(release_buckets)

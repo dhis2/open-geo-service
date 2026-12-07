@@ -23,6 +23,7 @@ from joserfc.jwk import KeySet, RSAKey
 from starlette.types import Message
 
 from open_geo_service import config as api_config
+from open_geo_service import writer_lease
 from open_geo_service.auth import middleware, oidc, sessions
 from open_geo_service.auth.route_table import ROUTE_TABLE, UNGATED, route_tier
 from open_geo_service.auth.tokens import Tier, configured_tokens
@@ -881,8 +882,10 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
         assert client.get("/icechunk/abc/repo", headers=cookie).headers["cache-control"] == sent
 
     # A reader refuses writes by the table's tiers, so gated reads still answer a token.
+    writer_lease.ensure_held()  # as the writer beside it, which sets the database up
     monkeypatch.setitem(api_config._cache or {}, "role", "reader")
     assert client.get("/datasets", headers={**JSON, **_bearer(CLIENT_SECRET)}).status_code == 200
+    monkeypatch.setitem(api_config._cache or {}, "role", "writer")  # the writer writes the catalog below
 
     # STAC declares both schemes and marks what is on this instance, not a source elsewhere.
     raster: dict[str, Any] = {

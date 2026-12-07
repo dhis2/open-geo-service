@@ -746,8 +746,10 @@ the CDN's copy of its folder once those five minutes have passed: `rasters/`, `v
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
 volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
-else in `data_dir` is needed. Also copy `artifacts/access.json` somewhere outside the volume
-whenever it changes, as a snapshot's copy may grant a reader removed since.
+else in `data_dir` is needed. Also copy the dataset restrictions somewhere outside the volume
+whenever they change, as a snapshot's copy may grant a reader removed since:
+`python -m open_geo_service.restrictions export restrictions.json` writes them to a file, and
+runs beside the writer.
 
 The bucket holds the only copy of the data, so turn on its versioning too (S3 Versioning, with a
 lifecycle rule that expires noncurrent versions after a few weeks), or the provider's object
@@ -757,14 +759,16 @@ backups. A version overwritten or removed by mistake, or by a restore, can then 
 
 1. Put the snapshot's `data_dir` on the new writer's volume.
 2. Put back the dataset restrictions as they were when the writer was lost, before it starts.
-   They are in `artifacts/access.json` ([Private data](authentication.md#private-data)), and
-   the snapshot's copy is as old as the snapshot: a reader removed since would read again, and
-   a dataset restricted since would be served to everyone. Replace it with the copy kept
-   outside the volume (see Backups). Without a current copy, restrict every dataset to
-   operators: write an entry for each dataset folder under the bucket's `catalog/<kind>/`,
-   `"<dataset id>": {"mode": "restricted", "readers": []}`. Keep the writer off public traffic
-   until each dataset is set again with `PUT /datasets/{id}/access`: its readers, or
-   `{"mode": "unrestricted"}` for a public one.
+   They are in the state database in `data_dir` ([Private data](authentication.md#private-data)),
+   and the snapshot's copy is as old as the snapshot: a reader removed since would read again,
+   and a dataset restricted since would be served to everyone. Replace them with the copy kept
+   outside the volume (see Backups): `python -m open_geo_service.restrictions restore
+   restrictions.json`. A copy of `artifacts/access.json` from a release before the state
+   database restores the same way. Without a current copy, restrict every dataset to
+   operators: write a file with an entry for each dataset folder under the bucket's
+   `catalog/<kind>/`, `"<dataset id>": {"mode": "restricted", "readers": []}`, and restore it.
+   Keep the writer off public traffic until each dataset is set again with
+   `PUT /datasets/{id}/access`: its readers, or `{"mode": "unrestricted"}` for a public one.
 3. Copy `catalog/vectors/` and `catalog/tables/` under the bucket's prefix to another prefix,
    or note the time to find their bucket versions by. The writer can write before step 5: it
    recovers jobs at startup, and a schedule or a pipeline delivery can write to a table. A

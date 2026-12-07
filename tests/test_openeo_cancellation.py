@@ -47,8 +47,6 @@ def _cube(value: float) -> xr.Dataset:
 def service(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
     request.getfixturevalue("managed_instance")  # a temporary template registry and store directory
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
     openeo = openeo_jobs.OpenEOJobService()
     try:
         yield openeo

@@ -1,6 +1,6 @@
 """Portable on-disk representation for artifact store paths.
 
-Artifact records are persisted to ``{data_dir}/artifacts/records.json``, which lives
+Artifact records are persisted in the state database, ``{data_dir}/state.sqlite3``, which lives
 inside the very directory the paths point into. Storing absolute paths there pins the
 data directory to the machine and mount point that produced it: a directory ingested in
 a container at ``/app/data`` is unreadable from the host, from a restored backup, or

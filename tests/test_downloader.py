@@ -14,7 +14,6 @@ from open_geo_service.data_accessor.services.accessor import (
     open_icechunk_dataset,
 )
 from open_geo_service.data_manager.services import downloader
-from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.shared import layout
 
 
@@ -47,21 +46,6 @@ def test_raster_stores_live_under_xdg_when_no_config(monkeypatch: pytest.MonkeyP
         assert (
             layout.raster_store("rain") == Path(xdg) / "geoservice" / "catalog" / "rasters" / "rain" / "rain.icechunk"
         )
-
-
-def test_resolve_artifacts_dir_uses_data_dir_from_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    config_file = tmp_path / "geoservice.yaml"
-    config_file.write_text("data_dir: ./data\nextent:\n  id: test\n", encoding="utf-8")
-    monkeypatch.setenv("GEOSERVICE_CONFIG", str(config_file))
-    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
-    assert ingestion_services._resolve_artifacts_dir() == tmp_path / "data" / "artifacts"
-
-
-def test_resolve_artifacts_dir_uses_xdg_when_no_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    with tempfile.TemporaryDirectory() as xdg:
-        monkeypatch.delenv("GEOSERVICE_CONFIG", raising=False)
-        monkeypatch.setenv("XDG_DATA_HOME", xdg)
-        assert ingestion_services._resolve_artifacts_dir() == Path(xdg) / "geoservice" / "artifacts"
 
 
 # ---------------------------------------------------------------------------

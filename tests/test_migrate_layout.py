@@ -14,9 +14,11 @@ from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
 from open_geo_service import migrate_layout
+from open_geo_service.openeo import job_store
 from open_geo_service.shared import layout
 from open_geo_service.stac import portolan
 
+from .conftest import back_to_json_records
 from .test_writer_lease import start_other_writer
 
 UUID = "0123456789abcdef0123456789abcdef"
@@ -160,7 +162,7 @@ def test_refuses_on_the_layout_before_rasters_and_vectors(
 
 
 def test_refuses_while_a_writer_runs(instance: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    writer = start_other_writer()
+    writer = start_other_writer(state=False)  # one of this release refuses to start before the migration
     try:
         assert migrate_layout.main([]) == 1
     finally:
@@ -251,13 +253,22 @@ def old_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         {
             "id": "job-1",
             "status": "finished",
+            "created": "2026-01-01T00:00:00Z",
             "usage": {"output_path": "managed://rain"},
-            "publication": {"store_path": str(record.path), "record": record.model_dump(mode="json")},
+            "publication": {
+                "state": "completed",
+                "dataset_id": "rain",
+                "store_path": str(record.path),
+                "commit_message": "openEO job job-1",
+                "publish_requested": True,
+                "record": record.model_dump(mode="json"),
+            },
         }
     ]
     (data / "openeo_jobs").mkdir()
     (data / "openeo_jobs" / "jobs.json").write_text(json.dumps(jobs))
 
+    back_to_json_records()
     _back_to_the_old_layout(data)
     return data
 
@@ -283,8 +294,6 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
         "gc-pending",
         "openeo_jobs",
         "tmp",
-    ] + [
-        "writer.json",
         "writer.lock",
     ]
     catalog = sorted(p.relative_to(old_data / "catalog").as_posix() for p in (old_data / "catalog").rglob("*"))
@@ -301,13 +310,15 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     assert client.get("/tables/rain_districts/data.parquet").status_code == 200
     assert client.get("/datasets/rain/thumbnail.png").content.endswith(b"rain")
     assert client.get("/datasets/districts/thumbnail.png").content.endswith(b"districts")
-    [job] = json.loads((old_data / "openeo_jobs" / "jobs.json").read_text())
-    assert job["publication"]["store_path"] == job["publication"]["record"]["path"] == str(layout.raster_store("rain"))
-    assert job["usage"]["output_path"] == "managed://rain"
+    # Imported into the state database by the writer's first start, with the paths rewritten.
+    job = job_store.store_get_job("job-1")
+    assert job is not None and job.publication is not None
+    assert job.publication.store_path == job.publication.record["path"] == str(layout.raster_store("rain"))
+    assert job.usage == {"output_path": "managed://rain"}
 
-    records = (old_data / "artifacts" / "records.json").read_text()
+    files = sorted(old_data.rglob("*"))
     assert migrate_layout.main([]) == 0, "running it again"
-    assert (old_data / "artifacts" / "records.json").read_text() == records
+    assert sorted(old_data.rglob("*")) == files
 
 
 def test_a_dataset_whose_id_breaks_the_rule_stops_the_migration(

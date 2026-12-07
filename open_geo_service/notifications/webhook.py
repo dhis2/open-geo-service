@@ -2,18 +2,18 @@
 
 Reads the automation events (`automation.failed`, `automation.succeeded`, `automation.resolved`)
 that native jobs and pipeline runs persist with their outcomes. Each event's source is one
-automation: a schedule or a pipeline. Its health is kept in ``<data_dir>/notifications.json``, so
+automation: a schedule or a pipeline. Its health is kept in the state database, so
 a schedule that keeps failing posts once, on its first failure, and once more when it ends:
 ``recovered`` when it next succeeds, ``resolved`` when an operator acknowledged the failure.
 
-A notification is queued in the same file before it is posted, and stays queued until the
+A notification is queued in the same state before it is posted, and stays queued until the
 receiver answers 2xx, so a crash or an unreachable receiver delays it rather than losing it.
 `consume` decides the events a process has just persisted; `replay`, at startup and on the
 maintenance interval, decides any it missed and retries what is queued. Each automation's
 notifications are posted in order, so a recovery never arrives before its failure, while one
 automation's refused notification does not hold up another's. A failure given up on after
 `_MAX_ATTEMPTS` takes its recovery with it, so a receiver never gets a recovery alone. Events
-older than the file, which is created the first time a webhook is configured, are history and
+older than the state, which is created the first time a webhook is configured, are history and
 are not posted.
 
 Each post carries the event id as ``Idempotency-Key``: a post whose answer was lost is sent
@@ -25,7 +25,6 @@ from __future__ import annotations
 import logging
 import threading
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -39,9 +38,9 @@ from open_geo_service.jobs.models import (
     AUTOMATION_SUCCEEDED_EVENT_TYPE,
     JobEvent,
 )
+from open_geo_service.notifications import state as stored
 from open_geo_service.notifications.state import Health, Queued, State
 from open_geo_service.shared import urls
-from open_geo_service.shared.persistence import atomic_json, index_lock
 from open_geo_service.shared.time import utc_now
 
 logger = logging.getLogger(__name__)
@@ -78,20 +77,8 @@ def webhook_url() -> str | None:
     return str(settings.webhook_url) if settings.webhook_url is not None else None
 
 
-def _path() -> Path:
-    return api_config.get_data_root() / "notifications.json"
-
-
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
-
-
-def _read(since: datetime) -> State:
-    """The stored state; a new one counting events from ``since`` when there is none yet."""
-    try:
-        return State.model_validate_json(_path().read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return State(since=since)
 
 
 def _enabled() -> str | None:
@@ -126,12 +113,8 @@ def replay() -> None:
 
 
 def _decide(events: list[JobEvent], *, since: datetime) -> None:
-    with index_lock(_path()):
-        state = _read(since)
-        before = state.model_dump_json()
+    with stored.editing(since) as state:
         _reconcile(state, events)
-        if state.model_dump_json() != before or not _path().exists():
-            atomic_json(_path(), state.model_dump(mode="json"))
 
 
 def _event_key(event: JobEvent) -> str:
@@ -236,7 +219,7 @@ def send_due() -> None:
     its automation's earlier one is sent once that sender is done, not at the next interval.
     """
     url = _enabled()
-    if url is None or not _path().exists():
+    if url is None or not stored.exists():
         return
     while _send_round(url):
         pass
@@ -245,8 +228,7 @@ def send_due() -> None:
 def _send_round(url: str) -> bool:
     """Claim and post one due notification; return whether any work was claimed."""
     now = utc_now()
-    with index_lock(_path()):
-        state = _read(now)
+    with stored.editing(now) as state:
         claimed: Queued | None = None
         waiting: set[str] = set()
         for item in state.queue:
@@ -259,12 +241,11 @@ def _send_round(url: str) -> bool:
             item.claimed_until = now + _CLAIM
             claimed = item.model_copy(deep=True)
             break
-        if claimed is None:
-            return False
-        atomic_json(_path(), state.model_dump(mode="json"))
+    if claimed is None:
+        return False
     accepted = _post(url, claimed)
-    with index_lock(_path()):
-        _settle(_read(now), claimed, accepted, now)
+    with stored.editing(now) as state:
+        _settle(state, claimed, accepted, now)
     return True
 
 
@@ -298,7 +279,6 @@ def _settle(state: State, claimed: Queued, accepted: bool, now: datetime) -> Non
         else:
             kept.remove(ending)
     state.queue = kept
-    atomic_json(_path(), state.model_dump(mode="json"))
 
 
 def _post(url: str, item: Queued) -> bool:

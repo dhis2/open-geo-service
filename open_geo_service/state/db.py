@@ -12,7 +12,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -96,9 +96,10 @@ _local = threading.local()
 def connection() -> sqlite3.Connection:
     """This thread's connection to the configured instance's database, opened on first use.
 
-    Read-write in the writer, read-only on a reader (`role: reader`). The writer sets
-    the database up at its start (`migrate.prepare`); until then this raises
-    :class:`StateDatabaseUnavailable` rather than create an empty one.
+    Read-write in the writer, read-only on a reader (`role: reader`). The writer sets the database
+    up when it takes the writer lease (`migrate.prepare`). A process that is not a reader and finds
+    no database at this release's version takes the lease to set it up, so a script's first read
+    on a new instance makes it the writer, as its first write would.
     """
     path = database_path(api_config.get_data_root())
     key = (path, api_config.is_reader())
@@ -108,17 +109,28 @@ def connection() -> sqlite3.Connection:
     if opened is not None:
         opened[1].close()  # the configured instance changed, as between tests
         _local.opened = None
-    if key[1]:
-        connection = connect_read_only(path)
-    else:
-        if not path.exists():
-            raise StateDatabaseUnavailable(f"{path} is not set up yet: the writer sets it up at its start")
-        connection = connect(path)
-        if (version := schema_version(connection)) != SCHEMA_VERSION:
-            connection.close()
-            raise StateDatabaseUnavailable(f"{path} is at schema version {version}, not {SCHEMA_VERSION}")
+    connection = connect_read_only(path) if key[1] else _connect_writer(path)
     _local.opened = (key, connection)
     return connection
+
+
+def _connect_writer(path: Path) -> sqlite3.Connection:
+    """A read-write connection to a database at this release's version, set up first if it is not."""
+    if not path.exists() or not _current(path):
+        writer_lease.ensure_held()
+    if not path.exists():
+        # The lease was already held, so it set up nothing: the database went missing since.
+        raise StateDatabaseUnavailable(f"{path} is missing; restart the writer, which says how to recover it")
+    connection = connect(path)
+    if (version := schema_version(connection)) != SCHEMA_VERSION:
+        connection.close()
+        raise StateDatabaseUnavailable(f"{path} is at schema version {version}, not {SCHEMA_VERSION}")
+    return connection
+
+
+def _current(path: Path) -> bool:
+    with closing(sqlite3.connect(path, timeout=BUSY_TIMEOUT_SECONDS)) as probe:
+        return schema_version(probe) == SCHEMA_VERSION
 
 
 def _forget_after_fork() -> None:

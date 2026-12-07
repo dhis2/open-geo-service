@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 import logging
 import os
+import sqlite3
 import threading
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
@@ -18,7 +17,6 @@ from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import ValidationError
 from starlette.responses import Response
 
 from open_geo_service import config as api_config
@@ -28,8 +26,8 @@ from open_geo_service.data_manager.services import downloader
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.extents.services import get_extent
 from open_geo_service.features import templates as feature_templates
-from open_geo_service.ingestions import access
-from open_geo_service.ingestions.records_sqlite import decode_record, encode_record
+from open_geo_service.ingestions import access, collection_markers
+from open_geo_service.ingestions import records as record_store
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -72,7 +70,6 @@ from open_geo_service.shared.branches import PUBLISHED_BRANCH, WRITE_BRANCH
 from open_geo_service.shared.compute import get_job_slots
 from open_geo_service.shared.crs import transform_bbox
 from open_geo_service.shared.licences import DatasetLicence, declared_providers
-from open_geo_service.shared.persistence import exclusive_lock, index_lock
 from open_geo_service.shared.provisional import provisional_periods, refresh_after_from_template
 from open_geo_service.shared.raster_contract import TIME_ALIASES
 from open_geo_service.shared.statistics import measure_statistics
@@ -136,9 +133,7 @@ _store_locks: dict[str, StoreWriteLock] = {}
 _store_locks_mutex = threading.Lock()
 
 # Published raster artifacts for the store routes; see `_latest_published_raster_artifacts_cached`.
-_store_artifacts_cache: tuple[tuple[str, int, int, int], dict[str, "ArtifactRecord"]] | None = None
-# Record writes made by this process, so the cache never misses one of them.
-_records_write_count = 0
+_store_artifacts_cache: tuple[tuple[str, str], dict[str, "ArtifactRecord"]] | None = None
 
 
 @dataclass(frozen=True)
@@ -172,14 +167,6 @@ def _acquire_store_lock(store_path: Path) -> StoreWriteLock:
         if key not in _store_locks:
             _store_locks[key] = StoreWriteLock()
         return _store_locks[key]
-
-
-def _resolve_artifacts_dir() -> Path:
-    return api_config.get_data_root() / "artifacts"
-
-
-ARTIFACTS_DIR = _resolve_artifacts_dir()
-ARTIFACTS_INDEX_PATH = ARTIFACTS_DIR / "records.json"
 
 
 def list_artifacts() -> ArtifactListResponse:
@@ -1832,21 +1819,21 @@ def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
     return True
 
 
-def _collection_marker(store_path: Path) -> Path:
-    return layout.collection_marker(store_path.name.removesuffix(".icechunk"))
+def _dataset_of(store_path: Path) -> str:
+    return store_path.name.removesuffix(".icechunk")
 
 
 def _mark_collection_pending(store_path: Path, *, at: datetime | None = None) -> None:
     """Record that *store_path* holds unreachable objects too recent to collect yet.
 
-    A file in the data folder holding the time, so the collection survives a restart and runs
-    whether or not the dataset is ever synced again. A later rollback moves the time forward.
+    Kept in the state database, so the collection survives a restart and runs whether or not the
+    dataset is ever synced again. A later rollback moves the time forward. A mark that cannot be
+    written is logged, as the rollback it follows has happened: the objects then stay until a
+    later rollback or replacement of the store marks it again.
     """
-    marker = _collection_marker(store_path)
     try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text((at or datetime.now(UTC)).isoformat())
-    except OSError:
+        collection_markers.mark(_dataset_of(store_path), at)
+    except sqlite3.Error:
         logger.warning("Could not mark a pending collection for '%s'", store_path, exc_info=True)
 
 
@@ -1857,12 +1844,8 @@ def _move_collection_after_writes(store_path: Path) -> None:
     change. Its time is written by GeoService, so it compares with the marker's on one clock; an
     object's last-modified time comes from the storage's clock, which on S3 is the bucket's.
     """
-    marker = _collection_marker(store_path)
-    try:
-        marked = datetime.fromisoformat(marker.read_text().strip())
-    except (OSError, ValueError):
-        return  # none pending, or unreadable, which `collect_pending_garbage` collects at once
-    if not storage.repository_exists(store_path):
+    marked = collection_markers.marked_at(_dataset_of(store_path))
+    if marked is None or not storage.repository_exists(store_path):
         return
     newest = next(iter(storage.open_repository(store_path).ops_log()), None)
     if newest is not None and newest.updated_at > marked:
@@ -1877,22 +1860,16 @@ def collect_pending_garbage(store_path: Path) -> bool:
     :data:`_GC_RETENTION` later frees all of it; the marker is then removed. The recorded size
     counts only what a branch reaches, so it does not change. Returns True when a collection ran.
     """
-    marker = _collection_marker(store_path)
-    try:
-        marked = datetime.fromisoformat(marker.read_text().strip())
-    except FileNotFoundError:
-        return False
-    except (OSError, ValueError):
-        logger.warning("Unreadable pending-collection marker '%s'; collecting now", marker, exc_info=True)
-        marked = datetime.min.replace(tzinfo=UTC)
-    if datetime.now(UTC) - marked < _GC_RETENTION:
+    dataset_id = _dataset_of(store_path)
+    marked = collection_markers.marked_at(dataset_id)
+    if marked is None or datetime.now(UTC) - marked < _GC_RETENTION:
         return False
     if not storage.repository_exists(store_path):
-        marker.unlink(missing_ok=True)
+        collection_markers.clear(dataset_id)
         return False
     if not collect_unreachable_objects(storage.open_or_create_repository(store_path), store_path):
         return False
-    marker.unlink(missing_ok=True)
+    collection_markers.clear(dataset_id)
     return True
 
 
@@ -1925,7 +1902,7 @@ def remove_files_no_record_names() -> int:
     its own folder (`shared.versions.remove_unneeded`): such a file was left by a write stopped
     before its record, or replaced longer ago than the grace period, and no reader can hold it.
     A folder no record names is left alone: its records may be missing rather than its files
-    unwanted, as when `catalog/` is restored before `artifacts/records.json`. A first write
+    unwanted, as when `catalog/` is restored before the state database. A first write
     stopped part way is removed by the next write of that dataset instead.
     """
     from open_geo_service.shared.versions import needed_keys
@@ -1955,7 +1932,7 @@ def collect_pending_garbage_everywhere() -> int:
     failed attempt's data is freed even when it was the last ingest the store will see.
     """
     collected = 0
-    for dataset_id in layout.pending_collections():
+    for dataset_id in collection_markers.pending():
         store_path = layout.raster_store(dataset_id)
         lock = _acquire_store_lock(store_path)
         if not lock.acquire(blocking=False):
@@ -2458,23 +2435,17 @@ def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
 
 
 def _latest_published_raster_artifacts_cached() -> dict[str, ArtifactRecord]:
-    """Return `latest_published_raster_artifacts_by_dataset()`, recomputed only when records.json changes.
+    """Return `latest_published_raster_artifacts_by_dataset()`, recomputed only when the records change.
 
     A map view requests hundreds of chunks, and resolving the dataset from scratch reads, validates
-    and path-resolves every record on the instance each time. Record writes replace records.json
-    whole, so the cache is keyed on its path, modification time and size, which catches writes by
-    other processes, and on this process's write count, which catches writes the modification time
-    cannot tell apart where it is coarse. A store deleted from disk without a record change stays in
-    the result until the next write; serving it then fails as a missing path.
+    and path-resolves every record on the instance each time. The cache is keyed on the records'
+    version, which every write changes, by any process. A store deleted from disk without a record
+    change stays in the result until the next write; serving it then fails as a missing path.
     """
     global _store_artifacts_cache
     # Shared by every caller, so read as the instance, and checked per caller by `_readable_store`.
     with access.reading_as(None):
-        try:
-            stat = ARTIFACTS_INDEX_PATH.stat()
-        except OSError:
-            return latest_published_raster_artifacts_by_dataset()
-        key = (str(ARTIFACTS_INDEX_PATH), stat.st_mtime_ns, stat.st_size, _records_write_count)
+        key = (str(api_config.get_data_root()), record_store.records_version())
         if _store_artifacts_cache is not None and _store_artifacts_cache[0] == key:
             return _store_artifacts_cache[1]
         artifacts = latest_published_raster_artifacts_by_dataset()
@@ -2498,46 +2469,9 @@ def _get_latest_published_icechunk_artifact(dataset_id: str) -> ArtifactRecord:
     return artifact
 
 
-def _encode_records(records: list[ArtifactRecord]) -> str:
-    """Serialize records for disk, with store paths in their data-root-relative form."""
-    return f"{json.dumps([encode_record(record) for record in records], indent=2)}\n"
-
-
-def records_digest() -> str:
-    """A digest of the stored records, handed to the next writer by the lease in a bucket (`storage.s3_lease`).
-
-    Under the records' lock, so a write in flight is in it or not at all.
-    """
-    with exclusive_lock(ARTIFACTS_INDEX_PATH):
-        try:
-            return hashlib.sha256(ARTIFACTS_INDEX_PATH.read_bytes()).hexdigest()
-        except FileNotFoundError:
-            return "none"
-
-
 def _load_records() -> list[ArtifactRecord]:
-    """The stored records; none before the first write, so a read never creates the index."""
-    try:
-        raw = ARTIFACTS_INDEX_PATH.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return []
-    records: list[ArtifactRecord] = []
-    for item in json.loads(raw or "[]"):
-        try:
-            records.append(decode_record(item))
-        except ValidationError as exc:
-            # One unreadable record fails every listing, so say which one.
-            named = item.get("artifact_id")
-            raise ValueError(f"cannot read record {named!r} in {ARTIFACTS_INDEX_PATH}: {exc}") from exc
-    return records
-
-
-def _save_records(records: list[ArtifactRecord]) -> None:
-    global _records_write_count
-    with index_lock(ARTIFACTS_INDEX_PATH):
-        storage.write_state(ARTIFACTS_INDEX_PATH, _encode_records(records).encode())
-        _records_write_count += 1
-    rewrite_catalog()
+    """The stored records, in the order they were stored."""
+    return record_store.load_records()
 
 
 def rewrite_catalog() -> None:
@@ -2558,12 +2492,14 @@ def _store_artifact_record(record: ArtifactRecord) -> ArtifactRecord:
     publication: a sync that only replaced preliminary periods with final values (CLIM-931)
     changed the values, statistics and provisional periods without changing the coverage.
     """
+    present = _present_copies(record)
 
     def mutate(records: list[ArtifactRecord]) -> ArtifactRecord:
         existing = _find_artifact_by_request_scope(
             records=records,
             dataset_id=record.dataset_id,
             request_scope=record.request_scope,
+            present=present,
             format=record.format,
         )
         if existing is not None and existing.coverage == record.coverage:
@@ -2588,6 +2524,7 @@ def _upsert_artifact_record(
     """Persist a new or replacement artifact record for the same logical request scope."""
     if not overwrite:
         return _store_artifact_record(record)
+    present = _present_copies(record)
 
     def mutate(records: list[ArtifactRecord]) -> ArtifactRecord:
         if replace_store:
@@ -2621,7 +2558,7 @@ def _upsert_artifact_record(
                 records[:] = [stored for stored in records if stored.artifact_id not in matching_ids]
                 records.append(replacement)
                 return replacement
-        existing = _find_replaceable_artifact(records=records, record=record)
+        existing = _find_replaceable_artifact(records=records, record=record, present=present)
         if existing is None:
             records.append(record)
             return record
@@ -2734,17 +2671,11 @@ def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics) -
 
 
 def _mutate_records(mutation: Callable[[list[ArtifactRecord]], MutationResult]) -> MutationResult:
-    """Apply a read-modify-write mutation under an exclusive lock.
+    """Apply *mutation* to the stored records in one write transaction, then rewrite the catalog.
 
-    The lock is a sibling file and the index is replaced whole, so readers, which take no lock,
-    see the records before the write or after it and never a partly written file.
+    *mutation* runs inside the transaction, so it must not wait on storage, the network or compute.
     """
-    global _records_write_count
-    with index_lock(ARTIFACTS_INDEX_PATH):
-        records = _load_records()
-        result = mutation(records)
-        storage.write_state(ARTIFACTS_INDEX_PATH, _encode_records(records).encode())
-        _records_write_count += 1
+    result = record_store.mutate_records(mutation)
     rewrite_catalog()
     return result
 
@@ -2891,7 +2822,9 @@ def _validate_download_scope(
         raise HTTPException(status_code=400, detail="download_end must be less than or equal to end")
 
 
-def _find_replaceable_artifact(*, records: list[ArtifactRecord], record: ArtifactRecord) -> ArtifactRecord | None:
+def _find_replaceable_artifact(
+    *, records: list[ArtifactRecord], record: ArtifactRecord, present: Set[str]
+) -> ArtifactRecord | None:
     """Return the stored record an overwrite should replace, by that format's own identity.
 
     A raster is identified by its request scope: two ingests of the same dataset over different
@@ -2916,7 +2849,24 @@ def _find_replaceable_artifact(*, records: list[ArtifactRecord], record: Artifac
         records=records,
         dataset_id=record.dataset_id,
         request_scope=record.request_scope,
+        present=present,
         format=record.format,
+    )
+
+
+def _present_copies(record: ArtifactRecord) -> frozenset[str]:
+    """The ids of the stored records for *record*'s request whose storage is still there.
+
+    Checked before the write transaction, which must not wait on storage. A record for the same
+    request stored after it counts as without storage: writes of one dataset take turns.
+    """
+    return frozenset(
+        stored.artifact_id
+        for stored in _load_records()
+        if stored.dataset_id == record.dataset_id
+        and stored.request_scope == record.request_scope
+        and stored.format == record.format
+        and _artifact_storage_exists(stored)
     )
 
 
@@ -2925,9 +2875,10 @@ def _find_artifact_by_request_scope(
     records: list[ArtifactRecord],
     dataset_id: str,
     request_scope: ArtifactRequestScope,
+    present: Set[str],
     format: ArtifactFormat | None = None,
 ) -> ArtifactRecord | None:
-    """Return the latest materialized record for the same operation request.
+    """Return the latest materialized record for the same operation request, one of *present* (`_present_copies`).
 
     Persistence allows cumulative coverage to extend beyond a finite incremental
     request. The caller compares coverage when deduplicating and replaces the record
@@ -2938,7 +2889,7 @@ def _find_artifact_by_request_scope(
             continue
         if format is not None and record.format != format:
             continue
-        if _artifact_storage_exists(record):
+        if record.artifact_id in present:
             return record
     return None
 

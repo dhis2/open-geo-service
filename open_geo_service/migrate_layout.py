@@ -403,8 +403,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # The plan is built under the lease, so no writer changes what it read before it is applied.
         # Without a data folder there is nothing for a server to write, and taking the lease would create one.
+        # Without the state database, which imports the files this rewrites once they are moved.
         writing = not args.dry_run and api_config.get_data_root().is_dir()
-        with writer_lease.hold("migrate_layout") if writing else nullcontext():
+        with writer_lease.hold("migrate_layout", state=False) if writing else nullcontext():
             catalog = build_catalog_plan()
             if catalog.invalid_ids:
                 raise MigrationError(_invalid_ids_message(catalog.invalid_ids))

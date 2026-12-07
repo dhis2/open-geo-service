@@ -49,6 +49,13 @@ from open_geo_service.exports.tabular import (
 )
 from open_geo_service.ingestions import access
 from open_geo_service.jobs.models import JobEvent
+from open_geo_service.openeo.job_store import (
+    store_create_job,
+    store_delete_job,
+    store_get_job,
+    store_list_jobs,
+    store_update_job,
+)
 from open_geo_service.openeo.schemas import (
     ManagedPublication,
     OpenEOJobCreate,
@@ -61,7 +68,6 @@ from open_geo_service.openeo.schemas import (
     OpenEOLogEntry,
     OpenEOLogLevel,
 )
-from open_geo_service.openeo.store_sqlite import serialize as _serialize
 from open_geo_service.shared import layout
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cancellation import (
@@ -75,7 +81,7 @@ from open_geo_service.shared.compute import get_job_slots, max_concurrent_jobs
 from open_geo_service.shared.display import display_midpoint, display_range, range_spec
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
 from open_geo_service.shared.netcdf import write_netcdf
-from open_geo_service.shared.persistence import atomic_json, execution_lease, index_lock
+from open_geo_service.shared.persistence import execution_lease
 from open_geo_service.shared.statistics import measure_statistics, statistics_of
 from open_geo_service.shared.storage_size import stored_bytes
 from open_geo_service.shared.thumbnails import write_dataset_thumbnail
@@ -96,7 +102,7 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Store
+# Files: results, export locks and execution leases (the records are in `job_store`)
 # ---------------------------------------------------------------------------
 
 
@@ -105,99 +111,6 @@ def _resolve_openeo_jobs_dir() -> Path:
 
 
 _JOBS_DIR = _resolve_openeo_jobs_dir()
-
-
-def _jobs_index() -> Path:
-    """Return the openEO jobs index path, derived from ``_JOBS_DIR`` at call time.
-
-    Derived at call time rather than import time so a test that monkeypatches ``_JOBS_DIR``
-    isolates the whole store.
-    """
-    return _JOBS_DIR / "jobs.json"
-
-
-def _load_raw_records() -> list[dict[str, object]]:
-    """The stored records; none before the first write.
-
-    No lock: the index is replaced whole, and taking the lock would create files a reader
-    may not write.
-    """
-    try:
-        with open(_jobs_index(), encoding="utf-8") as fh:
-            payload = json.load(fh)
-    except FileNotFoundError:
-        return []
-    if not isinstance(payload, list):
-        raise ValueError("openeo jobs.json must contain a list")
-    return payload
-
-
-def _mutate_store(mutation: Callable[[list[dict[str, object]]], _T]) -> _T:
-    with index_lock(_jobs_index()):
-        records = _load_raw_records()
-        result = mutation(records)
-        atomic_json(_jobs_index(), records)
-        return result
-
-
-def store_list_jobs() -> list[OpenEOJobRecord]:
-    """Return all persisted openEO job records."""
-    return [OpenEOJobRecord.model_validate(r) for r in _load_raw_records()]
-
-
-def read_job_records() -> list[OpenEOJobRecord]:
-    """Every persisted job, for a reader that must not create the store: none when it is absent."""
-    if not _jobs_index().exists():
-        return []
-    return store_list_jobs()
-
-
-def store_get_job(job_id: str) -> OpenEOJobRecord | None:
-    """Return one job record, or None if not found."""
-    for raw in _load_raw_records():
-        if raw.get("id") == job_id:
-            return OpenEOJobRecord.model_validate(raw)
-    return None
-
-
-def store_create_job(record: OpenEOJobRecord) -> OpenEOJobRecord:
-    """Persist a newly created job; raises ValueError if id already exists."""
-
-    def _mutation(records: list[dict[str, object]]) -> OpenEOJobRecord:
-        if any(r.get("id") == record.id for r in records):
-            raise ValueError(f"Job '{record.id}' already exists")
-        records.append(_serialize(record))
-        return record
-
-    return _mutate_store(_mutation)
-
-
-def store_update_job(job_id: str, mutation: Callable[[OpenEOJobRecord], OpenEOJobRecord]) -> OpenEOJobRecord:
-    """Load, mutate, and persist one existing job record."""
-
-    def _apply(records: list[dict[str, object]]) -> OpenEOJobRecord:
-        for idx, raw in enumerate(records):
-            if raw.get("id") != job_id:
-                continue
-            updated = mutation(OpenEOJobRecord.model_validate(raw))
-            records[idx] = _serialize(updated)
-            return updated
-        raise KeyError(job_id)
-
-    return _mutate_store(_apply)
-
-
-def store_delete_job(job_id: str) -> bool:
-    """Delete a job; returns True if it existed."""
-
-    def _mutation(records: list[dict[str, object]]) -> bool:
-        for idx, raw in enumerate(records):
-            if raw.get("id") == job_id:
-                records.pop(idx)
-                return True
-        return False
-
-    return _mutate_store(_mutation)
 
 
 # ---------------------------------------------------------------------------
@@ -641,14 +554,14 @@ class OpenEOJobService:
             max_attempts=max_attempts,
         )
 
-        def _create_once(records: list[dict[str, object]]) -> tuple[OpenEOJobRecord, bool]:
-            for raw in records:
-                if raw.get("id") == job_id:
-                    return OpenEOJobRecord.model_validate(raw), False
-            records.append(_serialize(candidate))
-            return candidate, True
-
-        return _mutate_store(_create_once)
+        try:
+            return store_create_job(candidate), True
+        except ValueError:
+            # Created by an earlier replay of the same event: its job, once.
+            existing = store_get_job(job_id)
+            if existing is None:
+                raise
+            return existing, False
 
     def start_triggered_job(self, job_id: str) -> bool:
         """Atomically claim and enqueue a created automation job.
@@ -656,21 +569,16 @@ class OpenEOJobService:
         The conditional transition prevents two OGS processes replaying the same
         durable event from both executing its deterministic job.
         """
+        claimed = False
 
-        def _claim(records: list[dict[str, object]]) -> bool:
-            for index, raw in enumerate(records):
-                if raw.get("id") != job_id:
-                    continue
-                current = OpenEOJobRecord.model_validate(raw)
-                if current.status != OpenEOJobStatus.CREATED:
-                    return False
-                records[index] = _serialize(
-                    current.model_copy(update={"status": OpenEOJobStatus.QUEUED, "updated": utc_now()})
-                )
-                return True
-            raise KeyError(job_id)
+        def _claim(current: OpenEOJobRecord) -> OpenEOJobRecord:
+            nonlocal claimed
+            if current.status != OpenEOJobStatus.CREATED:
+                return current
+            claimed = True
+            return current.model_copy(update={"status": OpenEOJobStatus.QUEUED, "updated": utc_now()})
 
-        claimed = _mutate_store(_claim)
+        store_update_job(job_id, _claim)
         if claimed:
             self._enqueue(job_id)
         return claimed

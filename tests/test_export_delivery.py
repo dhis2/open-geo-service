@@ -40,8 +40,6 @@ def _data() -> pd.DataFrame:
 def saved(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
     monkeypatch.setattr(config, "get_data_root", lambda: tmp_path / "data")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "data" / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "data" / "jobs" / "jobs.json")
     monkeypatch.setattr(
         config,
         "_cache",

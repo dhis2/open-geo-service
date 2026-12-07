@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
+from open_geo_service import config as api_config
 from open_geo_service.jobs import store
 from open_geo_service.jobs.models import (
     AUTOMATION_FAILED_EVENT_TYPE,
@@ -89,7 +90,7 @@ _PENDING_STATUSES = frozenset({JobStatus.ACCEPTED, JobStatus.RUNNING, JobStatus.
 
 
 def _lease_path(job_id: str) -> Path:
-    return store.JOBS_DIR / "leases" / job_id
+    return api_config.get_data_root() / "jobs" / "leases" / job_id
 
 
 @contextmanager

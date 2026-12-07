@@ -104,8 +104,6 @@ def _box(code: str) -> dict[str, Any]:
 def write_one_of_each(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A data folder with a raster, a feature collection and a table, written through the real paths."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: data)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", data / "artifacts")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", data / "artifacts" / "records.json")
     monkeypatch.setattr(
         stac_services.registry_datasets, "get_dataset", lambda dataset_id: RAIN if dataset_id == "rain" else None
     )

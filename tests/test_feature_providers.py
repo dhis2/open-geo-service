@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from open_geo_service import config as api_config
+from open_geo_service import writer_lease
 from open_geo_service.features import services as feature_services
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import FeatureDetail
@@ -45,9 +46,6 @@ def feature_store_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Point the store at a temporary directory, and keep records out of the real index."""
     root = tmp_path / "catalog" / "vectors"
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     return root
 
 
@@ -271,6 +269,7 @@ def test_a_reader_never_invokes_the_provider(monkeypatch: pytest.MonkeyPatch) ->
     provider call is squarely a fetch, so this is refused unconditionally, whether or not a
     record already exists and regardless of who would own the result.
     """
+    writer_lease.ensure_held()  # as the writer beside it, which sets the database up
     original = api_config.get_config
     monkeypatch.setattr(api_config, "get_config", lambda: {**original(), "role": "reader"})
 

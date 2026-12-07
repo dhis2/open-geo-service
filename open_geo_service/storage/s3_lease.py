@@ -27,7 +27,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -71,8 +71,8 @@ class S3Lease:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def acquire(self, records: str, *, force: bool = False) -> None:
-        """Take the lease if its last holder released it with *records*, the digest of this writer's records.
+    def acquire(self, records: Collection[str], *, force: bool = False) -> None:
+        """Take the lease if its last holder released it with one of *records*, digests of this writer's records.
 
         Also taken in a prefix with neither a lease nor a catalog. Otherwise, and when another
         writer takes it first, raises :class:`LeaseRefusedError` naming the holder. *force* takes
@@ -80,7 +80,7 @@ class S3Lease:
         with other records.
         """
         etag, holder, released, left = self._read()
-        if etag is not None and released and left != records:
+        if etag is not None and released and left not in records:
             raise LeaseRefusedError(
                 f"this data_dir's records are not those {holder} left when it released the writer lease; "
                 "the takeover setting does not override this"

@@ -11,7 +11,7 @@ import json
 import subprocess
 import sys
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -30,12 +30,16 @@ from open_geo_service import config as api_config  # noqa: E402
 from open_geo_service import migrate_layout, storage, writer_lease  # noqa: E402
 from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset  # noqa: E402
 from open_geo_service.data_manager.services import downloader  # noqa: E402
-from open_geo_service.ingestions import services, sync_engine  # noqa: E402
+from open_geo_service.ingestions import collection_markers, services, sync_engine  # noqa: E402
+from open_geo_service.ingestions import records as record_store  # noqa: E402
 from open_geo_service.ingestions.schemas import PublicationStatus  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.publications.services import managed_dataset_id_for  # noqa: E402
+from open_geo_service.state import migrate  # noqa: E402
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period  # noqa: E402
 from open_geo_service.streaming.store import published_snapshot  # noqa: E402
+
+from .conftest import back_to_json_records  # noqa: E402
 
 NY, NX = 101, 75
 DAYS = ["2026-01-01", "2026-01-02", "2026-01-03"]
@@ -72,8 +76,6 @@ def _use_pyramids(monkeypatch: pytest.MonkeyPatch) -> None:
 def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str) -> dict[str, Any]:
     """A raster dataset's store, on the local disk and again in an S3 bucket."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
     state: dict[str, Any] = {
         "plugin": _ValuePlugin(1.0),
         "path": tmp_path / "catalog" / "rasters" / "tg" / "tg.icechunk",
@@ -164,7 +166,7 @@ def test_an_overwrite_moves_readers_to_the_new_version_in_one_step(
     assert _branches(store["path"]) == {"main", "ingest"}
     # Nothing beside the store but the note that unreachable data is due for collection.
     assert _beside(store["path"]) == ["tg.icechunk"]
-    assert services._collection_marker(store["path"]).exists()
+    assert collection_markers.marked_at(services._dataset_of(Path(store["path"]))) is not None
 
     # The replaced version is kept for the retention period, so the dataset can be rolled back.
     services.publish_artifact_record(replaced.artifact_id, snapshot_id=before)
@@ -238,9 +240,9 @@ def test_retention_zero_keeps_only_the_current_version(store: dict[str, Any], mo
     assert collected.size_bytes is not None and replaced.size_bytes is not None
     assert collected.size_bytes < replaced.size_bytes
     assert _read(store["path"]) == (3, 2.0)
-    writes = services._records_write_count
+    version = record_store.records_version()
     services._refresh_recorded_size(store["path"])
-    assert services._records_write_count == writes, "an unchanged size leaves the index, and its caches, alone"
+    assert record_store.records_version() == version, "an unchanged size leaves the records, and their caches, alone"
 
     # A version older than the window is freed by the overwrite itself, and the size counts it gone.
     store["plugin"] = _ValuePlugin(3.0)
@@ -259,7 +261,7 @@ def test_main_decides_what_readers_see(store: dict[str, Any], monkeypatch: pytes
     # with no record, as a first ingestion that stopped part way leaves it. Until then no reader
     # takes `main`, its old write tip, for the published version, and no writer starts.
     _old_layout(store["path"], published=None)
-    services._mutate_records(lambda records: records.clear())
+    (api_config.get_data_root() / migrate.RECORDS).write_text("[]")
     with pytest.raises(icechunk.IcechunkError):
         _read(store["path"])
     assert migrate_layout.pending_migration() is not None
@@ -310,7 +312,9 @@ def _old_layout(path: Path, published: str | None) -> None:
     """Lay the store out as it was before `main` was the published version.
 
     Writers committed to `main`, and readers opened `published`, which a store not yet published lacked.
+    The instance is from before the state database too, so its records move back to `records.json`.
     """
+    back_to_json_records()
     repo = _repo(path)
     if published is not None:
         repo.create_branch("published", published)
@@ -377,11 +381,10 @@ def test_startup_brings_branch_and_record_into_step(store: dict[str, Any]) -> No
     published = _published(store["path"])
     _repo(store["path"]).writable_session("ingest").commit("unmarked", allow_empty=True)
     _old_layout(store["path"], published=published)
-    assert services.reconcile_published_branches() == 0, "left to the migration"
-    # Until then a native Icechunk reader is refused too, as it would open `main`.
-    client = TestClient(service)
-    assert client.get(f"/icechunk/{record.dataset_id}/repo").status_code == 404
+    with pytest.raises(migrate.LayoutMigrationPending):  # no writer starts until the migration
+        services.reconcile_published_branches()
     assert migrate_layout.main([]) == 0
+    client = TestClient(service)
     assert client.get(f"/icechunk/{record.dataset_id}/repo").status_code == 200
     assert _branches(store["path"]) == {"main", "ingest"}
     assert _published(store["path"]) == published
@@ -535,9 +538,9 @@ from open_geo_service.data_manager.services import downloader
 from open_geo_service.ingestions import services
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
 
-store, artifacts, marker, data_root = (Path(arg) for arg in sys.argv[1:5])
+store, marker, data_root = (Path(arg) for arg in sys.argv[1:4])
 config.get_data_root = lambda: data_root
-config.get_storage = lambda: json.loads(sys.argv[5])
+config.get_storage = lambda: json.loads(sys.argv[4])
 
 
 class Plugin(BaseDatasetPlugin):
@@ -556,8 +559,6 @@ class Plugin(BaseDatasetPlugin):
         return normalize_period(data, variable="tg", period=period_id)
 
 
-services.ARTIFACTS_DIR = artifacts
-services.ARTIFACTS_INDEX_PATH = artifacts / "records.json"
 services._load_streaming_plugin = lambda *args, **kwargs: Plugin()
 downloader.get_icechunk_path = lambda _: store
 services.create_artifact(
@@ -581,7 +582,7 @@ def test_a_killed_overwrite_leaves_the_store_readable(
             sys.executable,
             "-c",
             _KILLED_OVERWRITE,
-            *(str(path) for path in (store["path"], tmp_path / "artifacts", marker, tmp_path)),
+            *(str(path) for path in (store["path"], marker, tmp_path)),
             json.dumps(api_config.get_storage()),
         ]
     )
@@ -602,15 +603,14 @@ def test_a_killed_overwrite_leaves_the_store_readable(
 
     # The next writer's startup cleans up, also for a store that is never ingested again, and
     # moves the collection to start then, after everything the killed process wrote.
-    marker = services._collection_marker(store["path"])
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text("2000-01-01T00:00:00+00:00")
+    dataset_id = services._dataset_of(Path(store["path"]))
+    collection_markers.mark(dataset_id, datetime(2000, 1, 1, tzinfo=UTC))
     assert services.clean_up_interrupted_ingests() == 1
     assert _branches(store["path"]) == {"main", "ingest"}
-    assert marker.read_text() > "2026", "the pending collection starts after what the killed process wrote"
-    moved = marker.read_text()
+    moved = collection_markers.marked_at(dataset_id)
+    assert moved is not None and moved.year >= 2026, "the pending collection starts after what the killed process wrote"
     services.clean_up_interrupted_ingests()
-    assert marker.read_text() == moved, "a restart that finds nothing new written leaves it"
+    assert collection_markers.marked_at(dataset_id) == moved, "a restart that finds nothing new written leaves it"
 
     store["plugin"] = _ValuePlugin(2.0)
     _ingest(store, overwrite=True)

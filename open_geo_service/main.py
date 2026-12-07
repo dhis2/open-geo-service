@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -26,6 +26,7 @@ from open_geo_service.exports import routes as exports_routes
 from open_geo_service.extents import routes as extent_routes
 from open_geo_service.features import routes as feature_routes
 from open_geo_service.ingestions import routes as ingestion_routes
+from open_geo_service.ingestions.access import RestrictedWithoutAuthentication
 from open_geo_service.jobs.service import get_job_service
 from open_geo_service.mcp_server.endpoint import McpEndpoint
 from open_geo_service.openeo import routes as openeo_routes
@@ -35,6 +36,7 @@ from open_geo_service.scheduler import routes as scheduler_routes
 from open_geo_service.scheduler.service import get_scheduler_service
 from open_geo_service.shared import upstream_errors, urls
 from open_geo_service.stac import routes as stac_routes
+from open_geo_service.state.db import StateDatabaseUnavailable
 from open_geo_service.system import app as app_files
 from open_geo_service.system import routes as system_routes
 from open_geo_service.tables import routes as table_routes
@@ -192,8 +194,11 @@ async def _services() -> AsyncGenerator[None]:
 
     webhook.webhook_url()  # a malformed notifications block refuses startup
     api_config.get_snapshot_retention()  # so does a malformed retention, which would stop cleanup
-    # After plugins load, so a recipe is checked against the workflows it will run.
-    derivations.validate_recipes()
+    # After plugins load, so a recipe is checked against the workflows it will run. By the writer,
+    # which runs them: a reader may start before the writer has set up the database holding the
+    # stored workflows.
+    if not api_config.is_reader():
+        derivations.validate_recipes()
     # A malformed table schema or template refuses startup, naming its file, as a raster template
     # does through the recipes above; read on first use instead, it would fail every listing.
     from open_geo_service.tables.schemas import DEFAULT_SCHEMA, get_schema
@@ -341,6 +346,11 @@ async def _services() -> AsyncGenerator[None]:
         openeo_service.shutdown()
 
 
+async def _state_unavailable(_request: Request, exc: Exception) -> Response:
+    """503 with the reason: the state database is not set up yet, or datasets are restricted with auth off."""
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
 def create_service() -> FastAPI:
     """Create and configure the Open Geo Service FastAPI application.
 
@@ -355,6 +365,8 @@ def create_service() -> FastAPI:
     # instead of on the first request that builds a link.
     _service = FastAPI(lifespan=_lifespan, root_path=urls.configured_root_path())
     urls.configured_base()
+    _service.add_exception_handler(StateDatabaseUnavailable, _state_unavailable)
+    _service.add_exception_handler(RestrictedWithoutAuthentication, _state_unavailable)
     _service.add_middleware(urls.RelativeSlashRedirects)
     upstream_errors.install_handlers(_service)
 

@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from open_geo_service.ingestions import records_sqlite
+from open_geo_service import config
+from open_geo_service.ingestions import records
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -25,7 +26,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.notifications import state as notification_state
-from open_geo_service.openeo import jobs as openeo_jobs
+from open_geo_service.openeo import job_store as openeo_job_store
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 from open_geo_service.pipelines.schemas import PipelineRecord, PipelineSpec
 from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult
@@ -62,11 +63,11 @@ def _write(path: Path, content: str) -> None:
 
 def _legacy_instance(root: Path) -> None:
     """A data folder as the JSON stores leave it, written by their own serializers where they have one."""
-    records = [
+    artifacts = [
         _record("b-2", "rain", PublicationStatus.PUBLISHED),
         _record("a-1", "facilities", PublicationStatus.UNPUBLISHED),
     ]
-    _write(root / "artifacts/records.json", json.dumps([records_sqlite.encode_record(record) for record in records]))
+    _write(root / "artifacts/records.json", json.dumps([records.encode_record(record) for record in artifacts]))
     _write(
         root / "artifacts/access.json", json.dumps({"facilities": {"mode": "restricted", "readers": ["token:caps"]}})
     )
@@ -77,7 +78,7 @@ def _legacy_instance(root: Path) -> None:
     _write(root / "jobs/jobs.json", json.dumps([job.model_dump(mode="json") for job in jobs]))
     openeo_job = OpenEOJobRecord(id="batch-1", status=OpenEOJobStatus.QUEUED, created=CREATED, owner="token:caps")
     openeo_job.retry_at = CREATED  # one of the fields HTTP responses leave out
-    _write(root / "openeo_jobs/jobs.json", json.dumps([openeo_jobs._serialize(openeo_job)]))
+    _write(root / "openeo_jobs/jobs.json", json.dumps([openeo_job_store.serialize(openeo_job)]))
     spec = PipelineSpec.model_validate(
         {
             "id": "rain-to-dhis2",
@@ -159,10 +160,20 @@ def test_a_new_instance_gets_a_database_and_keeps_needing_it(tmp_path: Path) -> 
         migrate.prepare(tmp_path)
 
 
-def test_an_existing_instance_is_imported_once(tmp_path: Path) -> None:
+def test_an_existing_instance_is_imported_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "get_data_root", lambda: tmp_path)
     _legacy_instance(tmp_path)
     digest = hashlib.sha256((tmp_path / "artifacts/records.json").read_bytes()).hexdigest()
     stored = json.loads((tmp_path / "artifacts/records.json").read_text(encoding="utf-8"))
+
+    # Not before `migrate_layout` has moved the data folder, whose files the import reads.
+    (tmp_path / "rasters").mkdir()
+    (tmp_path / "rasters" / "rain.icechunk").mkdir()
+    with pytest.raises(migrate.LayoutMigrationPending, match="migrate_layout"):
+        migrate.prepare(tmp_path)
+    assert not db.database_path(tmp_path).exists() and (tmp_path / "artifacts/records.json").exists()
+    (tmp_path / "rasters" / "rain.icechunk").rmdir()
+    (tmp_path / "rasters").rmdir()
 
     assert migrate.prepare(tmp_path) == "imported"
 

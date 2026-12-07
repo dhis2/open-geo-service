@@ -290,7 +290,7 @@ gives them. Anyone else sees only its id and title, in the catalog and in the `r
 So a restricted dataset's id and title are public; choose them accordingly. The policy belongs
 to the dataset id, so every version, sync and republish keeps it, and it can be set before
 anything is ingested under the id, so the first version is never public. It lives beside the
-records, in `artifacts/access.json`. Reads stay gated for the whole instance as before
+records, in the state database (`state.sqlite3`). Reads stay gated for the whole instance as before
 (`require_for_read`); a restriction narrows them further for one dataset.
 
 One check, `refusal` in `ingestions/access.py`, a function of the caller and a dataset id, decides
@@ -329,7 +329,9 @@ callers are marked `Cache-Control: private`, as [Tiers and the route table](#tie
 A restriction would admit everyone while authentication is off, since every caller then has the
 operator tier, and would admit no one with authentication on through `enabled` alone. So setting
 one needs a token or OIDC provider, and an instance with restricted datasets refuses to start
-without one.
+without one. A reader started before the writer has set up the state database starts, and answers
+`503` until it can read the restrictions; if it then finds some with no token or OIDC provider
+configured, it answers `503` to every read that consults them.
 
 Browser map readers and object storage come later. Signed links work in QGIS, Python and browser
 readers alike, where a cookie serves only the Open Geo Service web interface: a Zarr store gets one

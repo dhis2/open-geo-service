@@ -60,9 +60,6 @@ def _feature_instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     # `get_feature_provider` goes through `load_feature_providers`, so this covers both.
     monkeypatch.setattr(feature_providers, "load_feature_providers", lambda: {"fake": _fake_provider})
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
 
 
 def _collection_ids(client: TestClient) -> set[str]:

@@ -65,8 +65,6 @@ def pyramid_sync(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, A
     # Small enough that a 101x75 grid gets a three-level pyramid.
     monkeypatch.setattr(downloader, "_PYRAMID_PIXEL_THRESHOLD", 64 * 64)
     monkeypatch.setattr(downloader, "_PYRAMID_TARGET_TILE_SIZE", 24)
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
     state: dict[str, Any] = {
         "plugin": _GridPlugin(),
         "store": tmp_path / "synced.icechunk",

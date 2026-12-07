@@ -29,9 +29,6 @@ TEMPLATE = {"id": "districts", "name": "District boundaries", "id_property": "co
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep collections, records and thumbnails out of the developer's data directory."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     monkeypatch.setattr(api_config, "get_crs", lambda: "EPSG:4326")
 
 

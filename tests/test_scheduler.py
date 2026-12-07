@@ -14,19 +14,19 @@ from fastapi.testclient import TestClient
 from open_geo_service.jobs import store as native_store
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.scheduler import service as scheduler_service
+from open_geo_service.scheduler import store as schedule_store
 from open_geo_service.scheduler.config import DatasetSyncSchedule, SchedulerConfig
 from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult, _dataset_is_materialized, enqueue_sync
 from open_geo_service.scheduler.results import ClockBeat, SharedResults, SharedResultsStore
 from open_geo_service.scheduler.service import SchedulerService
 from open_geo_service.scheduler.store import StoredSchedule
+from open_geo_service.state import db
 
 
 @pytest.fixture(autouse=True)
 def _own_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Each test gets its own data directory, so no test reads another's check results, heartbeat or jobs."""
     monkeypatch.setattr(scheduler_service.api_config, "get_data_root", lambda: tmp_path / "data")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "data" / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "data" / "jobs" / "jobs.json")
 
 
 def _failed_job(job_id: str | None) -> JobRecord:
@@ -414,6 +414,12 @@ def _submitted() -> CheckResult:
     )
 
 
+def _shared_results() -> SharedResultsStore:
+    """The shared results, with the schedule the processes below run stored: a result is kept only for a stored one."""
+    schedule_store.save_schedule(_stored_schedule(), create=True)
+    return SharedResultsStore()
+
+
 def _clock_process(
     monkeypatch: pytest.MonkeyPatch, store: SharedResultsStore, registered: bool = True
 ) -> SchedulerService:
@@ -446,7 +452,7 @@ def _other_process(store: SharedResultsStore, registered: bool = True) -> Schedu
 def test_another_process_reports_the_check_the_clock_ran(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    store = SharedResultsStore(tmp_path / "shared" / "schedule_results.json")
+    store = _shared_results()
     clock = _clock_process(monkeypatch, store)
     clock.check_now(_schedule())
     monkeypatch.setattr(scheduler_service, "_service", _other_process(store))
@@ -471,7 +477,7 @@ def test_another_process_reports_the_check_the_clock_ran(
 def test_another_process_links_the_job_a_refused_schedule_was_recorded_as(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    store = SharedResultsStore(tmp_path / "shared" / "schedule_results.json")
+    store = _shared_results()
     clock = _clock_process(monkeypatch, store, registered=False)
     # The reader refuses the schedule too, after the clock did: the clock's result still wins.
     monkeypatch.setattr(scheduler_service, "_service", _other_process(store, registered=False))
@@ -487,7 +493,7 @@ def test_another_process_links_the_job_a_refused_schedule_was_recorded_as(
 def test_the_clock_process_still_reports_its_last_check_after_a_restart(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    store = SharedResultsStore(tmp_path / "schedule_results.json")
+    store = _shared_results()
     before = _clock_process(monkeypatch, store)
     before.check_now(_schedule())
     before.shutdown()
@@ -501,7 +507,7 @@ def test_the_clock_process_still_reports_its_last_check_after_a_restart(
 
 
 def test_without_a_live_clock_nothing_reports_a_next_check(tmp_path: Path) -> None:
-    store = SharedResultsStore(tmp_path / "schedule_results.json")
+    store = _shared_results()
     reader = _other_process(store)
 
     assert reader.status().clock is None
@@ -509,15 +515,15 @@ def test_without_a_live_clock_nothing_reports_a_next_check(tmp_path: Path) -> No
 
     # A clock that stopped reporting longer ago than it beats is not trusted to fire.
     stale = ClockBeat(pid=1, host="worker", beat_at=datetime.now(timezone.utc) - timedelta(minutes=10))
-    store.path.parent.mkdir(parents=True, exist_ok=True)
-    store.path.write_text(SharedResults(clock=stale).model_dump_json(), encoding="utf-8")
+    with db.store_write() as connection:
+        connection.execute("INSERT INTO schedule_clock VALUES (1, ?)", (stale.model_dump_json(),))
 
     assert reader.status().clock is None
     assert reader.status().schedules[0].next_check is None
 
 
 def test_a_stopped_clock_clears_its_heartbeat(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    store = SharedResultsStore(tmp_path / "schedule_results.json")
+    store = _shared_results()
     clock = _clock_process(monkeypatch, store)
     assert store.read().clock is not None
 
@@ -528,8 +534,8 @@ def test_a_stopped_clock_clears_its_heartbeat(monkeypatch: pytest.MonkeyPatch, t
 
 
 def test_a_reader_never_writes_results(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    store = _shared_results()
     monkeypatch.setattr("open_geo_service.scheduler.service.api_config.is_reader", lambda: True)
-    store = SharedResultsStore(tmp_path / "schedule_results.json")
     service = SchedulerService(
         config_loader=lambda: SchedulerConfig(enabled=True),
         store_loader=lambda: [_stored_schedule()],
@@ -540,12 +546,13 @@ def test_a_reader_never_writes_results(monkeypatch: pytest.MonkeyPatch, tmp_path
     service.start()
     service.check_now(_schedule())
 
-    assert not store.path.exists()
+    assert store.read() == SharedResults()
 
 
 def test_an_unreadable_results_file_reports_no_checks_instead_of_failing(tmp_path: Path) -> None:
-    store = SharedResultsStore(tmp_path / "schedule_results.json")
-    store.path.write_text("not json", encoding="utf-8")
+    store = _shared_results()
+    with db.store_write() as connection:
+        connection.execute("INSERT INTO schedule_results VALUES (?, 'not json')", (_schedule().dataset_id,))
 
     (row,) = _other_process(store).status().schedules
 
@@ -556,7 +563,7 @@ def test_another_process_reads_the_cron_in_the_clocks_timezone(monkeypatch: pyte
     """The worker runs in Kathmandu time, the public instance in UTC: the next check is the worker's."""
     from zoneinfo import ZoneInfo
 
-    store = SharedResultsStore(tmp_path / "schedule_results.json")
+    store = _shared_results()
     scheduler = MagicMock()
     scheduler.get_jobs.return_value = []
     monkeypatch.setattr("open_geo_service.scheduler.service.AsyncIOScheduler", lambda **_: scheduler)

@@ -29,6 +29,7 @@ from open_geo_service.stac import catalog_files
 from open_geo_service.storage import local as storage_local
 from open_geo_service.tables import store as table_store
 
+from .conftest import store_records
 from .test_catalog_files import DISTRICTS, _box, write_one_of_each
 
 
@@ -120,8 +121,7 @@ def test_a_write_stopped_between_file_and_record_is_removed_at_the_writers_next_
     assert TestClient(service).get("/features/districts/data.parquet").status_code == 200
 
     # Without the records, as when `catalog/` is restored before them, no file is removed.
-    index = ingestion_services.ARTIFACTS_INDEX_PATH
-    index.rename(index.with_suffix(".away"))
+    store_records([])
     files = sorted((data / "catalog").rglob("*.p*"))
     restart_writer()
     assert sorted((data / "catalog").rglob("*.p*")) == files
@@ -161,8 +161,6 @@ def test_an_unreachable_bucket_fails_each_write_within_seconds(tmp_path: Path, m
     silent.listen(64)
     data = tmp_path / "data"
     monkeypatch.setattr(storage.api_config, "get_data_root", lambda: data)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", data / "artifacts")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", data / "artifacts" / "records.json")
     block = {
         "backend": "s3",
         "bucket": "unreachable",

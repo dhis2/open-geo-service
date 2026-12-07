@@ -1,12 +1,10 @@
 """Artifact records in the state database, one row each (docs/sqlite_for_operational_storage.md).
 
-The same two functions as the store in `ingestions/services.py`, which keeps the records in
-`artifacts/records.json`: `load_records` and `mutate_records`, which hands a mutation the whole
-list. Only the rows the mutation changed are written, and each row's `seq` follows the list's
-order. The catalog rewrite after a write stays with the caller. Nothing calls the store functions
-until the switch to the state database; the JSON store and the import already use the codec.
+`load_records`, and `mutate_records`, which hands a mutation the whole list. Only the rows the
+mutation changed are written, and each row's `seq` follows the list's order. The catalog rewrite
+after a write stays with the caller (`ingestions/services.py`).
 
-A record is stored as the file stores it: its paths relative to the data root.
+A record is stored with its paths relative to the data root, as `artifacts/records.json` stored it.
 """
 
 from __future__ import annotations
@@ -89,8 +87,22 @@ def records_digest() -> str:
             dataset_id: json.loads(policy)
             for dataset_id, policy in connection.execute("SELECT dataset_id, policy FROM dataset_access")
         }
+    return _digest(records, policies)
+
+
+def _digest(records: list[object], policies: dict[str, object]) -> str:
     canonical = json.dumps([records, policies], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+EMPTY_DIGEST = _digest([], {})
+"""The digest of an instance with no records and no policies."""
+
+
+def imported_records_digest() -> str | None:
+    """The digest the JSON store's `artifacts/records.json` had when it was imported, or None without an import."""
+    row = db.connection().execute("SELECT value FROM state_meta WHERE key = 'imported_records_digest'").fetchone()
+    return None if row is None else str(row[0])
 
 
 def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], records: list[ArtifactRecord]) -> bool:

@@ -32,6 +32,8 @@ from open_geo_service.ingestions.schemas import (
 from open_geo_service.shared import layout, versions
 from open_geo_service.shared.features import validate_feature_ids
 
+from .conftest import store_records
+
 DISTRICTS_TEMPLATE: dict[str, object] = {
     "id": "districts",
     "name": "District boundaries",
@@ -63,9 +65,6 @@ def feature_store_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_
     """Point the store at a temporary directory, and keep records out of the real index."""
     root = tmp_path / "catalog" / "vectors"
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     return root
 
 
@@ -1195,7 +1194,7 @@ def test_features_reports_the_release_a_collection_was_cut_from(client: TestClie
     _register()
     stored = ingestion_services._load_records()[0]
     stored.version = ArtifactVersion(value="2026-08-19.0", authority="overture")
-    ingestion_services._save_records([stored])
+    store_records([stored])
 
     listed = client.get("/features/districts").json()
 
