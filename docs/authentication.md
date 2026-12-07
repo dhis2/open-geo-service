@@ -331,7 +331,7 @@ operator tier, and would admit no one with authentication on through `enabled` a
 one needs a token or OIDC provider, and an instance with restricted datasets refuses to start
 without one. A reader started before the writer has set up the state database starts, and answers
 `503` until it can read the restrictions; if it then finds some with no token or OIDC provider
-configured, it answers `503` to every read that consults them.
+configured, it answers `503` to every read that consults them, and `GET /ready` fails.
 
 Browser map readers and object storage come later. Signed links work in QGIS, Python and browser
 readers alike, where a cookie serves only the Open Geo Service web interface: a Zarr store gets one

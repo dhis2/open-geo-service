@@ -9,9 +9,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.responses import RedirectResponse
 
 from open_geo_service import config as api_config
+from open_geo_service.ingestions import access
 from open_geo_service.openeo.schemas import OpenEOCapabilities
 from open_geo_service.shared.urls import absolute_base, mount_prefix
-from open_geo_service.state import db
 
 from .app import APP_PATH, opens_app, require_app
 from .schemas import AppInfo, HealthStatus, Status
@@ -64,14 +64,15 @@ def health() -> HealthStatus:
     return HealthStatus(status=Status.HEALTHY)
 
 
-@router.get("/ready", responses={503: {"description": "The state database cannot be read yet; the reason."}})
+@router.get("/ready", responses={503: {"description": "This server cannot serve datasets yet; the reason."}})
 def ready() -> HealthStatus:
-    """Say whether this server can read the state database, for a readiness check and the container's.
+    """Say whether this server can serve datasets, for a readiness check and the container's.
 
-    503 with the reason until it can, as on a read-only server started before the writer has
-    created the database.
+    503 with the reason while it cannot read the state database, as on a read-only server started
+    before the writer has created it, or cannot enforce the stored restrictions, with
+    authentication off.
     """
-    db.connection().execute("SELECT 1 FROM state_meta LIMIT 1")
+    access.restricted_datasets()
     return HealthStatus(status=Status.HEALTHY)
 
 

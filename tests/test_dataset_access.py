@@ -293,6 +293,7 @@ def test_a_restriction_needs_authentication_and_is_restored_from_a_copy(
             pass
     # So is every read, as on a reader that found them only after it started.
     assert client.get("/datasets").status_code == 503
+    assert client.get("/ready").status_code == 503, "nor is the server ready"
     # A malformed reader is refused before anything is stored.
     _turn_on(monkeypatch)
     bad = client.put("/datasets/rain/access", json={"mode": "restricted", "readers": ["alice"]}, headers=OPERATOR)
