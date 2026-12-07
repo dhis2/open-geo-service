@@ -179,7 +179,8 @@ client following the catalogue opens the data rather than an empty dataset.
 
 Detection requires **both** the multiscales convention in the root `zarr_conventions` *and* a
 non-empty `multiscales.layout`, the same two conditions a pyramid-aware renderer checks
-(`stac/media_types.py`). A store that cannot be inspected is described as flat.
+(`stac/media_types.py`). A store whose root cannot be read gets no collection until it can
+(a 503), rather than one that calls a pyramid flat.
 
 ## CF metadata in the catalog
 
