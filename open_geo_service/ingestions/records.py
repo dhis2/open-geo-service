@@ -4,7 +4,7 @@
 mutation changed are written, and each row's `seq` follows the list's order. The catalog rewrite
 after a write stays with the caller (`ingestions/services.py`).
 
-A record is stored with its paths relative to the data root, as `artifacts/records.json` stored it.
+A record is stored with its paths relative to the data root.
 """
 
 from __future__ import annotations

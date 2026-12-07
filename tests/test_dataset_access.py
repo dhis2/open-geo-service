@@ -298,16 +298,17 @@ def test_a_restriction_needs_authentication_and_is_restored_from_a_copy(
 
     # A copy kept outside the volume puts back a restriction a snapshot's database lacks.
     copy = tmp_path / "restrictions.json"
+    copy.write_text("{}")
+    copy.chmod(0o644)
     assert restrictions.main(["export", str(copy)]) == 0
     exported = copy.read_bytes()
+    assert copy.stat().st_mode & 0o777 == 0o600, "it names who may read what, so only its owner reads it"
 
-    def disk_full(path: Path, data: bytes) -> int:
-        with path.open("wb") as file:
-            file.write(data[:10])
+    def disk_full(src: object, dst: object) -> None:
         raise OSError(28, "No space left on device")
 
     with monkeypatch.context() as failing:
-        failing.setattr(Path, "write_bytes", disk_full)
+        failing.setattr(restrictions.os, "replace", disk_full)
         assert restrictions.main(["export", str(copy)]) == 1
     assert copy.read_bytes() == exported, "a failed export keeps the previous copy"
     assert list(tmp_path.glob(".restrictions.json.*")) == []

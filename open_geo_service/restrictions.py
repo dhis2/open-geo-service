@@ -27,10 +27,14 @@ _POLICIES = TypeAdapter(dict[str, DatasetAccess])
 
 
 def _replace(path: Path, data: bytes) -> None:
-    """Write *data* to *path* whole or not at all, so a failed export keeps the previous copy."""
+    """Write *data* to *path* whole or not at all, so a failed export keeps the previous copy.
+
+    The file is readable by its owner only: it names the restricted datasets and who may read them.
+    """
     staged = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")  # beside it, for an atomic rename
     try:
-        staged.write_bytes(data)
+        with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+            file.write(data)
         os.replace(staged, path)
     finally:
         staged.unlink(missing_ok=True)
