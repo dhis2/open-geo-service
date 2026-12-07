@@ -86,8 +86,8 @@ timestamps are UTC at a fixed precision, so they sort as text.
 - A schedule's last result is keyed by its dataset and references the schedule, so deleting the
   schedule deletes its result in the same statement (`PRAGMA foreign_keys=ON` on every
   connection). The import leaves out results whose schedule is already gone.
-- A delivery reservation names one job, and no two name the same one. It has no foreign key to
-  `jobs`, as the reservation is written before its job.
+- A delivery reservation names one job, which it references, and no two name the same one. The
+  import leaves out a reservation whose job was never created.
 - `gc_pending` holds the time from which a raster store's unreachable data may be collected. It
   is written after the rollback or replacement that left the data, under the store's write lock,
   as the marker file is today.

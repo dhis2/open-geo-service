@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import inspect
 import logging
-import sqlite3
 import threading
 from collections.abc import Generator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -233,15 +232,41 @@ class JobService:
         job_href_base: str = "/jobs",
         job_id: str | None = None,
         outcome_source: str | None = None,
-        with_rows: Callable[[sqlite3.Connection], None] | None = None,
     ) -> JobRecord:
         """Submit a callable directly as a background job — no YAML registry needed.
 
         ``func`` must be a module-level function so its dotted path can be stored
         in the job record and re-imported on restart.  ``label`` is the human-readable
         process name shown in GET /jobs/{id} as ``processID``. With ``outcome_source``, the
-        job persists an automation event with its final outcome, success or failure. *with_rows*
-        is as for `store.create_job_record`.
+        job persists an automation event with its final outcome, success or failure.
+        """
+        record = self.callable_job_record(
+            func=func,
+            label=label,
+            request=request,
+            max_attempts=max_attempts,
+            job_href_base=job_href_base,
+            job_id=job_id,
+            outcome_source=outcome_source,
+        )
+        store.create_job_record(record)
+        return self.enqueue(record.job_id)
+
+    def callable_job_record(
+        self,
+        *,
+        func: Any,
+        label: str,
+        request: dict[str, Any],
+        max_attempts: int = 1,
+        job_href_base: str = "/jobs",
+        job_id: str | None = None,
+        outcome_source: str | None = None,
+    ) -> JobRecord:
+        """The record `submit_callable_job` stores, without storing or running it.
+
+        For a caller that stores the job with rows of its own in one transaction
+        (`exports/reservations.py`), then calls `enqueue`.
         """
         qualname = getattr(func, "__qualname__", "")
         if "<locals>" in qualname:
@@ -251,14 +276,13 @@ class JobService:
         # then set the reserved key so it cannot be overridden.
         safe_request = {k: v for k, v in request.items() if k != "__fn_path__"}
         safe_request["__fn_path__"] = fn_path
-        return self._create_and_enqueue(
+        return self._new_record(
             process_id=label,
             request=safe_request,
             max_attempts=max_attempts,
             job_href_base=job_href_base,
             job_id=job_id,
             outcome_source=outcome_source,
-            with_rows=with_rows,
         )
 
     def record_completed_job(
@@ -342,7 +366,12 @@ class JobService:
             except Exception:
                 logger.exception("Failed to consume events for finished job %s", record.job_id)
 
-    def _create_and_enqueue(
+    def enqueue(self, job_id: str) -> JobRecord:
+        """Run a stored job that is not yet queued, as `submit_callable_job` does after storing it."""
+        self._enqueue_job(job_id)
+        return self.get_job_or_404(job_id)
+
+    def _new_record(
         self,
         *,
         process_id: str,
@@ -351,10 +380,9 @@ class JobService:
         job_href_base: str,
         job_id: str | None = None,
         outcome_source: str | None = None,
-        with_rows: Callable[[sqlite3.Connection], None] | None = None,
     ) -> JobRecord:
         job_id = job_id or str(uuid4())
-        record = JobRecord(
+        return JobRecord(
             job_id=job_id,
             process_id=process_id,
             status=JobStatus.ACCEPTED,
@@ -365,9 +393,6 @@ class JobService:
             outcome_source=outcome_source,
             links=_job_links(job_id, href_base=job_href_base),
         )
-        store.create_job_record(record, with_rows=with_rows)
-        self._enqueue_job(record.job_id)
-        return self.get_job_or_404(record.job_id)
 
     def request_cancellation(self, job_id: str) -> JobRecord:
         """Request cooperative cancellation for a job."""

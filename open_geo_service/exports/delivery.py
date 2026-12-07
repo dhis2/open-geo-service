@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from uuid import uuid4
 
 from fastapi import HTTPException
 
@@ -156,16 +155,16 @@ def submit_delivery(
     dry_run: bool,
     idempotency_key: str,
 ) -> tuple[str, bool]:
-    """Verify, dedupe by idempotency key, enqueue, and reserve one delivery.
+    """Verify, dedupe by idempotency key, store the delivery's job with its reservation, and enqueue it.
 
     Returns ``(delivery_job_id, reused)``. Raises 409 when an idempotency key is
     reused with different content, and 404/409 for invalid source jobs or
     mappings via :func:`lease_export_input`.
     """
-    from open_geo_service.exports.reservations import find_delivery, reservation, submission_lock
-    from open_geo_service.jobs import store
+    from open_geo_service.exports.reservations import create_delivery_job, find_delivery, submission_lock
     from open_geo_service.jobs.service import get_job_service
 
+    service = get_job_service()
     with submission_lock():
         existing = find_delivery(idempotency_key)
         if existing is not None:
@@ -177,43 +176,25 @@ def submit_delivery(
                 raise HTTPException(status_code=409, detail="Idempotency key reused with different delivery content")
             # A request retry must work while the worker holds its source lease
             # or after the source has been deleted. The reserved job is immutable.
-            existing_job = store.get_job_record(str(existing["delivery_job_id"]))
-            if existing_job is not None:
-                from open_geo_service.exports.delivery_input import _verify
-                from open_geo_service.openeo.jobs import store_get_job
+            existing_job = service.get_job_or_404(str(existing["delivery_job_id"]))
+            from open_geo_service.exports.delivery_input import _verify
+            from open_geo_service.openeo.jobs import store_get_job
 
-                if store_get_job(source_job_id) is not None:
-                    # Read-only verification needs no exclusive consumer lease:
-                    # this branch returns a job, never sends the bytes it reads.
-                    current_digest = _manifest_digest(_verify(export_id, source_job_id))
-                    if current_digest != existing_job.request.get("expected_manifest_sha256"):
-                        raise HTTPException(
-                            status_code=409, detail="Idempotency key reused with different delivery content"
-                        )
-                # Idempotent; repairs the link when a crash hit between enqueue and linking.
-                link_source_job(source_job_id, export_id, existing_job.job_id)
-                return existing_job.job_id, True
+            if store_get_job(source_job_id) is not None:
+                # Read-only verification needs no exclusive consumer lease:
+                # this branch returns a job, never sends the bytes it reads.
+                current_digest = _manifest_digest(_verify(export_id, source_job_id))
+                if current_digest != existing_job.request.get("expected_manifest_sha256"):
+                    raise HTTPException(
+                        status_code=409, detail="Idempotency key reused with different delivery content"
+                    )
+            # Idempotent; repairs the link when a crash hit between enqueue and linking.
+            link_source_job(source_job_id, export_id, existing_job.job_id)
+            return existing_job.job_id, True
 
         with lease_export_input(export_id, source_job_id) as verified:
             digest = _manifest_digest(verified)
-            fingerprint = json_digest({"manifest": digest, "dry_run": dry_run})
-        if existing is not None and existing.get("fingerprint") != fingerprint:
-            raise HTTPException(status_code=409, detail="Idempotency key reused with different delivery content")
-        # A reservation without its job was imported from before the two were written together.
-        delivery_id = str(existing["delivery_job_id"]) if existing is not None else str(uuid4())
-        reserving = (
-            reservation(
-                idempotency_key,
-                delivery_job_id=delivery_id,
-                export_id=export_id,
-                source_job_id=source_job_id,
-                dry_run=dry_run,
-                fingerprint=fingerprint,
-            )
-            if existing is None
-            else None
-        )
-        record = get_job_service().submit_callable_job(
+        record = service.callable_job_record(
             func=deliver_named_export,
             label=f"export:{export_id}",
             request={
@@ -223,11 +204,11 @@ def submit_delivery(
                 "expected_manifest_sha256": digest,
             },
             job_href_base=f"/exports/{export_id}/jobs",
-            job_id=delivery_id,
-            with_rows=reserving,
         )
+        create_delivery_job(record, idempotency_key, export_id=export_id, source_job_id=source_job_id, dry_run=dry_run)
+        service.enqueue(record.job_id)
         link_source_job(source_job_id, export_id, record.job_id)
-        return record.job_id, existing is not None
+        return record.job_id, False
 
 
 def link_source_job(source_job_id: str, export_id: str, delivery_job_id: str) -> None:

@@ -70,8 +70,7 @@ def persisted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, JobR
     records: dict[str, JobRecord] = {}
     monkeypatch.setattr("open_geo_service.jobs.service.JobService._enqueue_job", lambda self, job_id: None)
     monkeypatch.setattr(
-        "open_geo_service.jobs.store.create_job_record",
-        lambda record, with_rows=None: records.setdefault(record.job_id, record),
+        "open_geo_service.jobs.store.create_job_record", lambda record: records.setdefault(record.job_id, record)
     )
     monkeypatch.setattr("open_geo_service.jobs.store.get_job_record", lambda job_id: records.get(job_id))
 

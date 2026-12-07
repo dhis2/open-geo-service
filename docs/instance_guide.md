@@ -588,7 +588,11 @@ reads are constant, and reads scale without more writers.
   worker is refused and uvicorn stops the whole server.
 - **Readers run beside it.** Any number of `role: reader` servers can serve the same data
   folder to more users. They take no lease, recover no jobs and refuse every write, so a
-  reader never becomes the writer, not even when none is running.
+  reader never becomes the writer, not even when none is running. It reads the writer's state
+  database, so it is not ready (`GET /ready` answers `503`) until the writer has started once. The
+  Docker image's health check calls `/ready`, so the container shows as unhealthy until then; an
+  orchestrator that restarts unhealthy containers restarts it until the writer is up, which does no
+  harm.
 - **Different datasets are no exception.** Two writers on different datasets are not
   supported either.
 

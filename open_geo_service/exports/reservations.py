@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import cast
 
+from open_geo_service.jobs import store
+from open_geo_service.jobs.models import JobRecord
 from open_geo_service.state import db
 
 # Within one process is enough: the writer lease keeps every other process from writing.
@@ -35,31 +37,25 @@ def find_delivery(idempotency_key: str) -> dict[str, object] | None:
     return None if row is None else cast(dict[str, object], json.loads(row[0]))
 
 
-def reservation(
-    idempotency_key: str,
-    *,
-    delivery_job_id: str,
-    export_id: str,
-    source_job_id: str,
-    dry_run: bool,
-    fingerprint: str,
-) -> Callable[[sqlite3.Connection], None]:
-    """The write of one delivery reservation, for the transaction that creates its job; refuses a duplicate key."""
-    record = {
-        "delivery_job_id": delivery_job_id,
+def create_delivery_job(
+    record: JobRecord, idempotency_key: str, *, export_id: str, source_job_id: str, dry_run: bool
+) -> None:
+    """Store a delivery's job and its reservation in one transaction: both, or neither.
+
+    Raises ValueError when the key is already reserved or the job id is taken.
+    """
+    reserved = {
+        "delivery_job_id": record.job_id,
         "export_id": export_id,
         "source_job_id": source_job_id,
         "dry_run": dry_run,
-        "fingerprint": fingerprint,
     }
-
-    def write(connection: sqlite3.Connection) -> None:
+    with db.store_write() as connection:
+        store.insert_job_record(connection, record)
         try:
             connection.execute(
                 "INSERT INTO delivery_reservations VALUES (?, ?, ?)",
-                (idempotency_key, delivery_job_id, json.dumps(record)),
+                (idempotency_key, record.job_id, json.dumps(reserved)),
             )
         except sqlite3.IntegrityError as exc:
             raise ValueError("Delivery reservation already exists") from exc
-
-    return write

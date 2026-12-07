@@ -364,9 +364,9 @@ remote outcomes. A dry run can be rejected; its counts describe validation rathe
 than saved writes. Use a new idempotency key to request the actual import with
 `dry_run: false`. Reports are scoped to `/exports/{export_id}/jobs/{delivery_job_id}`.
 
-Reservations are persisted before jobs are enqueued. Repeating a key returns the
-original job; changing its source, manifest or mode is a conflict. After a crash
-between reservation and job creation, repeat the request to create the reserved job.
+A delivery's job and its reservation are stored together before the job is queued.
+Repeating a key returns the original job; changing its source, manifest or mode is
+a conflict.
 The worker checks the exact manifest captured at submission, so rerendering the
 source while delivery is queued requires a new submission. Old queued delivery
 jobs without that binding fail before sending and must be submitted again.

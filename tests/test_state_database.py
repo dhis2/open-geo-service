@@ -107,14 +107,10 @@ def _legacy_instance(root: Path) -> None:
     shared = SharedResults(results=results, clock=ClockBeat(pid=1, host="writer"))
     _write(root / "schedule_results.json", shared.model_dump_json())
     _write(root / "notifications.json", notification_state.State(since=CREATED).model_dump_json())
-    reservation = {
-        "delivery_job_id": "job-3",
-        "export_id": "x",
-        "source_job_id": "job-1",
-        "dry_run": False,
-        "fingerprint": "f",
-    }
-    _write(root / "exports/delivery_reservations.json", json.dumps({"key-1": reservation}))
+    reservation = {"delivery_job_id": "job-2", "export_id": "x", "source_job_id": "job-1", "dry_run": False}
+    # Reserved before a crash kept its job from being created.
+    orphan = {**reservation, "delivery_job_id": "job-3"}
+    _write(root / "exports/delivery_reservations.json", json.dumps({"key-1": reservation, "key-2": orphan}))
     _write(root / "gc-pending/rain", CREATED.isoformat())
     _write(root / "gc-pending/facilities", "not a time")
 
@@ -193,7 +189,7 @@ def test_an_existing_instance_is_imported_once(tmp_path: Path, monkeypatch: pyte
     assert _rows(tmp_path, "SELECT dataset_id FROM schedule_results") == [("rain",)]
     assert len(_rows(tmp_path, "SELECT beat FROM schedule_clock")) == 1
     assert len(_rows(tmp_path, "SELECT state FROM notification_state")) == 1
-    assert _rows(tmp_path, "SELECT idempotency_key, delivery_job_id FROM delivery_reservations") == [("key-1", "job-3")]
+    assert _rows(tmp_path, "SELECT idempotency_key, delivery_job_id FROM delivery_reservations") == [("key-1", "job-2")]
     # An unreadable marker is due at once, as the collection sweep reads one today.
     assert _rows(tmp_path, "SELECT * FROM gc_pending ORDER BY dataset_id") == [
         ("facilities", "0001-01-01T00:00:00.000000Z"),
@@ -208,6 +204,7 @@ def test_an_existing_instance_is_imported_once(tmp_path: Path, monkeypatch: pyte
     # Deleting a schedule takes its last result with it.
     connection = db.connect(db.database_path(tmp_path))
     with db.write_transaction(connection):
+        connection.execute("DELETE FROM delivery_reservations")  # each names its job
         connection.execute("DELETE FROM jobs")
         connection.execute("DELETE FROM schedules")
     connection.close()

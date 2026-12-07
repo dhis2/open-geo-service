@@ -68,10 +68,9 @@ SCHEMA_STEPS: tuple[tuple[str, ...], ...] = (
         "REFERENCES schedules (dataset_id) ON DELETE CASCADE, record TEXT NOT NULL) STRICT",
         "CREATE TABLE schedule_clock (id INTEGER PRIMARY KEY CHECK (id = 1), beat TEXT NOT NULL) STRICT",
         "CREATE TABLE notification_state (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL) STRICT",
-        # One job per reservation, written in one transaction. No foreign key: a reservation imported
-        # from before then may lack its job.
-        "CREATE TABLE delivery_reservations (idempotency_key TEXT PRIMARY KEY, delivery_job_id TEXT NOT NULL UNIQUE, "
-        "record TEXT NOT NULL) STRICT",
+        # One job per reservation, written in one transaction.
+        "CREATE TABLE delivery_reservations (idempotency_key TEXT PRIMARY KEY, delivery_job_id TEXT NOT NULL UNIQUE "
+        "REFERENCES jobs (job_id), record TEXT NOT NULL) STRICT",
         "CREATE TABLE gc_pending (dataset_id TEXT PRIMARY KEY, marked_at TEXT NOT NULL) STRICT",
         "CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT",
     ),

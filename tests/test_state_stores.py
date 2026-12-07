@@ -24,6 +24,8 @@ from open_geo_service.ingestions.schemas import (
     CoverageTemporal,
     PublicationStatus,
 )
+from open_geo_service.jobs import store as job_store
+from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.notifications import state as notifications
 from open_geo_service.openeo import workflows
 from open_geo_service.pipelines import store as pipelines
@@ -32,6 +34,7 @@ from open_geo_service.scheduler import results
 from open_geo_service.scheduler import store as schedules
 from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult
 from open_geo_service.scheduler.store import StoredSchedule
+from open_geo_service.shared.time import utc_now
 from open_geo_service.state import db
 
 
@@ -125,12 +128,16 @@ def test_schedules_and_their_shared_results(database: Path, tmp_path: Path, monk
 
 
 def test_a_delivery_is_reserved_once(database: Path):
-    arguments: dict[str, Any] = dict(export_id="rain", source_job_id="source", dry_run=False, fingerprint="a")
-    with db.store_write() as connection:
-        reservations.reservation("first", delivery_job_id="job-1", **arguments)(connection)
-    with pytest.raises(ValueError, match="already exists"), db.store_write() as connection:
-        reservations.reservation("first", delivery_job_id="job-2", **arguments)(connection)
+    arguments: dict[str, Any] = dict(export_id="rain", source_job_id="source", dry_run=False)
+
+    def job(job_id: str) -> JobRecord:
+        return JobRecord(job_id=job_id, process_id="export:rain", status=JobStatus.ACCEPTED, created_at=utc_now())
+
+    reservations.create_delivery_job(job("job-1"), "first", **arguments)
+    with pytest.raises(ValueError, match="already exists"):
+        reservations.create_delivery_job(job("job-2"), "first", **arguments)
     assert reservations.find_delivery("first") == {"delivery_job_id": "job-1", **arguments}
+    assert [record.job_id for record in job_store.list_job_records()] == ["job-1"], "neither row, or both"
     assert reservations.find_delivery("second") is None
 
 

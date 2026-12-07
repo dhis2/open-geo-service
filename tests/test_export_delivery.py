@@ -198,43 +198,20 @@ def test_deliver_named_export_raises_job_cancelled_when_cancelled(saved: Path, m
 
 
 def test_submit_delivery_deduplicates_by_idempotency_key(saved: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    submitted: list[dict[str, Any]] = []
-
-    class FakeService:
-        def submit_callable_job(
-            self: Any, *, func: Any, label: str, request: dict[str, Any], job_id: str, with_rows: Any, **_: Any
-        ) -> JobRecord:
-            submitted.append({"func": func, "label": label, "request": request})
-            record = JobRecord(
-                job_id=job_id, process_id=label, status=JobStatus.ACCEPTED, created_at=utc_now(), request=request
-            )
-            return native_store.create_job_record(record, with_rows=with_rows)
-
-    monkeypatch.setattr(job_service_module, "get_job_service", lambda: FakeService())
+    monkeypatch.setattr(job_service_module.JobService, "_enqueue_job", lambda self, job_id: None)
 
     first, reused = submit_delivery("rain", "source", dry_run=False, idempotency_key="key-1")
     assert not reused
     second, reused = submit_delivery("rain", "source", dry_run=False, idempotency_key="key-1")
     assert (second, reused) == (first, True)
-    assert len(submitted) == 1
-    assert submitted[0]["label"] == "export:rain"
-    assert submitted[0]["request"]["export_id"] == "rain"
-    assert submitted[0]["request"]["job_id"] == "source"
-    assert submitted[0]["request"]["dry_run"] is False
-    assert submitted[0]["request"]["expected_manifest_sha256"]
-
-
-def test_submit_delivery_conflicts_on_reused_key_with_different_content(
-    saved: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class FakeService:
-        def submit_callable_job(self: Any, *, job_id: str, with_rows: Any, **_: Any) -> JobRecord:
-            record = JobRecord(job_id=job_id, process_id="export:rain", status=JobStatus.ACCEPTED, created_at=utc_now())
-            return native_store.create_job_record(record, with_rows=with_rows)
-
-    monkeypatch.setattr(job_service_module, "get_job_service", lambda: FakeService())
-
-    submit_delivery("rain", "source", dry_run=False, idempotency_key="key-1")
+    assert [job.job_id for job in native_store.list_job_records()] == [first]
+    job = native_store.get_job_record(first)
+    assert job is not None and job.process_id == "export:rain"
+    assert job.request["export_id"] == "rain"
+    assert job.request["job_id"] == "source"
+    assert job.request["dry_run"] is False
+    assert job.request["expected_manifest_sha256"]
+    # The same key with other content is a conflict.
     with pytest.raises(HTTPException) as error:
         submit_delivery("rain", "source", dry_run=True, idempotency_key="key-1")
     assert error.value.status_code == 409
@@ -357,23 +334,20 @@ def test_a_delivery_whose_job_is_not_written_leaves_no_reservation(
     saved: Path, fake_send: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ):
     from open_geo_service.exports.reservations import find_delivery
-    from open_geo_service.jobs import store as job_store
 
     service = job_service_module.get_job_service()
-    create = job_store.create_job_record
+    insert = native_store.insert_job_record
 
-    def fail(record: JobRecord, *, with_rows: Any = None) -> JobRecord:
-        def written_then_crash(connection: Any) -> None:
-            with_rows(connection)
-            raise RuntimeError("simulated crash before the commit")
+    def written_then_crash(connection: Any, record: JobRecord) -> None:
+        insert(connection, record)
+        raise RuntimeError("simulated crash before the commit")
 
-        return create(record, with_rows=written_then_crash)
-
-    monkeypatch.setattr(job_store, "create_job_record", fail)
+    monkeypatch.setattr(native_store, "insert_job_record", written_then_crash)
     with pytest.raises(RuntimeError):
         submit_delivery("rain", "source", False, "recover")
     assert find_delivery("recover") is None
-    monkeypatch.setattr(job_store, "create_job_record", create)
+    assert native_store.list_job_records() == []
+    monkeypatch.setattr(native_store, "insert_job_record", insert)
     job_id, reused = submit_delivery("rain", "source", False, "recover")
     reservation = find_delivery("recover")
     assert not reused and reservation is not None and reservation["delivery_job_id"] == job_id
