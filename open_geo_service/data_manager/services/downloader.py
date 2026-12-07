@@ -861,19 +861,19 @@ def merge_into_icechunk_store(
 ) -> str:
     """Write *ds*'s periods into the existing store at *store_path*, leaving its other periods as they are.
 
-    A period the store holds is written in its place and a later one is appended, the writes a
-    sync makes (CLIM-931); a pyramid's coarser levels follow those periods only. One commit,
-    with ``before_commit`` run just before it, as in `write_to_icechunk_store`. Returns the
-    committed snapshot id.
+    A period the store holds is written in its place and a later one is appended, with the
+    write a sync makes (`streaming.store.write_periods`); a pyramid's coarser levels follow
+    those periods only. The caller makes sure the new periods follow the store's last one with
+    no gap (`openeo.jobs._plan_merge`). One commit, with ``before_commit`` run just before it,
+    as in `write_to_icechunk_store`. Returns the committed snapshot id.
 
-    Raises ValueError, writing nothing, when *ds* holds a period before the store's last that
-    the store lacks, its grid or time-aligned variables differ from the store's, or the
-    pyramid's levels cannot be updated in place: such a result needs a full rewrite.
+    Raises ValueError, writing nothing, when *ds*'s grid or time-aligned variables differ from
+    the store's, or the pyramid's levels cannot be updated in place: such a result needs a full
+    rewrite.
     """
     import rioxarray as _rxr  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio accessor
 
-    from open_geo_service.shared.raster_contract import spatial_coords_match
-    from open_geo_service.stac.media_types import attributes_declare_multiscales
+    from open_geo_service.streaming.store import assert_appendable_axes, committed_data_group, write_periods
 
     prepared = prepare_for_publication(ds, fallback_crs=crs, time_dim="t", x_dim=x_dim, y_dim=y_dim)
     t_dim = "t"
@@ -882,16 +882,12 @@ def merge_into_icechunk_store(
     ds = ds.proj.assign_crs(spatial_ref=prepared.crs)
     ds = ds.rio.write_crs(prepared.crs)
     ds = ds.proj.assign_crs(spatial_ref=prepared.crs)
+    assert_appendable_axes(store_path, ds, x_dim=x_dim, y_dim=y_dim, branch=branch)
+    group = committed_data_group(store_path, branch=branch)
     session = storage.open_repository(store_path).writable_session(branch)
-    group = "0" if attributes_declare_multiscales(dict(zarr.open_group(session.store, mode="r").attrs)) else None
     with xr.open_zarr(session.store, group=group, zarr_format=3) as stored:
         stored_times = stored[t_dim].values
         stored_timed = {str(name) for name, var in stored.data_vars.items() if t_dim in var.dims}
-        for axis in (x_dim, y_dim):
-            if not spatial_coords_match(stored[axis].values, ds[axis].values, axis=axis):
-                raise ValueError(
-                    f"Cannot merge into {store_path.name}: its {axis!r} coordinates differ from the result's"
-                )
     timed = {str(name) for name, var in ds.data_vars.items() if t_dim in var.dims}
     if timed != stored_timed:
         raise ValueError(
@@ -900,27 +896,10 @@ def merge_into_icechunk_store(
         )
     positions = {value: index for index, value in enumerate(stored_times)}
     in_place = [(step, positions[value]) for step, value in enumerate(ds[t_dim].values) if value in positions]
-    added = len(ds[t_dim]) - len(in_place)
-    if added and (
-        [step for step, _ in in_place] != list(range(len(in_place)))
-        or (len(stored_times) > 0 and ds[t_dim].values[len(in_place)] <= stored_times.max())
-    ):
-        raise ValueError(
-            f"Cannot merge into {store_path.name}: the result has periods the store lacks before its last one"
-        )
-
-    level = zarr.open_group(session.store, path=group or "", mode="r")
-    attrs = dict(level.attrs)  # xarray replaces a group's attrs with the written dataset's
-    along_time = ds.drop_vars([name for name in ds.variables if t_dim not in ds[name].dims])
     for step, index in in_place:
-        along_time.isel({t_dim: [step]}).to_zarr(
-            session.store, group=group, region={t_dim: slice(index, index + 1)}, zarr_format=3
-        )
-    if added:
-        ds.isel({t_dim: slice(len(in_place), None)}).to_zarr(
-            session.store, group=group, append_dim=t_dim, zarr_format=3
-        )
-    zarr.open_group(session.store, path=group or "", mode="r+").attrs.put(attrs)
+        write_periods(session.store, ds.isel({t_dim: [step]}), group=group, time_dim=t_dim, at=index)
+    if len(in_place) < len(ds[t_dim]):
+        write_periods(session.store, ds.isel({t_dim: slice(len(in_place), None)}), group=group, time_dim=t_dim)
 
     if group is not None:
         pyramid = _open_pyramid_levels(

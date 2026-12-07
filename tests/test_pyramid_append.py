@@ -273,9 +273,6 @@ def test_a_merge_writes_its_periods_in_place_and_after_the_end_and_matches_a_reb
     stale["tg"][1] = 0.0
     downloader.write_to_icechunk_store(stale, merged, crs="EPSG:4326")
 
-    earlier = full.isel(t=[0]).assign_coords(t=np.array(["2025-12-01"], dtype="datetime64[ns]"))
-    with pytest.raises(ValueError, match="lacks before its last"):
-        downloader.merge_into_icechunk_store(earlier, merged, crs="EPSG:4326")
     downloader.merge_into_icechunk_store(full.isel(t=slice(1, 5)), merged, crs="EPSG:4326", commit_message="m")
 
     downloader.write_to_icechunk_store(full, rebuilt, crs="EPSG:4326")

@@ -389,6 +389,63 @@ def read_committed_spatial_coords(
         return None
 
 
+def assert_appendable_axes(
+    store_path: Path, ds: Any, *, x_dim: str = "x", y_dim: str = "y", branch: str = WRITE_BRANCH
+) -> None:
+    """Refuse to write periods whose spatial axes disagree with the committed store.
+
+    Normalisation reorders rows (y descending) and columns (longitudes rolled to -180..180). A
+    write of periods touches the time axis only, so the committed coordinate arrays stay as they
+    were: a period normalised one way, written into a store written the other, puts data under
+    coordinates that no longer describe it, a silently mirrored or half-shifted raster.
+
+    That can only happen to a store written before the contract existed (or by a plugin whose
+    orientation has since changed), and the fix is a re-ingest rather than anything this function
+    can do safely, so it raises ValueError with an actionable message instead of guessing.
+    """
+    from open_geo_service.shared.raster_contract import spatial_coords_match
+
+    stored = read_committed_spatial_coords(store_path, x_dim=x_dim, y_dim=y_dim, branch=branch)
+    if stored is None:
+        return  # nothing committed to disagree with, or a store we cannot read
+    for axis in (y_dim, x_dim):
+        if axis not in ds.coords or axis not in stored:
+            continue
+        if spatial_coords_match(stored[axis], ds[axis], axis=axis):
+            continue
+        raise ValueError(
+            f"Cannot write to {store_path.name}: its committed {axis!r} coordinates do not match "
+            f"the normalised ones of these periods "
+            f"(store {stored[axis][0]!r}…{stored[axis][-1]!r}, "
+            f"periods {float(ds[axis].values[0])!r}…{float(ds[axis].values[-1])!r}). "
+            "The store predates the published-store layout contract (y descending, longitudes "
+            "−180…180); writing would put data under coordinates that no longer describe it. "
+            "Re-ingest this dataset from scratch to rebuild it under the current contract."
+        )
+
+
+def write_periods(store: Any, ds: Any, *, group: str | None, time_dim: str, at: int | None = None) -> None:
+    """Write ``ds``'s periods into the data group of an open store, uncommitted.
+
+    With ``at``, they replace the periods from that position on the time axis; without it, they
+    are appended after the last. The one write a sync and a derived dataset's merge share. A
+    write in place takes only the variables along time, so the spatial coordinates and
+    ``spatial_ref`` stay as committed. xarray replaces the group's attributes with ``ds``'s on
+    either write, so they are put back as they were.
+    """
+    import zarr
+
+    attrs = dict(zarr.open_group(store, path=group or "", mode="r").attrs)
+    if at is not None:
+        fixed = [name for name in ds.variables if time_dim not in ds[name].dims]
+        ds.drop_vars(fixed).to_zarr(
+            store, group=group, region={time_dim: slice(at, at + ds.sizes[time_dim])}, zarr_format=3
+        )
+    else:
+        ds.to_zarr(store, group=group, append_dim=time_dim, zarr_format=3)
+    zarr.open_group(store, path=group or "", mode="r+").attrs.put(attrs)
+
+
 def _stored_grid_geometry(root: Any, spec: GridSpec) -> dict[str, Any] | None:
     """Grid geometry read from the store's own coordinate arrays, or None if unavailable.
 

@@ -431,7 +431,7 @@ def test_ingest_refuses_to_append_to_a_pre_contract_store(tmp_path: Path) -> Non
     """
     pytest.importorskip("icechunk")
     from open_geo_service import storage
-    from open_geo_service.streaming.orchestrator import _assert_appendable_axes
+    from open_geo_service.streaming.store import assert_appendable_axes
 
     store_path = tmp_path / "south_up.icechunk"
     ascending = xr.Dataset(
@@ -450,14 +450,14 @@ def test_ingest_refuses_to_append_to_a_pre_contract_store(tmp_path: Path) -> Non
     normalised = normalize_y_direction(ascending)
     assert normalised["y"].values.tolist() == [60.0, 59.0, 58.0]
 
-    with pytest.raises(RuntimeError, match="Re-ingest this dataset"):
-        _assert_appendable_axes(store_path, normalised, x_dim="x", y_dim="y")
+    with pytest.raises(ValueError, match="Re-ingest this dataset"):
+        assert_appendable_axes(store_path, normalised, x_dim="x", y_dim="y")
 
 
 def test_ingest_appends_happily_to_a_conforming_store(tmp_path: Path) -> None:
     pytest.importorskip("icechunk")
     from open_geo_service import storage
-    from open_geo_service.streaming.orchestrator import _assert_appendable_axes
+    from open_geo_service.streaming.store import assert_appendable_axes
 
     store_path = tmp_path / "north_up.icechunk"
     descending = xr.Dataset(
@@ -473,15 +473,15 @@ def test_ingest_appends_happily_to_a_conforming_store(tmp_path: Path) -> None:
     descending.to_zarr(session.store, mode="w", zarr_format=3)
     session.commit("conforming store")
 
-    _assert_appendable_axes(store_path, normalize_y_direction(descending), x_dim="x", y_dim="y")
+    assert_appendable_axes(store_path, normalize_y_direction(descending), x_dim="x", y_dim="y")
 
 
 def test_a_missing_store_is_not_a_blocker(tmp_path: Path) -> None:
     """Nothing committed yet means nothing to disagree with — the first write must not fail."""
-    from open_geo_service.streaming.orchestrator import _assert_appendable_axes
+    from open_geo_service.streaming.store import assert_appendable_axes
 
     ds = _cube(dims=("t", "y", "x"), sizes={"t": 1, "y": 2, "x": 2}, coords={"y": [60.0, 59.0]})
-    _assert_appendable_axes(tmp_path / "absent.icechunk", ds, x_dim="x", y_dim="y")
+    assert_appendable_axes(tmp_path / "absent.icechunk", ds, x_dim="x", y_dim="y")
 
 
 # --- the single entry point ----------------------------------------------------------------
