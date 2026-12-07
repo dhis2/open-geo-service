@@ -1528,26 +1528,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/zarr/{dataset_id}/{relative_path}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Canonical Zarr Store File
-         * @description Serve canonical Zarr store content for a managed dataset.
-         */
-        get: operations["get_canonical_zarr_store_file_zarr__dataset_id___relative_path__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2021,9 +2001,9 @@ export interface components {
              *             "title": "Dataset detail"
              *           },
              *           {
-             *             "href": "/zarr/chirps3_precipitation_daily_sle",
-             *             "rel": "zarr",
-             *             "title": "Zarr store"
+             *             "href": "/icechunk/chirps3_precipitation_daily_sle/",
+             *             "rel": "icechunk",
+             *             "title": "Icechunk repository"
              *           }
              *         ],
              *         "period_type": "daily",
@@ -7129,38 +7109,6 @@ export interface operations {
             header?: never;
             path: {
                 dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_canonical_zarr_store_file_zarr__dataset_id___relative_path__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-                relative_path: string;
             };
             cookie?: never;
         };

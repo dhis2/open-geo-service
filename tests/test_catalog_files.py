@@ -172,7 +172,7 @@ def _rashid(catalog: Path) -> list[dict[str, Any]]:
     """The findings of `rashid check` on *catalog*, reading the data beside the documents."""
     rashid = Path(sys.executable).with_name("rashid")
     result = subprocess.run(
-        # Only the files in the folder: the Zarr asset names an address that does not exist here.
+        # Only the files in the folder, not the addresses the documents name.
         [str(rashid), "check", "--json", "--schema", "--data-scope", "local", str(catalog)],
         capture_output=True,
         text=True,
@@ -211,8 +211,8 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     }
     for key, document in _documents(catalog).items():
         for href in _hrefs(document):
-            # Inside the folder, a source elsewhere, or the Zarr route the configured address generates.
-            assert not href.startswith(PUBLIC) or href.startswith(f"{PUBLIC}/zarr/"), (key, href)
+            # Inside the folder, or a source elsewhere.
+            assert not href.startswith(PUBLIC), (key, href)
             if "://" not in href:
                 assert (catalog / key).parent.joinpath(href).resolve().exists(), (key, href)
     # The style beside the tiles names them by absolute URL, as MapLibre resolves it against the page.
@@ -224,8 +224,8 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     tiles_name = source["url"].removeprefix(f"pmtiles://{PUBLIC}/stac/vectors/districts/")
     assert tiles_name.endswith(".pmtiles") and (districts / tiles_name).is_file(), source["url"]
     for path in catalog.rglob("*.md"):
-        # The Zarr route, and this instance named as a provider, as in the JSON.
-        assert PUBLIC not in path.read_text().replace(f"{PUBLIC}/zarr/", "").replace(f"({PUBLIC}/)", ""), path
+        # Only this instance named as a provider, as in the JSON.
+        assert PUBLIC not in path.read_text().replace(f"({PUBLIC}/)", ""), path
     # A table's example reads the file beside it, and says what its path is relative to.
     agents = (catalog / "tables" / "rain_districts" / "AGENTS.md").read_text()
     assert 'pd.read_parquet("./' in agents and catalog_files.RELATIVE_PATHS_NOTE in agents
@@ -337,29 +337,30 @@ def test_an_older_rewrite_finishing_last_does_not_clear_a_newer_failure(
     assert catalog_files.catalog_behind(), "the newer rewrite failed, so the catalog is behind"
 
 
-def test_the_zarr_asset_and_the_style_follow_the_configured_address(
+def test_the_style_follows_the_configured_address(
     data: Path, monkeypatch: pytest.MonkeyPatch, restart_writer: Callable[[], None]
 ) -> None:
     collection = data / "catalog" / "rasters" / "rain" / "collection.json"
     style = data / "catalog" / "vectors" / "districts" / "styles" / "default.json"
-    assert json.loads(collection.read_text())["assets"]["zarr"]["href"] == f"{PUBLIC}/zarr/rain"
+
+    def tiles_url() -> str:
+        (source,) = json.loads(style.read_text())["sources"].values()
+        return str(source["url"])
+
+    assert tiles_url().startswith(f"pmtiles://{PUBLIC}/stac/vectors/districts/")
 
     # A restart with another address rewrites every document.
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://moved.example.org")
     restart_writer()
-    assert json.loads(collection.read_text())["assets"]["zarr"]["href"] == "https://moved.example.org/zarr/rain"
-    (source,) = json.loads(style.read_text())["sources"].values()
-    assert source["url"].startswith("pmtiles://https://moved.example.org/stac/vectors/districts/")
+    assert tiles_url().startswith("pmtiles://https://moved.example.org/stac/vectors/districts/")
 
     # An origin-only address behind a proxy prefix composes as a request-built URL does.
     monkeypatch.setenv("ROOT_PATH", "/geoservice")
     catalog_files.write_catalog()
-    assert (
-        json.loads(collection.read_text())["assets"]["zarr"]["href"] == "https://moved.example.org/geoservice/zarr/rain"
-    )
+    assert tiles_url().startswith("pmtiles://https://moved.example.org/geoservice/stac/vectors/districts/")
     monkeypatch.delenv("ROOT_PATH")
 
-    # Without one, nothing absolute on the instance is written: no Zarr asset and no host address.
+    # Without one, nothing absolute on the instance is written: no host address.
     # The rewrite reads the records once, not per document.
     monkeypatch.delenv("GEOSERVICE_BASE_URL")
     reads: list[None] = []
@@ -373,14 +374,13 @@ def test_the_zarr_asset_and_the_style_follow_the_configured_address(
     assert not style.exists()
     assert "style" not in json.loads((style.parent.parent / "collection.json").read_text())["assets"]
     written = json.loads(collection.read_text())
-    assert "zarr" not in written["assets"] and written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
+    assert written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
     # The colour scale stays, drawing the Icechunk asset the map viewer reads.
     assert written["renders"]["default"]["assets"] == ["icechunk"]
     assert stac_services.RENDER_EXTENSION in written["stac_extensions"]
     assert [provider.get("url") for provider in written["providers"] if "host" in provider["roles"]] == [None]
     # The raster's AGENTS.md opens the store beside it, run in its folder as it says.
     agents = (collection.parent / "AGENTS.md").read_text()
-    assert "/zarr/" not in agents
     example = agents.split("```python\n")[1].split("```")[0]
     monkeypatch.chdir(collection.parent)
     namespace: dict[str, Any] = {}
@@ -440,7 +440,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     assert client.get("/features/districts/data.parquet").status_code == 200
     assert not (data / "tmp").exists()
 
-    # Not served before it is published, as `/zarr` and `/icechunk` serve no unpublished store.
+    # Not served before it is published, as `/icechunk` serves no unpublished store.
     unpublished = storage.files(data / "catalog" / "vectors" / "regions", ".parquet")[0]
     assert client.get(f"/stac/vectors/regions/{unpublished.name}").status_code == 404
     assert client.get("/stac/vectors/regions/collection.json").status_code == 404

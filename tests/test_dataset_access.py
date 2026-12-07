@@ -111,7 +111,6 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
 
     reads = [
         "/datasets/rain",
-        "/zarr/rain/zarr.json",
         "/icechunk/rain/repo",
         "/stac/rasters/rain/collection.json",
         "/collections/rain",
@@ -126,7 +125,7 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
         computed = client.post("/result", json={"process": {"process_graph": _zonal_mean("rain")}}, headers=caller)
         assert computed.status_code == 200, computed.text
     # A response for one reader stays out of shared caches.
-    assert "private" in client.get("/zarr/rain/zarr.json", headers=ALICE).headers["cache-control"]
+    assert "private" in client.get("/icechunk/rain/repo", headers=ALICE).headers["cache-control"]
 
     signed_out: dict[str, str] = {}
     for caller, status in ((BOB, 403), (signed_out, 401)):

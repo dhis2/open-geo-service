@@ -3,10 +3,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx
-import numpy as np
-import pandas as pd
 import pytest
-import xarray as xr
 from fastapi.testclient import TestClient
 
 from open_geo_service.client import (
@@ -38,15 +35,11 @@ def _one_raster(href: str = "http://localhost/stac/rasters/chirps3_precipitation
     return _catalog_at({ROOT: _make_catalog([RASTERS]), RASTERS: _make_catalog([href])})
 
 
-def _make_collection(zarr_href: str) -> dict:
-    return {
-        "assets": {
-            "zarr": {
-                "href": zarr_href,
-                "xarray:open_kwargs": {"consolidated": True},
-            }
-        }
-    }
+OPEN_KWARGS = {"zarr_format": 3, "consolidated": False}
+
+
+def _make_collection(href: str) -> dict:
+    return {"assets": {"icechunk": {"href": href, "xarray:open_kwargs": OPEN_KWARGS}}}
 
 
 def _make_response(
@@ -108,29 +101,19 @@ def test_list_datasets_raises_on_http_error() -> None:
 # ── module-level open_dataset ──────────────────────────────────────────────────
 
 
-def test_open_dataset_fetches_collection_and_opens_zarr(tmp_path: Path) -> None:
-    zarr_path = tmp_path / "test.zarr"
-    ds = xr.Dataset(
-        {"precip": (["time", "latitude", "longitude"], np.ones((2, 3, 3), dtype="float32"))},
-        coords={
-            "time": pd.date_range("2024-01-01", periods=2, freq="D"),
-            "latitude": [3.0, 2.0, 1.0],
-            "longitude": [10.0, 11.0, 12.0],
-        },
+def test_open_dataset_opens_the_repository_the_collection_names() -> None:
+    """The written catalog names the repository relative to the collection."""
+    collection = _make_collection("./chirps3_precipitation_daily_rwa.icechunk/")
+    with (
+        patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)),
+        patch("open_geo_service.client._open_icechunk") as opened,
+    ):
+        open_dataset("chirps3_precipitation_daily_rwa", base_url="http://localhost")
+
+    opened.assert_called_once_with(
+        "http://localhost/stac/rasters/chirps3_precipitation_daily_rwa/chirps3_precipitation_daily_rwa.icechunk/",
+        OPEN_KWARGS,
     )
-    ds.to_zarr(str(zarr_path), mode="w", consolidated=True)
-
-    collection = _make_collection(str(zarr_path))
-    with patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)):
-        result = open_dataset("chirps3_precipitation_daily_rwa", base_url="http://localhost")
-
-    try:
-        assert "precip" in result.data_vars
-        assert result.sizes["time"] == 2
-        assert "latitude" in result.coords
-        assert "longitude" in result.coords
-    finally:
-        result.close()
 
 
 def test_open_dataset_raises_on_http_error() -> None:
@@ -143,9 +126,9 @@ def test_open_dataset_raises_on_http_error() -> None:
 
 
 def test_open_dataset_uses_default_base_url() -> None:
-    collection = _make_collection("/dev/null")
+    collection = _make_collection("http://localhost/icechunk/any_dataset/")
     with patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)) as mock_get:
-        with patch("xarray.open_zarr", return_value=MagicMock()):
+        with patch("open_geo_service.client._open_icechunk"):
             open_dataset("any_dataset")
 
     # A bare id is a raster's, the only kind that opens as xarray.
@@ -156,9 +139,9 @@ def test_open_dataset_uses_env_var_base_url(monkeypatch: pytest.MonkeyPatch) -> 
     # Arbitrary host:port — the point is that the env var is honored verbatim,
     # independent of the default base URL or port.
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://env-host:4321")
-    collection = _make_collection("/dev/null")
+    collection = _make_collection("http://localhost/icechunk/any_dataset/")
     with patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)) as mock_get:
-        with patch("xarray.open_zarr", return_value=MagicMock()):
+        with patch("open_geo_service.client._open_icechunk"):
             open_dataset("any_dataset")
 
     mock_get.assert_called_once_with("http://env-host:4321/stac/rasters/any_dataset/collection.json", timeout=30)
@@ -167,13 +150,13 @@ def test_open_dataset_uses_env_var_base_url(monkeypatch: pytest.MonkeyPatch) -> 
 # ── lazy xarray import ─────────────────────────────────────────────────────────
 
 
-def test_open_zarr_without_xarray_raises_helpful_error() -> None:
-    from open_geo_service.client import _open_zarr
+def test_open_icechunk_without_xarray_raises_helpful_error() -> None:
+    from open_geo_service.client import _open_icechunk
 
     # Simulate xarray not being installed (the base client has no xarray).
     with patch("open_geo_service.client.importlib.util.find_spec", return_value=None):
         with pytest.raises(ModuleNotFoundError, match=r"open-geo-service\[xarray\]"):
-            _open_zarr("s3://bucket/x.zarr", {})
+            _open_icechunk("http://localhost/icechunk/x/", {})
 
 
 # ── GeoService class ───────────────────────────────────────────────────────
@@ -197,28 +180,14 @@ def test_datasets_uses_persistent_http_session() -> None:
     assert [link["id"] for link in result] == ["rasters/chirps3_precipitation_daily_rwa"]
 
 
-def test_open_dataset_uses_persistent_http_session(tmp_path: Path) -> None:
-    zarr_path = tmp_path / "test.zarr"
-    ds = xr.Dataset(
-        {"precip": (["time", "latitude", "longitude"], np.ones((2, 3, 3), dtype="float32"))},
-        coords={
-            "time": pd.date_range("2024-01-01", periods=2, freq="D"),
-            "latitude": [3.0, 2.0, 1.0],
-            "longitude": [10.0, 11.0, 12.0],
-        },
-    )
-    ds.to_zarr(str(zarr_path), mode="w", consolidated=True)
-
+def test_open_dataset_uses_persistent_http_session() -> None:
     service, mock_http = _make_service()
-    mock_http.get.return_value = _make_response(_make_collection(str(zarr_path)))
+    mock_http.get.return_value = _make_response(_make_collection("http://localhost/icechunk/rwa/"))
 
-    result = service.open_dataset("chirps3_precipitation_daily_rwa")
-    try:
-        assert "precip" in result.data_vars
-        assert result.sizes["time"] == 2
-    finally:
-        result.close()
+    with patch("open_geo_service.client._open_icechunk") as opened:
+        service.open_dataset("chirps3_precipitation_daily_rwa")
 
+    opened.assert_called_once_with("http://localhost/icechunk/rwa/", OPEN_KWARGS)
     mock_http.get.assert_called_once_with(
         "http://localhost/stac/rasters/chirps3_precipitation_daily_rwa/collection.json"
     )
@@ -372,19 +341,19 @@ def test_open_dataset_names_the_missing_collection(client: TestClient) -> None:
         _service_on_app(client).open_dataset("missing")
 
 
-def test_a_raster_the_catalog_has_not_written_opens_from_openeo(tmp_path: Path) -> None:
+def test_a_raster_the_catalog_has_not_written_opens_from_openeo() -> None:
     """As on a reader before the writer has written `catalog/`."""
-    store = tmp_path / "rain.zarr"
-    xr.Dataset({"precip": (["x"], np.ones(2, dtype="float32"))}).to_zarr(str(store), mode="w", consolidated=True)
 
     def reply(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/collections/rain":
-            return httpx.Response(200, json=_make_collection(str(store)))
+            return httpx.Response(200, json=_make_collection("http://ogs.example/icechunk/rain/"))
         return httpx.Response(404, json={"detail": "No file in the catalog"})
 
     service = _service_on(httpx.Client(transport=httpx.MockTransport(reply)), "http://ogs.example")
-    with service.open_dataset("rain") as opened:
-        assert "precip" in opened.data_vars
+    with patch("open_geo_service.client._open_icechunk") as opened:
+        service.open_dataset("rain")
+
+    opened.assert_called_once_with("http://ogs.example/icechunk/rain/", OPEN_KWARGS)
 
 
 def test_an_openeo_error_message_reaches_the_caller() -> None:

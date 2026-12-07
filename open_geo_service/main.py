@@ -41,47 +41,15 @@ from open_geo_service.tables import routes as table_routes
 
 logger = logging.getLogger(__name__)
 
-# Hosted browser tools that read a Zarr store directly over HTTP. They are the reason a local
-# instance needs any cross-origin story at all: each is a public page fetching a store that may
-# be on localhost, which browsers gate behind the private/local network rules handled below.
-DEFAULT_ZARR_BROWSER_ORIGINS = (
-    "https://inspect.geozarr.org",
-    # source-cooperative/zarr-viewer, the reference viewer for GeoZarr stores (CLIM-852).
-    # Omitting it is a dead end an operator cannot diagnose: the viewer reports "your connection
-    # looks slow or unstable" for what is actually a blocked cross-origin request.
-    "https://source-cooperative.github.io",
-)
-
-
-def _zarr_browser_access_origins() -> set[str]:
-    """Return allowlisted remote origins permitted to inspect local Zarr endpoints."""
-    raw = os.getenv("GEOSERVICE_ZARR_BROWSER_ORIGINS", ",".join(DEFAULT_ZARR_BROWSER_ORIGINS))
-    return {origin.strip() for origin in raw.split(",") if origin.strip()}
-
 
 def _pna_trusted_origins() -> set[str]:
     """Return origins allowed to make Private Network Access requests.
 
-    Defaults to the openEO editor and the Zarr inspector.  Override with the
-    GEOSERVICE_PNA_ORIGINS environment variable (comma-separated).
+    Defaults to the openEO editor. Override with the GEOSERVICE_PNA_ORIGINS environment variable
+    (comma-separated).
     """
-    default = "https://editor.openeo.org," + os.getenv(
-        "GEOSERVICE_ZARR_BROWSER_ORIGINS", ",".join(DEFAULT_ZARR_BROWSER_ORIGINS)
-    )
-    raw = os.getenv("GEOSERVICE_PNA_ORIGINS", default)
+    raw = os.getenv("GEOSERVICE_PNA_ORIGINS", "https://editor.openeo.org")
     return {o.strip() for o in raw.split(",") if o.strip()}
-
-
-def _append_vary_value(response: Response, value: str) -> None:
-    """Append one token to the Vary header without clobbering existing values."""
-    existing = response.headers.get("Vary")
-    if existing is None:
-        response.headers["Vary"] = value
-        return
-
-    values = [item.strip() for item in existing.split(",") if item.strip()]
-    if value not in values:
-        response.headers["Vary"] = ", ".join([*values, value])
 
 
 # How often a writable instance runs the store collections rollbacks left pending. They come
@@ -401,10 +369,10 @@ def create_service() -> FastAPI:
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
-        # What a browser reading a file by range (a PMTiles archive, a GeoParquet footer, a Zarr
-        # chunk) needs to see from another origin. Without these a cross-origin script gets the
-        # body but not `Content-Range` or `ETag`, so it cannot place the bytes or tell a changed
-        # file from the one it started reading.
+        # What a browser reading a file by range (a PMTiles archive, a GeoParquet footer, an
+        # Icechunk chunk) needs to see from another origin. Without these a cross-origin script
+        # gets the body but not `Content-Range` or `ETag`, so it cannot place the bytes or tell a
+        # changed file from the one it started reading.
         expose_headers=["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
     )
 
@@ -413,9 +381,9 @@ def create_service() -> FastAPI:
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        """Handle private/local network preflights and Zarr browser CORS headers.
+        """Handle private/local network preflights.
 
-        Browsers gate a public-origin page (editor.openeo.org, a hosted Zarr viewer) fetching a
+        Browsers gate a public-origin page (editor.openeo.org) fetching a
         localhost resource, and the server has to opt in. Chrome has shipped two spellings of
         that opt-in as the spec evolved — the older Private Network Access
         (``Access-Control-Request/Allow-Private-Network``) and the newer Local Network Access
@@ -437,7 +405,7 @@ def create_service() -> FastAPI:
             and origin is not None
         )
 
-        # Short-circuit PNA preflight for trusted origins (openEO editor, Zarr inspectors).
+        # Short-circuit PNA preflight for trusted origins (the openEO editor).
         if is_pna_preflight and origin in _pna_trusted_origins():
             response = Response(status_code=200)
             response.headers["Access-Control-Allow-Origin"] = str(origin)
@@ -453,20 +421,6 @@ def create_service() -> FastAPI:
             return response
 
         response = await call_next(request)
-
-        # Extra CORS + PNA headers for Zarr inspector origins on /zarr paths.
-        allowed_zarr_origin = origin if origin in _zarr_browser_access_origins() else None
-        path = urls.route_path(request)
-        if allowed_zarr_origin and (path == "/zarr" or path.startswith("/zarr/")):
-            response.headers["Access-Control-Allow-Origin"] = allowed_zarr_origin
-            _append_vary_value(response, "Origin")
-            response.headers.setdefault("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-            response.headers.setdefault(
-                "Access-Control-Allow-Headers",
-                request.headers.get("access-control-request-headers", "*"),
-            )
-            response.headers["Access-Control-Allow-Private-Network"] = "true"
-            response.headers["Access-Control-Allow-Local-Network-Access"] = "true"
 
         return response
 
@@ -492,7 +446,6 @@ def create_service() -> FastAPI:
     _service.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
     _service.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
     _service.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])
-    _service.include_router(ingestion_routes.zarr_router, prefix="/zarr", tags=["Zarr"], dependencies=check)
     _service.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"], dependencies=check)
     _service.include_router(ingestion_routes.sync_router, prefix="/sync", tags=["Sync"])
     _service.include_router(scheduler_routes.router, prefix="/schedules", tags=["Schedules"])

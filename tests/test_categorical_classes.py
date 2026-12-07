@@ -270,23 +270,22 @@ def test_a_published_collection_carries_its_classes_in_stac(
     client: Any, monkeypatch: pytest.MonkeyPatch, template: dict[str, Any]
 ) -> None:
     from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.shared import layout
     from open_geo_service.shared.classes import STAC_CLASSIFICATION_EXTENSION
     from open_geo_service.stac import services as stac_services
 
     from .test_stac import _artifact, _minimal_xstac_payload
 
-    raster = _artifact(artifact_id="a1", dataset_id="heat_levels")
+    # In the data folder, so the written catalog holds its asset.
+    raster = _artifact(artifact_id="a1", dataset_id="heat_levels", path=str(layout.raster_store("heat_levels")))
     monkeypatch.setattr(ingestion_services, "stac_eligible_artifacts_by_dataset", lambda: {"heat_levels": raster})
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {**template, "period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
-    monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://testserver")  # so the Zarr asset is written
     doc = client.get("/stac/rasters/heat_levels/collection.json").json()
 
     if "classes" in template:
-        classes = doc["assets"]["zarr"]["classification:classes"]
+        classes = doc["assets"]["icechunk"]["classification:classes"]
         assert [entry["value"] for entry in classes] == [0, 1, 2, 3]
         assert STAC_CLASSIFICATION_EXTENSION in doc["stac_extensions"]
         # The collection declares Portolan v0.3.0, whose class rule requires a title on every class.
@@ -300,7 +299,7 @@ def test_a_published_collection_carries_its_classes_in_stac(
         for asset in doc["assets"].values():
             jsonschema.validate(asset["classification:classes"], class_list)
     else:
-        assert "classification:classes" not in doc["assets"]["zarr"]
+        assert "classification:classes" not in doc["assets"]["icechunk"]
         assert STAC_CLASSIFICATION_EXTENSION not in doc["stac_extensions"]
 
 

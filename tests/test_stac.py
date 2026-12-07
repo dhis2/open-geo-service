@@ -36,7 +36,7 @@ def _clear_xstac_collection_cache() -> None:
 @pytest.fixture(autouse=True)
 def _public_address(monkeypatch: pytest.MonkeyPatch) -> None:
     """Write the catalog for an instance that knows its public address, as these tests read the
-    `zarr` asset and the host's URL, which the files carry only then (`test_catalog_files.py`)."""
+    host's URL, which the files carry only then (`test_catalog_files.py`)."""
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://testserver")
 
 
@@ -48,7 +48,7 @@ def _minimal_xstac_payload(dataset_id: str = "chirps3_precipitation_daily") -> d
         "extent": {"spatial": {"bbox": [[0, 0, 0, 0]]}, "temporal": {"interval": [[None, None]]}},
         "cube:dimensions": {"time": {"type": "temporal", "extent": ["2026-01-01", "2026-01-10"]}},
         "cube:variables": {"precip": {"type": "data", "dimensions": ["time", "y", "x"]}},
-        "assets": {"zarr": {}},
+        "assets": {"icechunk": {}},
     }
 
 
@@ -131,8 +131,6 @@ def test_stac_catalog_lists_child_collections(client: TestClient, monkeypatch: p
     monkeypatch.setattr(stac_services, "_eligible_artifacts_by_dataset", lambda: artifacts)
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
     response = client.get("/stac/catalog.json")
 
@@ -257,15 +255,9 @@ def test_collection_uses_xstac_and_adds_expected_fields(
                     },
                 },
             },
-            "assets": {"zarr": {}},
+            "assets": {"icechunk": {}},
         },
     )
-    monkeypatch.setattr(
-        stac_services,
-        "_zarr_asset_metadata",
-        lambda _: {"zarr:consolidated": True, "zarr:zarr_format": 3},
-    )
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
 
     response = client.get("/collections/chirps3_precipitation_daily")
 
@@ -273,8 +265,8 @@ def test_collection_uses_xstac_and_adds_expected_fields(
     payload = response.json()
     assert payload["type"] == "Collection"
     assert payload["description"] == "Published GeoZarr dataset for CHIRPS3 precipitation"
-    assert payload["assets"]["zarr"]["href"].endswith("/zarr/chirps3_precipitation_daily")
-    assert payload["assets"]["zarr"]["xarray:open_kwargs"] == {"consolidated": True}
+    assert payload["assets"]["icechunk"]["href"].endswith("/icechunk/chirps3_precipitation_daily/")
+    assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-10T00:00:00Z"]]
     assert payload["cube:dimensions"]["x"]["step"] == 0.05
     assert payload["cube:dimensions"]["y"]["step"] == -0.05
@@ -349,11 +341,9 @@ def test_collection_uses_configured_base_url(client: TestClient, monkeypatch: py
             "extent": {"spatial": {"bbox": [[0, 0, 0, 0]]}, "temporal": {"interval": [[None, None]]}},
             "cube:dimensions": {"time": {"type": "temporal", "extent": ["2026-01-01", "2026-01-10"]}},
             "cube:variables": {"precip": {"type": "data", "dimensions": ["time", "y", "x"]}},
-            "assets": {"zarr": {}},
+            "assets": {"icechunk": {}},
         },
     )
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {"zarr:consolidated": True})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
 
     response = client.get("/collections/chirps3_precipitation_daily")
 
@@ -399,11 +389,9 @@ def test_collection_sets_hourly_step_to_pt1h(client: TestClient, monkeypatch: py
                 "valid_time": {"type": "temporal", "extent": ["2026-01-01T00", "2026-01-01T12"]},
             },
             "cube:variables": {"t2m": {"type": "data", "dimensions": ["valid_time", "y", "x"]}},
-            "assets": {"zarr": {}},
+            "assets": {"icechunk": {}},
         },
     )
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {"zarr:consolidated": True})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
 
     response = client.get("/collections/era5land_temperature_hourly")
 
@@ -451,7 +439,7 @@ def test_collection_uses_root_href_for_icechunk_store(
             "extent": {"spatial": {"bbox": [[0, 0, 0, 0]]}, "temporal": {"interval": [[None, None]]}},
             "cube:dimensions": {"time": {"type": "temporal", "extent": ["2026-01-01", "2026-01-10"]}},
             "cube:variables": {"precip": {"type": "data", "dimensions": ["time", "y", "x"]}},
-            "assets": {"zarr": {}},
+            "assets": {"icechunk": {}},
         },
     )
 
@@ -459,9 +447,9 @@ def test_collection_uses_root_href_for_icechunk_store(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["assets"]["zarr"]["href"].endswith("/zarr/chirps3_precipitation_daily")
-    assert payload["assets"]["zarr"]["xarray:open_kwargs"] == {"consolidated": True}
-    assert payload["assets"]["zarr"]["zarr:zarr_format"] == 3
+    assert payload["assets"]["icechunk"]["href"].endswith("/icechunk/chirps3_precipitation_daily/")
+    assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
+    assert payload["assets"]["icechunk"]["zarr:zarr_format"] == 3
     # The template declares no range, so the map viewer is told the measured one, and before
     # it is measured still gets every hint that does not need it.
     render = payload["renders"]["default"]
@@ -534,14 +522,14 @@ def test_an_ingested_collection_publishes_measured_band_statistics(
 
     # Every asset says what it is for, as Portolan asks (PORTO-CORE-088).
     assets = collection["assets"]
-    assert {"zarr", "icechunk"} <= set(assets)
+    assert "icechunk" in assets
     assert all(asset.get("title") and asset.get("description") for asset in assets.values()), assets
     # The Icechunk href needs no redirect, and the file a client joins to it is served.
     icechunk_href = urljoin(collection_url, assets["icechunk"]["href"])
     assert icechunk_href.endswith(f"/{dataset_id}.icechunk/")
     assert assets["icechunk"]["type"] == "application/vnd.zarr+icechunk"
     assert client.get(f"{icechunk_href}/repo", follow_redirects=False).status_code == 200
-    bands = collection["assets"]["zarr"]["bands"]
+    bands = collection["assets"]["icechunk"]["bands"]
     assert [band["name"] for band in bands] == list(collection["cube:variables"])
     # The store's own fill value, not the display's 0.0, which would mark every dry cell missing.
     assert bands[0]["nodata"] == "nan"
@@ -552,9 +540,8 @@ def test_an_ingested_collection_publishes_measured_band_statistics(
 
     collection = client.get(f"/stac/rasters/{dataset_id}/collection.json").json()
 
-    bands = collection["assets"]["zarr"]["bands"]
+    bands = collection["assets"]["icechunk"]["bands"]
     assert bands[0]["statistics"] == {"minimum": 0.0, "maximum": 6.0, "mean": pytest.approx(12.0 / 7)}
-    assert collection["assets"]["icechunk"]["bands"] == bands
     assert collection["renders"]["default"]["nodata"] == 0.0
 
 
@@ -638,8 +625,6 @@ def test_openeo_listing_does_not_follow_the_stac_gate(client: TestClient, monkey
     )
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
     openeo_listing = client.get("/collections")
     stac_catalog = client.get("/stac/rasters/catalog.json")
@@ -664,8 +649,6 @@ def test_collections_prefers_latest_artifact_per_managed_dataset(
     )
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
     response = client.get("/collections")
 
@@ -696,8 +679,6 @@ def test_collections_sorts_by_managed_dataset_id(client: TestClient, monkeypatch
     )
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
     response = client.get("/collections")
 
@@ -731,7 +712,7 @@ def test_build_collection_with_xstac_normalizes_pystac_collection(
         title="CHIRPS3 precipitation",
         license="proprietary",
     )
-    template.add_asset("zarr", pystac.Asset(href="http://example.test/zarr"))
+    template.add_asset("icechunk", pystac.Asset(href="http://example.test/icechunk/"))
     monkeypatch.setattr(stac_services, "open_icechunk_dataset", lambda _: DummyDataset())
     monkeypatch.setattr(stac_services, "get_x_y_dims", lambda _: ("x", "y"))
     monkeypatch.setattr(stac_services, "get_time_dim", lambda _: "time")
@@ -784,8 +765,6 @@ def test_collection_reuses_cached_xstac_payload(
     monkeypatch.setattr(stac_services, "get_x_y_dims", lambda _: ("x", "y"))
     monkeypatch.setattr(stac_services, "get_time_dim", lambda _: "time")
     monkeypatch.setattr(stac_services, "xarray_to_stac", fake_xarray_to_stac)
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {"zarr:consolidated": True})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
 
     first_response = client.get("/collections/chirps3_precipitation_daily")
     second_response = client.get("/collections/chirps3_precipitation_daily")
@@ -830,8 +809,6 @@ def test_collection_preserves_template_links_when_xstac_mutates_template(
         return template
 
     monkeypatch.setattr(stac_services, "xarray_to_stac", fake_xarray_to_stac)
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {"zarr:consolidated": True})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
 
     response = client.get("/collections/chirps3_precipitation_daily")
 
@@ -1152,16 +1129,15 @@ def _stub_collection_build(monkeypatch: pytest.MonkeyPatch, artifact: ArtifactRe
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
 
 
-def test_collection_advertises_the_detected_media_type(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Whatever detection concludes must reach the payload — the `profile` parameter is what
-    gates rendering in pyramid-only clients (CLIM-853).
+def test_collection_opens_a_pyramid_at_its_full_resolution_level(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pyramid's root has no data variables, so the asset names the level that does.
 
     Detection itself is covered against real stores in test_geozarr_media_type.py; this is the
-    plumbing from there to the collection's zarr asset.
+    plumbing from there to the collection's asset.
     """
     artifact = _artifact(artifact_id="pyr1")
     _stub_collection_build(monkeypatch, artifact)
@@ -1171,22 +1147,20 @@ def test_collection_advertises_the_detected_media_type(client: TestClient, monke
         lambda *_a, **_k: "application/vnd.zarr; version=3; profile=multiscales",
     )
 
-    payload = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
+    payload = client.get("/collections/chirps3_precipitation_daily").json()
 
-    assert payload["assets"]["zarr"]["type"] == "application/vnd.zarr; version=3; profile=multiscales"
+    assert payload["assets"]["icechunk"]["xarray:open_kwargs"]["group"] == "0"
 
 
-def test_collection_keeps_the_plain_media_type_for_a_flat_store(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Claiming a pyramid for a flat store sends a renderer looking for levels that don't exist."""
+def test_collection_opens_a_flat_store_at_its_root(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Naming a level for a flat store sends a reader to a group that doesn't exist."""
     artifact = _artifact(artifact_id="flat1")
     _stub_collection_build(monkeypatch, artifact)
     monkeypatch.setattr(stac_services, "zarr_media_type", lambda *_a, **_k: "application/vnd.zarr; version=3")
 
-    payload = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
+    payload = client.get("/collections/chirps3_precipitation_daily").json()
 
-    assert payload["assets"]["zarr"]["type"] == "application/vnd.zarr; version=3"
+    assert "group" not in payload["assets"]["icechunk"]["xarray:open_kwargs"]
 
 
 def test_media_type_detection_is_cached_per_request(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1232,8 +1206,6 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
 
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
     monkeypatch.setattr(stac_services, "zarr_media_type", growing_media_type)
 
     same_path = "/tmp/chirps3_precipitation_daily.icechunk"
@@ -1242,7 +1214,7 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
         "list_artifacts",
         lambda: SimpleNamespace(items=[_artifact(artifact_id="before", path=same_path)]),
     )
-    first = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
+    first = client.get("/collections/chirps3_precipitation_daily").json()
 
     # Same store path, new artifact record — as a re-ingest produces.
     monkeypatch.setattr(
@@ -1250,16 +1222,16 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
         "list_artifacts",
         lambda: SimpleNamespace(items=[_artifact(artifact_id="after", path=same_path)]),
     )
-    second = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
+    second = client.get("/collections/chirps3_precipitation_daily").json()
 
-    assert first["assets"]["zarr"]["type"] == "application/vnd.zarr; version=3"
-    assert second["assets"]["zarr"]["type"] == "application/vnd.zarr; version=3; profile=multiscales"
+    assert "group" not in first["assets"]["icechunk"]["xarray:open_kwargs"]
+    assert second["assets"]["icechunk"]["xarray:open_kwargs"]["group"] == "0"
     assert detections == [same_path, same_path]  # detected twice, despite the identical path
 
     # An overwrite keeps the artifact id while the store changes; its record is written anew.
     rewritten = _artifact(artifact_id="after", path=same_path, created_at=datetime(2026, 3, 1, tzinfo=UTC))
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[rewritten]))
-    client.get("/stac/rasters/chirps3_precipitation_daily/collection.json")
+    client.get("/collections/chirps3_precipitation_daily")
     assert len(detections) == 3, "a store overwritten under the same artifact id is described again"
 
     # A publication or rollback moves the published snapshot without writing the record anew.
@@ -1267,7 +1239,7 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
         update={"publication": rewritten.publication.model_copy(update={"snapshot_id": "SNAPSHOT2"})}
     )
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[published]))
-    client.get("/stac/rasters/chirps3_precipitation_daily/collection.json")
+    client.get("/collections/chirps3_precipitation_daily")
     assert len(detections) == 4, "a newly published snapshot is described again"
 
 
@@ -1292,8 +1264,6 @@ def _stub_with_template(monkeypatch: pytest.MonkeyPatch, artifact: ArtifactRecor
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: template)
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
 
 
 def test_collection_publishes_an_spdx_licence(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1534,8 +1504,6 @@ def test_a_workflow_output_links_the_sources_of_its_inputs(client: TestClient, m
     )
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda dataset_id: templates.get(dataset_id))
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {"consolidated": True})
 
     payload = client.get("/stac/rasters/precip_anomaly/collection.json").json()
 

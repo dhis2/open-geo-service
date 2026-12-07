@@ -454,14 +454,14 @@ def test_result_assets_none_output_returns_empty() -> None:
 
 
 def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Unpublished: dataset + zarr links, no STAC.
+    # Unpublished: dataset + icechunk links, no STAC.
     monkeypatch.setattr(
         "open_geo_service.ingestions.services.latest_published_raster_artifacts_by_dataset",
         lambda: {},
     )
     assets = _result_assets(_record("managed://my_aggregate"))
     assert assets["dataset"]["href"] == "/datasets/my_aggregate"
-    assert assets["zarr"]["href"] == "/zarr/my_aggregate"
+    assert assets["icechunk"]["href"] == "/icechunk/my_aggregate/"
     assert "stac" not in assets
 
     # Published: STAC collection link is added.

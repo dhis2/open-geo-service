@@ -324,7 +324,7 @@ def build_collection(kind: layout.Kind, dataset_id: str, request: Request) -> di
     """Build one STAC collection document, in the representation its format calls for.
 
     One catalogue, two representations. A raster is a datacube — `cube:dimensions`,
-    `cube:variables`, a Zarr asset, render hints — and a feature collection is a table:
+    `cube:variables`, an Icechunk asset, render hints — and a feature collection is a table:
     `table:row_count`, `table:primary_geometry`, `table:columns`, and a GeoParquet asset. They
     share the collection envelope, the links, the licence and the providers, and share nothing
     below that, which is why this dispatches to two builders rather than threading conditionals
@@ -456,7 +456,8 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
     collection_href = absolute_url(request, collection_path(layout.Kind.RASTER, dataset_id))
     catalog_href = absolute_url(request, CATALOG_PATH)
     dataset_href = absolute_url(request, f"/datasets/{path_segment(dataset_id)}")
-    zarr_href = absolute_url(request, f"/zarr/{path_segment(dataset_id)}")
+    # The repository's directory, with its slash, so no client is redirected to it.
+    icechunk_href = absolute_url(request, f"/icechunk/{path_segment(dataset_id)}/")
     # Only when the file is actually there: a collection that advertises a thumbnail a client
     # then 404s on is worse than one that advertises none. A render that failed or found
     # nothing to draw leaves an otherwise complete collection without the asset.
@@ -470,7 +471,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
         catalog_href=catalog_href,
         parent_href=absolute_url(request, subcatalog_path(layout.Kind.RASTER)),
         dataset_href=dataset_href,
-        zarr_href=zarr_href,
+        icechunk_href=icechunk_href,
         source_dataset=source_dataset,
         description=_collection_description(dataset_id, artifact, source_dataset),
         licence=licence,
@@ -512,21 +513,20 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
     template_links.extend(_document_links())
     collection_payload["links"] = template_links
     assets = collection_payload.setdefault("assets", {})
-    zarr_from_xstac = assets.get("zarr", {}) if isinstance(assets, dict) else {}
-    template_asset = _asset_to_dict(_required_zarr_asset(template))
-    # Both data assets name the full-resolution level of a pyramided store: its root has no data
-    # variables, so a client following the catalogue would otherwise open an empty dataset.
-    data_group = data_group_open_kwargs(_zarr_media_type(artifact))
-    xarray_open_kwargs: dict[str, object] = {**_zarr_open_kwargs(artifact), **data_group}
-    collection_payload["assets"]["zarr"] = {
-        **zarr_from_xstac,
-        **_zarr_asset_metadata(artifact),
-        "href": template_asset["href"],
-        "type": template_asset.get("type"),
-        "title": template_asset.get("title"),
-        "description": template_asset.get("description"),
-        "roles": template_asset.get("roles"),
-        "xarray:open_kwargs": xarray_open_kwargs,
+    from_xstac = assets.get("icechunk", {}) if isinstance(assets, dict) else {}
+    template_asset = _asset_to_dict(_required_data_asset(template))
+    collection_payload["assets"]["icechunk"] = {
+        **from_xstac,
+        **template_asset,
+        "zarr:node_type": "group",
+        "zarr:zarr_format": 3,
+        # A pyramid's root has no data variables, so a client following the catalogue is sent to
+        # its full-resolution level.
+        "xarray:open_kwargs": {
+            "zarr_format": 3,
+            "consolidated": False,
+            **data_group_open_kwargs(_zarr_media_type(artifact)),
+        },
     }
     if thumbnail is not None:
         # `thumbnail` is a standardised STAC asset role, and a Collection may carry assets —
@@ -544,29 +544,11 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
             **file_fields(thumbnail),
         }
         collection_payload["stac_extensions"] = sorted({*collection_payload["stac_extensions"], FILE_EXTENSION})
-    if artifact.format == ArtifactFormat.ICECHUNK:
-        collection_payload["assets"]["icechunk"] = {
-            # The repository's directory, with its slash, so no client is redirected to it.
-            "href": absolute_url(request, f"/icechunk/{path_segment(dataset_id)}/"),
-            # As the STAC Zarr best practices and xpystac name an Icechunk repository.
-            "type": "application/vnd.zarr+icechunk",
-            "title": "Icechunk store (native SDK access)",
-            "description": (
-                "The same data as an Icechunk repository, for the Icechunk libraries in Python and "
-                "JavaScript, with the dataset's version history. Its main branch is the published version. "
-                "GDAL opens it through its repo file: ICECHUNK:/vsicurl/<href>repo."
-            ),
-            "roles": ["data"],
-            "xarray:open_kwargs": {"zarr_format": 3, "consolidated": False, **data_group},
-        }
-    # A categorical dataset's classes, on both data assets, so a client can label and colour the
-    # codes rather than read them as a continuous scale (CLIM-895).
+    # A categorical dataset's classes, so a client can label and colour the codes rather than
+    # read them as a continuous scale (CLIM-895).
     classification = classification_from_template(source_dataset)
     if classification is not None:
-        classes = stac_classes(classification)
-        for key in ("zarr", "icechunk"):
-            if key in collection_payload["assets"]:
-                collection_payload["assets"][key]["classification:classes"] = classes
+        collection_payload["assets"]["icechunk"]["classification:classes"] = stac_classes(classification)
         collection_payload["stac_extensions"] = sorted(
             {*collection_payload.get("stac_extensions", []), STAC_CLASSIFICATION_EXTENSION}
         )
@@ -579,11 +561,6 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
     )
     _remove_helper_variables(collection_payload)
     _add_band_statistics(collection_payload, artifact)
-    # The Icechunk repository holds the same arrays, and Portolan reads `nodata` from each data
-    # asset's own bands (PORTO-ZARR-018).
-    bands = collection_payload["assets"]["zarr"].get("bands")
-    if "icechunk" in collection_payload["assets"] and bands is not None:
-        collection_payload["assets"]["icechunk"]["bands"] = deepcopy(bands)
     _round_spatial_steps(collection_payload)
     # Prefer an explicit extents.temporal.resolution; fall back to the dataset's
     # period_type so openEO save_result outputs (which omit the extents block) still
@@ -1102,7 +1079,7 @@ def _build_collection_template(
     catalog_href: str,
     parent_href: str,
     dataset_href: str,
-    zarr_href: str,
+    icechunk_href: str,
     source_dataset: dict[str, Any],
     description: str,
     licence: DatasetLicence,
@@ -1144,12 +1121,17 @@ def _build_collection_template(
         pystac.Link(rel="alternate", target=dataset_href, media_type="application/json", title="Dataset detail")
     )
     template.add_asset(
-        "zarr",
+        "icechunk",
         pystac.Asset(
-            href=zarr_href,
-            media_type=_zarr_media_type(artifact),
-            title="Zarr store",
-            description="The data as a Zarr store, for any Zarr reader. xarray:open_kwargs says how to open it.",
+            href=icechunk_href,
+            # As the STAC Zarr best practices and xpystac name an Icechunk repository.
+            media_type="application/vnd.zarr+icechunk",
+            title="Icechunk repository",
+            description=(
+                "The data as an Icechunk repository of a Zarr v3 store, for the Icechunk libraries in Python "
+                "and JavaScript, with the dataset's version history. Its main branch is the published version. "
+                "xarray:open_kwargs says how to open it."
+            ),
             roles=["data"],
         ),
     )
@@ -1333,7 +1315,7 @@ def _build_collection_with_xstac(
             payload.setdefault("extent", {}).setdefault("spatial", {})["bbox"] = [extent_bbox]
         if time_dimension is not None and _lists_temporal_values(payload, time_dimension, period_type):
             _add_temporal_values(payload, ds, time_dimension)
-        payload.setdefault("assets", {}).setdefault("zarr", {})["bands"] = _store_bands(ds)
+        payload.setdefault("assets", {}).setdefault("icechunk", {})["bands"] = _store_bands(ds)
         _cache_xstac_collection_payload(cache_key, payload)
         return deepcopy(payload)
     except HTTPException:
@@ -1349,11 +1331,10 @@ def _build_collection_with_xstac(
 
 
 def _zarr_media_type(artifact: ArtifactRecord) -> str:
-    """Media type for the artifact's Zarr asset, advertising a pyramid only when there is one.
+    """The Zarr media type of the artifact's store, naming a pyramid only when there is one.
 
-    Lets pyramid-aware clients (STAC Browser via ``ol/source/GeoZarr``) tell a multiscales store
-    from a flat one, which the plain Zarr media type cannot express. Falls back to the flat type
-    whenever the store can't be inspected.
+    Decides which group the `icechunk` asset tells xarray to open (`data_group_open_kwargs`).
+    Falls back to the flat type whenever the store can't be inspected.
 
     Cached because detection reads the store's root group, and this is called from the collection
     *template*, which is rebuilt on every request — so it sits outside the xstac payload cache.
@@ -1430,10 +1411,10 @@ def _asset_to_dict(asset: pystac.Asset) -> dict[str, Any]:
     return payload
 
 
-def _required_zarr_asset(template: pystac.Collection) -> pystac.Asset:
-    asset = template.assets.get("zarr")
+def _required_data_asset(template: pystac.Collection) -> pystac.Asset:
+    asset = template.assets.get("icechunk")
     if asset is None:
-        raise HTTPException(status_code=500, detail="STAC template is missing the required zarr asset")
+        raise HTTPException(status_code=500, detail="STAC template is missing the required icechunk asset")
     return asset
 
 
@@ -1711,7 +1692,7 @@ def _add_band_statistics(collection: dict[str, Any], artifact: ArtifactRecord) -
     }
     if not statistics:
         return
-    for band in collection.get("assets", {}).get("zarr", {}).get("bands", []):
+    for band in collection.get("assets", {}).get("icechunk", {}).get("bands", []):
         if band["name"] == artifact.variable:
             band["statistics"] = statistics
 
@@ -1824,16 +1805,6 @@ def _keywords(artifact: ArtifactRecord, source_dataset: dict[str, Any]) -> list[
     return keywords
 
 
-def _zarr_asset_metadata(artifact: ArtifactRecord) -> dict[str, object]:
-    """The `zarr:` fields of a raster's `zarr` asset: `/zarr` serves every store as a Zarr v3 group."""
-    return {"zarr:node_type": "group", "zarr:zarr_format": 3}
-
-
-def _zarr_open_kwargs(artifact: ArtifactRecord) -> dict[str, bool | None]:
-    """How xarray opens the `zarr` asset: `/zarr` serves consolidated metadata on every group."""
-    return {"consolidated": True}
-
-
 def _open_published_store(artifact: ArtifactRecord) -> xr.Dataset:
     return open_icechunk_dataset(_artifact_store_path(artifact))
 
@@ -1846,8 +1817,6 @@ def _build_renders(artifact: ArtifactRecord, source_dataset: dict[str, Any]) -> 
     # read a custom colormap, so a client needs no colormap library that knows the name.
     render: dict[str, Any] = {
         "title": artifact.dataset_name,
-        # The asset every raster collection has, written or served; `zarr` is left out of a catalog
-        # written without GEOSERVICE_BASE_URL, and a render naming it would be dropped with it.
         "assets": ["icechunk"],
         "colormap": {str(i): color for i, color in enumerate(colormap_stops(colormap))},
         "ogs:variable": artifact.variable,

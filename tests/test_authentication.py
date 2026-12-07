@@ -31,6 +31,7 @@ from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.main import service
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
+from open_geo_service.shared import layout
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import documents as stac_documents
 from open_geo_service.stac import services as stac_services
@@ -870,9 +871,8 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
     # A session reads what the pages and the map viewer load.
     cookie = _session(client, CLIENT_SECRET)
     assert client.get("/datasets", headers=cookie).status_code == 200
-    # A store's root too, which GDAL asks for with a trailing slash.
-    for store in ("/zarr/abc/zarr.json", "/zarr/abc/", "/icechunk/abc/"):
-        assert client.get(store, headers=cookie).status_code not in (401, 403)
+    # A store's root too, as its asset names it, with a trailing slash.
+    assert client.get("/icechunk/abc/", headers=cookie).status_code not in (401, 403)
     assert client.get("/datasets", headers=cookie).headers["cache-control"] == "private"
     # A route's own caching keeps for the browser, never for a shared cache in front.
     for own, sent in (("max-age=60", "private, max-age=60"), ("no-store", "no-store")):
@@ -896,26 +896,31 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
             {"rel": "via", "href": "https://source.example/rain"},
             {"rel": "license", "href": "//source.example/licence"},
         ],
-        "assets": {"zarr": {"href": "https://testserver/zarr/rain"}},
+        "assets": {"icechunk": {"href": "https://testserver/icechunk/rain/"}},
     }
     synced = datetime(2026, 1, 1, tzinfo=UTC)
     published = {
-        "rain": SimpleNamespace(dataset_name="Rain", format=ArtifactFormat.ICECHUNK, created_at=synced, path=None)
+        "rain": SimpleNamespace(
+            dataset_name="Rain",
+            format=ArtifactFormat.ICECHUNK,
+            created_at=synced,
+            path=str(layout.raster_store("rain")),
+        )
     }
     monkeypatch.setattr(stac_services, "_eligible_artifacts_by_dataset", lambda: published)
     monkeypatch.setattr(stac_services, "_build_raster_collection", lambda *_: raster)
     monkeypatch.setattr(stac_documents, "collection_readme", lambda *_: "# Rain\n")
     monkeypatch.setattr(stac_documents, "collection_agents", lambda *_: "# Reading Rain\n")
-    # The written catalog carries the Zarr URL only with the instance's public address configured.
+    # The address the catalog is written with, so the asset above is one of this instance's.
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://testserver")
     catalog = client.get("/stac/catalog.json", headers=_bearer(CLIENT_SECRET)).json()
     assert set(catalog["auth:schemes"]) == {"basic", "bearer"}
     assert AUTHENTICATION_EXTENSION in catalog["stac_extensions"]
     assert all(link["auth:refs"] == ["basic", "bearer"] for link in catalog["links"])
     collection = client.get("/stac/rasters/rain/collection.json", headers=_bearer(CLIENT_SECRET)).json()
-    assert collection["assets"]["zarr"]["auth:refs"] == ["basic", "bearer"]
+    assert collection["assets"]["icechunk"]["auth:refs"] == ["basic", "bearer"]
     assert not any("auth:refs" in link for link in collection["links"] if link["rel"] in ("via", "license"))
-    assert "auth:refs" not in raster["assets"]["zarr"]
+    assert "auth:refs" not in raster["assets"]["icechunk"]
 
     # Each OIDC provider is a scheme of its own; without named tokens there is no Basic.
     _configure_oidc(monkeypatch, tokens=[], require_for_read=True)
@@ -928,7 +933,7 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
     }
     assert list(catalog["auth:schemes"]) == ["bearer", "oidc-idp"]
     collection = client.get("/stac/rasters/rain/collection.json", headers=alice).json()
-    assert collection["assets"]["zarr"]["auth:refs"] == ["bearer", "oidc-idp"]
+    assert collection["assets"]["icechunk"]["auth:refs"] == ["bearer", "oidc-idp"]
 
 
 def test_without_the_web_app_a_browser_is_answered_as_any_client(

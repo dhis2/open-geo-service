@@ -149,9 +149,8 @@ def test_an_overwrite_moves_readers_to_the_new_version_in_one_step(
     published = _ingest(store, overwrite=False, publish=True)
     before = _published(store["path"])
     reader = open_icechunk_dataset(store["path"])
-    # Served over HTTP from either backend: the store as Zarr, and its own files with ranges.
+    # Served over HTTP from either backend, with ranges.
     client, dataset_id = TestClient(service), managed_dataset_id_for(published)
-    assert client.get(f"/zarr/{dataset_id}/zarr.json").status_code == 200
     repo = client.get(f"/icechunk/{dataset_id}/repo")
     ranged = client.get(f"/icechunk/{dataset_id}/repo", headers={"Range": "bytes=0-3"})
     assert (repo.status_code, ranged.status_code, ranged.content) == (200, 206, repo.content[:4])

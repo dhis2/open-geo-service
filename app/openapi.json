@@ -798,9 +798,9 @@
            "title": "Dataset detail"
           },
           {
-           "href": "/zarr/chirps3_precipitation_daily_sle",
-           "rel": "zarr",
-           "title": "Zarr store"
+           "href": "/icechunk/chirps3_precipitation_daily_sle/",
+           "rel": "icechunk",
+           "title": "Icechunk repository"
           }
          ],
          "period_type": "daily",
@@ -9344,56 +9344,6 @@
     "summary": "Get Table Rows",
     "tags": [
      "Tables"
-    ]
-   }
-  },
-  "/zarr/{dataset_id}/{relative_path}": {
-   "get": {
-    "description": "Serve canonical Zarr store content for a managed dataset.",
-    "operationId": "get_canonical_zarr_store_file_zarr__dataset_id___relative_path__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "dataset_id",
-      "required": true,
-      "schema": {
-       "title": "Dataset Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "relative_path",
-      "required": true,
-      "schema": {
-       "title": "Relative Path",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Canonical Zarr Store File",
-    "tags": [
-     "Zarr"
     ]
    }
   }

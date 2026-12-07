@@ -88,7 +88,7 @@ from open_geo_service.shared.vectors import (
     feature_id_field,
     vector_dim,
 )
-from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
+from open_geo_service.stac.media_types import data_group_open_kwargs, zarr_media_type
 from open_geo_service.streaming.store import COMPLETE_VERSION
 
 _T = TypeVar("_T")
@@ -1364,7 +1364,7 @@ class OpenEOJobService:
                 _write_managed_zarr(result, options, job_id=job_id, provenance=provenance)
                 # Managed datasets are not served as job-local files; advertise the
                 # managed dataset via a marker that _result_assets expands into
-                # /datasets, /zarr (and /stac when published) result links.
+                # /datasets, /icechunk (and /stac when published) result links.
                 return f"managed://{options['dataset_id']}"
             if fmt in _TABULAR_EXPORT_FORMATS:
                 return _write_dataset_tabular_export(result, results_dir, fmt, options)
@@ -2304,18 +2304,18 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 "title": "Managed dataset",
                 "roles": ["metadata"],
             },
-            "zarr": {
-                "href": f"/zarr/{dataset_id}",
-                "type": ZARR_V3_MEDIA_TYPE,
-                "title": "Zarr store",
+            "icechunk": {
+                "href": f"/icechunk/{dataset_id}/",
+                "type": "application/vnd.zarr+icechunk",
+                "title": "Icechunk repository",
                 "roles": ["data"],
-                "xarray:open_kwargs": {"consolidated": True},
+                "xarray:open_kwargs": {"zarr_format": 3, "consolidated": False},
             },
         }
         # Advertise the STAC collection only when the dataset is actually published.
         # The raster gate rather than the STAC one, even though the asset points at STAC:
-        # the record is dereferenced as a Zarr store just below, to keep the media type in
-        # step with the collection's own asset.
+        # the record is dereferenced as a store just below, to name the group the collection's
+        # own asset names.
         try:
             from open_geo_service.ingestions import services as _ingestion_services
             from open_geo_service.stac.services import collection_path
@@ -2328,17 +2328,10 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                     "title": "STAC collection",
                     "roles": ["metadata"],
                 }
-                # Keep the claim in step with the STAC collection's zarr asset, so a client
-                # sees the same media type and open arguments from either surface. Uncached,
-                # unlike the STAC side — a job-result read is rare enough not to warrant one.
+                # Uncached, unlike the STAC side: a job-result read is rare enough not to warrant one.
                 store_path = artifact.path or (artifact.asset_paths[0] if artifact.asset_paths else None)
                 if store_path:
-                    media_type = zarr_media_type(store_path)
-                    assets["zarr"]["type"] = media_type
-                    assets["zarr"]["xarray:open_kwargs"] = {
-                        **assets["zarr"]["xarray:open_kwargs"],
-                        **data_group_open_kwargs(media_type),
-                    }
+                    assets["icechunk"]["xarray:open_kwargs"].update(data_group_open_kwargs(zarr_media_type(store_path)))
         except Exception:
             logger.debug("Could not resolve STAC publication for managed dataset '%s'", dataset_id, exc_info=True)
         return assets

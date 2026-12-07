@@ -48,7 +48,7 @@ Store paths are persisted relative to `data_dir` (`catalog/rasters/foo/foo.icech
 
 ### Managed dataset
 
-A **managed dataset** is the public-facing view of the most recent artifact for a given template. It is what `/datasets`, `/zarr`, and `/stac` expose. When an operator ingests or syncs a dataset, the managed dataset view updates to reflect the new artifact — the public ID stays stable.
+A **managed dataset** is the public-facing view of the most recent artifact for a given template. It is what `/datasets`, `/icechunk`, and `/stac` expose. When an operator ingests or syncs a dataset, the managed dataset view updates to reflect the new artifact — the public ID stays stable.
 
 The relationship is: one template → many artifacts over time → one managed dataset (the latest).
 
@@ -158,7 +158,7 @@ Artifact (internal record)
     ▼
 Managed dataset (public API)
     ├── /datasets/{id}         — native metadata
-    ├── /zarr/{id}             — raw zarr store access
+    ├── /icechunk/{id}/        — the Icechunk repository
     └── /stac/{kind}/{id}/collection.json — STAC discovery
 ```
 

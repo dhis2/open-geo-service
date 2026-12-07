@@ -1,9 +1,9 @@
 """A pyramided store opened with xarray over HTTP reaches its data (CLIM-1354).
 
 A pyramided root holds only the time coordinate and ``spatial_ref``; the data sits in level
-groups. These tests open the store the way a notebook does — ``xr.open_zarr`` against a real
-server — because the failure was silent: an empty dataset, no error, and nothing a unit test of
-the metadata builder would notice.
+groups. These tests open the repository the way a notebook does, against a real server, because
+the failure was silent: an empty dataset, no error, and nothing a unit test of the metadata
+builder would notice.
 """
 
 from __future__ import annotations
@@ -22,11 +22,11 @@ import numpy as np
 import pytest
 
 xr = pytest.importorskip("xarray")
-pytest.importorskip("icechunk")
+icechunk = pytest.importorskip("icechunk")
 pytest.importorskip("topozarr")
-pytest.importorskip("aiohttp")
 uvicorn = pytest.importorskip("uvicorn")
 
+from open_geo_service.client import GeoService  # noqa: E402
 from open_geo_service.data_manager.services.downloader import (  # noqa: E402
     needs_pyramid,
     write_to_icechunk_store,
@@ -45,9 +45,11 @@ from open_geo_service.ingestions.schemas import (  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo.jobs import _result_assets  # noqa: E402
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus  # noqa: E402
+from open_geo_service.shared import layout  # noqa: E402
 from open_geo_service.shared.time import utc_now  # noqa: E402
 from open_geo_service.stac import catalog_files  # noqa: E402
 from open_geo_service.stac import services as stac_services  # noqa: E402
+from open_geo_service.streaming.store import publish_snapshot  # noqa: E402
 
 DATASET_ID = "chirps3_precipitation_daily"
 SIZE = 1100  # just over the 1024 x 1024 pyramid threshold
@@ -74,7 +76,7 @@ def _pyramid_artifact(store_path: Path) -> ArtifactRecord:
 
 
 @pytest.fixture(scope="module")
-def pyramid_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def pyramid(tmp_path_factory: pytest.TempPathFactory) -> Any:
     ds = xr.Dataset(
         {"precip": (("t", "y", "x"), np.ones((2, SIZE, SIZE), dtype="float32"))},
         coords={
@@ -84,9 +86,7 @@ def pyramid_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
         },
     )
     assert needs_pyramid(ds)
-    store_path = tmp_path_factory.mktemp("pyramid") / "precip.icechunk"
-    write_to_icechunk_store(ds, store_path, crs="EPSG:4326")
-    return store_path
+    return ds
 
 
 @pytest.fixture(scope="module")
@@ -113,8 +113,12 @@ def live_server() -> Generator[str, None, None]:
 
 
 @pytest.fixture
-def published(pyramid_store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    artifact = _pyramid_artifact(pyramid_store)
+def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    # In this test's data folder, the only place `/icechunk` serves a repository from.
+    store_path = layout.raster_store(DATASET_ID)
+    write_to_icechunk_store(pyramid, store_path, crs="EPSG:4326")
+    publish_snapshot(store_path)
+    artifact = _pyramid_artifact(store_path)
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
     stac_services._clear_xstac_collection_cache()
 
@@ -125,51 +129,23 @@ def _assert_full_resolution(ds: Any) -> None:
 
 
 @pytest.mark.usefixtures("published")
-def test_the_full_resolution_level_opens_as_a_store_of_its_own(live_server: str) -> None:
-    with xr.open_zarr(f"{live_server}/zarr/{DATASET_ID}/0", zarr_format=3, consolidated=True) as ds:
+def test_the_client_opens_a_pyramid_at_its_data(live_server: str) -> None:
+    """From openEO's collection before the catalog is written, and from the written catalog after."""
+    service = GeoService(live_server)
+    assert httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json").status_code == 404
+    with service.open_dataset(DATASET_ID) as ds:
         _assert_full_resolution(ds)
 
-
-@pytest.mark.usefixtures("published")
-def test_the_root_opens_at_the_full_resolution_level(live_server: str) -> None:
-    with xr.open_zarr(f"{live_server}/zarr/{DATASET_ID}", group="0", zarr_format=3, consolidated=True) as ds:
-        _assert_full_resolution(ds)
-
-
-@pytest.mark.usefixtures("published")
-def test_a_coarser_level_lists_only_its_own_arrays(live_server: str) -> None:
-    """Each level's metadata is its own subtree, keyed relative to the level."""
-    meta = httpx.get(f"{live_server}/zarr/{DATASET_ID}/1/zarr.json").json()
-
-    nodes = meta["consolidated_metadata"]["metadata"]
-    assert "precip" in nodes
-    assert not any(key.startswith(("0/", "1/")) for key in nodes)
-    with xr.open_zarr(f"{live_server}/zarr/{DATASET_ID}/1", zarr_format=3, consolidated=True) as ds:
-        assert list(ds.data_vars) == ["precip"]
-        assert ds.sizes["x"] < SIZE
-
-
-@pytest.mark.usefixtures("published")
-def test_the_stac_asset_opens_at_the_data(live_server: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A client following the catalogue — href plus `xarray:open_kwargs` — gets the variable."""
-    # The written catalog names the Zarr URL of an instance that knows its public address.
-    monkeypatch.setenv("GEOSERVICE_BASE_URL", live_server)
     catalog_files.write_catalog()
     collection = httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json", timeout=60).json()
-    asset = collection["assets"]["zarr"]
-
-    assert asset["type"] == "application/vnd.zarr; version=3; profile=multiscales"
-    assert asset["xarray:open_kwargs"]["group"] == "0"
-    # This store is outside the data folder, so only openEO's collection, built on request, names it.
-    openeo = httpx.get(f"{live_server}/collections/{DATASET_ID}", timeout=60).json()
-    assert openeo["assets"]["icechunk"]["xarray:open_kwargs"]["group"] == "0"
-    with xr.open_zarr(asset["href"], **asset["xarray:open_kwargs"]) as ds:
+    assert collection["assets"]["icechunk"]["xarray:open_kwargs"]["group"] == "0"
+    with service.open_dataset(DATASET_ID) as ds:
         _assert_full_resolution(ds)
 
 
 @pytest.mark.usefixtures("published")
 def test_a_job_result_asset_opens_at_the_data(live_server: str) -> None:
-    """A workflow writing to a managed dataset links the same store, with the same arguments."""
+    """A workflow writing to a managed dataset links the same repository, with the same arguments."""
     record = OpenEOJobRecord(
         id="job-1",
         status=OpenEOJobStatus.FINISHED,
@@ -177,8 +153,9 @@ def test_a_job_result_asset_opens_at_the_data(live_server: str) -> None:
         updated=utc_now(),
         usage={"output_path": f"managed://{DATASET_ID}"},
     )
-    asset = _result_assets(record)["zarr"]
+    asset = _result_assets(record)["icechunk"]
 
     assert asset["xarray:open_kwargs"]["group"] == "0"
-    with xr.open_zarr(f"{live_server}{asset['href']}", **asset["xarray:open_kwargs"]) as ds:
+    repo = icechunk.Repository.open(icechunk.http_storage(f"{live_server}{asset['href']}"))
+    with xr.open_zarr(repo.readonly_session("main").store, **asset["xarray:open_kwargs"]) as ds:
         _assert_full_resolution(ds)

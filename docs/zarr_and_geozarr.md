@@ -23,7 +23,7 @@ Zarr is designed to work natively in cloud object stores as well as on local dis
 Climate datasets are large, multi-dimensional arrays: a daily precipitation dataset covering a country at 5 km resolution for 10 years has roughly 3 600 time steps and hundreds of thousands of spatial pixels. Serving this efficiently from a REST API requires a format that supports:
 
 - **Chunk-level random access** — a client requesting one time step should not have to read the entire file. Zarr stores data in independent, addressable chunks; a request for a single date reads only the relevant chunk.
-- **HTTP-native serving** — each chunk is a separate file on disk. A standard `GET /zarr/{dataset_id}/{chunk_path}` serves it with a regular `FileResponse`. No specialised server software is needed.
+- **HTTP-native serving** — a store is a folder of files. GeoService serves an Icechunk repository's files as they are, and a client finds the chunks it needs from the repository's manifests. No specialised server software is needed.
 - **Cloud compatibility** — the same directory layout works on local disk and cloud storage without code changes.
 - **Multiscale pyramids** — GeoZarr defines a multiscales convention that allows a store to contain multiple resolution levels. Map clients request only the level that matches their current zoom, avoiding full-resolution downloads.
 
@@ -172,26 +172,14 @@ alongside it, so catalogue clients that expect geographic coordinates always get
 
 ## How a client is told whether a store is pyramided
 
-STAC has no way to distinguish a flat store from a pyramided one through the plain Zarr media
-type, so the collection's `zarr` asset carries an extra parameter when — and only when — the
-store really has levels:
-
-| Store     | Advertised media type                                    |
-| --------- | -------------------------------------------------------- |
-| flat      | `application/vnd.zarr; version=3`                        |
-| pyramided | `application/vnd.zarr; version=3; profile=multiscales`   |
+A pyramided store's root holds only the time coordinate and `spatial_ref`; the data is in its
+level groups. The collection's `icechunk` asset names the full-resolution level in its
+`xarray:open_kwargs` (`"group": "0"`) when, and only when, the store really has levels, so a
+client following the catalogue opens the data rather than an empty dataset.
 
 Detection requires **both** the multiscales convention in the root `zarr_conventions` *and* a
-non-empty `multiscales.layout` — the same two conditions a pyramid-aware renderer checks, so the
-claim always matches what a renderer can use. Any failure to inspect the store degrades to the
-flat type: understating is harmless, since a client then opens the store the ordinary way, while
-overstating sends a renderer looking for levels that do not exist.
-
-The `profile` parameter is a
-[STAC Zarr best practices](https://github.com/radiantearth/stac-best-practices/blob/main/best-practices-zarr.md)
-recommendation, not part of the official Zarr media type registration. Consumers match it as a
-literal rather than parsing parameters, so the exact string matters; the constraint is recorded
-next to it in `stac/media_types.py`.
+non-empty `multiscales.layout`, the same two conditions a pyramid-aware renderer checks
+(`stac/media_types.py`). A store that cannot be inspected is described as flat.
 
 ## CF metadata in the catalog
 
@@ -217,60 +205,39 @@ fields may be used, so a prefixed field is one a client is defined to understand
 passes through the store's own CF attribute names verbatim. The extension is declared in
 `stac_extensions` only when a `cf:` field was actually emitted.
 
-## Opening a local store in a hosted browser viewer
+## Reaching a local instance from a hosted page
 
-Hosted tools like [zarr-viewer](https://source-cooperative.github.io/zarr-viewer/) and
-[inspect.geozarr.org](https://inspect.geozarr.org) read a store directly over HTTP, which means a
-public page fetching `http://localhost:9000`. Browsers gate that, and there are **two** separate
-gates — only one of which the server controls.
+A public page such as [editor.openeo.org](https://editor.openeo.org) fetching
+`http://localhost:9000` is gated by the browser, and there are **two** separate gates, only one
+of which the server controls.
 
 **Server side, handled for you.** The instance answers both spellings of the opt-in Chrome has
-shipped as the spec evolved — Private Network Access and its successor Local Network Access — for
-an allowlist of origins that already includes the two viewers above. Add others with:
-
-```
-GEOSERVICE_ZARR_BROWSER_ORIGINS="https://inspect.geozarr.org,https://your-viewer.example"
-```
+shipped as the spec evolved, Private Network Access and its successor Local Network Access, for
+the origins in `GEOSERVICE_PNA_ORIGINS` (comma-separated; default `https://editor.openeo.org`).
 
 **Browser side, yours to grant.** Current Chrome additionally requires *user permission* to reach
 the loopback address space, and refuses by default. When that is what blocks the request, the
 console says:
 
 ```
-Access to fetch at 'http://localhost:9000/zarr/...' from origin 'https://...'
+Access to fetch at 'http://localhost:9000/...' from origin 'https://...'
 has been blocked by CORS policy: Permission was denied for this request
 to access the `loopback` address space.
 ```
 
-Note the wording — `Permission was denied`, not a missing header. No server change fixes it. The
+Note the wording: `Permission was denied`, not a missing header. No server change fixes it. The
 options are to allow local network access for the site when the browser prompts (or via the icon
-in the address bar), to run the viewer from `localhost` as well so both are in the same address
+in the address bar), to run the page from `localhost` as well so both are in the same address
 space, or to expose the instance on a public HTTPS origin.
 
-The viewer's own error message is unhelpful here: it reports *"your connection looks slow or
-unstable"* for what is a permission refusal, so check the browser console before suspecting the
-network.
+## How rasters are served
 
-## How Zarr stores are served
-
-The Open Geo Service provides two endpoints for accessing the same Icechunk store:
-
-### `/zarr/{dataset_id}` — vanilla zarr clients (web maps, xarray)
+GeoService serves each published raster as its Icechunk repository, under
+`/icechunk/{dataset_id}/`. The files are served as they are, with HTTP range requests, so a client
+fetches only the byte ranges it needs from manifests and chunks:
 
 ```
-GET /zarr/{dataset_id}/zarr.json          → root metadata with consolidated metadata injected
-GET /zarr/{dataset_id}/precip/c/0/0/0     → chunk at time=0, x=0, y=0
-GET /zarr/{dataset_id}/time/c/0           → time coordinate chunk
-```
-
-Metadata files (`zarr.json`) are returned as `application/json`. Chunk data is returned as `application/octet-stream`.
-
-### `/icechunk/{dataset_id}` — Icechunk SDK clients
-
-This endpoint serves raw Icechunk store files for native SDK access. The Icechunk SDK uses HTTP range requests to fetch only the byte ranges it needs from manifests and chunks.
-
-```
-GET /icechunk/{dataset_id}/repo              → store configuration
+GET /icechunk/{dataset_id}/repo              → the repository's branches and tags
 GET /icechunk/{dataset_id}/snapshots/...     → snapshot metadata
 GET /icechunk/{dataset_id}/manifests/...     → chunk manifests (HTTP range requests)
 GET /icechunk/{dataset_id}/chunks/...        → chunk data (HTTP range requests)
@@ -281,20 +248,20 @@ SDK usage:
 ```python
 import icechunk, xarray as xr
 
-repo = icechunk.Repository.open(icechunk.http_storage("https://host/icechunk/era5land_precipitation_daily"))
+repo = icechunk.Repository.open(icechunk.http_storage("https://host/icechunk/era5land_precipitation_daily/"))
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
 
 `main` holds the published version: writers commit to the `ingest` branch, and a dataset's readers see a version only
 once it is published (see [the managed data API guide](managed_data_api_guide.md), under versions and rollback).
 
-GDAL's Icechunk driver opens the repository through its `repo` file, since over HTTP it cannot tell that a URL is a directory without a listing., and opens `main`:
+From GDAL 3.14, GDAL's Icechunk driver opens the repository through its `repo` file, since over HTTP it cannot tell that a URL is a directory without a listing, and opens `main`:
 
 ```bash
 gdalinfo "ICECHUNK:/vsicurl/https://host/icechunk/era5land_precipitation_daily/repo"
 ```
 
-Both endpoints are advertised as assets in the STAC collection so clients can choose the appropriate one. Use `/zarr` for web maps and standard xarray workflows; use `/icechunk` when you need versioning or SDK-level access.
+The STAC collection advertises the repository as its `icechunk` asset; `GeoService.open_dataset` in the Python client opens it as above. In the browser, [icechunk-js](https://github.com/EarthyScience/icechunk-js) reads it, as the map viewer does.
 
 ---
 

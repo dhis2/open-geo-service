@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse
 from starlette.responses import Response
 
@@ -29,7 +29,6 @@ from open_geo_service.storage import bucket_policy
 
 ingestions_router = APIRouter()
 datasets_router = APIRouter()
-zarr_router = APIRouter()
 icechunk_router = APIRouter()
 sync_router = APIRouter()
 
@@ -208,16 +207,6 @@ def get_dataset_thumbnail(dataset_id: str) -> Response:
     if path is None:
         raise HTTPException(status_code=404, detail=f"No thumbnail for dataset '{dataset_id}'")
     return storage.file_response(path, media_type="image/png")
-
-
-@zarr_router.get("/{dataset_id}/{relative_path:path}", response_model=None)
-@zarr_router.head("/{dataset_id}/{relative_path:path}", response_model=None, include_in_schema=False)
-def get_canonical_zarr_store_file(
-    request: Request, dataset_id: str, relative_path: str
-) -> FileResponse | Response | dict[str, object]:
-    """Serve canonical Zarr store content for a managed dataset."""
-    range_header = request.headers.get("range")
-    return services.get_dataset_zarr_store_file_or_404(dataset_id, relative_path, range_header=range_header)
 
 
 @icechunk_router.get("/{dataset_id}/{file_path:path}", response_model=None)

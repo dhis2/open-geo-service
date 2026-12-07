@@ -900,11 +900,13 @@ def test_openeo_refuses_to_open_a_feature_collection_as_a_datacube() -> None:
     assert "raster datacube" in excinfo.value.detail
 
 
-def test_zarr_route_does_not_serve_a_feature_collection(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_icechunk_route_does_not_serve_a_feature_collection(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The raster gate is what the store routes read, so a feature collection is simply not there."""
     monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
 
-    assert client.get("/zarr/districts/zarr.json").status_code == 404
+    assert client.get("/icechunk/districts/repo").status_code == 404
 
 
 @pytest.mark.parametrize("plan_only", [True, False])
@@ -1058,8 +1060,6 @@ def test_stac_collection_builder_still_serves_a_raster(client: TestClient, monke
         },
     )
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
     response = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json")
 

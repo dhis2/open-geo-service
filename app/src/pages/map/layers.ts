@@ -185,9 +185,8 @@ async function showRaster(
     }
     const style = rasterStyle(collection)
     const dimensions = dimensionStates(collection['cube:dimensions'])
-    // A raster is read from its Icechunk repository, not chunk by chunk through `/zarr`
-    // (CLIM-1580): the browser resolves chunks from the manifests itself, so a bucket or CDN can
-    // serve the files too. `main` is what GeoService serves; `ingest` can hold a sync in progress.
+    // A raster is read from its Icechunk repository (CLIM-1580): the browser resolves chunks from
+    // the manifests itself, so a bucket or CDN can serve the files too. `main` is what GeoService serves; `ingest` can hold a sync in progress.
     let store: IcechunkStore
     try {
         store = await IcechunkStore.open(icechunk.href, { branch: 'main' })

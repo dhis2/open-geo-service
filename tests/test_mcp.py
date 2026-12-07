@@ -40,7 +40,7 @@ _RAIN_COLLECTION = {
     "title": "Rain",
     "description": "Synthetic rain.",
     "extent": {"spatial": {"bbox": [[0.0, 0.0, 4.0, 4.0]]}},
-    "assets": {"zarr": {"href": "http://testserver/zarr/rain"}},
+    "assets": {"icechunk": {"href": "http://testserver/icechunk/rain/"}},
     "renders": {"default": {"ogs:variable": "tp"}},
     "cube:variables": {"tp": {"unit": "mm/d"}},
     "cube:dimensions": {

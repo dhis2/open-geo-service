@@ -65,7 +65,6 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /stac/{path:path}",
             "GET /tables/{dataset_id}/data.parquet",
             "GET /tables/{dataset_id}/rows",
-            "GET /zarr/{dataset_id}/{relative_path:path}",
             "GET /processes",
             "GET /processes/{process_id}",
             "GET /process_graphs",
@@ -190,7 +189,7 @@ def listed_tier(method: str, path: str) -> Tier | None:
     tier wins.
     """
     method = "GET" if method.upper() == "HEAD" else method.upper()
-    # The path as requested first: `/zarr/{id}/` is a route of its own, a store's root with an
+    # The path as requested first: `/icechunk/{id}/` is a route of its own, a store's root with an
     # empty file path, which the path without its slash does not match.
     for candidate in dict.fromkeys((path, path.rstrip("/") or "/")):
         tiers = [tier for verb, pattern, tier in _ENTRIES if verb == method and pattern.match(candidate)]

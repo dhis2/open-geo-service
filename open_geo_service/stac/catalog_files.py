@@ -4,8 +4,8 @@ The documents are the ones the builders make for a request, with their links rew
 folder: a link between documents becomes relative, a link to a dataset's data becomes the file
 beside its `collection.json`, and a link to another GeoService route is dropped, so a copied
 `catalog/` is a complete catalog wherever it is hosted. What GeoService generates on request
-stays absolute and is written only when `GEOSERVICE_BASE_URL` is set: the `zarr` asset and the
-instance's own address as a provider. A feature collection's MapLibre style is written as a file in
+stays absolute and is written only when `GEOSERVICE_BASE_URL` is set: the instance's own address
+as a provider. A feature collection's MapLibre style is written as a file in
 its `styles/` folder, also only then, as MapLibre resolves the tiles URL in a style against the
 page rather than the style, so the style names its tiles by absolute URL. For a dataset anyone may
 read from the bucket (`bucket_reads.py`), that URL is in the bucket, and the style is written with
@@ -336,11 +336,8 @@ def _localizer(key: str, base: str, files: dict[str, str], written: set[str]) ->
 
 
 def _served_by_the_instance_only(route: str) -> bool:
-    """The routes a written document may name with the configured address: generated on request.
-
-    Zarr, translated from Icechunk, and the instance itself, as a provider.
-    """
-    return route.startswith("/zarr/") or route in ("", "/")
+    """The routes a written document may name with the configured address: the instance itself, as a provider."""
+    return route in ("", "/")
 
 
 def _localized_json(
@@ -377,7 +374,7 @@ def _localized_json(
 
 
 def _drop_renders_of_missing_assets(document: dict[str, Any]) -> None:
-    """Leave out a render whose assets were not written, such as one drawing the `zarr` asset."""
+    """Leave out a render whose assets were not written."""
     renders = {
         name: render
         for name, render in document["renders"].items()
