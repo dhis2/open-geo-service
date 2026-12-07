@@ -4061,7 +4061,7 @@ export interface operations {
                     "application/json": components["schemas"]["OpenEOCapabilities"];
                 };
             };
-            /** @description A browser is sent to the web interface at `/app/`. */
+            /** @description A browser is sent to the web interface at `/app/`, if the instance serves it. */
             307: {
                 headers: {
                     [name: string]: unknown;

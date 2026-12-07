@@ -5000,7 +5000,7 @@
       "description": "openEO capabilities"
      },
      "307": {
-      "description": "A browser is sent to the web interface at `/app/`."
+      "description": "A browser is sent to the web interface at `/app/`, if the instance serves it."
      }
     },
     "summary": "Read Index",

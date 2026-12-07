@@ -9,7 +9,7 @@ import logging
 import urllib.parse
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from open_geo_service.auth import oidc, sessions
@@ -23,6 +23,7 @@ from open_geo_service.auth.tokens import (
     configured_tokens,
 )
 from open_geo_service.shared.urls import absolute_url, mount_prefix
+from open_geo_service.system.app import require_app
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,8 @@ logger = logging.getLogger(__name__)
 _TRANSACTION_COOKIE = "geoservice_oidc"
 _TRANSACTION_SECONDS = 10 * 60
 
-router = APIRouter(include_in_schema=False)
+# Sign-in gives a browser a session for the web app's pages; an instance without the app has none.
+router = APIRouter(include_in_schema=False, dependencies=[Depends(require_app)])
 
 
 def _require_authentication() -> None:

@@ -286,6 +286,22 @@ def is_read_only() -> bool:
     return raw
 
 
+def is_app_enabled() -> bool:
+    """Return True when the instance serves its web app under `/app/` (CLIM-2139).
+
+    Set ``app: false`` in geoservice.yaml for an instance used only through its API: the app's
+    addresses and the sign-in page answer 404, and `/` answers a browser with the openEO
+    capabilities. On by default. The config is read once per process, so a change takes a restart.
+    """
+    raw = get_config().get("app", True)
+    if not isinstance(raw, bool):
+        raise ValueError(
+            f"app in GEOSERVICE_CONFIG must be true or false, got {type(raw).__name__}. "
+            "Quoted values like 'false' are strings, not booleans."
+        )
+    return raw
+
+
 def is_mcp_enabled() -> bool:
     """Return True when the instance serves its MCP endpoint at `/mcp` (CLIM-851).
 

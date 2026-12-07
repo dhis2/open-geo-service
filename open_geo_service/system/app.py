@@ -4,7 +4,8 @@ The app's pages are at `/app/...` (`/app/datasets/x`), and the app reads the API
 as any client would; an API route answers JSON only. The app's source is in `app/`;
 `make build-app` builds it into `open_geo_service/app/`, and the Docker image and the published
 package build it there too. Without a build the API is unaffected and the app's addresses say how
-to build it. See docs/app_development.md.
+to build it. With `app: false` in the instance config, every address of the app answers 404
+(`require_app`). See docs/app_development.md.
 """
 
 from __future__ import annotations
@@ -12,10 +13,12 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 
+from open_geo_service import config as api_config
+from open_geo_service.shared.negotiation import wants_json
 from open_geo_service.shared.urls import mount_prefix
 
 APP_DIR = Path(__file__).parent.parent / "app"
@@ -23,7 +26,19 @@ APP_DIR = Path(__file__).parent.parent / "app"
 APP_PATH = "/app"
 """Where the app's pages are, relative to the mount: a dataset's page is `{APP_PATH}/datasets/{id}`."""
 
-router = APIRouter(include_in_schema=False)
+
+def require_app() -> None:
+    """Answer 404 for an address that belongs to the web app when the instance serves none."""
+    if not api_config.is_app_enabled():
+        raise HTTPException(status_code=404)
+
+
+def opens_app(request: Request) -> bool:
+    """Whether the instance's address (`/`) sends this request to the web app: a browser, if there is one."""
+    return api_config.is_app_enabled() and not wants_json(request)
+
+
+router = APIRouter(include_in_schema=False, dependencies=[Depends(require_app)])
 _files = StaticFiles(directory=APP_DIR, check_dir=False)
 
 NOT_BUILT = "The web app is not built. Run `make build-app`, or use the Docker image, which builds it."

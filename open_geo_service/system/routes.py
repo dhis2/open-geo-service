@@ -4,16 +4,15 @@ import sys
 import urllib.parse
 from importlib.metadata import version as _pkg_version
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.responses import RedirectResponse
 
 from open_geo_service import config as api_config
 from open_geo_service.openeo.schemas import OpenEOCapabilities
-from open_geo_service.shared.negotiation import wants_json
 from open_geo_service.shared.urls import absolute_base, mount_prefix
 
-from .app import APP_PATH
+from .app import APP_PATH, opens_app, require_app
 from .schemas import AppInfo, HealthStatus, Status
 
 router = APIRouter()
@@ -24,7 +23,7 @@ router = APIRouter()
     response_class=Response,
     responses={
         200: {"model": OpenEOCapabilities, "description": "openEO capabilities"},
-        307: {"description": "A browser is sent to the web interface at `/app/`."},
+        307: {"description": "A browser is sent to the web interface at `/app/`, if the instance serves it."},
     },
 )
 def read_index(request: Request) -> Response:
@@ -33,7 +32,7 @@ def read_index(request: Request) -> Response:
     The one address that answers a browser differently: the instance's address opens its web
     interface. Every other API route answers JSON only.
     """
-    if not wants_json(request):
+    if opens_app(request):
         return RedirectResponse(f"{mount_prefix(request)}{APP_PATH}/", status_code=307)
     from open_geo_service.openeo.capabilities import build_capabilities
 
@@ -43,7 +42,7 @@ def read_index(request: Request) -> Response:
     return JSONResponse(caps.model_dump())
 
 
-@router.get("/map", include_in_schema=False)
+@router.get("/map", include_in_schema=False, dependencies=[Depends(require_app)])
 def maps(request: Request) -> RedirectResponse:
     """Send the map viewer's former address, and its `?dataset=`, to the web interface's map."""
     query = f"?{request.url.query}" if request.url.query else ""

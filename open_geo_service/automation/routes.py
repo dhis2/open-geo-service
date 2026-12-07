@@ -6,17 +6,17 @@ returns the graph a pipeline's diagram is drawn from, as JSON.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 
 from open_geo_service.automation.graph import AutomationGraph, build_graph
 from open_geo_service.shared.urls import mount_prefix
-from open_geo_service.system.app import APP_PATH
+from open_geo_service.system.app import APP_PATH, require_app
 
 router = APIRouter()
 
 
-@router.get("", include_in_schema=False)
+@router.get("", include_in_schema=False, dependencies=[Depends(require_app)])
 def automation_section(request: Request) -> RedirectResponse:
     """The section has no page of its own; it opens on Pipelines."""
     return RedirectResponse(f"{mount_prefix(request)}{APP_PATH}/pipelines")

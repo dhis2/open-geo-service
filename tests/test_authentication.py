@@ -925,6 +925,29 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
     assert collection["assets"]["zarr"]["auth:refs"] == ["bearer", "oidc-idp"]
 
 
+def test_without_the_web_app_a_browser_is_answered_as_any_client(
+    auth_required_for_read: None, browser: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With `app: false` the app's addresses and sign-in are gone, and nothing sends a browser to them."""
+    client = browser
+    monkeypatch.setitem(api_config._cache or {}, "app", False)
+
+    token = _bearer(CLIENT_SECRET)
+    for address in ("/app/", "/app/datasets", "/map", "/automation"):
+        assert client.get(address, headers={**HTML, **token}, follow_redirects=False).status_code == 404, address
+    assert client.get("/sign-in", headers=HTML).status_code == 404
+    same_origin = {"Origin": "https://testserver"}
+    assert client.post("/sign-in", data={"token": CLIENT_SECRET}, headers=same_origin).status_code == 404
+    # `/` is openEO discovery for a browser too, public with reads gated; a gated read is refused, not redirected.
+    assert client.get("/", headers=HTML).json()["api_version"]
+    assert client.get("/datasets", headers=HTML, follow_redirects=False).status_code == 401
+    assert client.get("/datasets", headers={**HTML, **token}).status_code == 200
+
+    monkeypatch.setitem(api_config._cache or {}, "app", "false")
+    with pytest.raises(ValueError, match="app in GEOSERVICE_CONFIG must be true or false"):
+        api_config.is_app_enabled()
+
+
 # --- configuration -----------------------------------------------------------------------
 
 

@@ -32,8 +32,9 @@ from open_geo_service.auth.tokens import (
     authenticate,
     authentication_on,
 )
-from open_geo_service.shared.negotiation import prefers_html, wants_json
+from open_geo_service.shared.negotiation import prefers_html
 from open_geo_service.shared.urls import BASE_URL_ENV, mount_prefix, strip_mount
+from open_geo_service.system.app import opens_app
 
 logger = logging.getLogger(__name__)
 
@@ -280,12 +281,13 @@ def _asks_for_page(scope: Scope, path: str) -> bool:
 
     `/` sends a browser to the web interface unless JSON is asked for (see `read_index`); on any
     other route only a client that ranks HTML above JSON is taken for a browser, so a script
-    that sends no Accept header is refused rather than redirected to sign in.
+    that sends no Accept header is refused rather than redirected to sign in. An instance without
+    the web app has no pages, and no sign-in page, so it refuses a browser as it refuses a script.
     """
     request = Request(scope)
     if path == "/":
-        return not wants_json(request)
-    return prefers_html(request)
+        return opens_app(request)
+    return api_config.is_app_enabled() and prefers_html(request)
 
 
 def _to_sign_in(request: Request, path: str) -> RedirectResponse:

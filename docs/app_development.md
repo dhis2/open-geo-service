@@ -1,6 +1,6 @@
 # The web app
 
-The web interface (see [Using the web interface](app.md)) is a React app that uses only the public API, built with the [DHIS2 UI](https://ui.dhis2.nu) components. The server renders one page itself: the sign-in page, so a browser can sign in whether or not the app is built or used.
+The web interface (see [Using the web interface](app.md)) is a React app that uses only the public API, built with the [DHIS2 UI](https://ui.dhis2.nu) components. The server renders one page itself: the sign-in page, so a browser can sign in whether or not the app is built.
 
 ## How it is served
 
@@ -13,6 +13,15 @@ make build-app   # needs Node.js 22
 ```
 
 Without a build, the API works as before and `/app/` says how to build the app. Node is needed only to build it: the Docker image builds it in a separate stage, and the published package ships it built.
+
+## Running without it
+
+An instance used only through its API, by the DHIS2 Maps app or other clients, can leave the app out in two ways:
+
+- **No build.** Started from the repository without `make build-app`, `/app/` answers 503 and says how to build the app. Everything else is as with the app: `/` still sends a browser to `/app/`, and the sign-in page is served.
+- **`app: false`** in `geoservice.yaml`, which also works for the Docker image. `/app/...`, `/map`, `/automation` and the sign-in page answer 404, `/` answers a browser with the openEO capabilities as it answers any client, and with [reads gated](instance_guide.md#authentication) a browser without a token is refused with 401 rather than sent to sign in.
+
+Neither removes an endpoint or a permission: the app is a client of the public API, so leaving it out is no security gain. Links to app pages that the API returns, such as the `href`s of the automation graph, stay as they are.
 
 ## Working on it
 
