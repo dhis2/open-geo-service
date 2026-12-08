@@ -164,7 +164,7 @@ way leaves the previous state. The design is in
   refuses to start rather than begin with no state: restore the database from a backup. Remove
   the marker only to start again with no state on purpose.
 - **An instance from before the database is moved on the writer's first start.** It imports the
-  JSON files of release 0.2.0 and earlier (`artifacts/records.json`, `jobs/jobs.json`,
+  JSON files the state was kept in before (`artifacts/records.json`, `jobs/jobs.json`,
   `schedules.json` and the rest) in one transaction, and renames each `<name>.imported`. A file
   it cannot read stops startup, names the file, and imports nothing. It first moves the data
   folder into this layout ([below](#moving-an-instance-to-this-layout)).

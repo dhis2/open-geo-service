@@ -1,7 +1,7 @@
 # SQLite for operational state
 
-**Status:** in place since the release after 0.2.0 (CLIM-927 and CLIM-1329), up to step 3 of the
-[plan](#plan). Indexed dataset lookups (step 4) and the [follow-ups](#follow-ups) remain.
+**Status:** in place (CLIM-927 and CLIM-1329), up to step 3 of the [plan](#plan). Indexed dataset
+lookups (step 4) and the [follow-ups](#follow-ups) remain.
 
 Open Geo Service keeps all its operational state in one SQLite database,
 `<data_dir>/state.sqlite3`, instead of eleven separate files. A write changes only the rows

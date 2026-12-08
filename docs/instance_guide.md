@@ -232,19 +232,19 @@ Pinning to a released version (`==X.Y.Z`) is recommended over tracking `main`: a
 
 ### Moving an instance to a new release
 
-Upgrade and start the server; it moves the instance itself. Releases after 0.2.0 keep datasets in
+Upgrade and start the server; it moves the instance itself. An instance keeps its datasets in
 `catalog/` ([data folder layout](data_folder_layout.md)) and GeoService's state (records, jobs,
 schedules, pipelines and the rest) in one database, `state.sqlite3`
-([The state database](data_folder_layout.md#the-state-database)), instead of JSON files. On its
-first start the writer:
+([The state database](data_folder_layout.md#the-state-database)). On its first start, the writer
+of an instance from before `catalog/` and the state database:
 
 1. Moves each dataset from `rasters/`, `vectors/`, `tables/` and `thumbnails/` into its folder in
    `catalog/`, by renaming, and rewrites the paths that name it. Each raster store written before
    the `ingest` branch existed gets that branch, with `main` as its published version.
 2. Imports the JSON files into the database, and renames each `<name>.imported`.
 
-Nothing is downloaded again, and the API does not change. The log lists each move. Start the
-writer before any reader: a reader serves only what the writer has moved, and
+The move downloads no dataset again, and existing API routes are unchanged. The log lists each
+move. Start the writer before any reader: a reader serves only what the writer has moved, and
 answers `503` until the database exists.
 
 It refuses to start, says why, and changes nothing, when:
@@ -254,8 +254,9 @@ It refuses to start, says why, and changes nothing, when:
 - **`catalog/`, or a folder in it, is on another disk than the data folder.** Start it with
   `catalog/` on the same disk, then move `catalog/` or its folders.
 - **The instance is on the layout before `rasters/` and `vectors/`** (`downloads/` or `features/`
-  in the data folder, or `datasets/` in `plugins_dir`). Run
-  `python -m open_geo_service.migrate_layout` of a release from before November 2026 first.
+  in the data folder, or `datasets/` in `plugins_dir`). Move it to the
+  `rasters/` layout first with `python -m open_geo_service.migrate_layout` of an earlier release
+  that still handles it.
 - **A JSON file cannot be read.** It names the file. Put the file right and start it again.
 
 If a raster store cannot be given its write branch, startup stops naming it; start again, and it
