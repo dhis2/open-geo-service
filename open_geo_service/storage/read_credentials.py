@@ -26,7 +26,9 @@ class S3ReadCredentials(BaseModel):
     bucket: str
     prefix: str = Field(description="The key of the dataset's folder in the bucket, ending in '/'.")
     region: str | None = None
-    endpoint: str | None = Field(None, description="The S3 endpoint of a bucket outside AWS; none on AWS.")
+    endpoint: str | None = Field(
+        None, description="The S3 endpoint of a bucket outside AWS, as readers reach it; none on AWS."
+    )
     url: str = Field(description="The folder's address over HTTP, for a client that signs its own requests.")
     access_key_id: str
     secret_access_key: str

@@ -752,7 +752,10 @@ are issued only for what needs sign-in, so with both no data is read through Geo
 
   Set `read_role` to the role's ARN, and `region`, as a browser signs for it.
 - MinIO and RustFS issue the same credentials from the bucket's endpoint, for any `read_role`;
-  the writer's own permissions are their ceiling there.
+  the writer's own permissions are their ceiling there. Readers reach the bucket at `endpoint`
+  too, so when the writer uses an address on the server's own network (`http://minio:9000`),
+  set `read_endpoint` to the one browsers and notebooks reach, such as `https://s3.example.org`.
+- Only published datasets get credentials, as only they have a collection that links to them.
 - A credential lasts 15 minutes, so a reader removed from a dataset can read it until theirs
   expires. A raster's folder includes its store's write branch, so a reader can also read its
   unpublished commits.

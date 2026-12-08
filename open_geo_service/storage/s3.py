@@ -44,6 +44,7 @@ _KEYS = {
     "public_reads",
     "public_url",
     "read_role",
+    "read_endpoint",
 }
 
 
@@ -56,7 +57,8 @@ class S3Settings:
     keeps the bucket policy open to reads of what is published (`bucket_policy.py`), and with
     `public_url`, where clients read `catalog/` from, the API points them there. With `read_role`,
     the role the writer assumes to issue a reader temporary credentials for one dataset's folder
-    (`s3_credentials.py`), readers of restricted datasets read them from the bucket too.
+    (`s3_credentials.py`), readers of restricted datasets read them from the bucket too, at
+    `read_endpoint` when clients reach the bucket elsewhere than the writer does.
     """
 
     bucket: str
@@ -71,6 +73,7 @@ class S3Settings:
     public_reads: bool = False
     public_url: str | None = None
     read_role: str | None = None
+    read_endpoint: str | None = None
 
     @classmethod
     def from_config(cls, block: Mapping[str, Any]) -> S3Settings:
@@ -102,6 +105,14 @@ class S3Settings:
         if read_role is not None and endpoint is None and not block.get("region"):
             # A browser reads an AWS bucket at its regional address, and signs for the region.
             raise ValueError("storage.read_role in GEOSERVICE_CONFIG needs region on AWS")
+        read_endpoint = block.get("read_endpoint") or None
+        if read_endpoint is not None and not str(read_endpoint).startswith(("http://", "https://")):
+            raise ValueError(
+                f"storage.read_endpoint in GEOSERVICE_CONFIG must start with http:// or https://, got '{read_endpoint}'"
+            )
+        if read_endpoint is not None and (read_role is None or endpoint is None):
+            # On AWS clients reach the bucket where the writer does; elsewhere it names where they reach it.
+            raise ValueError("storage.read_endpoint in GEOSERVICE_CONFIG needs read_role and endpoint")
         return cls(
             bucket=bucket,
             prefix=str(block.get("prefix") or "").strip("/"),
@@ -115,6 +126,7 @@ class S3Settings:
             public_reads=public_reads,
             public_url=str(public_url).rstrip("/") if public_url else None,
             read_role=str(read_role) if read_role else None,
+            read_endpoint=str(read_endpoint).rstrip("/") if read_endpoint else None,
         )
 
     @property
@@ -126,10 +138,15 @@ class S3Settings:
         return f"{self.prefix}/{key}" if self.prefix else key
 
     @property
-    def bucket_url(self) -> str:
-        """The bucket's address over HTTP: by path at the endpoint, as the clients here reach it; else AWS's."""
-        if self.endpoint is not None:
-            return f"{self.endpoint}/{self.bucket}"
+    def reader_endpoint(self) -> str | None:
+        """The S3 endpoint as readers reach it: `read_endpoint`, else `endpoint`; None on AWS."""
+        return self.read_endpoint or self.endpoint
+
+    @property
+    def reader_bucket_url(self) -> str:
+        """The bucket's address over HTTP as readers reach it: by path at their endpoint; else AWS's."""
+        if self.reader_endpoint is not None:
+            return f"{self.reader_endpoint}/{self.bucket}"
         return (
             f"https://{self.bucket}.s3.{self.region}.amazonaws.com"
             if self.region

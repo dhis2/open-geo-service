@@ -851,6 +851,13 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     assert answer.headers["cache-control"] == "no-store"
     issued = answer.json()
     assert issued["prefix"] == settings.under_prefix("catalog/rasters/rain/")
+    # Not for a dataset before it is published, as `/icechunk` serves none of it then.
+    feature_services.refresh_feature_collection(
+        template={**DISTRICTS, "id": "regions", "name": "Regions"},
+        features={"type": "FeatureCollection", "features": [_box("R1")]},
+        publish=False,
+    )
+    assert client.get("/datasets/regions/credentials", headers=notebook).status_code == 404
 
     # The Python client opens it from the bucket: GeoService serves none of its files.
     def through_the_app(
@@ -886,6 +893,13 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     ):
         with pytest.raises(botocore.exceptions.ClientError, match="AccessDenied"):
             refused()
+
+    # Readers are sent where they reach the bucket, when that is not where the writer does.
+    if settings.endpoint is not None:
+        s3_backend["read_endpoint"] = "https://s3.example.org"
+        issued = client.get("/datasets/rain/credentials", headers=notebook).json()
+        assert issued["endpoint"] == "https://s3.example.org"
+        assert issued["url"] == f"https://s3.example.org/{settings.bucket}/{issued['prefix']}"
 
 
 def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> None:

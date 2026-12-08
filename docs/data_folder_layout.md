@@ -106,6 +106,8 @@ storage:
                                 # optional, with public_reads: where clients read catalog/ from
   # read_role: arn:aws:iam::123456789012:role/geoservice-read
                                 # optional: readers of what needs sign-in read it from the bucket
+  # read_endpoint: https://s3.example.org
+                                # optional, with read_role and endpoint: where readers reach it
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores

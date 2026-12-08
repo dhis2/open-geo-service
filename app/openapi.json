@@ -3939,7 +3939,7 @@
         "type": "null"
        }
       ],
-      "description": "The S3 endpoint of a bucket outside AWS; none on AWS.",
+      "description": "The S3 endpoint of a bucket outside AWS, as readers reach it; none on AWS.",
       "title": "Endpoint"
      },
      "expiration": {
@@ -5516,7 +5516,7 @@
   },
   "/datasets/{dataset_id}/credentials": {
    "get": {
-    "description": "Temporary credentials that read the dataset's folder straight from the bucket, for 15 minutes.\n\nFor a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,\n\"Private data\"); the bucket then refuses anything outside the folder, and any write. A\nrestricted dataset's collection links here, and its assets name their files in the bucket.\n404 on an instance that issues none (`storage.read_role`): read the dataset through GeoService\nthere. 503 when the provider does not issue one.",
+    "description": "Temporary credentials that read the dataset's folder straight from the bucket, for 15 minutes.\n\nFor a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,\n\"Private data\"); the bucket then refuses anything outside the folder, and any write. A\nrestricted dataset's collection links here, and its assets name their files in the bucket.\n404 for a dataset not published, or on an instance that issues none (`storage.read_role`): read\nthe dataset through GeoService there. 503 when the provider does not issue one.",
     "operationId": "get_dataset_credentials_datasets__dataset_id__credentials_get",
     "parameters": [
      {

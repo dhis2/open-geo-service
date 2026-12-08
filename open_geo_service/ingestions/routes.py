@@ -216,13 +216,16 @@ def get_dataset_credentials(dataset_id: str, response: Response) -> S3ReadCreden
     For a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,
     "Private data"); the bucket then refuses anything outside the folder, and any write. A
     restricted dataset's collection links here, and its assets name their files in the bucket.
-    404 on an instance that issues none (`storage.read_role`): read the dataset through GeoService
-    there. 503 when the provider does not issue one.
+    404 for a dataset not published, or on an instance that issues none (`storage.read_role`): read
+    the dataset through GeoService there. 503 when the provider does not issue one.
     """
     issuer = storage.read_credential_issuer()
     if issuer is None:
         raise HTTPException(404, "This instance issues no bucket credentials; read the dataset through GeoService")
-    artifact = services.get_latest_artifact_for_dataset_or_404(dataset_id)
+    # Only a published dataset, whose collection links here, as `/icechunk` serves a store's `repo` only once published.
+    artifact = services.stac_eligible_artifacts_by_dataset().get(dataset_id)
+    if artifact is None:
+        raise HTTPException(404, f"Dataset '{dataset_id}' is not published")
     folder = storage.key(layout.dataset_dir(layout.kind_of(artifact.format), dataset_id))
     reader = access.current_reader()
     try:
