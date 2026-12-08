@@ -28,10 +28,12 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from open_geo_service import config as api_config  # noqa: E402
 from open_geo_service import migrate_layout, storage, writer_lease  # noqa: E402
+from open_geo_service.auth.tokens import Principal, Tier  # noqa: E402
 from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset  # noqa: E402
 from open_geo_service.data_manager.services import downloader  # noqa: E402
-from open_geo_service.ingestions import collection_markers, services, sync_engine  # noqa: E402
+from open_geo_service.ingestions import access, collection_markers, services, sync_engine  # noqa: E402
 from open_geo_service.ingestions import records as record_store  # noqa: E402
+from open_geo_service.ingestions.access_policy import DatasetAccess  # noqa: E402
 from open_geo_service.ingestions.schemas import PublicationStatus  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.publications.services import managed_dataset_id_for  # noqa: E402
@@ -254,7 +256,17 @@ def test_retention_zero_keeps_only_the_current_version(store: dict[str, Any], mo
 @pytest.mark.local_storage_only  # migrate_layout moves a local data folder once
 def test_main_decides_what_readers_see(store: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     _use_pyramids(monkeypatch)  # so a sync's normalization is a step of its own to fold in
+    # Restricted before its first ingestion; the restriction belongs to the id, through every step below.
+    monkeypatch.setattr(access, "readers_can_sign_in", lambda: True)
+    access.set_policy("tg_daily", DatasetAccess(mode="restricted", readers=["token:reader"]))
+
+    def read_by_its_reader_only() -> None:
+        reader, other = (Principal(id=f"token:{name}", tier=Tier.AUTHENTICATED) for name in ("reader", "other"))
+        assert access.may_read("tg_daily", reader) and not access.may_read("tg_daily", other)
+
     unpublished = _ingest(store, overwrite=False, end=DAYS[1])
+    assert managed_dataset_id_for(unpublished) == "tg_daily"
+    read_by_its_reader_only()
     assert _published(store["path"]) is None, "an unpublished raster has nothing on main"
     assert unpublished.publication.status == PublicationStatus.UNPUBLISHED
     # Written before the write branch existed, its data moves off `main` in the migration, even
@@ -270,6 +282,7 @@ def test_main_decides_what_readers_see(store: dict[str, Any], monkeypatch: pytes
     assert _branches(store["path"]) == {"main", "ingest"}
     assert _published(store["path"]) is None
     assert _read(store["path"]) == (2, 1.0)
+    read_by_its_reader_only()  # imported with the records
 
     published = _ingest(store, overwrite=False, end=DAYS[1], publish=True)
     assert published.publication.status == PublicationStatus.PUBLISHED
@@ -280,6 +293,7 @@ def test_main_decides_what_readers_see(store: dict[str, Any], monkeypatch: pytes
     assert synced.publication.status == PublicationStatus.PUBLISHED
     assert _published(store["path"]) == str(_repo(store["path"]).lookup_branch("ingest")) != first
     assert _read(store["path"]) == (3, 1.0)
+    read_by_its_reader_only()
     # One whole snapshot per sync, its pyramid levels extended in the same one, above the empty
     # first; the earlier sync's is kept.
     history = list(_repo(store["path"]).ancestry(branch="ingest"))
@@ -289,6 +303,7 @@ def test_main_decides_what_readers_see(store: dict[str, Any], monkeypatch: pytes
     rolled_back = services.publish_artifact_record(synced.artifact_id, snapshot_id=first)
     assert _read(store["path"]) == (2, 1.0)
     assert rolled_back.coverage.temporal.end == DAYS[1]
+    read_by_its_reader_only()
     for refused in ("0" * 20, str(history[-1].id)):  # unknown, and the empty first snapshot
         with pytest.raises(HTTPException) as unknown:
             services.publish_artifact_record(synced.artifact_id, snapshot_id=refused)

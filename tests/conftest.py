@@ -64,6 +64,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send  # noqa: E402
 from open_geo_service import config as api_config  # noqa: E402
 from open_geo_service import plugin_discovery, writer_lease  # noqa: E402
 from open_geo_service.features import tiles  # noqa: E402
+from open_geo_service.ingestions import access  # noqa: E402
 from open_geo_service.ingestions import records as record_store  # noqa: E402
 from open_geo_service.ingestions import services as ingestion_services  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
@@ -386,11 +387,16 @@ def store_records(records: list[Any]) -> None:
 
 
 def back_to_json_records() -> None:
-    """Make the instance one from before the state database: its records in `records.json`, no database."""
+    """Make the instance one from before the state database: its records in `records.json`, its
+    restrictions in `access.json`, no database."""
     root = api_config.get_data_root()
     index = root / state_migrate.RECORDS
     index.parent.mkdir(parents=True, exist_ok=True)
     index.write_text(json.dumps([record_store.encode_record(record) for record in ingestion_services._load_records()]))
+    if policies := access.stored_policies():
+        (index.parent / "access.json").write_text(
+            json.dumps({dataset_id: policy.model_dump(mode="json") for dataset_id, policy in policies.items()})
+        )
     writer_lease.release_all()
     db.connection().close()
     db._local.opened = None

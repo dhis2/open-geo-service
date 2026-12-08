@@ -267,13 +267,15 @@ next start still needs the takeover setting until CLIM-2082.
 - [x] An interrupted import is retried at the next start. After the commit, an emptied table
   brings no legacy records back. A missing database with `.imported` files present refuses to
   start.
-- [ ] A policy set before ingestion survives the cutover, a sync and a republish. Readers keep
+- [x] A policy set before ingestion survives the cutover, a sync and a republish. Readers keep
   access, and denied users stay denied.
 - [ ] A crash between the import commit and the first lease release is recovered. A stale
   database with matching archived JSON is refused before S3 cleanup.
-- [ ] On a bucket, a writer stopped with SIGTERM restarts on its volume without the takeover
-  setting and no bucket write lands after its release, a writer on an empty volume is refused,
-  and a volume snapshot taken during a write restores with the instance guide's steps.
+- [x] On a bucket, a writer stopped with SIGTERM restarts on its volume without the takeover
+  setting and no bucket write lands after its release, and a writer on an empty volume is
+  refused.
+- [ ] On a bucket, a volume snapshot taken during a write restores with the instance guide's
+  steps.
 - [ ] Chunk reads match the CLIM-1748 baseline before its cache is retired.
 
 ## Alternatives considered
