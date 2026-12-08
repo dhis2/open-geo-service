@@ -11,7 +11,6 @@ at version 0 is an import that was interrupted and rolled back, and is tried aga
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import sqlite3
@@ -42,8 +41,6 @@ LEGACY_SOURCES = (
     "exports/delivery_reservations.json",
     "gc-pending",
 )
-NO_RECORDS_DIGEST = "none"
-"""The JSON store's digest of an instance with no `artifacts/records.json`."""
 IMPORTED_SUFFIX = ".imported"
 MARKER = "state.initialized"
 """Written beside the database once the instance has one. Not named `state.sqlite3*`, so removing
@@ -267,18 +264,7 @@ def _import(connection: sqlite3.Connection, data_root: Path) -> None:
             marked = datetime.min.replace(tzinfo=UTC)
         connection.execute("INSERT INTO gc_pending VALUES (?, ?)", (marker.name, db.utc_text(marked)))
 
-    connection.executemany(
-        "INSERT INTO state_meta VALUES (?, ?)",
-        [("imported_at", db.utc_text(datetime.now(UTC))), ("imported_records_digest", json_records_digest(data_root))],
-    )
-
-
-def json_records_digest(data_root: Path) -> str:
-    """The digest the JSON store handed the bucket's lease on with: of `artifacts/records.json` as it is."""
-    try:
-        return hashlib.sha256((data_root / RECORDS).read_bytes()).hexdigest()
-    except FileNotFoundError:
-        return NO_RECORDS_DIGEST
+    connection.execute("INSERT INTO state_meta VALUES ('imported_at', ?)", (db.utc_text(datetime.now(UTC)),))
 
 
 @contextmanager

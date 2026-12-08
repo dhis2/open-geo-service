@@ -25,7 +25,14 @@ BUSY_TIMEOUT_SECONDS = 5.0
 
 
 class StateDatabaseUnavailable(RuntimeError):
-    """A reader cannot read the database: not set up, of another schema, or without its WAL files."""
+    """A reader cannot read the database: not set up, of another schema, or without its WAL files.
+
+    The message names the database's path, for the log; *reason* says the same without it, for a response.
+    """
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"{path} {reason}")
+        self.reason = f"The state database {reason}"
 
 
 class StateDatabaseTooNew(RuntimeError):
@@ -119,13 +126,14 @@ def _connect_writer(path: Path) -> sqlite3.Connection:
     """A read-write connection to a database at this release's version."""
     if not path.exists():
         raise StateDatabaseUnavailable(
-            f"{path} does not exist yet: the writer creates it when it starts, and a script on its first "
-            "write. If the writer has started, the database went missing: restart it, which says how to recover"
+            path,
+            "does not exist yet: the writer creates it when it starts, and a script on its first write. "
+            "If the writer has started, the database went missing: restart it, which says how to recover",
         )
     connection = connect(path)
     if (version := schema_version(connection)) != SCHEMA_VERSION:
         connection.close()
-        raise StateDatabaseUnavailable(f"{path} is at schema version {version}, not {SCHEMA_VERSION}")
+        raise StateDatabaseUnavailable(path, f"is at schema version {version}, not {SCHEMA_VERSION}")
     return connection
 
 
@@ -148,7 +156,7 @@ def connect_read_only(path: Path) -> sqlite3.Connection:
     is stopped.
     """
     if not path.exists():
-        raise StateDatabaseUnavailable(f"{path} does not exist yet: the writer creates it on its first start")
+        raise StateDatabaseUnavailable(path, "does not exist yet: the writer creates it on its first start")
     try:
         connection = sqlite3.connect(
             f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=BUSY_TIMEOUT_SECONDS, isolation_level=None
@@ -156,14 +164,15 @@ def connect_read_only(path: Path) -> sqlite3.Connection:
         version = schema_version(connection)
     except sqlite3.OperationalError as exc:
         raise StateDatabaseUnavailable(
-            f"cannot read {path}: {exc}. A reader needs the writer running, "
-            f"or write access to {path.parent} for SQLite's -wal and -shm files"
+            path,
+            f"cannot be read: {exc}. A reader needs the writer running, or write access to the "
+            "database's folder for SQLite's -wal and -shm files",
         ) from exc
     if version != SCHEMA_VERSION:
         connection.close()
         state = "not set up yet" if version == 0 else f"at schema version {version}"
         raise StateDatabaseUnavailable(
-            f"{path} is {state}, and this release reads version {SCHEMA_VERSION}: start the writer of this release"
+            path, f"is {state}, and this release reads version {SCHEMA_VERSION}: start the writer of this release"
         )
     return connection
 

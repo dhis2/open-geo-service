@@ -347,8 +347,12 @@ async def _services() -> AsyncGenerator[None]:
 
 
 async def _state_unavailable(_request: Request, exc: Exception) -> Response:
-    """503 with the reason: the state database is not set up yet, or datasets are restricted with auth off."""
-    return JSONResponse(status_code=503, content={"detail": str(exc)})
+    """503 with the reason: the state database is not set up yet, or datasets are restricted with auth off.
+
+    The database's reason without its path, which would show anonymous callers where the data folder is.
+    """
+    reason = exc.reason if isinstance(exc, StateDatabaseUnavailable) else str(exc)
+    return JSONResponse(status_code=503, content={"detail": reason})
 
 
 def create_service() -> FastAPI:

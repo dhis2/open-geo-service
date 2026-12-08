@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
-from open_geo_service import migrate_layout, storage, writer_lease
+from open_geo_service import storage, writer_lease
 from open_geo_service.features.services import refresh_feature_collection
 from open_geo_service.ingestions import records as record_store
 from open_geo_service.ingestions import services as ingestion_services
@@ -32,7 +32,7 @@ from open_geo_service.openeo.jobs import reset_openeo_job_service
 from open_geo_service.pipelines.store import delete_record as delete_pipeline_record
 from open_geo_service.shared.time import utc_now
 from open_geo_service.stac.catalog_files import write_catalog
-from open_geo_service.state import db, migrate
+from open_geo_service.state import db
 from open_geo_service.storage import s3_lease
 from open_geo_service.tables.store import write_rows
 from open_geo_service.writer_lease import WriterLeaseHeld
@@ -162,12 +162,13 @@ def test_only_the_writer_writes_and_a_reader_runs_beside_it(
     with TestClient(service) as client:
         refused = client.get("/datasets")
         assert refused.status_code == 503 and "the writer creates it" in refused.json()["detail"]
+        assert str(tmp_path) not in refused.text, "an anonymous caller is not told where the data folder is"
         # The catalog is the writer's to write; until then there is none, as on a static host.
         assert client.get("/stac/catalog.json").status_code == 404
         assert list(tmp_path.iterdir()) == []
 
     # A script that only reads there is told the same, and takes no lease, which would keep the writer from starting.
-    monkeypatch.setattr(api_config, "is_read_only", lambda: False)
+    monkeypatch.setattr(api_config, "is_reader", lambda: False)
     monkeypatch.setattr(db, "_connect_writer", CONNECT_WRITER)
     with pytest.raises(db.StateDatabaseUnavailable, match="the writer creates it"):
         record_store.load_records()
@@ -332,17 +333,9 @@ def test_one_writer_holds_a_bucket_across_machines(
         pass
     writer_lease.release_all()
 
-    # The first start after the upgrade of a writer of the release before that had no records: its
-    # lease names no records file, and the new writer, with none to import, has none either.
-    lease = json.dumps({**lease_left(), "released_records": migrate.NO_RECORDS_DIGEST}).encode()
-    obstore.put(storage.s3.store(settings), s3_lease.KEY, lease)
-    monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "upgraded-empty")
-    writer_lease.ensure_held()
-    writer_lease.release_all()
-
-    # And on a copy of the JSON files a writer of the release before left: the lease names their
-    # digest, and `migrate_layout`, which runs without the database, hands the lease on with the
-    # digest of the files as it leaves them. The import keeps it, and the records are the same.
+    # An instance from before the database: its lease names the digest of its JSON records, which
+    # no database's digest matches. The upgrade's one-time step: remove the lease, then start once
+    # with the takeover setting, which a catalog without a lease needs (docs/instance_guide.md).
     with closing(sqlite3.connect(here / db.DATABASE_NAME)) as left:
         stored = [json.loads(row[0]) for row in left.execute("SELECT record FROM records ORDER BY seq")]
     upgraded = tmp_path / "upgraded"
@@ -352,11 +345,14 @@ def test_one_writer_holds_a_bucket_across_machines(
     lease = json.dumps({**lease_left(), "released_records": file_digest}).encode()
     obstore.put(storage.s3.store(settings), s3_lease.KEY, lease)
     monkeypatch.setattr(api_config, "get_data_root", lambda: upgraded)
-    assert migrate_layout.main([]) == 0
-    assert not (upgraded / db.DATABASE_NAME).exists()
-    assert lease_left()["released_records"] == file_digest
-    writer_lease.ensure_held()
-    assert record_store.imported_records_digest() == file_digest
+    with pytest.raises(WriterLeaseHeld, match="records are not those"):
+        writer_lease.ensure_held()
+    obstore.delete(storage.s3.store(settings), s3_lease.KEY)
+    with pytest.raises(WriterLeaseHeld, match="catalog but no writer lease"):
+        writer_lease.ensure_held()
+    with monkeypatch.context() as asking:
+        asking.setenv(writer_lease.TAKE_OVER_ENV, "1")
+        writer_lease.ensure_held()
     writer_lease.release_all()
     assert lease_left()["released_records"] == record_store.records_digest()
 

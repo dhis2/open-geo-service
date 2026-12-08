@@ -274,7 +274,11 @@ def test_a_table_read_by_load_table_is_held_to_the_tables_policy(rain: ArtifactR
 
 
 def test_a_restriction_needs_authentication_and_is_restored_from_a_copy(
-    rain: ArtifactRecord, client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    rain: ArtifactRecord,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _configure(monkeypatch, [])
     refused = client.put("/datasets/regions/access", json={"mode": "restricted", "readers": []})
@@ -319,3 +323,13 @@ def test_a_restriction_needs_authentication_and_is_restored_from_a_copy(
     copy.write_text('{"rain": {"mode": "restricted", "readers": "alice"}}')
     assert restrictions.main(["restore", str(copy)]) == 1, "a malformed copy changes nothing"
     assert access.policy("rain").readers == ["token:notebook"]
+    # An instance whose state cannot be set up yet is named in one line, not a traceback.
+    capsys.readouterr()
+    before = tmp_path / "before-catalog"  # JSON files to import, and its datasets not yet in catalog/
+    monkeypatch.setattr(api_config, "get_data_root", lambda: before)
+    (before / "rasters" / "rain.icechunk").mkdir(parents=True)
+    (before / "artifacts").mkdir()
+    (before / "artifacts" / "records.json").write_text("[]")
+    assert restrictions.main(["export", str(copy)]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "migrate_layout" in err and "Traceback" not in err

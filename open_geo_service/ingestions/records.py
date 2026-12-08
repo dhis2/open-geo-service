@@ -95,16 +95,6 @@ def _digest(records: list[object], policies: dict[str, object]) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-EMPTY_DIGEST = _digest([], {})
-"""The digest of an instance with no records and no policies."""
-
-
-def imported_records_digest() -> str | None:
-    """The digest the JSON store's `artifacts/records.json` had when it was imported, or None without an import."""
-    row = db.connection().execute("SELECT value FROM state_meta WHERE key = 'imported_records_digest'").fetchone()
-    return None if row is None else str(row[0])
-
-
 def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], records: list[ArtifactRecord]) -> bool:
     """Write the rows *records* changed from *stored*; True when any was written.
 

@@ -22,6 +22,7 @@ from pydantic import TypeAdapter, ValidationError
 from open_geo_service import writer_lease
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions.access_policy import DatasetAccess
+from open_geo_service.state import db, migrate
 
 _POLICIES = TypeAdapter(dict[str, DatasetAccess])
 
@@ -56,7 +57,15 @@ def main(argv: list[str] | None = None) -> int:
         # Only the data folder's lock: the bucket's lease is the lost writer's until the writer starts.
         with writer_lease.hold("restrictions restore", bucket=False):
             access.replace_policies(policies)
-    except (OSError, ValidationError, writer_lease.WriterLeaseHeld) as exc:
+    except (
+        OSError,
+        ValidationError,
+        writer_lease.WriterLeaseHeld,
+        db.StateDatabaseUnavailable,
+        db.StateDatabaseTooNew,
+        migrate.StateDatabaseMissing,
+        migrate.LayoutMigrationPending,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     restricted = sum(policy.mode == "restricted" for policy in policies.values())

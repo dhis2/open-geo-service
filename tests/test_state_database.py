@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sqlite3
@@ -163,7 +162,6 @@ def test_a_new_instance_gets_a_database_and_keeps_needing_it(tmp_path: Path) -> 
 def test_an_existing_instance_is_imported_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "get_data_root", lambda: tmp_path)
     _legacy_instance(tmp_path)
-    digest = hashlib.sha256((tmp_path / "artifacts/records.json").read_bytes()).hexdigest()
     stored = json.loads((tmp_path / "artifacts/records.json").read_text(encoding="utf-8"))
 
     # Not before `migrate_layout` has moved the data folder, whose files the import reads.
@@ -201,7 +199,7 @@ def test_an_existing_instance_is_imported_once(tmp_path: Path, monkeypatch: pyte
         ("facilities", "0001-01-01T00:00:00.000000Z"),
         ("rain", "2026-11-01T06:00:00.000000Z"),
     ]
-    assert _rows(tmp_path, "SELECT value FROM state_meta WHERE key = 'imported_records_digest'") == [(digest,)]
+    assert _rows(tmp_path, "SELECT key FROM state_meta") == [("imported_at",)]
     for source in migrate.LEGACY_SOURCES:
         assert not (tmp_path / source).exists()
         assert (tmp_path / (source + migrate.IMPORTED_SUFFIX)).exists()
