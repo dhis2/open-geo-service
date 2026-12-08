@@ -8,6 +8,7 @@ builder would notice.
 
 from __future__ import annotations
 
+import shutil
 import socket
 import threading
 import time
@@ -113,14 +114,17 @@ def live_server() -> Generator[str, None, None]:
 
 
 @pytest.fixture
-def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    # In this test's data folder, the only place `/icechunk` serves a repository from.
+def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    # In the suite's data folder, the only place `/icechunk` serves a repository from. Removed
+    # after, as a later test ingesting this data source would find its dates already stored.
     store_path = layout.raster_store(DATASET_ID)
     write_to_icechunk_store(pyramid, store_path, crs="EPSG:4326")
     publish_snapshot(store_path)
     artifact = _pyramid_artifact(store_path)
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
     stac_services._clear_xstac_collection_cache()
+    yield
+    shutil.rmtree(store_path.parent, ignore_errors=True)
 
 
 def _assert_full_resolution(ds: Any) -> None:
