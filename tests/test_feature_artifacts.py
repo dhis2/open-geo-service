@@ -30,6 +30,8 @@ from open_geo_service.openeo import execution as openeo_execution
 from open_geo_service.shared import layout
 from open_geo_service.stac import services as stac_services
 
+from .conftest import store_records
+
 DISTRICTS_TEMPLATE: dict[str, object] = {
     "id": "districts",
     "name": "District boundaries",
@@ -834,7 +836,7 @@ def test_the_catalogue_and_openeo_both_advertise_a_feature_collection(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every surface agrees: in STAC, `/datasets` and openEO, which loads it as a vector cube (CLIM-1326)."""
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
+    store_records([_feature_artifact()])
 
     catalog = client.get("/stac/vectors/catalog.json").json()
     dataset = client.get("/datasets/districts").json()
@@ -848,11 +850,7 @@ def test_an_unpublished_feature_collection_is_advertised_nowhere(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Widening the gate did not weaken the publication check it sits behind."""
-    monkeypatch.setattr(
-        services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_feature_artifact(status=PublicationStatus.UNPUBLISHED)]),
-    )
+    store_records([_feature_artifact(status=PublicationStatus.UNPUBLISHED)])
 
     catalog = client.get("/stac/catalog.json").json()
 
@@ -874,7 +872,7 @@ def test_the_feature_builder_needs_no_datacube_machinery(client: TestClient, mon
     def unreachable(*_: object, **__: object) -> object:
         raise AssertionError("the raster builder must not be reached for a feature collection")
 
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
+    store_records([_feature_artifact()])
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", unreachable)
     monkeypatch.setattr(stac_services, "_open_published_store", unreachable)
     monkeypatch.setattr(stac_services, "_zarr_media_type", unreachable)
@@ -898,7 +896,7 @@ def test_icechunk_route_does_not_serve_a_feature_collection(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The raster gate is what the store routes read, so a feature collection is simply not there."""
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
+    store_records([_feature_artifact()])
 
     assert client.get("/icechunk/districts/repo").status_code == 404
 
@@ -906,7 +904,7 @@ def test_icechunk_route_does_not_serve_a_feature_collection(
 @pytest.mark.parametrize("plan_only", [True, False])
 def test_raster_sync_refuses_a_feature_collection(monkeypatch: pytest.MonkeyPatch, plan_only: bool) -> None:
     """Sync is period arithmetic; a collection with no temporal axis refreshes via its provider."""
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
+    store_records([_feature_artifact()])
 
     with pytest.raises(HTTPException) as excinfo:
         if plan_only:
@@ -922,7 +920,7 @@ def test_raster_sync_refuses_a_feature_collection(monkeypatch: pytest.MonkeyPatc
 
 
 def test_datasets_discriminate_feature_collections_from_rasters(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(services, "_load_records", lambda: [_raster_artifact(), _feature_artifact()])
+    store_records([_raster_artifact(), _feature_artifact()])
     monkeypatch.setattr(
         services.registry_datasets,
         "get_dataset",
@@ -943,7 +941,7 @@ def test_dataset_list_response_spells_the_discriminator_as_ogc_does(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`itemType` is OGC API - Features' own field name, so the wire form keeps its camelCase."""
-    monkeypatch.setattr(services, "_load_records", lambda: [_raster_artifact(), _feature_artifact()])
+    store_records([_raster_artifact(), _feature_artifact()])
     monkeypatch.setattr(services.registry_datasets, "get_dataset", lambda _: None)
 
     payload = client.get("/datasets").json()
@@ -963,7 +961,7 @@ def test_a_stale_raster_template_cannot_lend_a_feature_collection_a_period(
     `source_dataset` is resolved by dataset id, so a feature collection whose id also names a
     raster template would otherwise publish `itemType: "feature"` beside `period_type: "daily"`.
     """
-    monkeypatch.setattr(services, "_load_records", lambda: [_feature_artifact()])
+    store_records([_feature_artifact()])
     monkeypatch.setattr(
         services.registry_datasets,
         "get_dataset",
@@ -980,7 +978,7 @@ def test_a_feature_collection_lists_its_template_description_and_first_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A vector template has no ``source``; its first declared provider names where it came from."""
-    monkeypatch.setattr(services, "_load_records", lambda: [_feature_artifact()])
+    store_records([_feature_artifact()])
     monkeypatch.setattr(services.registry_datasets, "get_dataset", lambda _: None)
     monkeypatch.setattr(
         services.feature_templates,
@@ -1004,7 +1002,7 @@ def test_a_raster_with_no_declared_period_type_still_reports_unknown(monkeypatch
     """The nullable change was for feature collections; it must not alter a raster response."""
     raster = _raster_artifact()
     raster.period_type = None
-    monkeypatch.setattr(services, "_load_records", lambda: [raster, _feature_artifact()])
+    store_records([raster, _feature_artifact()])
     monkeypatch.setattr(services.registry_datasets, "get_dataset", lambda _: None)
 
     by_id = {dataset.dataset_id: dataset for dataset in services.list_datasets().items}
@@ -1016,7 +1014,7 @@ def test_a_raster_with_no_declared_period_type_still_reports_unknown(monkeypatch
 def test_dataset_detail_omits_variable_and_period_type_for_a_feature_collection(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(services, "_load_records", lambda: [_feature_artifact()])
+    store_records([_feature_artifact()])
     monkeypatch.setattr(services.registry_datasets, "get_dataset", lambda _: None)
 
     payload = client.get("/datasets/districts").json()

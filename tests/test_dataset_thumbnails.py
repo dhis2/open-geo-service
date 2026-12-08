@@ -707,6 +707,11 @@ def _published(monkeypatch: pytest.MonkeyPatch) -> None:
 
     stac_services._clear_xstac_collection_cache()
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[_published_artifact()]))
+    monkeypatch.setattr(
+        ingestion_services,
+        "dataset_artifacts",
+        lambda dataset_id: [_published_artifact()] * (dataset_id == "thumb_dataset"),
+    )
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(
         stac_services,

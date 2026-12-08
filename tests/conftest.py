@@ -198,9 +198,6 @@ def _reset_config_cache() -> Generator[None, None, None]:
     compute.reset_job_slots()
     # A test that installs a plugin rescans; the plugins found before it are put back after.
     installed_plugins = plugin_discovery._installed_plugins()
-    # Keyed on records.json, so a test that patches the lookup itself would otherwise be
-    # served whatever an earlier test cached for the same file.
-    ingestion_services._store_artifacts_cache = None
     yield
     # A store write takes the instance's writer lease for the rest of the process; each test
     # starts as a process that has written nothing.

@@ -875,8 +875,8 @@ def test_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
             "publication": ArtifactPublication(status=PublicationStatus.UNPUBLISHED),
         }
     )
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[older, newer]))
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
+    store_records([older, newer])
 
     assert list(ingestion_services.stac_eligible_artifacts_by_dataset()) == ["chirps3_precipitation_daily"]
     links = {link["rel"] for link in client.get("/datasets/chirps3_precipitation_daily").json()["links"]}
@@ -890,8 +890,8 @@ def test_dataset_links_stay_absent_when_nothing_is_published(
     unpublished = _raster().model_copy(
         update={"publication": ArtifactPublication(status=PublicationStatus.UNPUBLISHED)}
     )
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[unpublished]))
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
+    store_records([unpublished])
 
     assert ingestion_services.stac_eligible_artifacts_by_dataset() == {}
     links = {link["rel"] for link in client.get("/datasets/chirps3_precipitation_daily").json()["links"]}
