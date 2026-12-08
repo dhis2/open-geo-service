@@ -16,10 +16,10 @@ from open_geo_service.features import store
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
-from open_geo_service.shared import layout
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import absolute_url, path_segment
 from open_geo_service.stac import services
+from open_geo_service.storage import layout
 
 if TYPE_CHECKING:
     from open_geo_service.tables.schemas import TableSchema
@@ -135,10 +135,9 @@ def collection_readme(kind: layout.Kind, dataset_id: str, request: Request) -> s
     if isinstance(attribution, str) and attribution.strip():
         lines += ["", f"Attribution: {attribution.strip()}"]
     lines += ["", "## Provenance", ""]
-    # The providers the STAC document publishes, a workflow's processor before this instance as
-    # the one host, so the two documents agree.
-    processors = [services._processor_provider(artifact, request)] if artifact.provenance is not None else []
-    for provider in services._published_providers(template, request, processors):
+    # The providers the STAC document publishes, this instance last as processor and host, so the
+    # two documents agree.
+    for provider in services._published_providers(template, request, services._processor_provider(artifact, request)):
         name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
         roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
         lines.append(f"- {name}{roles}")
@@ -281,7 +280,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
             text = licence.name or licence.identifier or "Not declared"
             lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
     lines += ["", "## Provenance", ""]
-    for provider in services._published_providers(template, request, [services._processor_provider(artifact, request)]):
+    for provider in services._published_providers(template, request, services._processor_provider(artifact, request)):
         name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
         roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
         lines.append(f"- {name}{roles}")
@@ -301,7 +300,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         lines.append(f"- {summary.row_count} rows. {period} from {first} to {last}.")
     lines += ["", "| Column | Type | Unit | Description |", "| --- | --- | --- | --- |"]
     for column in services._table_dataset_columns(artifact):
-        cells = (column["type"], column.get("unit", ""), column.get("description", ""))
+        cells = (str(column["type"]), str(column.get("unit", "")), str(column.get("description", "")))
         lines.append(f"| `{column['name']}` | {' | '.join(cells)} |")
 
     join = _join_example(data, summary.collection_ids, declared, request)

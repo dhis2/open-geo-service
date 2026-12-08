@@ -51,8 +51,9 @@ export function Layout() {
                     <li>
                         <NavLink to="/api">API</NavLink>
                     </li>
+                    {/* An application of its own, set apart; its logo leads back here. */}
                     <li className={styles.gap}>
-                        <a href={instanceUrl('/openeo')}>openEO editor</a>
+                        <a href={instanceUrl('/openeo/')}>openEO editor</a>
                     </li>
                 </ul>
             </nav>

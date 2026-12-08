@@ -29,7 +29,7 @@ from matplotlib.colors import to_hex
 
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.shared import layout, thumbnails
+from open_geo_service.shared import thumbnails
 from open_geo_service.shared.thumbnails import (
     THUMBNAIL_LONG_SIDE_PIXELS,
     colormap_stops,
@@ -40,6 +40,7 @@ from open_geo_service.shared.thumbnails import (
     stretch_range,
     write_dataset_thumbnail,
 )
+from open_geo_service.storage import layout
 from tests.test_artifact_statistics import recording_opens
 
 # A date the tests pin so "nearest to now" is a fixed answer rather than a moving one.

@@ -47,7 +47,7 @@ def read_event_log() -> EventLog:
     Ordered by time, then id, so events stamped with the same time replay in the same order.
     """
     from open_geo_service.jobs import store as native_store
-    from open_geo_service.openeo.jobs import read_job_records
+    from open_geo_service.openeo.job_store import store_list_jobs
     from open_geo_service.pipelines import store as pipeline_store
 
     events: list[JobEvent] = []
@@ -56,7 +56,7 @@ def read_event_log() -> EventLog:
         events.extend(record.events)
         if record.status in _UNFINISHED_NATIVE:
             open_since.append(_utc(record.created_at))
-    for job in read_job_records():
+    for job in store_list_jobs():
         events.extend(job.events)
     for pipeline in pipeline_store.list_records():
         for run in pipeline.runs:

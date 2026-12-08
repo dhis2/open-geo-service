@@ -50,8 +50,6 @@ def test_streaming_ingest_writes_the_time_axis_as_one_chunk(monkeypatch: pytest.
     }
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: _MonthlyPlugin())
     monkeypatch.setattr(services.downloader, "get_icechunk_path", lambda _: store_path)
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
     monkeypatch.setattr(
         registry_datasets, "get_dataset", lambda dataset_id: dataset if dataset_id == _DATASET_ID else None
     )

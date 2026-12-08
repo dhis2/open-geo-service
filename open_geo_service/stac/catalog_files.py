@@ -25,17 +25,16 @@ from typing import Any
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.auth.tokens import auth_required_for_read
 from open_geo_service.features import services as features_services
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.shared import layout
 from open_geo_service.shared.urls import absolute_base, configured_base, configured_root_path
 from open_geo_service.stac import bucket_reads, documents, portolan
 from open_geo_service.stac import services as stac_services
-from open_geo_service.storage import bucket_policy, headers
+from open_geo_service.storage import bucket_policy, headers, layout, writer_lease
 
 logger = logging.getLogger(__name__)
 

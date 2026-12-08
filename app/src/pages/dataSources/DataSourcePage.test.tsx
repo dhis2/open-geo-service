@@ -109,16 +109,25 @@ test('asks for a start where the data source requires one, before sending anythi
     expect(requests.some((r) => r.call.startsWith('POST'))).toBe(false)
 })
 
-test('shows the reason the server refuses an ingestion', async () => {
-    renderApp('/data-sources/chirps3_precipitation_daily', {
+test('shows why the server refuses an ingestion, and why its job failed', async () => {
+    const routes: Record<string, unknown> = {
         ...FRAME,
         ...EXTENT,
         ...NOTHING_INGESTED,
         'GET /data-sources/chirps3_precipitation_daily': chirps,
         'POST /ingestions': new Response(JSON.stringify({ detail: 'No extent configured' }), { status: 404 }),
-    })
+    }
+    renderApp('/data-sources/chirps3_precipitation_daily', routes)
     fireEvent.click(await screen.findByRole('button', { name: 'Ingest' }))
     expect(await screen.findByText('No extent configured')).toBeTruthy()
+
+    // A provider's refusal arrives in the job, with the message the server's 502 carries.
+    const refusal = 'The data provider arco.datastores.ecmwf.int answered 401 Unauthorized'
+    routes['POST /ingestions'] = accepted
+    routes['GET /ingestions/jobs/job-1'] = { ...job('failed'), error: { type: 'HTTPStatusError', message: refusal } }
+    fireEvent.click(screen.getByRole('button', { name: 'Ingest' }))
+    expect(await screen.findByText(refusal)).toBeTruthy()
+    expect(screen.getByText('Failed')).toBeTruthy()
 })
 
 test('asks a viewer who is not an operator to sign in as one, in place of the form', async () => {

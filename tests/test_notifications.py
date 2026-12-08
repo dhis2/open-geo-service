@@ -9,6 +9,7 @@ import pytest
 
 from open_geo_service import config as api_config
 from open_geo_service.jobs.models import AUTOMATION_FAILED_EVENT_TYPE, AUTOMATION_SUCCEEDED_EVENT_TYPE, JobEvent
+from open_geo_service.notifications import state as stored
 from open_geo_service.notifications import webhook as notifications
 
 from .conftest import WebhookReceiver
@@ -97,15 +98,15 @@ def test_a_stale_sender_cannot_settle_another_senders_claim(clock: _Clock) -> No
         claimed_until=clock.now + timedelta(minutes=2),
         claim_id="new-sender",
     )
-    notifications.atomic_json(
-        notifications._path(),
-        notifications.State(since=clock.now, queue=[current]).model_dump(mode="json"),
-    )
+    with stored.editing(clock.now) as state:
+        state.queue = [current]
     stale = current.model_copy(update={"claim_id": "stale-sender"})
 
-    notifications._settle(notifications._read(clock.now), stale, True, clock.now)
+    with stored.editing(clock.now) as state:
+        notifications._settle(state, stale, True, clock.now)
 
-    [kept] = notifications._read(clock.now).queue
+    with stored.editing(clock.now) as state:
+        [kept] = state.queue
     assert kept.claim_id == "new-sender"
 
 
@@ -162,7 +163,8 @@ def test_a_refused_automation_holds_up_only_itself_and_a_dropped_failure_takes_i
     ]
     assert [key for _, key, _ in webhook.posts[-14:-12]] == ["rain-run-5:0", "rain-run-6:0"]
     assert webhook.posts[-1][1] == "rain-run-9:0"
-    assert notifications._read(clock.now).queue == []
+    with stored.editing(clock.now) as state:
+        assert state.queue == []
 
 
 @pytest.mark.parametrize(

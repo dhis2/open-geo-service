@@ -19,8 +19,9 @@ from PIL import Image
 from open_geo_service import config as api_config
 from open_geo_service.features import services as feature_services
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.shared import layout, thumbnails
+from open_geo_service.shared import thumbnails
 from open_geo_service.shared.thumbnails import THUMBNAIL_LONG_SIDE_PIXELS
+from open_geo_service.storage import layout
 
 TEMPLATE = {"id": "districts", "name": "District boundaries", "id_property": "code"}
 
@@ -29,9 +30,6 @@ TEMPLATE = {"id": "districts", "name": "District boundaries", "id_property": "co
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep collections, records and thumbnails out of the developer's data directory."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     monkeypatch.setattr(api_config, "get_crs", lambda: "EPSG:4326")
 
 

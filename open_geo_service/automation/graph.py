@@ -537,10 +537,10 @@ def _read_refresh_jobs() -> dict[str, Any]:
     """Each derived dataset's latest refresh job, by the dataset it refreshes."""
     try:
         from open_geo_service.derivations.service import TRIGGER_PREFIX
-        from open_geo_service.openeo.jobs import read_job_records
+        from open_geo_service.openeo.job_store import store_list_jobs
 
         latest: dict[str, Any] = {}
-        for job in read_job_records():
+        for job in store_list_jobs():
             if not job.trigger_id or not job.trigger_id.startswith(TRIGGER_PREFIX):
                 continue
             output = job.trigger_id.removeprefix(TRIGGER_PREFIX)

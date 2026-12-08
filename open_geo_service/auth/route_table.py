@@ -30,6 +30,8 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /map",
             "GET /openapi.json",
             "GET /openeo",
+            "GET /openeo/instance.js",
+            "GET /openeo/{file_path:path}",
             "GET /redoc",
             # Instance and openEO discovery
             "GET /.well-known/openeo",
@@ -37,6 +39,7 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /credentials/oidc",
             "GET /file_formats",
             "GET /health",
+            "GET /ready",
             "GET /account",
             "GET /info",
             "GET /me",
@@ -157,6 +160,11 @@ UNGATED: frozenset[str] = frozenset(
         "GET /file_formats",
         "GET /health",
         "GET /me",
+        "GET /ready",
+        # The openEO editor: a guest may open it, and a signed-in person's session signs it in.
+        "GET /openeo",
+        "GET /openeo/instance.js",
+        "GET /openeo/{file_path:path}",
         "GET /openapi.json",
         "GET /redoc",
         "GET /service_types",

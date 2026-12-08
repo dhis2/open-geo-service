@@ -1,4 +1,4 @@
-"""Sync check results and the clock's heartbeat, shared through ``<data_dir>/schedule_results.json``.
+"""Sync check results and the clock's heartbeat, shared through the state database.
 
 Only the process that runs the clock checks schedules, but every process sharing the data
 directory reports their status: a public reader beside a private worker, or the
@@ -7,25 +7,23 @@ showing no runs at all (CLIM-1490), so the clock records each result here and ev
 reads it back. The clock also records a heartbeat, which tells the others that a clock is
 running somewhere, and so that the next check computed from a schedule's cron will happen.
 
-The file is advisory: one that cannot be read reports no results rather than failing the
-status, and a result that cannot be written is logged and dropped rather than failing the check.
+The results are advisory: ones that cannot be read report none rather than failing the status,
+and a result that cannot be written is logged and dropped rather than failing the check.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import socket
+import sqlite3
 from datetime import datetime, timedelta
-from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from open_geo_service import config as api_config
 from open_geo_service.scheduler.dispatcher import CheckResult
-from open_geo_service.shared.persistence import atomic_json, index_lock
 from open_geo_service.shared.time import utc_now
+from open_geo_service.state import db
 
 logger = logging.getLogger(__name__)
 
@@ -57,56 +55,45 @@ class SharedResults(BaseModel):
 
 
 class SharedResultsStore:
-    """Read and update the shared results file.
+    """The last check of each stored schedule and the clock's heartbeat, in the state database.
 
-    ``path`` defaults to ``<data_dir>/schedule_results.json``, resolved at each call so it
-    follows the configured data directory.
+    A result is kept only while its schedule is stored, and is deleted with it.
     """
 
-    def __init__(self, path: Path | None = None) -> None:
-        self._path = path
-
-    @property
-    def path(self) -> Path:
-        return self._path if self._path is not None else api_config.get_data_root() / "schedule_results.json"
-
     def read(self) -> SharedResults:
-        path = self.path
+        """The stored results and heartbeat; none when they cannot be read."""
         try:
-            return SharedResults.model_validate(json.loads(path.read_text(encoding="utf-8")))
-        except FileNotFoundError:
+            connection = db.connection()
+            rows = connection.execute("SELECT record FROM schedule_results").fetchall()
+            results = [CheckResult.model_validate_json(row[0]) for row in rows]
+            beat = connection.execute("SELECT beat FROM schedule_clock").fetchone()
+            clock = None if beat is None else ClockBeat.model_validate_json(beat[0])
+        except (db.StateDatabaseUnavailable, sqlite3.Error, ValidationError) as exc:
+            logger.warning("Schedule results could not be read; reporting none: %s", exc)
             return SharedResults()
-        except (OSError, ValueError, ValidationError) as exc:
-            logger.warning("Schedule results in %s could not be read; reporting none: %s", path, exc)
-            return SharedResults()
-
-    def _write(self, shared: SharedResults) -> None:
-        atomic_json(self.path, shared.model_dump(mode="json"))
+        return SharedResults(results={result.schedule_id: result for result in results}, clock=clock)
 
     def record(self, result: CheckResult) -> None:
-        """Keep one check's result as its schedule's last."""
-        with index_lock(self.path):
-            shared = self.read()
-            self._write(shared.model_copy(update={"results": {**shared.results, result.schedule_id: result}}))
-
-    def keep_only(self, schedule_ids: set[str]) -> None:
-        """Forget the results of schedules that no longer exist."""
-        with index_lock(self.path):
-            shared = self.read()
-            kept = {key: value for key, value in shared.results.items() if key in schedule_ids}
-            if kept != shared.results:
-                self._write(shared.model_copy(update={"results": kept}))
+        """Keep one check's result as its schedule's last, while the schedule is stored."""
+        with db.store_write() as connection:
+            connection.execute(
+                "INSERT INTO schedule_results SELECT dataset_id, ? FROM schedules WHERE dataset_id = ? "
+                "ON CONFLICT (dataset_id) DO UPDATE SET record = excluded.record",
+                (result.model_dump_json(), result.dataset_id),
+            )
 
     def beat(self, timezone: str) -> None:
         """Record that this process runs the clock, in ``timezone``, now."""
-        with index_lock(self.path):
-            shared = self.read()
-            beat = ClockBeat(pid=os.getpid(), host=socket.gethostname(), timezone=timezone)
-            self._write(shared.model_copy(update={"clock": beat}))
+        beat = ClockBeat(pid=os.getpid(), host=socket.gethostname(), timezone=timezone)
+        with db.store_write() as connection:
+            connection.execute(
+                "INSERT INTO schedule_clock VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET beat = excluded.beat",
+                (beat.model_dump_json(),),
+            )
 
     def stop_beating(self) -> None:
         """Clear the heartbeat if it is this process's, so others stop reporting a clock at once."""
-        with index_lock(self.path):
-            shared = self.read()
-            if shared.clock is not None and shared.clock.is_this_process():
-                self._write(shared.model_copy(update={"clock": None}))
+        with db.store_write() as connection:
+            row = connection.execute("SELECT beat FROM schedule_clock").fetchone()
+            if row is not None and ClockBeat.model_validate_json(row[0]).is_this_process():
+                connection.execute("DELETE FROM schedule_clock")

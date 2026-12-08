@@ -16,7 +16,7 @@ from open_geo_service.derivations import service as derivations
 from open_geo_service.features import services as feature_services
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.main import service
-from open_geo_service.openeo import jobs as openeo_jobs
+from open_geo_service.openeo import job_store
 from open_geo_service.pipelines import store as pipeline_store
 from open_geo_service.pipelines.schemas import PipelineRecord, PipelineRun, PipelineSpec
 from open_geo_service.scheduler import service as scheduler_service
@@ -140,7 +140,7 @@ def instance(monkeypatch: pytest.MonkeyPatch) -> None:
         created=CHECKED,
         updated=datetime(2026, 10, 21, 6, 2, tzinfo=UTC),
     )
-    monkeypatch.setattr(openeo_jobs, "read_job_records", lambda: [finished])
+    monkeypatch.setattr(job_store, "store_list_jobs", lambda: [finished])
     monkeypatch.setattr(pipeline_store, "list_records", lambda: [PIPELINE])
 
 

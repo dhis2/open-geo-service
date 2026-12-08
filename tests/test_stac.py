@@ -1332,12 +1332,11 @@ def test_providers_are_published(client: TestClient, monkeypatch: pytest.MonkeyP
         },
     )
     payload = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
-    *declared, processor, host = payload["providers"]
+    *declared, instance = payload["providers"]
     assert declared == [{"name": "WorldPop", "url": "https://hub.worldpop.org/", "roles": ["licensor"]}]
-    # This instance processed the data (it clipped the source to its extent) but did not produce it.
-    assert processor["roles"] == ["processor"]
-    # This instance, last and alone in the role, as a static catalog's checker expects.
-    assert host["roles"] == ["host"] and host["url"] == "http://testserver/"
+    # This instance processed the data (it clipped the source to its extent) but did not produce
+    # it, and is the one host, last, as a static catalog's checker expects: one entry, both roles.
+    assert instance["roles"] == ["processor", "host"] and instance["url"] == "http://testserver/"
 
 
 def test_malformed_providers_are_dropped_rather_than_published(
@@ -1355,7 +1354,7 @@ def test_malformed_providers_are_dropped_rather_than_published(
     )
     payload = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
     # A provider declared without roles made the data, so it is published as the producer.
-    assert payload["providers"][:-2] == [{"name": "Real", "roles": ["producer"]}]
+    assert payload["providers"][:-1] == [{"name": "Real", "roles": ["producer"]}]
 
 
 def test_a_template_host_is_not_relabelled_as_producer(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1370,8 +1369,8 @@ def test_a_template_host_is_not_relabelled_as_producer(client: TestClient, monke
         },
     )
     payload = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
-    assert payload["providers"][:-2] == [{"name": "Maker", "roles": ["producer"]}, {"name": "Mirror"}]
-    assert [p.get("roles") for p in payload["providers"]].count(["host"]) == 1
+    assert payload["providers"][:-1] == [{"name": "Maker", "roles": ["producer"]}, {"name": "Mirror"}]
+    assert ["host" in p.get("roles", []) for p in payload["providers"]].count(True) == 1
 
 
 # --- reference_system (CLIM-1004) -------------------------------------------------------
@@ -1517,4 +1516,4 @@ def test_a_workflow_output_links_the_sources_of_its_inputs(client: TestClient, m
     payload = client.get("/stac/rasters/precip_anomaly/collection.json").json()
 
     assert [link["href"] for link in payload["links"] if link["rel"] == "via"] == [source_page]
-    assert [provider["roles"] for provider in payload["providers"]][-2:] == [["processor"], ["host"]]
+    assert payload["providers"][-1]["roles"] == ["processor", "host"]

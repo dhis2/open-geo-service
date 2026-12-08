@@ -32,7 +32,7 @@ from open_geo_service.features import tiles
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord, FeatureDetail
-from open_geo_service.shared import geoparquet, layout
+from open_geo_service.shared import geoparquet
 from open_geo_service.shared.classes import (
     STAC_CLASSIFICATION_EXTENSION,
     classification_from_template,
@@ -52,6 +52,7 @@ from open_geo_service.shared.time import (
 )
 from open_geo_service.shared.urls import absolute_base, absolute_url, path_segment, self_url
 from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
+from open_geo_service.storage import layout
 from open_geo_service.storage.headers import MARKDOWN_MEDIA_TYPE
 
 CATALOG_DESCRIPTION = (
@@ -557,7 +558,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
         {*collection_payload.get("stac_extensions", []), PROCESSING_EXTENSION}
     )
     collection_payload["providers"] = _published_providers(
-        source_dataset, request, [_processor_provider(artifact, request)]
+        source_dataset, request, _processor_provider(artifact, request)
     )
     _remove_helper_variables(collection_payload)
     # No band `statistics`: STAC defines them over every value, and the recorded ones are
@@ -714,7 +715,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, request
 
     payload = collection.to_dict(include_self_link=True, transform_hrefs=False)
     payload["stac_version"] = STAC_VERSION
-    payload["providers"] = _published_providers(source_dataset, request, [_processor_provider(artifact, request)])
+    payload["providers"] = _published_providers(source_dataset, request, _processor_provider(artifact, request))
     return payload
 
 
@@ -729,6 +730,7 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, request: 
     data source, or its sources' for a computed table (`tables.sources`), whose `derived_from`
     links name those sources.
     """
+    from open_geo_service.tables import display as table_display
     from open_geo_service.tables import store as table_store
     from open_geo_service.tables.sources import table_sources
 
@@ -754,6 +756,11 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, request: 
     columns = _table_dataset_columns(artifact)
     if columns:
         collection.extra_fields["table:columns"] = columns
+    # How a table that reports on features is drawn, decided once for every client (tables.display).
+    renders = table_display.table_renders(artifact)
+    if renders is not None:
+        collection.extra_fields["renders"] = renders
+        collection.stac_extensions.append(RENDER_EXTENSION)
 
     _add_structural_links(collection, layout.Kind.TABLE, dataset_id, request)
     collection.add_link(
@@ -792,25 +799,52 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, request: 
             extra_fields=file_fields(data_path) if data_path is not None and storage.exists(data_path) else None,
         ),
     )
-    if data_path is not None and storage.exists(data_path):
+    # As for a raster collection: only when the file is there, so a client never follows a 404.
+    thumbnail = layout.find_thumbnail(artifact.format, dataset_id)
+    if thumbnail is not None:
+        collection.add_asset(
+            "thumbnail",
+            pystac.Asset(
+                href=absolute_url(request, f"/datasets/{path_segment(dataset_id)}/thumbnail.png"),
+                media_type="image/png",
+                title="Thumbnail",
+                description=THUMBNAIL_DESCRIPTION,
+                roles=["thumbnail"],
+                extra_fields=file_fields(thumbnail),
+            ),
+        )
+    if (data_path is not None and storage.exists(data_path)) or thumbnail is not None:
         collection.stac_extensions.append(FILE_EXTENSION)
     collection.stac_extensions.append(PROCESSING_EXTENSION)
 
     payload = collection.to_dict(include_self_link=True, transform_hrefs=False)
     payload["stac_version"] = STAC_VERSION
-    payload["providers"] = _published_providers(sources.template(), request, [_processor_provider(artifact, request)])
+    payload["providers"] = _published_providers(sources.template(), request, _processor_provider(artifact, request))
     return payload
 
 
-def _table_dataset_columns(artifact: ArtifactRecord) -> list[dict[str, str]]:
-    """`table:columns` for a table dataset: each column its schema declares, with its type, description and unit."""
+COLUMN_REPRESENTS = "ogs:represents"
+"""What a `table:columns` entry holds, as its table schema says: `feature_id`, `period_start`, `value`, …
+
+The table extension says nothing about what a column means, and a table has no fixed schema, so a
+client reads this rather than guessing from column names (docs/managed_data_api_guide.md)."""
+
+COLUMN_KEY = "ogs:key"
+"""True on each `table:columns` entry that is part of the key: the columns that tell rows apart."""
+
+
+def _table_dataset_columns(artifact: ArtifactRecord) -> list[dict[str, object]]:
+    """`table:columns` for a table dataset: each column its schema declares, with its type, description and unit.
+
+    Each declared column also says what it represents and whether it is a key column.
+    """
     from open_geo_service.tables.schemas import STORE_COLUMNS
     from open_geo_service.tables.store import schema_of, unit_of
 
     declared = schema_of(artifact)
-    columns: list[dict[str, str]] = []
+    columns: list[dict[str, object]] = []
     for field in declared.arrow:
-        column = {"name": field.name, "type": str(field.type)}
+        column: dict[str, object] = {"name": field.name, "type": str(field.type)}
         described = declared.column(field.name)
         # Only the store's own columns are not declared: it adds them to every table.
         description = described.description if described is not None else STORE_COLUMNS[field.name]
@@ -820,6 +854,10 @@ def _table_dataset_columns(artifact: ArtifactRecord) -> list[dict[str, str]]:
         # The table extension defines no unit field, and its column schema admits further ones.
         if unit:
             column["unit"] = unit
+        if described is not None and described.represents:
+            column[COLUMN_REPRESENTS] = described.represents
+        if field.name in declared.key:
+            column[COLUMN_KEY] = True
         columns.append(column)
     return columns
 
@@ -829,16 +867,18 @@ def _start_of_day(day: date | None) -> datetime | None:
 
 
 def _published_providers(
-    source_dataset: dict[str, Any], request: Request, processors: list[dict[str, Any]] | None = None
+    source_dataset: dict[str, Any], request: Request, processor: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
-    """The template's providers, then any processor, then this instance as the one `host`, last.
+    """The template's providers, then this instance as the one `host`, last.
 
     The template names who made the data, so a provider it declares without roles is the
     `producer`. Only this instance hosts the copy being served, so a `host` role declared in a
     template is dropped rather than published as a second host; a provider that was only a host
-    (an upstream mirror) stays listed without roles, since it need not have made the data. The
-    host's `url` is the instance itself, where its operator is reached. Raster and feature
-    collections share this, so both carry a producer and exactly one host, as STAC checkers expect.
+    (an upstream mirror) stays listed without roles, since it need not have made the data. When
+    this instance also processed the data, it is one provider with both roles rather than two
+    entries of the same name, and the processor's `processing:*` fields sit on that entry. The
+    host's `url` is the instance itself, where its operator is reached. Every collection kind and
+    its README share this, so each carries a producer and exactly one host, as STAC checkers expect.
     """
     from open_geo_service import config as api_config
 
@@ -851,8 +891,10 @@ def _published_providers(
             entry["roles"] = roles
         providers.append(entry)
 
-    providers.extend(processors or [])
-    providers.append({"name": api_config.get_name(), "roles": ["host"], "url": absolute_url(request, "/")})
+    if processor is not None:
+        providers.append({**processor, "roles": [*processor["roles"], "host"]})
+    else:
+        providers.append({"name": api_config.get_name(), "roles": ["host"], "url": absolute_url(request, "/")})
     return providers
 
 
@@ -877,8 +919,11 @@ def _apply_table_extension(collection: pystac.Collection, artifact: ArtifactReco
         collection.extra_fields["table:columns"] = columns
 
 
-def _stored_table_columns(artifact: ArtifactRecord, detail: "FeatureDetail") -> list[dict[str, str]]:
+def _stored_table_columns(artifact: ArtifactRecord, detail: "FeatureDetail") -> list[dict[str, object]]:
     """Return `table:columns` for the stored file, or an empty list when it cannot be read.
+
+    The identifier column represents `feature_id` and is the key, so a client joins a table's
+    feature column to it, in the file or the vector tiles, without knowing its name.
 
     An unreadable file leaves the collection without `table:columns` rather than failing the
     whole document: the record-derived fields above are still true and still useful, and a
@@ -887,7 +932,14 @@ def _stored_table_columns(artifact: ArtifactRecord, detail: "FeatureDetail") -> 
     path = artifact.path or (artifact.asset_paths[0] if artifact.asset_paths else None)
     if path is None:
         return []
-    return geoparquet.table_columns(path, geometry_column=detail.primary_geometry)
+    columns: list[dict[str, object]] = [
+        {**column} for column in geoparquet.table_columns(path, geometry_column=detail.primary_geometry)
+    ]
+    for column in columns:
+        if column["name"] == detail.id_property:
+            column[COLUMN_REPRESENTS] = "feature_id"
+            column[COLUMN_KEY] = True
+    return columns
 
 
 def _add_feature_collection_links(

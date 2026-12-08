@@ -156,7 +156,7 @@ def reader_mcp() -> Iterator[None]:
     yield from _with_config(mcp=True, role="reader")
 
 
-def test_a_reader_still_serves_mcp(reader_mcp: None, rain: None) -> None:
+def test_a_reader_still_serves_mcp(rain: None, reader_mcp: None) -> None:
     """MCP sends reads as POSTs; the tools' own calls are what a reader's refusals govern."""
     client = TestClient(service)
     areas = _call(client, "list_areas", collection_id="regions")

@@ -158,7 +158,7 @@ Dataset responses on the native FastAPI side include publication state and a lin
 
 ### 8. Internal artifacts still exist as a storage/provenance model
 
-The branch still persists internal artifact records in `data/artifacts/records.json`.
+Internal artifact records are persisted in the state database, `data/state.sqlite3`.
 
 Those internal records retain:
 

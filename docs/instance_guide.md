@@ -230,32 +230,50 @@ open-geo-service = { git = "https://github.com/dhis2/open-geo-service.git", rev 
 
 Pinning to a released version (`==X.Y.Z`) is recommended over tracking `main`: a release is reproducible, whereas `main`'s dependency tree shifts over time and can change under you between syncs.
 
-### Moving to a new data folder layout
+### Moving an instance to a new release
 
-A release that changes the [data folder layout](data_folder_layout.md) reads only the new one.
-A writable server refuses to start until the data is moved, as its syncs would otherwise download
-the data again into the new layout; a reader logs a warning. Move the data with
-`migrate_layout`, which renames files on the same disk and downloads nothing:
+Upgrade and start the server; it moves the instance itself. An instance keeps its datasets in
+`catalog/` ([data folder layout](data_folder_layout.md)) and GeoService's state (records, jobs,
+schedules, pipelines and the rest) in one database, `state.sqlite3`
+([The state database](data_folder_layout.md#the-state-database)). On its first start, the writer
+of an instance from before `catalog/` and the state database:
 
-1. Stop every server on the data folder, the readers too.
-2. Back up the data folder.
-3. From the directory the instance's `.env` is in, see what would change:
-   `uv run python -m open_geo_service.migrate_layout --dry-run`
-4. Run it without `--dry-run`, then start the writer before any reader: the writer writes the
-   catalog in `catalog/` at startup, and a reader serves only what is there.
+1. Moves each dataset from `rasters/`, `vectors/`, `tables/` and `thumbnails/` into its folder in
+   `catalog/`, by renaming, and rewrites the paths that name it. Each raster store written before
+   the `ingest` branch existed gets that branch, with `main` as its published version.
+2. Imports the JSON files into the database, and renames each `<name>.imported`.
 
-It also gives each raster store written before the `ingest` branch existed that branch, and
-makes `main` its published version; until then no server reads the store. If a store fails, it
-says which: run it again, and it continues where it stopped.
+The move downloads no dataset again, and existing API routes are unchanged. The log lists each
+move. Start the writer before any reader: a reader serves only what the writer has moved, and
+answers `503` until the database exists.
 
-It refuses to run while a dataset's id breaks the id rule (lowercase letters, digits, `_` and
-`-`, starting with a letter), and names each one: delete it, or ingest it again under a valid id.
-It refuses when `catalog/`, or a folder in it, is on another disk than the data folder, as it
-moves by renaming: run it with `catalog/` on the same disk, then move `catalog/` or its folders.
-It also refuses on an instance still on the layout before `rasters/` and `vectors/` (with
-`downloads/` or `features/` in the data folder, or `datasets/` in `plugins_dir`): run
-`migrate_layout` of a release from before November 2026 first. Running it again once done
-changes nothing.
+With `catalog/` in a bucket, the first start after the move to the state database takes one step
+by hand: delete `writer.json` under the bucket's prefix, then start the writer once with
+`GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease names a digest of the JSON records, which the
+database's never matches, and a catalog with no lease needs the setting. Later starts need neither.
+
+It refuses to start, says why, and changes nothing, when:
+
+- **A dataset's id breaks the id rule** (lowercase letters, digits, `_` and `-`, starting with a
+  letter). It names each one: delete it, or ingest it again under a valid id.
+- **`catalog/`, or a folder in it, is on another disk than the data folder.** Start it with
+  `catalog/` on the same disk, then move `catalog/` or its folders.
+- **The instance is on the layout before `rasters/` and `vectors/`** (`downloads/` or `features/`
+  in the data folder, or `datasets/` in `plugins_dir`). Move it to the
+  `rasters/` layout first with `python -m open_geo_service.migrate_layout` of an earlier release
+  that still handles it.
+- **A JSON file cannot be read.** It names the file. Put the file right and start it again.
+
+If a raster store cannot be given its write branch, startup stops naming it; start again, and it
+continues where it stopped.
+
+To see the moves without making them, run
+`uv run python -m open_geo_service.migrate_layout --dry-run` from the directory the instance's
+`.env` is in. Without `--dry-run` it makes them, as the server would.
+
+To keep a way back, copy the data folder before the first start. Going back to the previous
+release means restoring that copy, which loses everything written since. With `catalog/` in a
+bucket, the bucket moves on with the new release, so fix forward instead.
 
 ### Troubleshooting
 
@@ -576,7 +594,11 @@ reads are constant, and reads scale without more writers.
   worker is refused and uvicorn stops the whole server.
 - **Readers run beside it.** Any number of `role: reader` servers can serve the same data
   folder to more users. They take no lease, recover no jobs and refuse every write, so a
-  reader never becomes the writer, not even when none is running.
+  reader never becomes the writer, not even when none is running. It reads the writer's state
+  database, so it is not ready (`GET /ready` answers `503`) until the writer has started once. The
+  Docker image's health check calls `/ready`, so the container shows as unhealthy until then; an
+  orchestrator that restarts unhealthy containers restarts it until the writer is up, which does no
+  harm.
 - **Different datasets are no exception.** Two writers on different datasets are not
   supported either.
 
@@ -746,8 +768,11 @@ the CDN's copy of its folder once those five minutes have passed: `rasters/`, `v
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
 volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
-else in `data_dir` is needed. Also copy `artifacts/access.json` somewhere outside the volume
-whenever it changes, as a snapshot's copy may grant a reader removed since.
+else in `data_dir` is needed. To copy the state database on its own, use SQLite's backup, not a
+file copy ([The state database](data_folder_layout.md#the-state-database)). Also copy the dataset restrictions somewhere outside the volume
+whenever they change, as a snapshot's copy may grant a reader removed since:
+`python -m open_geo_service.restrictions export restrictions.json` writes them to a file, and
+runs beside the writer.
 
 The bucket holds the only copy of the data, so turn on its versioning too (S3 Versioning, with a
 lifecycle rule that expires noncurrent versions after a few weeks), or the provider's object
@@ -757,14 +782,16 @@ backups. A version overwritten or removed by mistake, or by a restore, can then 
 
 1. Put the snapshot's `data_dir` on the new writer's volume.
 2. Put back the dataset restrictions as they were when the writer was lost, before it starts.
-   They are in `artifacts/access.json` ([Private data](authentication.md#private-data)), and
-   the snapshot's copy is as old as the snapshot: a reader removed since would read again, and
-   a dataset restricted since would be served to everyone. Replace it with the copy kept
-   outside the volume (see Backups). Without a current copy, restrict every dataset to
-   operators: write an entry for each dataset folder under the bucket's `catalog/<kind>/`,
-   `"<dataset id>": {"mode": "restricted", "readers": []}`. Keep the writer off public traffic
-   until each dataset is set again with `PUT /datasets/{id}/access`: its readers, or
-   `{"mode": "unrestricted"}` for a public one.
+   They are in the state database in `data_dir` ([Private data](authentication.md#private-data)),
+   and the snapshot's copy is as old as the snapshot: a reader removed since would read again,
+   and a dataset restricted since would be served to everyone. Replace them with the copy kept
+   outside the volume (see Backups): `python -m open_geo_service.restrictions restore
+   restrictions.json`. A copy of `artifacts/access.json` from a release before the state
+   database restores the same way. Without a current copy, restrict every dataset to
+   operators: write a file with an entry for each dataset folder under the bucket's
+   `catalog/<kind>/`, `"<dataset id>": {"mode": "restricted", "readers": []}`, and restore it.
+   Keep the writer off public traffic until each dataset is set again with
+   `PUT /datasets/{id}/access`: its readers, or `{"mode": "unrestricted"}` for a public one.
 3. Copy `catalog/vectors/` and `catalog/tables/` under the bucket's prefix to another prefix,
    or note the time to find their bucket versions by. The writer can write before step 5: it
    recovers jobs at startup, and a schedule or a pipeline delivery can write to a table. A

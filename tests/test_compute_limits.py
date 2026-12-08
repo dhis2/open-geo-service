@@ -68,7 +68,6 @@ _REAL_ENQUEUE = JobService._enqueue_job
 @pytest.fixture
 def persisted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, JobRecord]:
     records: dict[str, JobRecord] = {}
-    monkeypatch.setattr("open_geo_service.jobs.store.JOBS_DIR", tmp_path / "jobs")  # execution leases
     monkeypatch.setattr("open_geo_service.jobs.service.JobService._enqueue_job", lambda self, job_id: None)
     monkeypatch.setattr(
         "open_geo_service.jobs.store.create_job_record", lambda record: records.setdefault(record.job_id, record)

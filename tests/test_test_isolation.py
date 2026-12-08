@@ -50,7 +50,7 @@ def test_every_store_path_resolved_at_import_is_inside_the_test_instance() -> No
 def test_the_suite_runs_against_its_own_instance() -> None:
     from open_geo_service import config as api_config
 
-    assert api_config.get_data_root() == TEST_DATA_ROOT.resolve()
+    assert api_config.get_data_root().is_relative_to(TEST_DATA_ROOT.resolve())  # a folder per test
 
 
 def test_a_session_gives_the_caller_its_config_back_and_the_next_session_takes_it_again(

@@ -32,8 +32,8 @@ from open_geo_service.openeo import execution
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo.execution import SaveResultEnvelope
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
-from open_geo_service.shared import layout
 from open_geo_service.shared.time import utc_now
+from open_geo_service.storage import layout, retention
 from tests.test_managed_publish_units import managed_instance  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 _DATASET = "derived_precip"
@@ -84,10 +84,6 @@ def _cube(value: float, *, start: str = "2026-01-01", periods: int = 3, temporal
 def service(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
     request.getfixturevalue("managed_instance")  # a temporary template registry and store directory
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "jobs" / "jobs.json")
     openeo = openeo_jobs.OpenEOJobService()
     try:
         yield openeo
@@ -523,7 +519,7 @@ def test_recovery_waits_when_another_writer_holds_the_store(
     _wrap_writer(monkeypatch, after_commit=True)
     with pytest.raises(_Crash):
         service._execute("job-1")
-    lock = ingestion_services._acquire_store_lock(_store())
+    lock = retention.store_lock(_store())
     assert lock.acquire(blocking=False)
     try:
         with pytest.raises(RuntimeError, match="recovery deferred"):
@@ -545,7 +541,7 @@ def test_startup_recovery_retries_after_the_store_lock_is_released(
     _wrap_writer(monkeypatch, after_commit=True)
     with pytest.raises(_Crash):
         service._execute("job-1")
-    lock = ingestion_services._acquire_store_lock(_store())
+    lock = retention.store_lock(_store())
     assert lock.acquire(blocking=False)
     service.lease_poll_seconds = 0.01
     try:
@@ -829,7 +825,7 @@ def test_a_store_held_by_another_writer_emits_no_success(
     service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _job("job-1", 5.0, monkeypatch)
-    lock = ingestion_services._acquire_store_lock(_store())
+    lock = retention.store_lock(_store())
     assert lock.acquire(blocking=False)
     try:
         service._execute("job-1")
@@ -967,10 +963,10 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     jsonschema.validate(collection, schema)
     [processor] = [provider for provider in collection["providers"] if "processor" in provider["roles"]]
     assert processor["processing:software"] == {"open-geo-service": __version__}
-    # As a STAC checker reads it: this instance is the one host, last; every link on this host,
+    # As a STAC checker reads it: this instance is the one host, last, and the processor; every link on this host,
     # the relative README and AGENTS among them, answers HEAD; `proj:code` is declared at v2.0.0;
     # and the Portolan profile is declared.
-    assert [provider["roles"] for provider in collection["providers"]][-2:] == [["processor"], ["host"]]
+    assert [provider["roles"] for provider in collection["providers"]][-1:] == [["processor", "host"]]
     collection_url = f"http://testserver/stac/rasters/{_DATASET}/collection.json"
     for link in collection["links"]:
         href = urljoin(collection_url, link["href"])
@@ -983,7 +979,7 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     # Portolan mirror, which records when it was last updated.
     assert collection["updated"].endswith("Z")
     readme = client.get(f"/stac/rasters/{_DATASET}/README.md").text
-    assert "(processor)" in readme and "(host)" in readme
+    assert "(processor, host)" in readme
     agents = client.get(f"/stac/rasters/{_DATASET}/AGENTS.md").text
     # Without a configured public address, the store beside the file.
     assert f'local_filesystem_storage("./{_DATASET}.icechunk/")' in agents

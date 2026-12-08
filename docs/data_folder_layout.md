@@ -29,14 +29,15 @@ data/
       <id>/
         collection.json  README.md  AGENTS.md
         <stamp>-<uuid>.parquet   the current Parquet file; a replaced one stays a minute
-  artifacts/                     records.json, the dataset records, which name each dataset's
-                                 current files; access.json, the restricted datasets' readers
-  gc-pending/<id>                stores with unreachable data due for collection
+  state.sqlite3                  the state database: the dataset records, which name each
+                                 dataset's current files, the restricted datasets' readers,
+                                 jobs, schedules, pipelines and the rest of GeoService's state
+  state.sqlite3-wal  -shm        its write-ahead log, while a process has it open
+  state.initialized              says the instance has a database: keep it (see below)
   tmp/                           files being written
   cache/                         source downloads kept for reuse
-  jobs/  openeo_jobs/  process_graphs/  pipelines/  derivations/  exports/
-  schedules.json  schedule_results.json  notifications.json
-                                 jobs, schedules, pipelines and other state
+  jobs/  openeo_jobs/            job results, and the leases of running jobs
+  derivations/  exports/         locks of derived datasets and of deliveries in progress
   writer.lock  writer.json       the writer lease
 ```
 
@@ -51,7 +52,7 @@ data/
 - **Every file is written through one object interface** (the `storage` package), flushed to disk before
   the write returns. At its start the writer removes the vector and table files a write stopped
   before their record left behind, in a folder whose dataset has a record; a folder no record
-  names is left alone, as when `catalog/` is restored before `artifacts/records.json`.
+  names is left alone, as when `catalog/` is restored before the state database.
 - **A folder of `catalog/` may be a mount of its own.** A file moved there from `tmp/` on
   another filesystem is copied beside its target first, so the last step is still a rename
   within one filesystem and a reader sees the old file or the new one.
@@ -63,11 +64,29 @@ data/
   records, never the folder, and `/stac` serves no file in the folder of a dataset not
   published (see below).
 
+## The storage package
+
+`open_geo_service/storage/` is the one way into the data folder. It holds the layout
+(`layout.py`, every path to a dataset file), the local and S3 backends (`local.py`, `s3.py`), the
+Icechunk repositories (`icechunk.py`), the writer lease (`writer_lease.py`, with `s3_lease.py` in
+a bucket), and the write locks, expiry and garbage collection of raster stores (`retention.py`).
+Only the package opens a repository or an object store: `make lint` checks it with the
+import-linter contract in `pyproject.toml`. The two exceptions touch no data folder: the CHIRPS3
+plugin reads its source's own Icechunk repository, and the Python client opens a published
+dataset over HTTP.
+
+`data_dir` is the one folder setting. It holds the writer's state and, with the local backend,
+`catalog/` too, so a laptop or server has one folder to move and back up. With the S3 backend
+`catalog/` is in the bucket and prefix the `storage` block names, and the state stays in
+`data_dir` on the writer's disk. Only the package works out where `catalog/` is.
+
 ## In an S3 bucket
 
 `catalog/` can be in an S3-compatible bucket instead of the data folder, set with a `storage`
-block in `geoservice.yaml`. Only `catalog/` moves: the records, job state, `tmp/` and the
-download cache stay in `data_dir` on the writer's disk, so `data_dir` is still required.
+block in `geoservice.yaml`. Only `catalog/` moves: the state database, `tmp/` and the
+download cache stay in `data_dir` on the writer's disk, so `data_dir` is still required. The
+database is never in the bucket, nor on a network file system (NFS, EFS), where SQLite's locking
+is unreliable.
 Without the block, `catalog/` is in `data_dir` as above.
 
 ```yaml
@@ -131,12 +150,9 @@ Docker when Docker is running, and are skipped otherwise.
 ## Records and the catalog
 
 The dataset records decide what GeoService advertises. The STAC catalog in `catalog/` is a view
-of them that can be rebuilt from them at any time. The records are kept behind their own
-interface in `ingestions/services.py`, separate from the file storage interface, so they can
-move from `artifacts/records.json` to a database without changing the catalog layout or the
-data formats. Today the file is written through the `storage` package like any other, but it stays on the
-instance's disk when the datasets move to object storage. Code reads the records through that
-interface, not the file; only `migrate_layout` edits the file itself.
+of them that can be rebuilt from them at any time. The records are rows of the state database
+(`ingestions/records.py`), separate from the file storage interface, and stay on the instance's
+disk when the datasets move to object storage. Code reads them through `ingestions/services.py`.
 
 - **For an Icechunk raster, `main` moves first and the record follows.** Publishing, a sync of a
   published store and a rollback move `main`, then write the record. After a crash between the
@@ -146,6 +162,37 @@ interface, not the file; only `migrate_layout` edits the file itself.
   returns. If the rewrite fails, the records stay written and the catalog lags them: the
   writer retries every minute, with or without the scheduler, and removes no replaced vector or
   table file until a rewrite succeeds, so every file the catalog links stays.
+
+## The state database
+
+`state.sqlite3` holds everything GeoService keeps about the datasets and its own work: the dataset
+records and restrictions, native and openEO jobs, stored process graphs, pipelines, schedules and
+their last results, the notification queue, delivery reservations, and the stores due for
+collection. Each store is a table, and each write one short transaction, so a write killed part
+way leaves the previous state. The design is in
+[SQLite for operational state](sqlite_for_operational_storage.md).
+
+- **The writer creates it** when it takes the writer lease, and writes `state.initialized` beside
+  it. A reader only reads it, and answers `503` until the writer has created it, on
+  `GET /ready` too, which the container's health check reads; `GET /health` answers whenever the
+  process does.
+- **Keep `state.initialized`.** With the marker present and the database missing, the writer
+  refuses to start rather than begin with no state: restore the database from a backup. Remove
+  the marker only to start again with no state on purpose.
+- **An instance from before the database is moved on the writer's first start.** It imports the
+  JSON files the state was kept in before (`artifacts/records.json`, `jobs/jobs.json`,
+  `schedules.json` and the rest) in one transaction, and renames each `<name>.imported`. A file
+  it cannot read stops startup, names the file, and imports nothing. It first moves the data
+  folder into this layout ([below](#moving-an-instance-to-this-layout)).
+- **Back it up with the volume** (a block snapshot is safe while servers run), or with SQLite's
+  backup, which is safe while any server has the database open:
+  `python -c "import sqlite3; sqlite3.connect('state.sqlite3').backup(sqlite3.connect('copy.sqlite3'))"`,
+  or `sqlite3 state.sqlite3 ".backup copy.sqlite3"` where the `sqlite3` tool is installed. A
+  committed change can still be only in `state.sqlite3-wal`: SQLite moves it into the database
+  when the last process with it open closes it, and a reader keeps it open after the
+  writer stops. So copy the data folder as files only with every server on it stopped, the
+  readers too, and with the `-wal` file. `state.sqlite3` alone holds everything only when
+  no `-wal` file is beside it, or it is empty. The instance guide's "Backups" has the rest.
 
 ## The catalog
 
@@ -208,6 +255,7 @@ the QGIS Datacube Viewer), and say in the release notes which of them it leaves 
 
 An instance written by an earlier version keeps its datasets in `rasters/`, `vectors/`,
 `tables/` and `thumbnails/` at the top of the data folder, and its raster stores without the
-`ingest` write branch: their `main` is the newest write, not the published version. A writer
-refuses to start until they are moved, and a reader logs a warning and reads none
-of those stores. Move them with `migrate_layout`; nothing is downloaded again. See [Upgrading](instance_guide.md#moving-to-a-new-data-folder-layout).
+`ingest` write branch: their `main` is the newest write, not the published version. The writer
+moves them when it starts (`migrate_on_start` in `migrate_layout.py`), before it imports its state,
+and nothing is downloaded again; a reader reads none of those stores until then. See
+[Moving an instance to a new release](instance_guide.md#moving-an-instance-to-a-new-release).

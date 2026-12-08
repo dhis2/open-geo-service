@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from open_geo_service import config as api_config
 from open_geo_service.main import service
 from open_geo_service.reader import refuses
+from open_geo_service.storage import writer_lease
 
 from .conftest import MountedClientFactory
 
@@ -79,7 +80,8 @@ _PUBLIC_READS = [
 
 @pytest.fixture
 def reader() -> Iterator[None]:
-    """Make the server a reader for the duration of a test."""
+    """Make the server a reader for the duration of a test, beside a writer that has set its database up."""
+    writer_lease.ensure_held()  # as the writer beside it, which sets the database up
     original = api_config.get_config
     api_config.get_config = lambda: {**original(), "role": "reader"}  # type: ignore[assignment]
     try:
@@ -190,8 +192,8 @@ def _capabilities(client: TestClient) -> dict[str, list[str]]:
     """Return the openEO capabilities endpoint map.
 
     The capabilities document is served by ``GET /`` under content negotiation — ``?f=json``
-    selects it over the HTML landing page. Note ``/openeo`` is *not* it: that route redirects
-    to the hosted openEO web editor.
+    selects it over the HTML landing page. Note ``/openeo`` is *not* it: that is the openEO
+    web editor.
     """
     response = client.get("/", params={"f": "json"})
     assert response.status_code == 200

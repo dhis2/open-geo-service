@@ -23,9 +23,10 @@ from open_geo_service.openeo import execution
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo.execution import SaveResultEnvelope
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
-from open_geo_service.shared import cancellation, layout
+from open_geo_service.shared import cancellation
 from open_geo_service.shared.cancellation import ExecutionCancelled, cancellation_scope, raise_if_cancelled
 from open_geo_service.shared.time import utc_now
+from open_geo_service.storage import layout
 from tests.test_managed_publish_units import managed_instance  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 _DATASET = "derived_precip"
@@ -47,8 +48,6 @@ def _cube(value: float) -> xr.Dataset:
 def service(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
     request.getfixturevalue("managed_instance")  # a temporary template registry and store directory
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
     openeo = openeo_jobs.OpenEOJobService()
     try:
         yield openeo

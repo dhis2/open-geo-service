@@ -19,7 +19,7 @@ from typing import Any, cast
 
 from geozarr_toolkit import create_geozarr_attrs
 
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.shared.branches import PUBLISHED_BRANCH, WRITE_BRANCH
 from open_geo_service.shared.crs import store_crs_attrs
 from open_geo_service.shared.geozarr import (
@@ -29,6 +29,7 @@ from open_geo_service.shared.geozarr import (
     write_gdal_geotransform,
 )
 from open_geo_service.stac.media_types import is_multiscales_convention
+from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import GridSpec
 
 logger = logging.getLogger(__name__)
@@ -140,16 +141,6 @@ def publish_snapshot(store_path: Path, snapshot_id: str | None = None) -> str | 
     if current != target:
         repo.reset_branch(PUBLISHED_BRANCH, target, from_snapshot_id=current)
     return before
-
-
-def expire_replaced_snapshots(repo: Any) -> set[str]:
-    """Expire the snapshots older than the retention setting; every branch keeps its tip."""
-    from datetime import UTC, datetime
-
-    from open_geo_service import config as api_config
-
-    writer_lease.ensure_held()
-    return set(repo.expire_snapshots(older_than=datetime.now(UTC) - api_config.get_snapshot_retention()))
 
 
 def committed_data_group(store_path: Path, *, branch: str = WRITE_BRANCH) -> str | None:
