@@ -716,7 +716,8 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
 that needs sign-in, a restricted dataset or any on an instance that requires sign-in for reads,
 read it from the bucket with temporary credentials GeoService issues them for its folder
 ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)). The Python client and the map viewer
-do so by themselves.
+do so by themselves. Turn on public reads as well, for the datasets anyone may read: credentials
+are issued only for what needs sign-in, so with both no data is read through GeoService.
 
 - On AWS, create a role for the readers, which the writer assumes and narrows to one dataset's
   folder for each credential. Its permissions are the most any credential gets: reading
