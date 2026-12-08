@@ -29,6 +29,8 @@ import obstore
 import pandas as pd
 import pytest
 import xarray as xr
+from botocore.credentials import ContainerProvider
+from botocore.utils import ContainerMetadataFetcher
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -823,7 +825,12 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     assert link["href"] == f"{PUBLIC}/datasets/rain/credentials" and link["auth:refs"] == ["basic", "bearer"]
     assert collection["auth:schemes"]["s3"]["auth:refs"] == ["basic", "bearer"]
     in_bucket = f"s3://{settings.bucket}/{settings.under_prefix('catalog/rasters/rain/rain.icechunk/')}"
-    assert collection["assets"]["icechunk"]["alternate"] == {"s3": {"href": in_bucket, "auth:refs": ["s3"]}}
+    assert collection["assets"]["icechunk"]["alternate"] == {
+        "s3": {"href": in_bucket, "auth:refs": ["s3"], "storage:refs": ["bucket"]}
+    }
+    # Where the bucket is, for a tool that reads `s3://` addresses.
+    assert collection["storage:schemes"]["bucket"]["bucket"] == settings.bucket
+    assert collection["storage:schemes"]["bucket"]["type"] == ("aws-s3" if settings.endpoint is None else "custom-s3")
     # Not for a dataset anyone may read, which is read as it was.
     assert "credentials" not in [
         link["rel"] for link in client.get("/stac/vectors/districts/collection.json").json()["links"]
@@ -874,14 +881,30 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     opened = open_dataset("rain", base_url=PUBLIC, token=CLIENT_SECRET)
     assert opened["precip"].values.tolist() == np.ones((2, 2, 2)).tolist()
 
-    # The credential reads the dataset's folder and nothing else, and writes nothing.
+    # An AWS SDK gets the credential from the route itself, as its container credentials, and
+    # it reads the dataset's folder and nothing else, and writes nothing.
+    class ThroughTheApp(ContainerMetadataFetcher):
+        def retrieve_full_uri(self, full_url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
+            self._validate_allowed_url(full_url)  # pyright: ignore[reportAttributeAccessIssue]  # the SDK's URL check
+            return client.get(full_url, headers=headers).json()
+
+    environ = {
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI": f"{PUBLIC}/datasets/rain/credentials",
+        "AWS_CONTAINER_AUTHORIZATION_TOKEN": notebook["Authorization"],
+    }
+    # The stubs type `fetcher` as another provider's.
+    sdk = ContainerProvider(environ=environ, fetcher=ThroughTheApp()).load()  # pyright: ignore[reportArgumentType]
+    assert sdk is not None
+    # It keeps the credential rather than fetching one per request: it renews 15 minutes before expiry.
+    key = sdk.get_frozen_credentials()
+    assert sdk.get_frozen_credentials() == key
     bucket = boto3.client(
         "s3",
         endpoint_url=settings.endpoint,
         region_name=settings.region,
-        aws_access_key_id=issued["access_key_id"],
-        aws_secret_access_key=issued["secret_access_key"],
-        aws_session_token=issued["session_token"],
+        aws_access_key_id=key.access_key,
+        aws_secret_access_key=key.secret_key,
+        aws_session_token=key.token,
     )
     assert bucket.get_object(Bucket=settings.bucket, Key=f"{issued['prefix']}rain.icechunk/repo")["Body"].read()
     elsewhere = settings.under_prefix(

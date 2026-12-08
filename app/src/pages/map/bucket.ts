@@ -92,15 +92,15 @@ class BucketReader {
             throw new StorageError(`The credentials read ${folder}, not ${this.href}`)
         }
         const client = new AwsClient({
-            accessKeyId: issued.access_key_id,
-            secretAccessKey: issued.secret_access_key,
-            sessionToken: issued.session_token,
+            accessKeyId: issued.AccessKeyId,
+            secretAccessKey: issued.SecretAccessKey,
+            sessionToken: issued.Token,
             service: 's3',
             // A bucket outside AWS has no region in its address, and most sign for this one.
             region: issued.region ?? 'us-east-1',
         })
         const base = `${issued.url}${this.href.slice(folder.length)}`
-        this.current = { client, base, expires: Date.parse(issued.expiration) }
+        this.current = { client, base, expires: Date.parse(issued.Expiration) }
         return this.current
     }
 }

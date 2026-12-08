@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
 import boto3
@@ -38,6 +39,16 @@ class StsIssuer:
     def href(self, key: str) -> str:
         return f"s3://{self.settings.bucket}/{self.settings.under_prefix(key)}"
 
+    def storage_scheme(self) -> dict[str, Any]:
+        settings = self.settings
+        if settings.reader_endpoint is None:
+            scheme = {"type": "aws-s3", "platform": "https://{bucket}.s3.{region}.amazonaws.com"}
+        else:
+            # No {bucket} in the address: clients address the bucket by path, as `reader_bucket_url` does.
+            scheme = {"type": "custom-s3", "platform": settings.reader_endpoint}
+        scheme["bucket"] = settings.bucket
+        return scheme if settings.region is None else {**scheme, "region": settings.region}
+
     def issue(self, folder: str, reader: str) -> S3ReadCredentials:
         settings = self.settings
         prefix = settings.under_prefix(folder.rstrip("/") + "/")
@@ -57,10 +68,10 @@ class StsIssuer:
             region=settings.region,
             endpoint=settings.reader_endpoint,
             url=f"{settings.reader_bucket_url}/{prefix}",
-            access_key_id=issued["AccessKeyId"],
-            secret_access_key=issued["SecretAccessKey"],
-            session_token=issued["SessionToken"],
-            expiration=issued["Expiration"],
+            AccessKeyId=issued["AccessKeyId"],
+            SecretAccessKey=issued["SecretAccessKey"],
+            Token=issued["SessionToken"],
+            Expiration=issued["Expiration"].astimezone(UTC),  # GDAL reads the time without its offset
         )
 
 

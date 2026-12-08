@@ -22,10 +22,10 @@ function issued(minutes: number, key = 'KEY1') {
         prefix: 'geo/catalog/rasters/rain/',
         region: 'eu-west-1',
         url: FOLDER,
-        access_key_id: key,
-        secret_access_key: 'secret',
-        session_token: 'session',
-        expiration: new Date(Date.now() + minutes * 60_000).toISOString(),
+        AccessKeyId: key,
+        SecretAccessKey: 'secret',
+        Token: 'session',
+        Expiration: new Date(Date.now() + minutes * 60_000).toISOString(),
     }
 }
 

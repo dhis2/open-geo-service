@@ -150,17 +150,22 @@ With `read_role`, readers of a dataset that needs sign-in read it straight from 
 restricted datasets included. GeoService decides who may read when a reader asks for a credential
 (`GET /datasets/{id}/credentials`), with the check every read of the dataset gets; the bucket
 enforces it on every read. The credential reads the dataset's folder, `catalog/{kind}/{id}/`, and
-nothing else, and expires after 15 minutes. The writer gets it by assuming the role with STS and
+nothing else, and expires after 30 minutes. The writer gets it by assuming the role with STS and
 narrowing the session to that folder, which AWS, MinIO and RustFS support alike. Such a dataset's
 collection links to the credential (`rel: credentials`) and names each file's address in the
-bucket as the asset's `alternate.s3`, behind an `s3` scheme of the STAC Authentication extension.
+bucket as the asset's `alternate.s3`, behind an `s3` scheme of the STAC Authentication extension,
+with where the bucket is as a `storage:schemes` entry of the Storage extension (`aws-s3`, or
+`custom-s3` with the endpoint readers reach). The credential's key fields have the names of the
+AWS SDKs' container credentials response, so boto3 and GDAL fetch and renew it from the route.
+The AWS SDKs renew credentials 15 minutes before they expire, so a credential must last longer
+than that, or they fetch one for each request.
 The Python client opens rasters from there, and the map viewer reads a raster's chunks, a feature
 collection's tiles and a table's Parquet file from there, naming its periods from the
 `ogs:period_type` of its period column as the rows route does (it reads every table so, a public
 one from the bucket through `public_url`). Both fetch new credentials before
 theirs expire; other clients can read the dataset through GeoService as before.
 
-Two costs come with it. Revoking a reader takes effect when their credential expires, up to 15
+Two costs come with it. Revoking a reader takes effect when their credential expires, up to 30
 minutes later. And a reader's credential reads the whole folder, so a raster's unpublished commits
 on its write branch too, as `/icechunk` does not.
 

@@ -756,15 +756,19 @@ are issued only for what needs sign-in, so with both no data is read through Geo
   too, so when the writer uses an address on the server's own network (`http://minio:9000`),
   set `read_endpoint` to the one browsers and notebooks reach, such as `https://s3.example.org`.
 - Only published datasets get credentials, as only they have a collection that links to them.
-- A credential lasts 15 minutes, so a reader removed from a dataset can read it until theirs
+- A credential lasts 30 minutes, so a reader removed from a dataset can read it until theirs
   expires. A raster's folder includes its store's write branch, so a reader can also read its
   unpublished commits.
 - The map viewer signs each read of the bucket, which the CORS rule below allows.
-- GDAL, QGIS and other clients take the credential as the `AWS_ACCESS_KEY_ID`,
-  `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` settings, with `AWS_REGION`, and read the
-  file's `alternate.s3` address in the collection (`/vsis3/` in GDAL). Fetch new ones from
-  `GET /datasets/{id}/credentials` when they expire, or read through GeoService, which needs
-  none.
+- boto3 and GDAL (3.12 and later) fetch the credential themselves, and renew it, as container
+  credentials: set `AWS_CONTAINER_CREDENTIALS_FULL_URI` to the dataset's
+  `https://<instance>/datasets/<id>/credentials` and `AWS_CONTAINER_AUTHORIZATION_TOKEN` to
+  `Bearer <token>`, with `AWS_REGION`, and on MinIO or RustFS `AWS_S3_ENDPOINT` (GDAL) or
+  `AWS_ENDPOINT_URL_S3` (boto3) and, in GDAL, `AWS_VIRTUAL_HOSTING=FALSE`. They accept that URL
+  over HTTPS, or HTTP on `localhost`. GDAL keeps one credential for the whole process, so read
+  one such dataset per process. Then read the file's `alternate.s3` address in the
+  collection (`/vsis3/` in GDAL); the collection's `storage:schemes` says where the bucket is. Other
+  clients read the dataset through GeoService, which needs no credential.
 
 **Browser clients.** A web page reads the bucket only if the bucket's CORS allows the page's
 origin: the map viewer at the instance's own address, DHIS2's Maps app at the DHIS2 instance's,

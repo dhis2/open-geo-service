@@ -98,13 +98,17 @@ def in_bucket(document: dict[str, Any], dataset_id: str, artifact: ArtifactRecor
 
 
 ALTERNATE_ASSETS_EXTENSION = "https://stac-extensions.github.io/alternate-assets/v1.2.0/schema.json"
+STORAGE_EXTENSION = "https://stac-extensions.github.io/storage/v2.0.0/schema.json"
+BUCKET_SCHEME = "bucket"
+"""The `storage:schemes` key of the bucket the alternates are in."""
 
 
 def with_credentials(document: dict[str, Any], dataset_id: str, artifact: ArtifactRecord, base: str) -> dict[str, Any]:
     """*document*, which needs sign-in, with where its readers get a credential for the bucket and read its files there.
 
     A `credentials` link to the credential, a scheme for reading the bucket with it, which the
-    document's own schemes give access to, and each asset's file in the bucket as its alternate.
+    document's own schemes give access to, each asset's file in the bucket as its alternate, and
+    where the bucket is (Storage extension), for tools that read `s3://` addresses.
     Unchanged when the backend issues no credentials, or the document needs no sign-in.
     """
     issuer = storage.read_credential_issuer()
@@ -125,7 +129,11 @@ def with_credentials(document: dict[str, Any], dataset_id: str, artifact: Artifa
         key = files.get(href.removeprefix(base)) if isinstance(href, str) and href.startswith(f"{base}/") else None
         if key is None:
             return asset
-        bucket = {"href": issuer.href(f"{layout.CATALOG}/{key}"), "auth:refs": [issuer.scheme]}
+        bucket = {
+            "href": issuer.href(f"{layout.CATALOG}/{key}"),
+            "auth:refs": [issuer.scheme],
+            "storage:refs": [BUCKET_SCHEME],
+        }
         return {**asset, "alternate": {**asset.get("alternate", {}), issuer.scheme: bucket}}
 
     link = {
@@ -142,7 +150,10 @@ def with_credentials(document: dict[str, Any], dataset_id: str, artifact: Artifa
     }
     if isinstance(document.get("assets"), dict):
         declared["assets"] = {name: alternate(asset) for name, asset in document["assets"].items()}
-        declared["stac_extensions"] = sorted({*document.get("stac_extensions", []), ALTERNATE_ASSETS_EXTENSION})
+        declared["storage:schemes"] = {BUCKET_SCHEME: issuer.storage_scheme()}
+        declared["stac_extensions"] = sorted(
+            {*document.get("stac_extensions", []), ALTERNATE_ASSETS_EXTENSION, STORAGE_EXTENSION}
+        )
     return declared
 
 

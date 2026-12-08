@@ -193,10 +193,10 @@ class _BucketCredentials:
 
         issued, self._first = self._first or self.fetch(), None
         return icechunk.S3StaticCredentials(
-            access_key_id=issued["access_key_id"],
-            secret_access_key=issued["secret_access_key"],
-            session_token=issued["session_token"],
-            expires_after=datetime.fromisoformat(issued["expiration"]),
+            access_key_id=issued["AccessKeyId"],
+            secret_access_key=issued["SecretAccessKey"],
+            session_token=issued["Token"],
+            expires_after=datetime.fromisoformat(issued["Expiration"]),
         )
 
 

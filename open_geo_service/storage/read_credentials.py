@@ -11,16 +11,23 @@ a new issuer must provide.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
-LIFETIME = timedelta(minutes=15)
-"""How long a credential reads: revoking a reader takes effect when theirs expires."""
+LIFETIME = timedelta(minutes=30)
+"""How long a credential reads: revoking a reader takes effect when theirs expires.
+
+Longer than the 15 minutes before expiry at which the AWS SDKs renew one, or they fetch one per request.
+"""
 
 
 class S3ReadCredentials(BaseModel):
-    """Credentials that read one dataset's folder in an S3 bucket until they expire."""
+    """Credentials that read one dataset's folder in an S3 bucket until they expire.
+
+    The key fields have the names of the AWS SDKs' container credentials response, so an SDK or
+    GDAL fetches and renews them from the route itself (docs/instance_guide.md).
+    """
 
     type: Literal["s3"] = "s3"
     bucket: str
@@ -30,10 +37,10 @@ class S3ReadCredentials(BaseModel):
         None, description="The S3 endpoint of a bucket outside AWS, as readers reach it; none on AWS."
     )
     url: str = Field(description="The folder's address over HTTP, for a client that signs its own requests.")
-    access_key_id: str
-    secret_access_key: str
-    session_token: str
-    expiration: datetime
+    AccessKeyId: str
+    SecretAccessKey: str
+    Token: str
+    Expiration: datetime
 
 
 class CredentialsNotIssued(RuntimeError):
@@ -48,6 +55,10 @@ class ReadCredentialIssuer(Protocol):
 
     def href(self, key: str) -> str:
         """Where a client reads *key*, relative to the data folder, with a credential: `s3://bucket/...`."""
+        ...
+
+    def storage_scheme(self) -> dict[str, Any]:
+        """Where the bucket is, as a STAC Storage extension scheme object."""
         ...
 
     def issue(self, folder: str, reader: str) -> S3ReadCredentials:

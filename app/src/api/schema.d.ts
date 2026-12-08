@@ -3553,10 +3553,22 @@ export interface components {
         /**
          * S3ReadCredentials
          * @description Credentials that read one dataset's folder in an S3 bucket until they expire.
+         *
+         *     The key fields have the names of the AWS SDKs' container credentials response, so an SDK or
+         *     GDAL fetches and renews them from the route itself (docs/instance_guide.md).
          */
         S3ReadCredentials: {
-            /** Access Key Id */
-            access_key_id: string;
+            /** Accesskeyid */
+            AccessKeyId: string;
+            /**
+             * Expiration
+             * Format: date-time
+             */
+            Expiration: string;
+            /** Secretaccesskey */
+            SecretAccessKey: string;
+            /** Token */
+            Token: string;
             /** Bucket */
             bucket: string;
             /**
@@ -3565,21 +3577,12 @@ export interface components {
              */
             endpoint?: string | null;
             /**
-             * Expiration
-             * Format: date-time
-             */
-            expiration: string;
-            /**
              * Prefix
              * @description The key of the dataset's folder in the bucket, ending in '/'.
              */
             prefix: string;
             /** Region */
             region?: string | null;
-            /** Secret Access Key */
-            secret_access_key: string;
-            /** Session Token */
-            session_token: string;
             /**
              * Type
              * @default s3

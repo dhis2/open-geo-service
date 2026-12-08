@@ -3920,10 +3920,23 @@
     "type": "object"
    },
    "S3ReadCredentials": {
-    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.",
+    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.\n\nThe key fields have the names of the AWS SDKs' container credentials response, so an SDK or\nGDAL fetches and renews them from the route itself (docs/instance_guide.md).",
     "properties": {
-     "access_key_id": {
-      "title": "Access Key Id",
+     "AccessKeyId": {
+      "title": "Accesskeyid",
+      "type": "string"
+     },
+     "Expiration": {
+      "format": "date-time",
+      "title": "Expiration",
+      "type": "string"
+     },
+     "SecretAccessKey": {
+      "title": "Secretaccesskey",
+      "type": "string"
+     },
+     "Token": {
+      "title": "Token",
       "type": "string"
      },
      "bucket": {
@@ -3942,11 +3955,6 @@
       "description": "The S3 endpoint of a bucket outside AWS, as readers reach it; none on AWS.",
       "title": "Endpoint"
      },
-     "expiration": {
-      "format": "date-time",
-      "title": "Expiration",
-      "type": "string"
-     },
      "prefix": {
       "description": "The key of the dataset's folder in the bucket, ending in '/'.",
       "title": "Prefix",
@@ -3962,14 +3970,6 @@
        }
       ],
       "title": "Region"
-     },
-     "secret_access_key": {
-      "title": "Secret Access Key",
-      "type": "string"
-     },
-     "session_token": {
-      "title": "Session Token",
-      "type": "string"
      },
      "type": {
       "const": "s3",
@@ -3987,10 +3987,10 @@
      "bucket",
      "prefix",
      "url",
-     "access_key_id",
-     "secret_access_key",
-     "session_token",
-     "expiration"
+     "AccessKeyId",
+     "SecretAccessKey",
+     "Token",
+     "Expiration"
     ],
     "title": "S3ReadCredentials",
     "type": "object"
