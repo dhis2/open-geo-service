@@ -304,4 +304,6 @@ test('describes a table dataset computed by a pipeline', async () => {
     expect(screen.getByText(/"process_id": "aggregate_spatial"/)).toBeTruthy()
     // The graph takes the digest's place.
     expect(screen.queryByText('f'.repeat(64))).toBeNull()
+    // The job is not linked: only its owner may open it, and only until it is deleted.
+    expect(screen.queryByText('Producing job')).toBeNull()
 })

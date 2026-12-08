@@ -341,7 +341,6 @@ function Provenance({ dataset }: { dataset: Dataset }) {
     const inputs = provenance.inputs ?? []
     const changed = inputs.filter((input) => input.changed).map((input) => input.dataset_id)
     const rows: [string, ReactNode][] = [
-        ['Producing job', <a href={instanceUrl(provenance.producer_job_href)}>{provenance.producer_job_id}</a>],
         ...inputs.map((input): [string, ReactNode] => [
             'Input',
             <Link to={datasetPath(input.dataset_id)}>
