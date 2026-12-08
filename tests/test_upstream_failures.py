@@ -107,11 +107,32 @@ def test_a_local_permission_error_stays_a_server_error(monkeypatch: pytest.Monke
     assert "/data/catalog" not in response.text
 
 
-def test_an_async_ingestion_job_reports_the_same_message(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        pytest.param(
+            _cmr_outage(),
+            "The data provider cmr.earthdata.nasa.gov answered 500 Internal Server Error",
+            id="provider-outage",
+        ),
+        # Concurrent reads raise inside task groups, whose own message names only the plumbing.
+        pytest.param(
+            ExceptionGroup("unhandled errors in a TaskGroup", [ExceptionGroup("inner", [_cmr_outage()] * 2)]),
+            "The data provider cmr.earthdata.nasa.gov answered 500 Internal Server Error",
+            id="provider-outage-in-task-groups",
+        ),
+        pytest.param(
+            ExceptionGroup("unhandled errors in a TaskGroup", [ValueError("payload not completed"), TimeoutError()]),
+            "ValueError: payload not completed; TimeoutError",
+            id="several-causes",
+        ),
+    ],
+)
+def test_an_async_ingestion_job_reports_the_same_message(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, expected: str
+) -> None:
     client = TestClient(service)
-    accepted = client.post(
-        "/ingestions", json=_failing_ingest(monkeypatch, _cmr_outage()), headers={"Prefer": "respond-async"}
-    )
+    accepted = client.post("/ingestions", json=_failing_ingest(monkeypatch, error), headers={"Prefer": "respond-async"})
     assert accepted.status_code == 202
 
     deadline = time.monotonic() + 20
@@ -120,4 +141,4 @@ def test_an_async_ingestion_job_reports_the_same_message(monkeypatch: pytest.Mon
         time.sleep(0.05)
 
     assert job["status"] == "failed"
-    assert job["error"]["message"] == "The data provider cmr.earthdata.nasa.gov answered 500 Internal Server Error"
+    assert job["error"]["message"] == expected
