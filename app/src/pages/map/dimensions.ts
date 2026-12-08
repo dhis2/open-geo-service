@@ -14,6 +14,8 @@ export type DimensionState = {
     control: 'slider' | 'dropdown'
     count: number
     index: number
+    /** The unit a numeric axis counts in, as STAC declares it: a forecast lead steps in days or months. */
+    unit?: string
 }
 
 /**
@@ -31,14 +33,18 @@ export function dimensionStates(dimensions: Record<string, Dimension> | undefine
             const steps = buildSteps(dim)
             const control = controlFor(dim)
             const count = stepCount(steps)
-            // A slider starts on its last step (the latest time); a dropdown on its first.
+            // A slider starts on its last step (the latest time); a dropdown on its first. A
+            // forecast lead is the exception: its last step is the furthest ahead and least
+            // reliable, so a forecast opens on the nearest one.
+            const latest = control === 'slider' && key !== 'lead_time'
             return {
                 key,
                 label: dimensionLabel(key, dim),
                 steps,
                 control,
                 count,
-                index: control === 'slider' ? Math.max(0, count - 1) : 0,
+                index: latest ? Math.max(0, count - 1) : 0,
+                unit: dim.unit,
             }
         })
 }
@@ -57,6 +63,14 @@ function controlFor(dim: Dimension): 'slider' | 'dropdown' {
 }
 
 function dimensionLabel(key: string, dim: Dimension): string {
+    // A forecast cube has two time axes, and calling either "Time step" reads as the date being
+    // predicted, which neither is.
+    if (key === 'reference_time') {
+        return 'Forecast issued'
+    }
+    if (key === 'lead_time') {
+        return dim.unit === 'month' ? 'Forecast month' : 'Forecast day'
+    }
     if (dim.type === 'temporal') {
         return 'Time step'
     }
@@ -158,9 +172,22 @@ function stepLabelAt(steps: Steps, i: number): string | number {
     return inc < 86_400_000 ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10)
 }
 
-/** How one step reads. Integer age bands read as ranges: 0, 1–4, …, 90+. */
-export function stepDisplay(state: Pick<DimensionState, 'key' | 'steps'>, i: number): string {
+/**
+ * How one step reads. Integer age bands read as ranges: 0, 1–4, …, 90+. A forecast lead reads as
+ * the date it is about, which depends on the issue time selected among `states`, with the lead
+ * kept beside it: "2026-03-04 (+3d)".
+ */
+export function stepDisplay(
+    state: Pick<DimensionState, 'key' | 'steps' | 'unit'>,
+    i: number,
+    states: DimensionState[] = [],
+): string {
     const value = stepLabelAt(state.steps, i)
+    if (state.key === 'lead_time' && Array.isArray(state.steps)) {
+        const suffix = state.unit === 'month' ? 'm' : 'd'
+        const valid = validDate(states, Number(value), state.unit)
+        return valid ? `${valid} (+${value}${suffix})` : `+${value}${suffix}`
+    }
     if (state.key === 'age_group' && Array.isArray(state.steps) && typeof value === 'number') {
         const next = state.steps[i + 1]
         if (next === undefined) {
@@ -169,6 +196,26 @@ export function stepDisplay(state: Pick<DimensionState, 'key' | 'steps'>, i: num
         return Number(next) - value === 1 ? `${value}` : `${value}–${Number(next) - 1}`
     }
     return String(value)
+}
+
+/** The issue time selected among `states` plus `lead`, or null without an issue-time axis. */
+function validDate(states: DimensionState[], lead: number, unit: string | undefined): string | null {
+    const issue = states.find((state) => state.key === 'reference_time')
+    if (!issue || !Number.isFinite(lead)) {
+        return null
+    }
+    const date = new Date(String(stepLabelAt(issue.steps, issue.index)).replace(' ', 'T'))
+    if (isNaN(date.getTime())) {
+        return null
+    }
+    if (unit === 'month') {
+        // Day 1 first: adding a month to the 31st otherwise lands two months out.
+        date.setUTCDate(1)
+        date.setUTCMonth(date.getUTCMonth() + lead)
+        return date.toISOString().slice(0, 7)
+    }
+    date.setUTCDate(date.getUTCDate() + lead)
+    return date.toISOString().slice(0, 10)
 }
 
 /**
