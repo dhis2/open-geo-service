@@ -59,7 +59,7 @@ def test_the_openeo_editor_is_served_by_the_instance_and_connected_to_it(
 ) -> None:
     """The editor's files come from the instance, under its mount prefix, with no other site involved.
 
-    A stand-in build, as `openeo-editor/build.sh` lays one out: what the build puts in it is the
+    A stand-in build, as `openeo-editor/build.mjs` lays one out: what the build puts in it is the
     build's own concern.
     """
     monkeypatch.setattr(editor_page, "EDITOR_DIR", tmp_path)
@@ -88,7 +88,7 @@ def test_the_openeo_editor_is_served_by_the_instance_and_connected_to_it(
     assert values["mapLocation"] == pytest.approx([8.45, -11.8])
     assert values["mapZoom"] == 6
     # With authentication off there is no one to sign in, so the editor skips its sign-in.
-    assert values["skipLogin"] is True and values["authentication"] is False and values["credential"] == "local"
+    assert values["skipLogin"] is True and values["authentication"] is False and values["signedIn"] is True
 
     assert client.get("/openeo/missing.js").status_code == 404
 

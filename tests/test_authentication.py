@@ -565,11 +565,6 @@ def _editor_settings(client: TestClient, headers: dict[str, str]) -> dict[str, A
     return json.loads(script.removeprefix("window.geoserviceEditor = ").rstrip(";\n"))
 
 
-def _editor_credential(client: TestClient, headers: dict[str, str]) -> str | None:
-    """The credential the instance gives the openEO editor in its settings script, if any."""
-    return _editor_settings(client, headers).get("credential")
-
-
 def test_web_sign_in_opens_the_forms_its_tier_allows(
     auth_on: None, browser: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -620,17 +615,15 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     assert client.post(pause, headers=cookie).status_code == 403
     # The page never gets the token back.
     assert client.get("/credentials/basic", headers=cookie).status_code == 401
-    # The openEO editor gets the session's own token instead, and only as its page loads it: another
-    # site loading the script gets none. Through it the editor acts as the operator, as the cookie
-    # cannot on the openEO routes.
-    assert _editor_credential(client, cookie) is None
-    editor_token = _editor_credential(client, {**cookie, "Sec-Fetch-Site": "same-origin"})
-    assert editor_token and editor_token not in (OPERATOR_SECRET, cookie["Cookie"])
-    editor = {"Authorization": f"Bearer session//{editor_token}"}
+    # The openEO editor counts itself signed in and sends `Bearer session//`, which stands for the
+    # session in the cookie, its writes held to the same origin as the cookie's own.
+    assert _editor_settings(client, cookie)["signedIn"] is True
+    assert _editor_settings(client, {})["signedIn"] is False
+    editor = {**cookie, "Authorization": "Bearer session//"}
     assert client.get("/me", headers=editor).json()["user_id"] == "token:caps"
-    # A header may carry bytes outside ASCII, which a token never has.
-    for wrong in (b"x" * 43, "é".encode("latin-1")):
-        assert client.get("/me", headers={b"Authorization": b"Bearer session//" + wrong}).status_code == 401
+    assert client.post(pause, headers={**editor, **SAME_ORIGIN}).status_code not in (401, 403)
+    assert client.post(pause, headers={**editor, **other_site}).status_code == 403
+    assert client.get("/me", headers={"Authorization": "Bearer session//"}).status_code == 401, "no session"
 
     signed_out_now = client.post("/sign-out", headers={**cookie, **SAME_ORIGIN}, follow_redirects=False)
     assert signed_out_now.status_code == 303 and "Max-Age=0" in signed_out_now.headers["set-cookie"]
@@ -638,7 +631,7 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     stale = client.get("/datasets", headers=cookie)
     assert stale.status_code == 200 and "Max-Age=0" in stale.headers["set-cookie"]
     assert client.post(pause, headers={**cookie, **SAME_ORIGIN}).status_code == 401
-    assert client.get("/me", headers=editor).status_code == 401, "the editor's token ends with the session"
+    assert client.get("/me", headers=editor).status_code == 401, "the editor is signed out with the session"
     # Signing in again with the stale cookie sets only the new one.
     again = client.post(
         "/sign-in", data={"token": OPERATOR_SECRET}, headers={**cookie, **SAME_ORIGIN}, follow_redirects=False
@@ -735,19 +728,11 @@ def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
 
     # One person, one principal, whichever way they arrive: their issuer and subject, at the authenticated tier.
     alice = {"user_id": f"oidc:{ISSUER}#sub-alice", "name": "alice", "links": []}
+    assert client.get("/me", headers=cookie).json() == alice
     assert client.get("/me", headers=provider.bearer("alice")).json() == alice
     assert client.get("/me", headers=_bearer(provider.token("alice"))).json() == alice
     assert client.get("/datasets", headers=cookie).status_code == 200
     assert _signed_in_as(client, cookie) == "alice"
-    # On the openEO API the session is no credential, so the editor served by the instance acts as
-    # whoever signed in to it rather than as the web session. A page asked for there is refused
-    # rather than sent to sign in, which would only bring the browser back.
-    assert client.get("/me", headers=cookie).json()["user_id"] == "anonymous"
-    assert client.get("/jobs", headers={**cookie, **HTML}, follow_redirects=False).status_code == 401
-    # Except the workflows, which the web interface lists with the cookie; storing one needs a token.
-    assert client.get("/process_graphs", headers=cookie).status_code == 200
-    assert client.get("/process_graphs/missing", headers=cookie).status_code == 404
-    assert client.put("/process_graphs/mine", json={}, headers={**cookie, **SAME_ORIGIN}).status_code == 401
     assert client.post("/ingestions", json={}, headers=provider.bearer("alice")).status_code == 403, "not an operator"
     # The openEO client it advertises is an accepted audience; another application is not.
     assert client.get("/me", headers=_bearer(provider.token("alice", aud="openeo"))).json() == alice
@@ -782,7 +767,7 @@ def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
         """Sign out; return where the browser is sent."""
         signed_out = client.post("/sign-out", headers={**session, **SAME_ORIGIN}, follow_redirects=False)
         assert signed_out.status_code == 303 and "Max-Age=0" in signed_out.headers["set-cookie"]
-        assert _signed_in_as(client, session) is None
+        assert client.get("/me", headers=session).json()["user_id"] == "anonymous"
         return str(signed_out.headers["location"])
 
     to_provider = urllib.parse.urlsplit(sign_out(session_of("alice")))
@@ -830,7 +815,7 @@ def test_a_person_is_one_principal_by_web_sign_in_and_by_bearer_token(
 
     # A provider removed from the configuration ends its people's sessions.
     _configure(monkeypatch, [notebook])
-    assert _signed_in_as(client, cookie) is None
+    assert client.get("/me", headers=cookie).json()["user_id"] == "anonymous"
 
 
 # Access and ID tokens as each provider shapes them: the header's typ, then the claims beyond the defaults.

@@ -6,13 +6,13 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY app/ ./
 RUN npm run build
 
-# The openEO Web Editor, built from its pinned commit (openeo-editor/build.sh). The full Node image
-# has the git the build fetches it with; like the app's, this stage stays out of the final image.
-FROM node:22 AS openeo-editor
+# The openEO Web Editor, built from its pinned version (openeo-editor/build.mjs); like the app's,
+# this stage stays out of the final image.
+FROM node:22-slim AS openeo-editor
 WORKDIR /src
 COPY openeo-editor/ openeo-editor/
 COPY open_geo_service/static/geoservice_logo.svg open_geo_service/static/
-RUN --mount=type=cache,target=/root/.npm openeo-editor/build.sh
+RUN --mount=type=cache,target=/root/.npm node openeo-editor/build.mjs
 
 FROM ghcr.io/astral-sh/uv:0.13-python3.12-trixie-slim
 

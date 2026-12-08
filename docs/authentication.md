@@ -167,25 +167,14 @@ The cookie serves only the Open Geo Service interface on its own origin. A clien
 browser app, sends a bearer token. Cross-site cookies, which would need `SameSite=None`, wait until a
 real client needs them.
 
-The openEO Web Editor at `/openeo/` is served from the instance's own origin, so the browser sends
-the cookie with its requests too. On the openEO routes that answer for the caller (`/me`,
-`/result`, `/jobs`, storing and removing workflows in `/process_graphs`) the cookie is not a
-credential, so nothing the editor does there happens as the web session by accident: with only
-the cookie, `/me` answers for an anonymous caller, and the others answer 401 rather than sending a
-browser to the sign-in page. Reading the workflows (`GET /process_graphs`) still takes the cookie,
-since the web interface lists them, the signed-in person's own among them.
-
-Instead, someone signed in to the web interface is signed in to the editor with an explicit
-token. Each session has an editor token, which the editor's settings script
-(`/openeo/instance.js`) gives the editor when the editor's own page loads it, and which the editor
-sends as `Bearer session//<token>`. It names the session: it ends at sign-out, after the session's
-8 hours, or when the session's token or provider is no longer configured. Another site cannot get
-it, because the script includes it only for a request the browser marks as coming from the same
-origin (`Sec-Fetch-Site: same-origin`). A page on the same origin can, so do not serve an instance
-on an origin it shares with sites or instances whose pages you do not trust, for example two
-instances under one host name: give each its own host name. The editor reads the token as it
-opens, so after sign-out or the session's end it keeps showing the person as signed in until the
-page is reloaded, and the server refuses what it sends.
+The openEO Web Editor at `/openeo/` is served from the instance's own origin and signs in through
+the session. Someone signed in to the web interface opens the editor signed in: its settings
+script (`/openeo/instance.js`) tells it so, and it sends `Bearer session//`, which carries no
+secret and asks the instance to take the caller from the session cookie. Without a live session
+that header is refused with 401, so sign-out, or the end of the session's 8 hours, ends what the
+editor may do at once, though it shows the person as signed in until the page is reloaded. Its
+writes are held to the instance's own pages, as the cookie's are. Another site cannot send the
+header together with the cookie, because the instance's CORS settings do not allow credentials.
 
 The editor never shows its own sign-in. Someone not signed in opens it as a guest, who can browse
 collections and processes. Its Login leads to the instance's sign-in page, which comes back to the

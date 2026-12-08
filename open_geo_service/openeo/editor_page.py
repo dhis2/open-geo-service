@@ -1,10 +1,10 @@
 """The openEO Web Editor, served from the instance at `/openeo/`, connected to it.
 
-The editor's files are a pinned build made by `openeo-editor/build.sh` (`make build-openeo-editor`),
+The editor's files are a pinned build made by `openeo-editor/build.mjs` (`make build-openeo-editor`),
 which the Docker image and the published package include; without one, `/openeo/` says how to
 build it and the API is unaffected. The one file built per request is `instance.js`, which gives
-the editor this instance's address, name and extent, and the credential it
-signs in with (docs/authentication.md#the-web-interface).
+the editor this instance's address, name and extent, and whether its person is signed in
+(docs/authentication.md#the-web-interface).
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 
 from open_geo_service import config as api_config
-from open_geo_service.auth import sessions
 from open_geo_service.auth.middleware import principal_of
 from open_geo_service.auth.tokens import ANONYMOUS, access_settings, authentication_on
 from open_geo_service.extents.services import get_extent
@@ -48,8 +47,8 @@ def editor_instance_settings(request: Request) -> Response:
     """The editor's settings for this instance, read by its config.js before it starts.
 
     The header shows the instance's name, as its other pages do. The editor never shows its own
-    sign-in: a person signed in to the web interface is signed in to the editor with their
-    session's editor token, anyone else opens it as a guest and signs in on the instance's
+    sign-in: a person signed in to the web interface is signed in to the editor through their
+    session, anyone else opens it as a guest and signs in on the instance's
     sign-in page (geoservice.js), and with authentication off there is no one to sign in.
     """
     base = absolute_base(request)
@@ -69,9 +68,10 @@ def editor_instance_settings(request: Request) -> Response:
         xmin, ymin, xmax, ymax = (float(value) for value in extent["bbox"])
         settings["mapLocation"] = [(ymin + ymax) / 2, (xmin + xmax) / 2]
         settings["mapZoom"] = _zoom_to_show(max(xmax - xmin, ymax - ymin))
-    credential = _editor_credential(request)
-    if credential is not None:
-        settings["credential"] = credential
+    # Signed in, the editor sends `Bearer session//`, which the session cookie stands behind. With
+    # authentication off every request runs as the open principal, and the editor only needs to
+    # count itself signed in to show jobs and stored process graphs.
+    settings["signedIn"] = not authentication_on() or principal_of(request) is not ANONYMOUS
     body = f"window.geoserviceEditor = {json.dumps(settings)};\n"
     return Response(body, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
@@ -82,20 +82,6 @@ async def editor_file(file_path: str, request: Request) -> Response:
     if not (EDITOR_DIR / "index.html").is_file():
         return PlainTextResponse(NOT_BUILT, status_code=503)
     return await _files.get_response(file_path or "index.html", request.scope)
-
-
-def _editor_credential(request: Request) -> str | None:
-    """The token the editor signs in with, sent as `Bearer session//<token>`; None for a guest."""
-    if not authentication_on():
-        # Every request runs as the open principal, so any token will do; the editor only needs
-        # one to count itself signed in and show jobs and stored process graphs.
-        return "local"
-    # Only for the editor's own page: another site that loads this script cannot read the token.
-    if principal_of(request) is ANONYMOUS or request.headers.get("sec-fetch-site") != "same-origin":
-        return None
-    session_id = request.cookies.get(sessions.COOKIE)
-    token = sessions.editor_token(session_id) if session_id else None
-    return token
 
 
 def _zoom_to_show(span_degrees: float) -> int:

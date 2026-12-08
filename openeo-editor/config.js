@@ -1,16 +1,17 @@
-// GeoService's settings for the openEO Web Editor. build.sh puts this file in place of the
+// GeoService's settings for the openEO Web Editor. build.mjs puts this file in place of the
 // editor's own config.js, which is bundled at build time. What differs per instance (its
 // address, name and extent) is read when the page loads from `window.geoserviceEditor`, which
 // instance.js sets. The instance serves instance.js beside the editor, and index.html loads it
-// before the bundle. instance.js also gives the credential the editor signs in with, if any.
+// before the bundle.
 import { OpenEO } from '@openeo/js-client';
 
 const instance = window.geoserviceEditor || {};
 
 // Signed in already: a person signed in to the instance's web interface, or no sign-in at all
 // with authentication off. The editor counts itself signed in when its connection reports a
-// credential, so the credential is set as soon as the editor listens for that report.
-if (instance.credential) {
+// credential, so one is set as soon as the editor listens for that report: `Bearer session//`,
+// which asks the instance to read the session from its cookie, and carries no secret.
+if (instance.signedIn) {
 	const connect = OpenEO.connect.bind(OpenEO);
 	OpenEO.connect = async (...args) => {
 		const connection = await connect(...args);
@@ -18,7 +19,7 @@ if (instance.credential) {
 		connection.on = (event, callback) => {
 			on(event, callback);
 			if (event === 'authProviderChanged' && !connection.isAuthenticated()) {
-				connection.setAuthToken('session', '', instance.credential);
+				connection.setAuthToken('session', '', '');
 			}
 		};
 		return connection;

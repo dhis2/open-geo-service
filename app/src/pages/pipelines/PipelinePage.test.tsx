@@ -59,7 +59,7 @@ test('shows the definition, checks, dry run and runs, and runs the actions on th
     // The run is held; its job finished, so it can be delivered by hand.
     expect(await screen.findByText('held')).toBeTruthy()
     expect(screen.getByText('by Ada').closest('[title]')?.getAttribute('title')).toBe('operator')
-    expect(screen.getByText('job-0001').getAttribute('title')).toBe('openEO job job-0001aaaa')
+    expect(screen.getByText('job-0001').getAttribute('href')).toBe('/jobs/job-0001aaaa')
     fireEvent.click(screen.getByText('Deliver'))
     await waitFor(() => expect(sent(requests, 'POST /pipelines/rain-to-dhis2/runs/r1/deliver')).toBeTruthy())
 

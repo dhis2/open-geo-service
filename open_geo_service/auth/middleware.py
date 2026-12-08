@@ -20,7 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from open_geo_service import config as api_config
 from open_geo_service import reader
 from open_geo_service.auth import oidc, sessions
-from open_geo_service.auth.route_table import gated, listed_tier, reads_cookie
+from open_geo_service.auth.route_table import gated, listed_tier
 from open_geo_service.auth.tokens import (
     ANONYMOUS,
     OPEN,
@@ -107,13 +107,18 @@ class AccessMiddleware:
         if settings.on:
             headers = Headers(scope=scope)
             authorization = headers.get("authorization")
-            session_id = _session_id(headers) if reads_cookie(method, path) else None
-            if authorization is None and session_id is not None:
-                session = sessions.resolve(session_id, settings)
-                if session is None:
+            session_id = _session_id(headers)
+            by_session = _names_the_session(authorization)
+            if by_session or (authorization is None and session_id is not None):
+                session = sessions.resolve(session_id, settings) if session_id is not None else None
+                if session is None and session_id is not None:
                     # An expired or unknown cookie is no credential, not a refusal: refusing it
                     # would lock the browser out of every page, the sign-in page included.
                     send = _clearing_cookie(send, session_cookie_path(Request(scope)))
+                if session is None and by_session:
+                    message = "The web sign-in this request relies on has ended. Sign in again."
+                    await _refuse(401, "authentication", "TokenInvalid", message)(scope, receive, send)
+                    return
                 principal = session or ANONYMOUS
                 by_cookie = session is not None
             else:
@@ -146,14 +151,7 @@ class AccessMiddleware:
                 needed = Tier.AUTHENTICATED
             if principal.tier < needed:
                 tier = needed.name.lower()
-                # Not on a route that ignores the cookie: signing in would bring the browser back to
-                # the same refusal.
-                if (
-                    principal is ANONYMOUS
-                    and method in _SAFE_METHODS
-                    and reads_cookie(method, path)
-                    and _asks_for_page(scope, path)
-                ):
+                if principal is ANONYMOUS and method in _SAFE_METHODS and _asks_for_page(scope, path):
                     # A signed-out browser is sent to sign in and brought back, not shown JSON.
                     await _to_sign_in(Request(scope), path)(scope, receive, send)
                 elif principal is ANONYMOUS:
@@ -180,18 +178,14 @@ class AccessMiddleware:
 
 
 async def _authenticate(authorization: str | None, settings: AccessSettings) -> Principal | None:
-    """The principal an ``Authorization`` header names, as `tokens.authenticate` decides it, a person, or a session.
+    """The principal an ``Authorization`` header names, as `tokens.authenticate` decides it, or a person.
 
     Raises oidc.ProviderUnavailable when the provider cannot be reached to check a token.
 
     A person sends an OIDC access token as openEO's ``Bearer oidc/<provider>/<token>``, or as a
     plain ``Bearer <token>`` that a configured provider issued. Checking it may fetch the
-    provider's keys, so it runs off the event loop. The openEO editor sends a session's editor
-    token as ``Bearer session//<token>``.
+    provider's keys, so it runs off the event loop.
     """
-    scheme, _, credential = (authorization or "").partition(" ")
-    if scheme.lower() == "bearer" and credential.strip().startswith(sessions.EDITOR_CREDENTIAL):
-        return sessions.resolve_editor_token(credential.strip().removeprefix(sessions.EDITOR_CREDENTIAL), settings)
     provider, token = _oidc_credential(authorization, settings.providers)
     if provider is None:
         return authenticate(authorization, settings.tokens)
@@ -217,6 +211,17 @@ def _oidc_credential(authorization: str | None, providers: tuple[OidcProvider, .
         return next((p for p in providers if p.id == provider_id), None), token
     issuer = oidc.unverified_issuer(credential)
     return next((p for p in providers if p.issuer == issuer), None), credential
+
+
+def _names_the_session(authorization: str | None) -> bool:
+    """Whether the header is the openEO editor's `Bearer session//`: the caller's web session, by its cookie.
+
+    The editor served at /openeo/ sends it once its person is signed in to the web interface, so
+    that it counts itself signed in; it carries no secret. Another site cannot send it with the
+    cookie, since CORS does not allow credentials (docs/authentication.md#the-web-interface).
+    """
+    scheme, _, credential = (authorization or "").partition(" ")
+    return scheme.lower() == "bearer" and credential.strip() == sessions.EDITOR_CREDENTIAL
 
 
 def _session_id(headers: Headers) -> str | None:
