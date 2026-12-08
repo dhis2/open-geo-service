@@ -45,6 +45,7 @@ def test_root_json_contains_openeo_links(client: TestClient) -> None:
 def test_health_returns_200(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
+    assert client.get("/ready").status_code == 200, "the state database can be read"
 
 
 def test_health_returns_healthy_status(client: TestClient) -> None:

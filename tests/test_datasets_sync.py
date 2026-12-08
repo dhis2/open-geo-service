@@ -29,7 +29,7 @@ from open_geo_service.ingestions.schemas import (
     SyncResponse,
 )
 from open_geo_service.shared.time import next_period_string
-from open_geo_service.storage import layout, retention
+from open_geo_service.storage import collection_markers, layout, retention
 
 
 def _version(value: str, authority: str = "worldpop") -> ArtifactVersion:
@@ -1778,7 +1778,7 @@ def test_maybe_build_pyramid_calls_write_to_icechunk_store(tmp_path: Path, monke
 
     def fake_write(ds_arg: xr.Dataset, path: Path, *a: object, **kw: object) -> None:
         # Marked before anything is written, so a build killed part way is collected too.
-        assert retention.collection_marker(path).exists()
+        assert collection_markers.marked_at(retention.dataset_of(Path(path))) is not None
         written.append((ds_arg, path))
 
     monkeypatch.setattr(downloader, "write_to_icechunk_store", fake_write)
@@ -1791,7 +1791,7 @@ def test_maybe_build_pyramid_calls_write_to_icechunk_store(tmp_path: Path, monke
     assert opened == [{"merge_time": False, "branch": "ingest", "with_fetched_at": True}]
     # One commit on the branch it read, in the same store: no copy beside it.
     assert written[0][1] == icechunk_path
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["dataset.icechunk", "gc-pending"]
+    assert [path.name for path in tmp_path.glob("*.icechunk")] == ["dataset.icechunk"]
     assert result.completed is True
     assert result.rewritten is True
 
@@ -1863,7 +1863,7 @@ def test_maybe_build_pyramid_falls_back_on_build_error(tmp_path: Path, monkeypat
     assert result.completed is False
     assert result.rewritten is False
     # What the failed build wrote is collected later, even if this store never updates again.
-    assert retention.collection_marker(icechunk_path).exists()
+    assert collection_markers.marked_at(retention.dataset_of(Path(icechunk_path))) is not None
 
 
 def test_plan_sync_append_for_icechunk_artifact(
@@ -2082,7 +2082,7 @@ def test_a_collection_left_pending_frees_the_attempt_once_due(tmp_path: Path, sh
     time.sleep(short_retention)
     assert retention.collect_pending_garbage_everywhere() == 1
     assert _chunk_files(target) == before - 10
-    assert not layout.collection_marker("ds").exists()
+    assert not collection_markers.marked_at("ds") is not None
 
 
 def test_the_next_ingest_runs_a_pending_collection(tmp_path: Path, short_retention: float) -> None:
@@ -2098,7 +2098,7 @@ def test_the_next_ingest_runs_a_pending_collection(tmp_path: Path, short_retenti
     retention.clean_up_interrupted_ingest(target)  # first thing every ingest does, under the lock
 
     assert _chunk_files(target) == before - 10
-    assert not layout.collection_marker("ds").exists()
+    assert not collection_markers.marked_at("ds") is not None
 
 
 def test_the_sweep_skips_a_store_an_ingest_holds(tmp_path: Path, short_retention: float) -> None:
@@ -2115,4 +2115,4 @@ def test_the_sweep_skips_a_store_an_ingest_holds(tmp_path: Path, short_retention
         assert retention.collect_pending_garbage_everywhere() == 0
     finally:
         lock.release()
-    assert layout.collection_marker("ds").exists(), "left for the next sweep"
+    assert collection_markers.marked_at("ds") is not None, "left for the next sweep"

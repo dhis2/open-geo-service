@@ -25,6 +25,8 @@ from open_geo_service.storage import layout
 from open_geo_service.storage import local as storage_local
 from open_geo_service.tables import store
 
+from .conftest import store_records
+
 FIRST = datetime(2026, 3, 1, tzinfo=UTC)
 LATER = datetime(2026, 4, 1, tzinfo=UTC)
 
@@ -54,9 +56,6 @@ def _parquet(path: Path) -> pq.ParquetFile:
 def stores(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str) -> Path:
     """Temporary feature, table and record stores, with a registered 'districts' collection."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     _register_districts(_box("D1", 30, -2), _box("D2", 31, -1))
     return layout.kind_root(layout.Kind.TABLE)
 
@@ -98,9 +97,7 @@ def test_written_rows_are_listed_as_a_table_dataset_and_served_as_json_and_csv(c
     # As a table written before the id rule changed: its record keeps a schema id the rule refuses.
     assert record.table_schema is not None
     old_rule = record.model_copy(update={"table_schema": {**record.table_schema, "id": "monthly.v1"}})
-    ingestion_services._save_records(
-        [old_rule if r.artifact_id == record.artifact_id else r for r in ingestion_services._load_records()]
-    )
+    store_records([old_rule if r.artifact_id == record.artifact_id else r for r in ingestion_services._load_records()])
 
     listed = {item["dataset_id"]: item for item in client.get("/datasets").json()["items"]}
     table = listed["precip_districts"]
@@ -319,6 +316,7 @@ def test_a_first_write_that_fails_to_publish_leaves_no_record_and_no_file(
     assert [row["value"] for row in client.get("/tables/precip_districts/rows").json()["items"]] == [1.0]
 
 
+@pytest.mark.local_storage_only  # fails the local disk's rename; on S3 a put that fails leaves nothing
 def test_a_failed_write_leaves_no_file(monkeypatch: pytest.MonkeyPatch, stores: Path) -> None:
     def fail(*_args: Any, **_kwargs: Any) -> None:
         raise OSError("disk full")
@@ -343,7 +341,7 @@ def test_a_write_waits_for_another_write_to_the_same_dataset() -> None:
         assert writer.is_alive()
     writer.join(timeout=10)
     assert len(store.read_rows(ingestion_services.published_table_artifacts_by_dataset()["precip_districts"])) == 1
-    assert not (Path(ingestion_services.ARTIFACTS_DIR) / "locks").exists()
+    assert not (api_config.get_data_root() / "artifacts" / "locks").exists()
 
 
 @pytest.mark.parametrize(

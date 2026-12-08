@@ -30,6 +30,8 @@ from open_geo_service.stac import catalog_files
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import layout
 
+from .conftest import store_records
+
 DATACUBE_FIELDS = ("cube:dimensions", "cube:variables")
 ZARR_EXTENSION = "https://stac-extensions.github.io/zarr/v1.1.0/schema.json"
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
@@ -69,9 +71,6 @@ def _public_address(monkeypatch: pytest.MonkeyPatch) -> None:
 def isolated_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     root = tmp_path / "catalog" / "vectors"
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     monkeypatch.setattr(stac_services, "_clear_xstac_collection_cache", lambda: None, raising=False)
     return root
 
@@ -212,7 +211,7 @@ def test_a_static_collection_declares_no_temporal_extent(client: TestClient, dis
     """A release version is a release identifier, not an instant, so none is invented from it."""
     stored = ingestion_services._load_records()[0]
     stored.version = ArtifactVersion(value="2026-08-19.0", authority="overture")
-    ingestion_services._save_records([stored])
+    store_records([stored])
 
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
@@ -381,7 +380,7 @@ def test_canonical_names_the_upstream_collection_for_the_release_read(
     if version is not None:
         stored = ingestion_services._load_records()[0]
         stored.version = ArtifactVersion(value=version, authority="overture")
-        ingestion_services._save_records([stored])
+        store_records([stored])
     _declare_template(monkeypatch, {"source_stac": "https://stac.source.example/{version}/area/collection.json"})
 
     links = [

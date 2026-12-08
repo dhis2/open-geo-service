@@ -101,15 +101,3 @@ def staging_dir() -> Path:
     folder = api_config.get_data_root() / STAGING
     folder.mkdir(parents=True, exist_ok=True)
     return folder
-
-
-def collection_marker(dataset_id: str) -> Path:
-    """The marker saying that the raster store of *dataset_id* has data due for collection."""
-    return api_config.get_data_root() / "gc-pending" / dataset_id
-
-
-def pending_collections() -> Iterator[str]:
-    """The ids of the raster datasets whose store has a collection marker."""
-    folder = api_config.get_data_root() / "gc-pending"
-    if folder.is_dir():
-        yield from sorted(marker.name for marker in folder.iterdir() if marker.is_file())

@@ -1,7 +1,6 @@
 """openEO job records in the state database, one row each (docs/sqlite_for_operational_storage.md).
 
-The same functions, with the same semantics, as the store in `openeo/jobs.py`, which keeps the
-records in `openeo_jobs/jobs.json`. Nothing calls this module until the switch to the state database.
+A job's result files stay under `openeo_jobs/<id>/` (`openeo/jobs.py`).
 """
 
 from __future__ import annotations
@@ -42,11 +41,6 @@ def store_list_jobs() -> list[OpenEOJobRecord]:
     """Return all persisted openEO job records, in the order they were created."""
     rows = db.connection().execute("SELECT record FROM openeo_jobs ORDER BY seq")
     return [_decode(row[0]) for row in rows]
-
-
-def read_job_records() -> list[OpenEOJobRecord]:
-    """Every persisted job. The same as `store_list_jobs`, as reading creates nothing here."""
-    return store_list_jobs()
 
 
 def store_get_job(job_id: str) -> OpenEOJobRecord | None:

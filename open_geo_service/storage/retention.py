@@ -10,6 +10,7 @@ functions say whether they freed anything.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,7 +18,7 @@ from typing import Any
 from uuid import uuid4
 
 from open_geo_service import config as api_config
-from open_geo_service.storage import layout, writer_lease
+from open_geo_service.storage import collection_markers, layout, writer_lease
 from open_geo_service.storage.icechunk import open_or_create_repository, open_repository, repository_exists
 
 logger = logging.getLogger(__name__)
@@ -217,22 +218,22 @@ def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
     return True
 
 
-def collection_marker(store_path: Path) -> Path:
-    """The marker of a collection pending for *store_path*, whether or not one is."""
-    return layout.collection_marker(store_path.name.removesuffix(".icechunk"))
+def dataset_of(store_path: Path) -> str:
+    """The id of the raster dataset whose store is *store_path*."""
+    return store_path.name.removesuffix(".icechunk")
 
 
 def mark_collection_pending(store_path: Path, *, at: datetime | None = None) -> None:
     """Record that *store_path* holds unreachable objects too recent to collect yet.
 
-    A file in the data folder holding the time, so the collection survives a restart and runs
-    whether or not the dataset is ever synced again. A later rollback moves the time forward.
+    Kept in the state database, so the collection survives a restart and runs whether or not the
+    dataset is ever synced again. A later rollback moves the time forward. A mark that cannot be
+    written is logged, as the rollback it follows has happened: the objects then stay until a
+    later rollback or replacement of the store marks it again.
     """
-    marker = collection_marker(store_path)
     try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text((at or datetime.now(UTC)).isoformat())
-    except OSError:
+        collection_markers.mark(dataset_of(store_path), at)
+    except sqlite3.Error:
         logger.warning("Could not mark a pending collection for '%s'", store_path, exc_info=True)
 
 
@@ -243,12 +244,8 @@ def _move_collection_after_writes(store_path: Path) -> None:
     change. Its time is written by GeoService, so it compares with the marker's on one clock; an
     object's last-modified time comes from the storage's clock, which on S3 is the bucket's.
     """
-    marker = collection_marker(store_path)
-    try:
-        marked = datetime.fromisoformat(marker.read_text().strip())
-    except (OSError, ValueError):
-        return  # none pending, or unreadable, which `collect_pending_garbage` collects at once
-    if not repository_exists(store_path):
+    marked = collection_markers.marked_at(dataset_of(store_path))
+    if marked is None or not repository_exists(store_path):
         return
     newest = next(iter(open_repository(store_path).ops_log()), None)
     if newest is not None and newest.updated_at > marked:
@@ -263,22 +260,16 @@ def collect_pending_garbage(store_path: Path) -> bool:
     :data:`GC_RETENTION` later frees all of it; the marker is then removed. The recorded size
     counts only what a branch reaches, so it does not change. Returns True when a collection ran.
     """
-    marker = collection_marker(store_path)
-    try:
-        marked = datetime.fromisoformat(marker.read_text().strip())
-    except FileNotFoundError:
-        return False
-    except (OSError, ValueError):
-        logger.warning("Unreadable pending-collection marker '%s'; collecting now", marker, exc_info=True)
-        marked = datetime.min.replace(tzinfo=UTC)
-    if datetime.now(UTC) - marked < GC_RETENTION:
+    dataset_id = dataset_of(store_path)
+    marked = collection_markers.marked_at(dataset_id)
+    if marked is None or datetime.now(UTC) - marked < GC_RETENTION:
         return False
     if not repository_exists(store_path):
-        marker.unlink(missing_ok=True)
+        collection_markers.clear(dataset_id)
         return False
     if not collect_unreachable_objects(open_or_create_repository(store_path), store_path):
         return False
-    marker.unlink(missing_ok=True)
+    collection_markers.clear(dataset_id)
     return True
 
 
@@ -312,7 +303,7 @@ def collect_pending_garbage_everywhere() -> int:
     failed attempt's data is freed even when it was the last ingest the store will see.
     """
     collected = 0
-    for dataset_id in layout.pending_collections():
+    for dataset_id in collection_markers.pending():
         store_path = layout.raster_store(dataset_id)
         lock = store_lock(store_path)
         if not lock.acquire(blocking=False):

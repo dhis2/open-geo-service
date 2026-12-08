@@ -283,9 +283,6 @@ def test_the_records_this_release_actually_writes_are_accepted() -> None:
 def _tmp_record_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     import geopandas as gpd
 
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     # In the data folder, the only place a feature collection is read from.
     store_path = layout.dataset_dir(layout.Kind.VECTOR, "districts") / "districts.parquet"
     store_path.parent.mkdir(parents=True, exist_ok=True)
@@ -506,7 +503,7 @@ def test_create_feature_artifact_refuses_input_that_cannot_produce_a_record(
     with pytest.raises(ValueError, match=expected):
         services.create_feature_artifact(template=template, features=features, store_path=store_path, crs="EPSG:4326")
 
-    assert not services.ARTIFACTS_INDEX_PATH.exists() or services._load_records() == []
+    assert services._load_records() == []
 
 
 def test_create_feature_artifact_rejects_a_malformed_member_rather_than_dropping_it(
@@ -559,7 +556,7 @@ def test_create_feature_artifact_refuses_a_store_path_with_no_file(
             crs="EPSG:4326",
         )
 
-    assert not services.ARTIFACTS_INDEX_PATH.exists() or services._load_records() == []
+    assert services._load_records() == []
 
 
 def test_create_feature_artifact_refuses_a_directory_in_place_of_the_file(
@@ -772,9 +769,6 @@ def test_a_refresh_replaces_the_collection_even_when_the_extract_window_changed(
 def test_a_raster_still_keeps_one_record_per_request_scope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The feature identity rule is narrow: raster version history is untouched by it."""
     # Unpublished: registering a published record moves its store's `main` branch, and these have no store.
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     january = _raster_artifact(artifact_id="r1", status=PublicationStatus.UNPUBLISHED)
     february = _raster_artifact(artifact_id="r2", status=PublicationStatus.UNPUBLISHED)
     february.request_scope.start = "2026-02-01"

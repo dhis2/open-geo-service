@@ -11,7 +11,6 @@ at version 0 is an import that was interrupted and rolled back, and is tried aga
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import sqlite3
@@ -56,12 +55,17 @@ class LegacyStateUnreadable(ValueError):
     """A file being imported is not what its store writes; nothing was imported."""
 
 
+class LayoutMigrationPending(RuntimeError):
+    """The files to import name paths of the layout before `catalog/`, which `migrate_layout` rewrites first."""
+
+
 def prepare(data_root: Path) -> Startup:
     """Open, create or import the state database of the instance at *data_root*; say which.
 
     Run by the writer at startup, before it serves requests or recovers jobs. Raises
     :class:`StateDatabaseMissing` when the instance had a database that is gone,
-    :class:`db.StateDatabaseTooNew` for one a newer release wrote, and
+    :class:`db.StateDatabaseTooNew` for one a newer release wrote,
+    :class:`LayoutMigrationPending` before `migrate_layout` has moved the data folder, and
     :class:`LegacyStateUnreadable` naming a file that cannot be imported.
     """
     path = db.database_path(data_root)
@@ -87,6 +91,8 @@ def prepare(data_root: Path) -> Startup:
                 f"back. To start again with no state on purpose, remove {marker}"
             )
         present = [source for source in LEGACY_SOURCES if (data_root / source).exists()]
+        if present:
+            _refuse_pending_layout_migration()
         connection = connection or db.connect(path)
         with db.write_transaction(connection):
             db.upgrade(connection)
@@ -101,6 +107,17 @@ def prepare(data_root: Path) -> Startup:
     _rename_imported(data_root)
     logger.info("Imported %s into %s", ", ".join(present), path)
     return "imported"
+
+
+def _refuse_pending_layout_migration() -> None:
+    """Refuse to import before `migrate_layout` has rewritten the paths in the files, which it reads and edits."""
+    from open_geo_service.migrate_layout import pending_migration
+
+    if (reason := pending_migration()) is not None:
+        raise LayoutMigrationPending(
+            f"The data folder needs `python -m open_geo_service.migrate_layout` before its state is imported: "
+            f"{reason}. Starting the server runs it, or run it by hand."
+        )
 
 
 def _meta(connection: sqlite3.Connection, key: str) -> str | None:
@@ -131,7 +148,7 @@ def _import(connection: sqlite3.Connection, data_root: Path) -> None:
     Each row keeps the entry as the file held it, so the stores read back what they wrote.
     """
     from open_geo_service.ingestions.access_policy import DatasetAccess
-    from open_geo_service.ingestions.records_sqlite import columns, decode_record
+    from open_geo_service.ingestions.records import columns, decode_record
     from open_geo_service.jobs.models import JobRecord
     from open_geo_service.notifications.state import State as NotificationState
     from open_geo_service.openeo.schemas import OpenEOJobRecord, WorkflowRecord
@@ -233,6 +250,10 @@ def _import(connection: sqlite3.Connection, data_root: Path) -> None:
             job_id = _mapping(item, path).get("delivery_job_id")
             if not isinstance(job_id, str):
                 raise ValueError(f"the reservation {key!r} names no delivery job")
+            if connection.execute("SELECT 1 FROM jobs WHERE job_id = ?", (job_id,)).fetchone() is None:
+                # Reserved before a crash kept its job from being created, which the table no longer allows.
+                logger.info("Not importing the delivery reservation %s, whose job was never created", key)
+                continue
             connection.execute("INSERT INTO delivery_reservations VALUES (?, ?, ?)", (key, job_id, json.dumps(item)))
 
     folder = data_root / "gc-pending"
@@ -247,14 +268,7 @@ def _import(connection: sqlite3.Connection, data_root: Path) -> None:
             marked = datetime.min.replace(tzinfo=UTC)
         connection.execute("INSERT INTO gc_pending VALUES (?, ?)", (marker.name, db.utc_text(marked)))
 
-    try:
-        digest = hashlib.sha256((data_root / RECORDS).read_bytes()).hexdigest()
-    except FileNotFoundError:
-        digest = "none"  # as `records_digest` says for an instance with no records
-    connection.executemany(
-        "INSERT INTO state_meta VALUES (?, ?)",
-        [("imported_at", db.utc_text(datetime.now(UTC))), ("imported_records_digest", digest)],
-    )
+    connection.execute("INSERT INTO state_meta VALUES ('imported_at', ?)", (db.utc_text(datetime.now(UTC)),))
 
 
 @contextmanager

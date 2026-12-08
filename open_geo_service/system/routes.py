@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.responses import RedirectResponse
 
 from open_geo_service import config as api_config
+from open_geo_service.ingestions import access
 from open_geo_service.openeo.schemas import OpenEOCapabilities
 from open_geo_service.shared.urls import absolute_base, mount_prefix
 
@@ -59,7 +60,19 @@ def openeo_editor(request: Request) -> RedirectResponse:
 
 @router.get("/health")
 def health() -> HealthStatus:
-    """Return health status for container health checks."""
+    """Say the process answers, for a liveness check; `/ready` says whether it can serve."""
+    return HealthStatus(status=Status.HEALTHY)
+
+
+@router.get("/ready", responses={503: {"description": "This server cannot serve datasets yet; the reason."}})
+def ready() -> HealthStatus:
+    """Say whether this server can serve datasets, for a readiness check and the container's.
+
+    503 with the reason while it cannot read the state database, as on a reader started before
+    the writer has created it, or cannot enforce the stored restrictions, with no token or OIDC
+    provider configured.
+    """
+    access.restricted_datasets()
     return HealthStatus(status=Status.HEALTHY)
 
 

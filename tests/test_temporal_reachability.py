@@ -30,7 +30,6 @@ from open_geo_service.exports.service import (
     resolve_named_export,
 )
 from open_geo_service.jobs import service as job_service_module
-from open_geo_service.jobs import store as native_store
 from open_geo_service.openeo import execution
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo import workflows as workflow_store
@@ -373,8 +372,6 @@ def daily_instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[
     """A daily source behind load_collection, declared daily in the registry."""
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
     monkeypatch.setattr(config, "get_data_root", lambda: tmp_path / "data")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "data" / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "data" / "jobs" / "jobs.json")
     monkeypatch.setattr(workflow_store, "_load_records", lambda: [])
     monkeypatch.setattr(registry, "get_dataset", lambda dataset_id: {"id": "rain_daily", "period_type": "daily"})
     end: dict[str, Any] = {"end": "2025-02-28", "step": 1}

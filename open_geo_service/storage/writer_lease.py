@@ -67,16 +67,20 @@ class WriterLeaseHeld(RuntimeError):
 
 
 @contextmanager
-def hold(role: str) -> Generator[None]:
+def hold(role: str, *, state: bool = True, bucket: bool = True) -> Generator[None]:
     """Hold the writer lease of the configured data folder for the block.
 
     *role* says what this process is (``"server"``, ``"migrate_layout"``), so a process
     that is refused can name the holder. Raises :class:`WriterLeaseHeld` without waiting
     when another process holds it. If this process already holds it, the block runs under
-    that lease and leaves it held.
+    that lease and leaves it held. Taking it sets the state database up and takes the bucket's
+    lease, as for :func:`ensure_held`. Without *bucket*, the bucket's lease is left alone, for a
+    command that writes the state database alone, before the writer starts. Without *state*, only
+    the data folder's lock is taken, for a command that edits the files the database imports: an
+    instance that still has them was never on a bucket.
     """
     data_root = api_config.get_data_root()
-    taken = _acquire(data_root, role)
+    taken = _acquire(data_root, role, state=state, bucket=bucket)
     try:
         yield
     finally:
@@ -89,10 +93,10 @@ def ensure_held(role: str = "a script or notebook") -> None:
 
     Called by the writing server at startup and before every write to a store or a record.
     *role* is as for :func:`hold`. Raises :class:`WriterLeaseHeld` when another process holds
-    it, or when this process is a reader.
+    it, or when this process is a reader, by its config or by :func:`refuse_writes`.
     """
     data_root = api_config.get_data_root()
-    if _reader:
+    if _reader or api_config.is_reader():
         raise WriterLeaseHeld(f"This server is a reader (role: reader) and does not write to {data_root}.")
     if _acquire(data_root, role):
         # A warning for a script or notebook, so it shows under the default logging: while it
@@ -132,8 +136,13 @@ def release_all() -> None:
         _release(data_root)
 
 
-def _acquire(data_root: Path, role: str) -> bool:
-    """Take the lease of *data_root*; return False when this process already holds it."""
+def _acquire(data_root: Path, role: str, *, state: bool = True, bucket: bool = True) -> bool:
+    """Take the lease of *data_root*; return False when this process already holds it.
+
+    Between the lock and the lease in a bucket, sets the state database up (`state.migrate.prepare`):
+    under the lock, so no other writer changes the files it imports, and before the bucket's lease,
+    which is handed on with a digest of the database. Without *state*, takes the lock alone.
+    """
     with _held_mutex:
         if data_root in _held:
             return False
@@ -154,16 +163,22 @@ def _acquire(data_root: Path, role: str) -> bool:
         try:
             # Not atomic: a refused process that reads it half-written names "another process".
             (data_root / HOLDER_NAME).write_text(json.dumps(holder), encoding="utf-8")
-            bucket = _acquire_bucket(holder)
+            lease = None
+            if state:
+                from open_geo_service.state import migrate
+
+                migrate.prepare(data_root)
+                if bucket:
+                    lease = _acquire_bucket(holder, _records_digest())
         except BaseException:
             (data_root / HOLDER_NAME).unlink(missing_ok=True)
             lock.release()
             raise
-        _held[data_root] = _Hold(lock, bucket)
+        _held[data_root] = _Hold(lock, lease)
         return True
 
 
-def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
+def _acquire_bucket(holder: Mapping[str, object], records: str) -> S3Lease | None:
     """Take the lease in the bucket `catalog/` is in, or None when it is on the local disk."""
     from open_geo_service import storage
     from open_geo_service.storage import s3_lease
@@ -173,7 +188,7 @@ def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
         return None
     lease = s3_lease.S3Lease(storage.s3.store(settings), holder)
     try:
-        lease.acquire(_records_digest(), force=os.environ.get(TAKE_OVER_ENV) == "1")
+        lease.acquire(records, force=os.environ.get(TAKE_OVER_ENV) == "1")
     except s3_lease.LeaseRefusedError as exc:
         raise WriterLeaseHeld(
             f"{exc}, in bucket {settings.bucket}. One process per instance writes: to run a second server "
@@ -184,7 +199,7 @@ def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
 
 
 def _records_digest() -> str:
-    from open_geo_service.ingestions.services import records_digest
+    from open_geo_service.ingestions.records import records_digest
 
     return records_digest()
 
@@ -192,8 +207,8 @@ def _records_digest() -> str:
 def _release_bucket(bucket: S3Lease) -> None:
     """Release *bucket* with the digest of the records as this writer leaves them.
 
-    Writes are refused first, so none lands after the digest. Taken under the records lock, so a
-    record write already holding it finishes first; one waiting for it is refused once it has it.
+    Writes are refused first, so none lands after the digest. Taken under the database's write
+    lock, so a record write holding it ends first: its commit's lease check refuses it.
     """
     bucket.refuse_writes()
     if not bucket.drain():

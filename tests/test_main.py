@@ -144,7 +144,7 @@ async def test_lifespan_runs_pending_store_collections_at_startup_and_periodical
     import threading
 
     from open_geo_service.ingestions import services
-    from open_geo_service.storage import retention
+    from open_geo_service.storage import retention, writer_lease
 
     # The startup sweep returns at once. The first periodic one, which runs in a worker
     # thread, reports that it started and then waits to be released, so the app can be
@@ -165,6 +165,7 @@ async def test_lifespan_runs_pending_store_collections_at_startup_and_periodical
     monkeypatch.setattr(retention, "collect_pending_garbage_everywhere", sweep)
     backfills: list[Callable[[], bool]] = []
     monkeypatch.setattr(services, "measure_missing_statistics", lambda should_stop: backfills.append(should_stop) or 0)
+    writer_lease.ensure_held()  # a reader runs beside a writer, which sets the database up
     monkeypatch.setattr(main.api_config, "is_reader", lambda: reader)
     monkeypatch.setattr(main, "_MAINTENANCE_INTERVAL_S", 0.01)
 

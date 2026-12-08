@@ -100,12 +100,9 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, datasets: list[Any
 
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
     # Event replay reads both job stores: keep them inside this test's directory.
-    from open_geo_service.jobs import store as native_store
     from open_geo_service.openeo import jobs as openeo_jobs
 
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "data" / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "data" / "jobs" / "jobs.json")
     monkeypatch.setattr(
         api_config, "_cache", {"dhis2_connections": [{"id": "local", "url": "http://dhis2.test", "token_env": "T"}]}
     )
@@ -653,15 +650,14 @@ def test_validation_reports_an_invalid_scheduler_configuration(instance: None, m
 
 
 def test_validation_reports_an_unreadable_schedule_store(instance: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    from open_geo_service.scheduler import store as schedule_store
+    from open_geo_service.state import db
 
     _dhis2(monkeypatch)
     api_config._cache["scheduler"] = {"enabled": True}  # type: ignore[index]
-    path = schedule_store.schedules_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("{not json", encoding="utf-8")
+    with db.store_write() as connection:
+        connection.execute("INSERT INTO schedules VALUES ('rain_monthly', '{not json')")
     check = _by_id(service.validate_pipeline(store.create_record(_spec())))["schedule"]
-    assert check.status == "skip" and "cannot be read" in check.message and "not valid JSON" in check.message
+    assert check.status == "skip" and "cannot be read" in check.message and "is invalid" in check.message
 
 
 def test_validation_names_the_source_schedule_and_the_delivery_policy(
@@ -3059,7 +3055,6 @@ def test_end_to_end_a_registered_workflow_dry_runs_and_delivers_live(
     from open_geo_service.exports.dhis2_renderer import Dhis2ExportPlugin
     from open_geo_service.exports.report import ExportOutcome, ExportReport
     from open_geo_service.jobs import service as job_service_module
-    from open_geo_service.jobs import store as native_store
     from open_geo_service.jobs.models import JobStatus
     from open_geo_service.openeo import execution
     from open_geo_service.openeo import jobs as openeo_jobs
@@ -3067,8 +3062,6 @@ def test_end_to_end_a_registered_workflow_dry_runs_and_delivers_live(
     from open_geo_service.shared.time import utc_now
 
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "data" / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "data" / "jobs" / "jobs.json")
 
     def load_collection(id: str | None = None, temporal_extent: Any = None, **_: Any) -> xr.DataArray:
         record_source(str(id), SimpleNamespace(artifact_id="artifact-1", source_dataset_id=id, path=None))
@@ -3226,8 +3219,6 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     from open_geo_service.tables import store as table_store
 
     # A real registered collection and record index, so the rows are checked against its ids.
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", tmp_path / "data" / "artifacts")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", tmp_path / "data" / "artifacts" / "records.json")
     monkeypatch.setattr(feature_services, "registered_collections", _registered_collections)
     geometries = [_box(0.5, 0.5, 2.5, 2.5), _box(3.5, 2.5, 5.5, 4.5)]
     collection = {
@@ -3547,8 +3538,6 @@ def test_end_to_end_an_anomaly_dataset_publishes_and_drives_a_pipeline_to_dhis2(
     registry.reset_template_caches()
     (tmp_path / "managed" / "catalog" / "rasters").mkdir(parents=True)
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "managed")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
 
     derived = "rain_anomaly_monthly"
     datasets.append(_dataset(dataset_id=derived))

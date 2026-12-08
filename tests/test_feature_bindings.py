@@ -17,7 +17,6 @@ from open_geo_service import config as api_config
 from open_geo_service.features import bindings
 from open_geo_service.features import services as feature_services
 from open_geo_service.features import templates as feature_templates
-from open_geo_service.ingestions import services as ingestion_services
 
 DISTRICTS_TEMPLATE: dict[str, object] = {
     "id": "districts",
@@ -39,9 +38,6 @@ def feature_store_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Point the store and record index at a temporary directory, isolated from other tests."""
     root = tmp_path / "catalog" / "vectors"
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     return root
 
 

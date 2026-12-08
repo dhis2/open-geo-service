@@ -52,8 +52,6 @@ def ingestion(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]
     store_path = tmp_path / "conflicted.icechunk"
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: plugin)
     monkeypatch.setattr(services.downloader, "get_icechunk_path", lambda _: store_path)
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
     return {"plugin": plugin, "dataset": dataset, "store_path": store_path}
 
 
@@ -202,10 +200,7 @@ def test_publishing_a_managed_dataset_waits_for_the_store_writer(
 @pytest.fixture
 def jobs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     from open_geo_service.jobs import service as job_service_module
-    from open_geo_service.jobs import store as native_store
 
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "jobs" / "jobs.json")
     job_service_module.reset_job_service()
     service = job_service_module.get_job_service()
     yield service

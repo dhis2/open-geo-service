@@ -65,16 +65,12 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[dict[s
     }
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: plugin)
     monkeypatch.setattr(services.downloader, "get_icechunk_path", lambda _: tmp_path / "rolling.icechunk")
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
     monkeypatch.setattr(
         registry_datasets, "get_dataset", lambda dataset_id: dataset if dataset_id == _DATASET_ID else None
     )
     monkeypatch.setattr(extent_services, "get_extent_or_404", lambda: {"bbox": [1.0, 2.0, 3.0, 4.0]})
     monkeypatch.setattr(config, "get_data_dir", lambda: tmp_path / "data")
     monkeypatch.setattr(config, "get_data_root", lambda: tmp_path / "data")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "data" / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "data" / "jobs" / "jobs.json")
     job_service_module.reset_job_service()
     jobs = job_service_module.get_job_service()
     received: list[JobEvent] = []

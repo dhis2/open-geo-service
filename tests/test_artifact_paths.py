@@ -19,6 +19,9 @@ from open_geo_service.ingestions.schemas import (
     CoverageTemporal,
     PublicationStatus,
 )
+from open_geo_service.state import db
+
+from .conftest import store_records
 
 
 def _use_data_dir(monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> Path:
@@ -89,40 +92,34 @@ def test_to_absolute_keeps_an_absolute_path_as_recorded(monkeypatch: pytest.Monk
 
 def test_records_are_persisted_relative_and_loaded_absolute(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     data_dir = _use_data_dir(monkeypatch, tmp_path / "data")
-    index_path = data_dir / "artifacts" / "records.json"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", index_path.parent)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", index_path)
     store = data_dir / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk"
 
-    services._save_records([_artifact(str(store))])
+    store_records([_artifact(str(store))])
 
-    on_disk = json.loads(index_path.read_text(encoding="utf-8"))
-    assert on_disk[0]["path"] == "catalog/rasters/chirps3/chirps3.icechunk"
-    assert on_disk[0]["asset_paths"] == ["catalog/rasters/chirps3/chirps3.icechunk"]
+    [(stored,)] = db.connection().execute("SELECT record FROM records").fetchall()
+    on_disk = json.loads(stored)
+    assert on_disk["path"] == "catalog/rasters/chirps3/chirps3.icechunk"
+    assert on_disk["asset_paths"] == ["catalog/rasters/chirps3/chirps3.icechunk"]
 
     loaded = services._load_records()
     assert loaded[0].path == str(store)
     assert loaded[0].asset_paths == [str(store)]
 
     # A record in a format no longer written, such as netCDF, is named rather than failing anonymously.
-    index_path.write_text(json.dumps([{**on_disk[0], "format": "netcdf"}]), encoding="utf-8")
-    with pytest.raises(ValueError, match=f"record '{on_disk[0]['artifact_id']}'"):
+    with db.store_write() as connection:
+        connection.execute("UPDATE records SET record = ?", (json.dumps({**on_disk, "format": "netcdf"}),))
+    with pytest.raises(ValueError, match=f"record '{on_disk['artifact_id']}'"):
         services._load_records()
 
 
 def test_data_dir_survives_being_moved(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The whole point: an index written under one root reads correctly under another."""
     origin = _use_data_dir(monkeypatch, tmp_path / "origin" / "data")
-    index_path = origin / "artifacts" / "records.json"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", index_path.parent)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", index_path)
-    services._save_records([_artifact(str(origin / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk"))])
+    store_records([_artifact(str(origin / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk"))])
 
     moved = tmp_path / "moved" / "data"
     moved.parent.mkdir(parents=True, exist_ok=True)
     origin.rename(moved)
     _use_data_dir(monkeypatch, moved)  # data_dir already exists; the helper only rewrites config
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", moved / "artifacts")
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", moved / "artifacts" / "records.json")
 
     assert services._load_records()[0].path == str(moved / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk")

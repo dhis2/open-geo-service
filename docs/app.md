@@ -125,8 +125,8 @@ dataset is no longer on the instance, which can still be paused or deleted; and 
 instance-wide reload error. Each saved row offers Edit, which opens the dataset page, Pause or
 Resume, and Delete, which asks for confirmation in a dialog.
 
-Only one schedule is allowed per dataset. All schedules are stored in one file,
-`<data_dir>/schedules.json`, and can be managed from the UI or API. The instance-wide
+Only one schedule is allowed per dataset. Schedules are kept in the state database and
+can be managed from the UI or API. The instance-wide
 clock switch and timezone remain in `geoservice.yaml`. A static or forecast
 dataset cannot take a schedule, and the API refuses it with the reason.
 
