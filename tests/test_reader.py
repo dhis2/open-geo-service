@@ -155,6 +155,7 @@ def test_mutating_routes_are_refused_with_503(reader_client: TestClient, method:
     assert (body["id"], body["code"]) == ("reader", "ServiceUnavailable")
     # The message should name what the caller can do instead.
     assert "/result" in body["message"]
+    assert "/icechunk" in body["message"] and "/zarr" not in body["message"]
 
 
 @pytest.mark.parametrize("path", ["/health", "/info", "/collections", "/processes"])
