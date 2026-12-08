@@ -222,8 +222,8 @@ class SchedulerService:
             if not plan.config.enabled:
                 logger.info("Dataset scheduler is disabled")
                 return
-            if api_config.is_read_only():
-                logger.info("Dataset scheduler will not start on a read-only instance")
+            if api_config.is_reader():
+                logger.info("Dataset scheduler will not start on a reader")
                 return
 
             scheduler = AsyncIOScheduler(timezone=plan.config.timezone_info)
@@ -267,7 +267,7 @@ class SchedulerService:
         previous list stays in force and ``status`` reports why. An entry whose target no
         longer resolves is taken off the clock and reported, so a job never keeps firing with
         a configuration the status no longer describes. When the clock is not running
-        (disabled, or a read-only instance) only the list used by ``status`` changes.
+        (disabled, or a reader) only the list used by ``status`` changes.
         """
         with self._lock:
             try:
@@ -314,7 +314,7 @@ class SchedulerService:
             already, self._refused = self._refused, set(plan.refused)
             if scheduler is not None:
                 self._report_refusals(plan.refused, already=already)
-                # Only the clock's process writes the shared results; a read-only one never does.
+                # Only the clock's process writes the shared results; a reader never does.
                 try:
                     self._results.keep_only({entry.schedule_id for entry in plan.effective})
                 except Exception:
@@ -323,7 +323,7 @@ class SchedulerService:
 
     def _report_refusals(self, refused: dict[str, CheckResult], *, already: set[str]) -> None:
         """Report schedules this clock newly refuses to run: each will never check its dataset."""
-        if api_config.is_read_only():
+        if api_config.is_reader():
             return
         for schedule_id, result in refused.items():
             if schedule_id not in already:
@@ -397,7 +397,7 @@ class SchedulerService:
                 message=f"{type(exc).__name__}: {exc}",
             )
             logger.exception("Scheduled sync check failed for %s", schedule.dataset_id)
-        if not api_config.is_read_only():
+        if not api_config.is_reader():
             result = self._report(result)
         self._remember(result)
         log = logger.warning if result.outcome == CheckOutcome.ERROR else logger.info
@@ -413,7 +413,7 @@ class SchedulerService:
         """Keep a result as its schedule's last, here and in the file every process reports from."""
         # Kept here too, so this process still reports its own last check if the file cannot be written.
         self._last_results[result.schedule_id] = result
-        if api_config.is_read_only():
+        if api_config.is_reader():
             return
         try:
             self._results.record(result)

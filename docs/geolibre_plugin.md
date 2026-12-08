@@ -31,8 +31,8 @@ Two options:
 
 ## Notes
 
-- The plugin needs a running Open Geo Service instance to connect to; it depends only on Open Geo Service's public HTTP contract (`/stac` and `/zarr/{id}/`), so it works against any instance.
-- Serving a browser build of GeoLibre from a different origin than the Open Geo Service instance needs CORS headers on `/zarr/` and `/stac` routers; the desktop app fetches cross-origin without that.
+- The plugin needs a running Open Geo Service instance to connect to; it depends only on Open Geo Service's public HTTP contract (`/stac` and `/icechunk/{id}/`), so it works against any instance. Releases before 0.4.0 read rasters from `/zarr`, which Open Geo Service no longer serves.
+- Serving a browser build of GeoLibre from a different origin than the Open Geo Service instance needs CORS headers on the `/icechunk/` and `/stac` routes; the desktop app fetches cross-origin without that.
 
 ## Links
 

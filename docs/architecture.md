@@ -48,7 +48,7 @@ Store paths are persisted relative to `data_dir` (`catalog/rasters/foo/foo.icech
 
 ### Managed dataset
 
-A **managed dataset** is the public-facing view of the most recent artifact for a given template. It is what `/datasets`, `/zarr`, and `/stac` expose. When an operator ingests or syncs a dataset, the managed dataset view updates to reflect the new artifact — the public ID stays stable.
+A **managed dataset** is the public-facing view of the most recent artifact for a given template. It is what `/datasets`, `/icechunk`, and `/stac` expose. When an operator ingests or syncs a dataset, the managed dataset view updates to reflect the new artifact — the public ID stays stable.
 
 The relationship is: one template → many artifacts over time → one managed dataset (the latest).
 
@@ -76,15 +76,15 @@ than implement separate lifecycle rules. External clients use the HTTP API.
 
 Open Geo Service owns two web surfaces with distinct purposes:
 
-- **The landing page (`/`) provides public discovery.** It presents the instance,
+- **The web interface (`/app/`) provides public discovery.** It presents the instance,
   published data, available templates, exploration tools, and documentation, and
-  must remain useful without DHIS2. The root URL serves HTML to browsers and JSON
-  discovery metadata to API clients through content negotiation.
-- **The `/manage` console provides operator administration.** It supports ingestion
-  and synchronization and is the Open Geo Service surface for dataset administration. It is
-  unavailable when the instance is configured as read-only.
+  must remain useful without DHIS2. It is a separate app on the public API; the API answers
+  JSON only, and the root URL sends a browser on to `/app/`.
+- **The same pages provide operator administration** to an operator: ingestion,
+  synchronization, schedules and pipelines, through the same API any client uses (see
+  [The web app](app_development.md)). The actions are closed to callers without an operator credential, and on a reader server.
 
-See [Using the web interface](web_interface.md) for the available views and actions.
+See [Using the web interface](app.md) for the available views and actions.
 
 ### Access boundaries
 
@@ -92,18 +92,16 @@ The access model distinguishes three classes:
 
 | Access class | Intended responsibility |
 | --- | --- |
-| Public read | Discover and consume published datasets and instance metadata through the public API and landing page. |
-| Operator read and write | Inspect operational state and perform ingestion, synchronization, and lifecycle actions through the Open Geo Service API and `/manage`. |
-| Host operator | Configure the instance, including read-only policy and schedule definitions, and perform host maintenance. |
+| Public read | Discover and consume published datasets and instance metadata through the public API and the web interface. |
+| Operator read and write | Inspect operational state and perform ingestion, synchronization, and lifecycle actions through the Open Geo Service API and the web interface. |
+| Host operator | Configure the instance, including authentication, the server's role and schedule definitions, and perform host maintenance. |
 
-Network-exposed operator reads and writes must be protected by authentication and
-authorization. This is a design requirement; built-in authentication and
-authorization are not yet implemented. Read-only mode is an HTTP access policy,
-not an identity or permissions system. Operational diagnostics such as job errors
-must not be treated as public merely because reading them does not mutate state.
-See [Read-only instances](instance_guide.md#read-only-instances) for the current
-deployment behavior, and [Authentication and authorization](authentication.md) for
-the planned design.
+Network-exposed operator reads and writes are protected by built-in authentication:
+named tokens and OIDC sign-in, with every route in one table of tiers (public,
+authenticated, operator). Operational diagnostics such as job errors must not be
+treated as public merely because reading them does not mutate state. See
+[Authentication](instance_guide.md#authentication) for configuring it, and
+[Authentication and authorization](authentication.md) for the design.
 
 Schedule definitions come from the single `<data_dir>/schedules.json` store, whether
 prepared before startup or saved through the web interface or API. The instance-wide
@@ -112,7 +110,7 @@ clock switch and timezone remain in `geoservice.yaml`. See
 schedule API and the reload rules.
 
 The current CLI starts the server. Commands for ingestion, job inspection,
-and maintenance of read-only deployments are planned. Such commands must use the
+and host maintenance are planned. Such commands must use the
 shared domain services and may call them directly while the HTTP server is stopped.
 
 Every write of a managed Icechunk store (ingestion, sync, and openEO jobs publishing a
@@ -160,7 +158,7 @@ Artifact (internal record)
     ▼
 Managed dataset (public API)
     ├── /datasets/{id}         — native metadata
-    ├── /zarr/{id}             — raw zarr store access
+    ├── /icechunk/{id}/        — the Icechunk repository
     └── /stac/{kind}/{id}/collection.json — STAC discovery
 ```
 

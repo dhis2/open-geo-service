@@ -41,8 +41,8 @@ def load_features(id: str, spatial_extent: Any = None, version: str | None = Non
 
     A fast local read of what is already registered, never a fetch -- materializing a collection
     from its provider is the separate, deliberate action `refresh_feature_collection_from_provider`
-    performs. Because this never fetches or writes, it behaves identically on a read-only instance
-    and a writable one, exactly like `load_collection`: it serves a registered collection, and
+    performs. Because this never fetches or writes, it behaves identically on a reader
+    and a writer, exactly like `load_collection`: it serves a registered collection, and
     refuses outright, with no other state, the one nothing has ever been registered for.
 
     GeoJSON has no CRS of its own -- RFC 7946 fixes it to WGS 84 -- so a collection stored in a

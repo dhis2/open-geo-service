@@ -83,12 +83,12 @@ only non-secret settings and works without the optional client or a configured t
 The tested client retries GET responses with server errors; it does not
 automatically replay POST requests or retry transport exceptions. Delivery jobs
 will own import recovery and reports. This connection helper does not introduce
-an export endpoint, bypass read-only guards, or authorize operations: the calling
+an export endpoint, bypass access checks, or authorize operations: the calling
 operator command or future HTTP route remains responsible for those controls.
 
 ## 1. Create a pipeline
 
-On the [pipeline pages](web_interface.md#the-pipeline-pages-pipelines) (`/pipelines`), create a
+On the [pipeline pages](app.md#the-pipeline-pages-apppipelines) (`/app/pipelines`), create a
 pipeline with id `rainfall-monthly` that aggregates `era5land_precipitation_monthly` over your
 org units and delivers to DHIS2. Its DHIS2 settings name the
 [connection](#named-connections-for-server-side-plugins), an optional data set, and one row per
@@ -179,7 +179,7 @@ validate it without storing anything, and shows a sample of the values by name. 
 live, and set its policy to run on each update of its dataset. From then on a sync that appends a
 month runs the pipeline over that month and imports it, with each run, its delivery and its
 outcome recorded on the pipeline page. See
-[the pipeline pages](web_interface.md#the-pipeline-pages-pipelines) for modes, run history and
+[the pipeline pages](app.md#the-pipeline-pages-apppipelines) for modes, run history and
 recovery, and [Dataset-update automation](workflow_automation.md) for how updates reach it. The
 server process needs the connection's token in its environment, for example
 `DHIS2_IMPORT_TOKEN`.

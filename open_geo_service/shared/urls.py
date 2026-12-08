@@ -103,10 +103,10 @@ def configured_base() -> str:
 def configured_root_path() -> str:
     """`ROOT_PATH` normalised to a leading slash and no trailing one, or `""` when unset.
 
-    Read by `create_app`, so it applies under every launcher rather than only the
+    Read by `create_service`, so it applies under every launcher rather than only the
     `geoservice` entry point. Normalised because uvicorn joins `root_path + path`
-    verbatim: a trailing slash would put `/geoservice//manage` on the scope, which routes but no
-    longer matches a closed prefix in read-only mode.
+    verbatim: a trailing slash would put `/geoservice//ingestions` on the scope, which routes but no
+    longer matches a route in the route table.
     """
     value = os.getenv(ROOT_PATH_ENV, "").strip().strip("/")
     return f"/{value}" if value else ""
@@ -164,7 +164,7 @@ SEGMENT_SAFE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,127}$")
 It also names the dataset's folder and files in the data folder, and is the form Portolan asks
 of a collection id (PORTO-CORE-016): lowercase, starting with a letter, no dots.
 
-Every catalogued dataset id becomes a path segment — `/stac/{kind}/{id}/collection.json`, `/zarr/{id}`,
+Every catalogued dataset id becomes a path segment — `/stac/{kind}/{id}/collection.json`, `/icechunk/{id}/`,
 `/features/{id}` — and an id outside this shape produces a link that does not work, or worse,
 one that silently means something else: `districts?west` makes the rest of the path a query
 string, so the URL resolves elsewhere and nothing reports an error.
@@ -248,7 +248,7 @@ def strip_mount(path: str, prefix: str) -> str:
 
     The same rule Starlette routes by: `/stac` under a `/st` prefix stays `/stac`. Given the
     raw `root_path`, a trailing slash in it consumes the slash that uvicorn's `root_path + path`
-    join doubles, so `/geoservice//manage` under `/geoservice/` is `/manage`. Returns `/` rather than `""`
+    join doubles, so `/geoservice//ingestions` under `/geoservice/` is `/ingestions`. Returns `/` rather than `""`
     for an exact match.
     """
     if not prefix or not path.startswith(prefix):
@@ -263,7 +263,7 @@ def route_path(request: Request) -> str:
     """The request path as the app's routes see it: `request.url.path` less the ASGI prefix.
 
     Uvicorn sets `scope["path"] = root_path + path`, so under `--root-path /geoservice` a request for
-    `/manage` arrives as `/geoservice/manage`. Anything that matches the incoming path against a
+    `/ingestions` arrives as `/geoservice/ingestions`. Anything that matches the incoming path against a
     declared route must use this rather than `request.url.path`, or it fails to match under a
     prefix. The raw `root_path` is used, not `asgi_prefix`, so that a trailing slash in it
     strips the same way Starlette strips it.

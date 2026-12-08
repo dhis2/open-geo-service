@@ -153,8 +153,8 @@ def _is_shipped(process_graph_id: str) -> bool:
 def _load_records() -> list[dict[str, object]]:
     """The stored records; none before the first write.
 
-    No lock: the index is replaced whole, and taking the lock would create files a read-only
-    server may not write.
+    No lock: the index is replaced whole, and taking the lock would create files a reader
+    may not write.
     """
     try:
         with open(WORKFLOW_INDEX_PATH, encoding="utf-8") as handle:

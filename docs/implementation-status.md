@@ -19,7 +19,7 @@ The main branch now centers on one narrow vertical slice:
 2. define configured extents for the Open Geo Service instance
 3. ingest data into a managed dataset for one data source plus one extent
 4. publish that managed dataset as a STAC collection under `/stac`
-5. expose native metadata under `/datasets`, STAC discovery under `/stac`, and raw Zarr access under `/zarr`
+5. expose native metadata under `/datasets`, STAC discovery under `/stac`, and each raster's Icechunk repository under `/icechunk`
 6. sync existing managed datasets forward through `/sync`
 
 The public surface is intentionally small:
@@ -28,7 +28,7 @@ The public surface is intentionally small:
 - `/extent`
 - `/datasets`
 - `/stac/...`
-- `/zarr/{dataset_id}`
+- `/icechunk/{dataset_id}/`
 - `/sync/{dataset_id}`
 
 ## Main Code References
@@ -117,21 +117,13 @@ Each dataset item includes:
 
 The public dataset response no longer exposes internal artifact ids, artifact counts, filesystem paths, or downloader implementation details.
 
-### 5. Raw Zarr access is now canonical under `/zarr/{dataset_id}`
+### 5. Raster data is served as its Icechunk repository under `/icechunk/{dataset_id}/`
 
 The raw data surface is:
 
-- `GET /zarr/{dataset_id}`
-- `GET /zarr/{dataset_id}/{relative_path}`
+- `GET /icechunk/{dataset_id}/{path}`
 
-The public Zarr listing response now avoids leaking internal artifact ids and raw filesystem roots. It returns:
-
-- `kind`
-- `dataset_id`
-- `path`
-- `entries`
-
-Entry links point back into the canonical `/zarr/{dataset_id}/...` namespace.
+It serves the repository's files as they are, with range requests, and only for a published dataset.
 
 ### 6. STAC is now the public discovery surface for published Zarr datasets
 
@@ -140,13 +132,13 @@ The branch exposes a dedicated STAC surface under:
 - `/stac/catalog.json`
 - `/stac/{kind}/{dataset_id}/collection.json`
 
-Published raster datasets appear there as one STAC Collection per dataset. The `zarr` asset points to the canonical native `/zarr/{dataset_id}` route.
+Published raster datasets appear there as one STAC Collection per dataset. The `icechunk` asset points to the dataset's Icechunk repository.
 
-`xstac` derives Datacube metadata from the opened Zarr-backed dataset, while the Open Geo Service service layer remains responsible for publication filtering, link construction, and Zarr asset metadata.
+`xstac` derives Datacube metadata from the opened Zarr-backed dataset, while the Open Geo Service service layer remains responsible for publication filtering, link construction, and asset metadata.
 
 Current STAC details:
 
-- the Zarr asset href is `/zarr/{dataset_id}` — the store root — for flat and pyramided stores alike. The written catalog in `catalog/` carries the `zarr` asset only when `GEOSERVICE_BASE_URL` is set, as an absolute address, since a link out of the folder needs one; openEO `/collections` always carries it. A pyramided root has no data variables of its own: it carries `multiscales` (with the levels under `0/`, `1/`, …) plus the time coordinate and `spatial_ref`, and its media type gains `profile=multiscales`, which is how a client knows to resolve a level rather than expecting arrays at the root. Python readers do that descent for you via `open_icechunk_dataset`, which always lands on level 0. For other clients, the asset's `xarray:open_kwargs` name `"group": "0"`, and each level group's `zarr.json` carries its own consolidated metadata, so `/zarr/{dataset_id}/0` also opens as a store on its own
+- the `icechunk` asset href is the repository's folder, for flat and pyramided stores alike: relative in the written catalog in `catalog/`, absolute in openEO `/collections`. A pyramided root has no data variables of its own: it carries `multiscales` (with the levels under `0/`, `1/`, …) plus the time coordinate and `spatial_ref`. The asset's `xarray:open_kwargs` name `"group": "0"` for it, so a client following the catalogue opens the full-resolution level; `GeoService.open_dataset` does
 - temporal extents are normalized to RFC 3339 in both STAC and Datacube temporal extent fields
 - STAC collection `license` publishes the dataset template's declared licence — an SPDX
   identifier, or `other` for a licence that has none, with a `rel: license` link and
@@ -224,8 +216,8 @@ Implemented sync behavior:
 ### Raw data access
 
 1. `/datasets/{dataset_id}` exposes native metadata and version summary
-2. `/stac/{kind}/{dataset_id}/collection.json` exposes standards-friendly discovery metadata for direct Zarr-opening clients
-3. `/zarr/{dataset_id}` exposes the raw Zarr store layout of a published raster dataset's Icechunk repository
+2. `/stac/{kind}/{dataset_id}/collection.json` exposes standards-friendly discovery metadata for Icechunk readers
+3. `/icechunk/{dataset_id}/` serves the files of a published raster dataset's Icechunk repository
 
 ### Sync
 
@@ -246,8 +238,7 @@ Implemented sync behavior:
 - `GET /extent`
 - `GET /datasets`
 - `GET /datasets/{dataset_id}`
-- `GET /zarr/{dataset_id}`
-- `GET /zarr/{dataset_id}/{relative_path}`
+- `GET /icechunk/{dataset_id}/{path}`
 - `POST /sync/{dataset_id}`
 - `GET /sync/{dataset_id}/plan`
 
@@ -271,7 +262,7 @@ The branch now presents a much cleaner product story:
 2. return datasets, not artifacts
 3. discover managed data under `/datasets`
 4. discover published datasets under `/stac/catalog.json`
-5. access raw Zarr under `/zarr/{dataset_id}`
+5. read each raster's Icechunk repository under `/icechunk/{dataset_id}/`
 6. sync managed datasets through `/sync/{dataset_id}`
 
 Internal artifacts still exist, but only as a storage and provenance model.

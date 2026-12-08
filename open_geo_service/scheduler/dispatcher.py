@@ -27,7 +27,7 @@ class CheckOutcome(StrEnum):
     SUBMITTED = "submitted"
     NOT_MATERIALIZED = "not_materialized"
     ALREADY_RUNNING = "already_running"
-    READ_ONLY = "read_only"
+    READER = "reader"
     ERROR = "error"
 
 
@@ -104,12 +104,12 @@ def _dataset_is_materialized(dataset_id: str) -> bool:
 
 def enqueue_sync(schedule: DatasetSyncSchedule) -> CheckResult:
     """Enqueue one due sync without doing upstream work in the clock callback."""
-    if api_config.is_read_only():
+    if api_config.is_reader():
         return CheckResult(
             schedule_id=schedule.schedule_id,
             dataset_id=schedule.dataset_id,
-            outcome=CheckOutcome.READ_ONLY,
-            message="Scheduler is disabled for a read-only instance",
+            outcome=CheckOutcome.READER,
+            message="Scheduler is disabled on a reader",
         )
 
     active_job_id = _active_writer_job(schedule.dataset_id)

@@ -123,7 +123,7 @@ The API:
 
 | Method and path | Effect |
 | --- | --- |
-| `GET /schedules` | Everything on the clock with runtime status, each row with its `kind`; the page for a browser |
+| `GET /schedules` | Everything on the clock with runtime status, each row with its `kind` |
 | `GET /schedules/sync/{dataset_id}` | One dataset's effective sync schedule and status |
 | `POST /schedules/sync` | Add a stored sync schedule: `dataset_id`, `cron`, `publish`, `max_attempts`, `enabled`; answers `201` with the schedule in `Location` |
 | `PUT /schedules/sync/{dataset_id}` | Change a stored sync schedule; settings left out of the body are kept |
@@ -140,10 +140,8 @@ form. The target must have been ingested for a check to submit a sync; a stored 
 a dataset not yet ingested is saved and its checks finish as `not_materialized` until it is.
 
 Changing schedules changes when data moves into the instance, and a sync can refresh derived
-datasets and run the pipelines on them, including live deliveries. These routes are closed on a
-read-only instance, but read-only mode is not authentication: an instance that exposes the
-page must be deployed privately or behind reverse-proxy authentication until Open Geo Service has its
-own write authentication.
+datasets and run the pipelines on them, including live deliveries. These routes need the operator
+tier (see [Authentication](instance_guide.md#authentication)), and are closed on a reader.
 
 ## Inspect status
 
@@ -153,7 +151,7 @@ and submitted native job ID. This status does not mirror the terminal job state;
 
 The process that runs the clock records each check's result, and a heartbeat every 30 seconds,
 in `<data_dir>/schedule_results.json`. Every process on the same data directory reports from
-that file, so a read-only public instance beside a writable worker shows the worker's checks,
+that file, so a public reader beside a private worker shows the worker's checks,
 and the clock's own process still shows them after a restart. `enabled` and `running` describe
 the answering process; `clock` says whether a clock runs on the data directory, whether it is
 this process (`here`) and when it last reported (`beat_at`), and is `null` when none has
@@ -230,7 +228,7 @@ answer with 2xx is retried on the 15-minute maintenance interval with a growing 
 five hours. Each schedule's and pipeline's alerts arrive in order, and one that is refused holds
 up only its own. A failure alert given up on drops the alert that would end it too, so a
 receiver never gets a recovery or resolution alone; a later failure is still posted. After a restart, outcomes that no process decided are decided then.
-Outcomes from before the webhook was first configured are not posted. A read-only instance posts
+Outcomes from before the webhook was first configured are not posted. A reader posts
 nothing.
 
 ## Deployment constraints
@@ -242,8 +240,8 @@ writers for the same store. API-only replicas must leave scheduling disabled; th
 serve the schedules page and API, and the clock owner picks their changes up from the shared
 store file.
 
-A read-only instance never starts its scheduler. Use a separate writable operator instance
-to maintain data served by a structurally read-only public instance.
+A reader (`role: reader`) never starts its scheduler. Use a writer, such as a private worker,
+to maintain data served by a public reader.
 
 ## Current scope
 

@@ -175,7 +175,7 @@ def write_rows(
         provenance = kept if same_rows else (provenance or kept)
         # Compared only for a caller that asked: it reads the whole table twice over.
         changed = _changed_periods(stored, merged, declared, period_type) if on_write_planned else None
-        written = _write_file(_dataset_root(dataset_id), merged, stamp)
+        written = _write_file(_dataset_root(dataset_id), merged)
         try:
             if on_write_planned is not None:
                 on_write_planned(changed, written)
@@ -307,10 +307,12 @@ def check_rows(
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
     refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
     (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
-    *check_writer* is False for rows whose writer is not known yet.
+    *check_writer* is False for rows whose writer is not known yet. A dataset whose newest record
+    does not name its newest file takes no rows until it does (`_require_stored_file`).
     """
     require_segment_safe_id(dataset_id, "table dataset id")
     require_table_id(dataset_id)
+    _require_stored_file(dataset_id)
     existing = latest_record(dataset_id)
     declared = _dataset_schema(dataset_id, existing, schema)
     if check_writer:
@@ -467,62 +469,6 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
 
 
-class LatestValues(NamedTuple):
-    """Each feature's rows for the latest period it has a row for, for a table dataset's page."""
-
-    rows: pa.Table
-    """The first rows by feature name, at most the limit asked for."""
-    row_count: int
-    """The latest rows of every feature."""
-    periods: list[date]
-    """Every feature's latest period, each once."""
-
-
-def latest_values(record: ArtifactRecord, limit: int) -> LatestValues | None:
-    """Each feature's rows for the latest period it has a row for, ordered by feature name.
-
-    None for a table without a feature or a period column. Per feature, not the
-    dataset's last period: a feature whose newest value is older still has one. A feature with
-    several values per period (per class, reducer or forecast) keeps them all. Whole rows are
-    read for the first *limit* only; the latest periods are found from a few columns.
-    """
-    declared = schema_of(record)
-    collection, feature, period = (
-        declared.represented_by(meaning) for meaning in ("collection_id", "feature_id", "period_start")
-    )
-    if collection is None or feature is None or period is None:
-        return None
-    if not record.asset_paths:
-        return LatestValues(declared.arrow.empty_table(), 0, [])
-    name = declared.represented_by("feature_name")
-    by_name = [*([(name, "ascending")] if name else []), (feature, "ascending")]
-    dataset = _dataset(record, declared)
-    keys = [collection, feature]
-    # Aggregated under a name no declared column has, so no two columns below share a name.
-    newest_input = "_newest"
-    while {newest_input, f"{newest_input}_max"} & set(dataset.schema.names):
-        newest_input = f"_{newest_input}"
-    newest_column = f"{newest_input}_max"
-    narrow = dataset.to_table(columns=[*keys, *([name] if name else []), period])
-    renamed = narrow.select([*keys, period]).rename_columns([*keys, newest_input])
-    newest = renamed.group_by(keys).aggregate([(newest_input, "max")])
-    latest = narrow.join(newest, keys=keys).filter(pc.field(period) == pc.field(newest_column)).sort_by(by_name)
-    shown_keys = [*keys, newest_column]
-    shown = latest.slice(0, limit).select(shown_keys).group_by(shown_keys).aggregate([])
-    candidates = dataset.to_table(
-        filter=pc.field(feature).isin(shown.column(feature)) & pc.field(period).isin(shown.column(newest_column))
-    )
-    # A feature's rows of another shown feature's period are not its latest.
-    rows = (
-        candidates.join(shown, keys=keys)
-        .filter(pc.field(period) == pc.field(newest_column))
-        .drop_columns([newest_column])
-        .sort_by(by_name)
-        .slice(0, limit)
-    )
-    return LatestValues(rows, latest.num_rows, newest.column(newest_column).unique().to_pylist())
-
-
 def _order(declared: TableSchema) -> list[tuple[str, str]]:
     """How rows are stored and returned: by collection, feature and period, as the schema has them.
 
@@ -657,11 +603,15 @@ def _computed_later(stored: Mapping[str, Any], written: Mapping[str, Any]) -> bo
     )
 
 
-def _write_file(folder: Path, table: pa.Table, stamp: datetime) -> Path:
-    """Write *table* as a new file in *folder*, under a temporary name first, then renamed."""
+def _write_file(folder: Path, table: pa.Table) -> Path:
+    """Write *table* as a new file in *folder*, under a temporary name first, then renamed.
+
+    Named by when it is written, not by its rows' `written_at`, which a late delivery takes from
+    an older export: the latest write's file sorts last (`_require_stored_file`).
+    """
     import pyarrow.parquet as pq
 
-    path = folder / f"{stamp:%Y%m%dT%H%M%S%fZ}-{uuid4().hex}.parquet"
+    path = folder / f"{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}-{uuid4().hex}.parquet"
     # Outside the dataset's folder, so a half-written file is never taken for the dataset.
     staging = layout.staging_dir() / f"{path.name}.{uuid4().hex}.writing"
     try:
@@ -686,6 +636,38 @@ def _remove_records(dataset_id: str) -> None:
         ]
 
     ingestion_services._mutate_records(remove)
+
+
+def _require_stored_file(dataset_id: str) -> None:
+    """Refuse a write to a table dataset whose newest record does not name its newest file.
+
+    As after restoring older records: the record names a file that is gone, or one that a newer
+    file in the folder replaced. The write would merge into the older rows, or into none, and then
+    remove the newer file, which no record names. File names start with their write time
+    (`_write_file`), so the newest file sorts last.
+    """
+    from open_geo_service.ingestions import services as ingestion_services
+
+    records = [
+        record
+        for record in ingestion_services._load_records()
+        if record.dataset_id == dataset_id and record.format == ArtifactFormat.PARQUET
+    ]
+    if not records:
+        return
+    [recorded] = max(records, key=lambda record: record.created_at).asset_paths
+    newer = [path for path in storage.files(_dataset_root(dataset_id), ".parquet") if path.name > Path(recorded).name]
+    if newer:
+        raise ValueError(
+            f"table dataset '{dataset_id}' is recorded in {recorded}, but its folder holds newer files: "
+            f"{', '.join(map(str, newer))}; put the file with the table's latest values under the recorded "
+            "name and remove the others before writing to the dataset (instance guide, Restoring)"
+        )
+    if not storage.exists(recorded):
+        raise ValueError(
+            f"table dataset '{dataset_id}' is recorded in {recorded}, which is missing; "
+            "restore the file before writing to the dataset"
+        )
 
 
 def latest_record(dataset_id: str) -> ArtifactRecord | None:

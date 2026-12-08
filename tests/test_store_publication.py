@@ -32,7 +32,7 @@ from open_geo_service.data_accessor.services.accessor import open_icechunk_datas
 from open_geo_service.data_manager.services import downloader  # noqa: E402
 from open_geo_service.ingestions import services, sync_engine  # noqa: E402
 from open_geo_service.ingestions.schemas import PublicationStatus  # noqa: E402
-from open_geo_service.main import app  # noqa: E402
+from open_geo_service.main import service  # noqa: E402
 from open_geo_service.publications.services import managed_dataset_id_for  # noqa: E402
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period  # noqa: E402
 from open_geo_service.streaming.store import published_snapshot  # noqa: E402
@@ -149,9 +149,8 @@ def test_an_overwrite_moves_readers_to_the_new_version_in_one_step(
     published = _ingest(store, overwrite=False, publish=True)
     before = _published(store["path"])
     reader = open_icechunk_dataset(store["path"])
-    # Served over HTTP from either backend: the store as Zarr, and its own files with ranges.
-    client, dataset_id = TestClient(app), managed_dataset_id_for(published)
-    assert client.get(f"/zarr/{dataset_id}/zarr.json").status_code == 200
+    # Served over HTTP from either backend, with ranges.
+    client, dataset_id = TestClient(service), managed_dataset_id_for(published)
     repo = client.get(f"/icechunk/{dataset_id}/repo")
     ranged = client.get(f"/icechunk/{dataset_id}/repo", headers={"Range": "bytes=0-3"})
     assert (repo.status_code, ranged.status_code, ranged.content) == (200, 206, repo.content[:4])
@@ -380,7 +379,7 @@ def test_startup_brings_branch_and_record_into_step(store: dict[str, Any]) -> No
     _old_layout(store["path"], published=published)
     assert services.reconcile_published_branches() == 0, "left to the migration"
     # Until then a native Icechunk reader is refused too, as it would open `main`.
-    client = TestClient(app)
+    client = TestClient(service)
     assert client.get(f"/icechunk/{record.dataset_id}/repo").status_code == 404
     assert migrate_layout.main([]) == 0
     assert client.get(f"/icechunk/{record.dataset_id}/repo").status_code == 200

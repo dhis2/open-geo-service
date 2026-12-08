@@ -1,0 +1,321 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { FRAME, renderApp } from '../../test/render'
+
+// jsdom has no WebGL, so MapLibre, the GeoZarr layer and the Icechunk reader are stand-ins that
+// record what the page asks of them.
+const drawn = vi.hoisted(() => ({
+    mapOptions: [] as Record<string, unknown>[],
+    layers: [] as { id: string }[],
+    sources: [] as string[],
+    zarr: [] as Record<string, unknown>[],
+    opened: [] as [string, unknown][],
+    sourceSpecs: [] as Record<string, unknown>[],
+    errorHandlers: [] as ((event: unknown) => void)[],
+    styles: [] as unknown[],
+}))
+
+vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: 'worker.js' }))
+vi.mock('pmtiles', () => ({
+    Protocol: class {
+        tile = () => undefined
+    },
+}))
+vi.mock('maplibre-gl', () => {
+    class FakeMap {
+        constructor(options: Record<string, unknown>) {
+            drawn.mapOptions.push(options)
+        }
+        on(event: string, handler: unknown) {
+            if (event === 'error' && typeof handler === 'function') {
+                drawn.errorHandlers.push(handler as (event: unknown) => void)
+            }
+            return this
+        }
+        setStyle(style: unknown) {
+            drawn.styles.push(style)
+        }
+        once(event: string, callback: () => void) {
+            if (event === 'load') {
+                setTimeout(callback, 0)
+            }
+            return this
+        }
+        addLayer(layer: { id: string }) {
+            drawn.layers.push(layer)
+        }
+        addSource(id: string, source: Record<string, unknown>) {
+            drawn.sources.push(id)
+            drawn.sourceSpecs.push(source)
+        }
+        getLayer(id: string) {
+            return drawn.layers.find((layer) => layer.id === id)
+        }
+        removeLayer(id: string) {
+            drawn.layers = drawn.layers.filter((layer) => layer.id !== id)
+        }
+        getSource(id: string) {
+            return drawn.sources.includes(id) ? {} : undefined
+        }
+        removeSource(id: string) {
+            drawn.sources = drawn.sources.filter((source) => source !== id)
+        }
+        getStyle() {
+            return { layers: [] }
+        }
+        moveLayer() {}
+        setProjection() {}
+        getCanvas() {
+            return { style: {} }
+        }
+        remove() {}
+    }
+    return { Map: FakeMap, Popup: class {}, addProtocol: () => undefined, setWorkerUrl: () => undefined }
+})
+vi.mock('@carbonplan/zarr-layer', () => ({
+    ZarrLayer: class {
+        id: string
+        constructor(options: Record<string, unknown> & { id: string }) {
+            this.id = options.id
+            drawn.zarr.push(options)
+        }
+        setSelector() {
+            return Promise.resolve()
+        }
+    },
+}))
+vi.mock('icechunk-js', () => ({
+    IcechunkStore: {
+        open: (href: string, options: unknown) => {
+            drawn.opened.push([href, options])
+            return Promise.resolve({})
+        },
+    },
+}))
+
+beforeEach(() => {
+    drawn.mapOptions = []
+    drawn.layers = []
+    drawn.sources = []
+    drawn.zarr = []
+    drawn.opened = []
+    drawn.sourceSpecs = []
+    drawn.errorHandlers = []
+    drawn.styles = []
+})
+
+// The catalog as GeoService writes it: each document names its children relative to itself.
+const catalog = {
+    ...FRAME,
+    'GET /stac/catalog.json': {
+        type: 'Catalog',
+        id: 'open-geo-service',
+        title: 'Test GeoService',
+        links: [
+            { rel: 'child', href: './rasters/catalog.json' },
+            { rel: 'child', href: './vectors/catalog.json' },
+        ],
+    },
+    'GET /stac/rasters/catalog.json': {
+        id: 'rasters',
+        links: [
+            { rel: 'child', href: './chirps3_monthly/collection.json', title: 'Precipitation (CHIRPS3, monthly)' },
+            { rel: 'child', href: './landcover/collection.json', title: 'Land cover' },
+        ],
+    },
+    'GET /stac/vectors/catalog.json': {
+        id: 'vectors',
+        links: [{ rel: 'child', href: './districts/collection.json', title: 'Districts' }],
+    },
+    'GET /extent': { id: 'npl', name: 'Nepal', bbox: [80, 26, 88, 30] },
+}
+
+const chirps = {
+    id: 'rasters/chirps3_monthly',
+    title: 'Precipitation (CHIRPS3, monthly)',
+    description: 'Monthly rainfall total over land.',
+    license: 'CC-BY-4.0',
+    keywords: ['zarr', 'stac', 'precip', 'CHIRPS v3'],
+    assets: { icechunk: { href: './icechunk/repo', roles: ['data'] } },
+    renders: {
+        default: { colormap: { 0: '#ffffff', 255: '#0000ff' }, rescale: [[0, 499.7]], 'ogs:variable': 'precip' },
+    },
+    'cube:variables': { precip: { unit: 'mm' } },
+    'cube:dimensions': {
+        x: { type: 'spatial' },
+        y: { type: 'spatial' },
+        time: { type: 'temporal', extent: ['2024-01-01T00:00:00Z', '2024-05-01T00:00:00Z'], step: 'P1M' },
+    },
+}
+
+test('lists the published rasters and feature collections from the STAC catalog, grouped by kind', async () => {
+    renderApp('/map', catalog)
+    expect(await screen.findByText('Select a dataset to visualise it on the map.')).toBeTruthy()
+    const groups = [...document.querySelectorAll('optgroup')].map((group) => [
+        group.label,
+        [...group.querySelectorAll('option')].map((option) => option.textContent),
+    ])
+    expect(groups).toEqual([
+        ['Raster', ['Precipitation (CHIRPS3, monthly)', 'Land cover']],
+        ['Vector', ['Districts']],
+    ])
+    // Opened on the instance's extent, not the world.
+    expect(drawn.mapOptions[0]?.bounds).toEqual([
+        [80, 26],
+        [88, 30],
+    ])
+    // Offline, the base map's style cannot load: the datasets are drawn on a blank map instead.
+    act(() => drawn.errorHandlers.forEach((handler) => handler({ error: { message: 'Failed to fetch' } })))
+    expect(drawn.styles).toEqual([{ version: 8, sources: {}, layers: [] }])
+    expect(screen.getByText('The base map could not be loaded, so the data is drawn without one.')).toBeTruthy()
+})
+
+test('opens on the dataset in the address and draws it from its Icechunk repository', async () => {
+    renderApp('/map?dataset=chirps3_monthly', {
+        ...catalog,
+        // Public in the bucket, which does not let anyone read it yet: read from GeoService.
+        'GET /datasets/chirps3_monthly': {
+            links: [
+                { rel: 'stac', href: 'https://bucket.example.org/catalog/rasters/chirps3_monthly/collection.json' },
+            ],
+        },
+        'GET /catalog/rasters/chirps3_monthly/collection.json': new Response('AccessDenied', { status: 403 }),
+        'GET /stac/rasters/chirps3_monthly/collection.json': chirps,
+    })
+    expect(await screen.findByText('CHIRPS v3')).toBeTruthy()
+    // The repository is named relative to the collection read, and `main` is what GeoService serves.
+    expect(drawn.opened).toEqual([
+        [`${window.location.origin}/stac/rasters/chirps3_monthly/icechunk/repo`, { branch: 'main' }],
+    ])
+    const layer = drawn.zarr[0]
+    expect(layer?.variable).toBe('precip')
+    // The colours and range the server resolved, and the latest month selected by index.
+    expect(layer?.colormap).toEqual(['#ffffff', '#0000ff'])
+    expect(layer?.clim).toEqual([0, 499.7])
+    expect(layer?.selector).toEqual({ time: { selected: 4, type: 'index' } })
+    expect(screen.getByText('2024-05')).toBeTruthy()
+    expect(screen.getByText('5 / 5')).toBeTruthy()
+    expect(screen.getByText('499.7')).toBeTruthy()
+    expect(screen.getByText('(mm)')).toBeTruthy()
+    expect(screen.getByText('CC-BY-4.0')).toBeTruthy()
+    expect(screen.getByText('Monthly rainfall total over land.')).toBeTruthy()
+    expect(screen.getByText('About this dataset').getAttribute('href')).toBe('/datasets/chirps3_monthly')
+
+    fireEvent.change(screen.getByLabelText('Time step'), { target: { value: '1' } })
+    expect(screen.getByText('2024-02')).toBeTruthy()
+})
+
+test('draws each class of a categorical raster in its own colour, with a legend of classes', async () => {
+    const classes = [
+        { value: 10, description: 'Cropland', color_hint: 'ffff64' },
+        { value: 12, description: 'Tree cover' },
+    ]
+    // Public in the bucket: the collection and its repository are read from there.
+    const bucket = 'https://bucket.example.org/catalog/rasters/landcover'
+    renderApp('/map?dataset=landcover', {
+        ...catalog,
+        'GET /datasets/landcover': { links: [{ rel: 'stac', href: `${bucket}/collection.json` }] },
+        'GET /catalog/rasters/landcover/collection.json': {
+            ...chirps,
+            id: 'rasters/landcover',
+            'cube:dimensions': {},
+            assets: { icechunk: { href: './icechunk/repo', 'classification:classes': classes } },
+        },
+    })
+    expect(await screen.findByText('Cropland')).toBeTruthy()
+    expect(drawn.opened).toEqual([[`${bucket}/icechunk/repo`, { branch: 'main' }]])
+    expect(screen.getByText('Tree cover')).toBeTruthy()
+    // One entry per code from the lowest to the highest, each code in the centre of its own.
+    expect(drawn.zarr[0]?.clim).toEqual([9.5, 12.5])
+    expect((drawn.zarr[0]?.colormap as string[])[0]).toBe('#ffff64')
+    expect((drawn.zarr[0]?.colormap as string[]).length).toBe(3)
+})
+
+test("draws a feature collection with the instance's style when its collection has none", async () => {
+    const requests = renderApp('/map?dataset=districts', {
+        ...catalog,
+        // Public in the bucket, whose collection answers while its style still refuses: GeoService's
+        // collection is read instead.
+        'GET /datasets/districts': {
+            links: [{ rel: 'stac', href: 'https://bucket.example.org/catalog/vectors/districts/collection.json' }],
+        },
+        'GET /catalog/vectors/districts/collection.json': {
+            id: 'vectors/districts',
+            assets: {
+                data: { href: './data.parquet', type: 'application/vnd.apache.parquet' },
+                tiles: { href: './tiles.pmtiles' },
+                style: { href: './style.json' },
+            },
+        },
+        'GET /catalog/vectors/districts/style.json': new Response(null, { status: 403 }),
+        'GET /stac/vectors/districts/collection.json': {
+            id: 'vectors/districts',
+            license: 'ODbL-1.0',
+            providers: [
+                { name: 'Overture Maps Foundation', roles: ['producer', 'licensor'] },
+                { name: 'Test GeoService', roles: ['processor'] },
+                { name: 'Test GeoService', roles: ['host'] },
+            ],
+            assets: {
+                data: { href: './data.parquet', type: 'application/vnd.apache.parquet' },
+                tiles: { href: './tiles.pmtiles' },
+            },
+            'table:row_count': 77,
+        },
+        'GET /features/districts/styles/default.json': {
+            sources: {
+                features: {
+                    type: 'vector',
+                    url: 'pmtiles://https://bucket.example.org/catalog/vectors/districts/tiles.pmtiles',
+                    attribution: '© OpenStreetMap contributors',
+                },
+            },
+            layers: [{ id: 'features-fill' }, { id: 'features-line' }],
+        },
+    })
+    expect(await screen.findByText('77 features. Click one to see its name.')).toBeTruthy()
+    expect(requests.some((r) => r.call === 'GET /catalog/vectors/districts/style.json')).toBe(true)
+    expect(requests.some((r) => r.call === 'GET /features/districts/styles/default.json')).toBe(true)
+    expect(drawn.sources).toEqual(['features'])
+    // A style naming the bucket's archive is read from where the collection was, with its attribution.
+    expect(drawn.sourceSpecs).toEqual([
+        {
+            type: 'vector',
+            url: `pmtiles://${window.location.origin}/stac/vectors/districts/tiles.pmtiles`,
+            attribution: '© OpenStreetMap contributors',
+        },
+    ])
+    expect(drawn.layers.map((layer) => layer.id)).toEqual(['features-fill', 'features-line'])
+    // The source is the producer, not the instance that processes and hosts it.
+    expect(screen.getByText('Overture Maps Foundation')).toBeTruthy()
+    // A feature collection's values have no units.
+    expect(screen.queryByText('Units')).toBeNull()
+})
+
+test('says why a dataset in the address is not on the map', async () => {
+    renderApp('/map?dataset=draft', {
+        ...catalog,
+        'GET /datasets/draft': { dataset_id: 'draft', links: [] },
+    })
+    expect(await screen.findByText('Dataset "draft" is not published, so it cannot be shown on the map.')).toBeTruthy()
+})
+
+test('choosing a dataset draws it, and choosing none takes it down', async () => {
+    renderApp('/map', {
+        ...catalog,
+        'GET /stac/rasters/chirps3_monthly/collection.json': chirps,
+        // Restricted: listed to everyone, readable by its readers only.
+        'GET /stac/vectors/districts/collection.json': new Response(null, { status: 401 }),
+    })
+    await screen.findByText('Select a dataset to visualise it on the map.')
+    fireEvent.change(screen.getByLabelText('Dataset'), { target: { value: 'districts' } })
+    expect(
+        await screen.findByText('This dataset is restricted. Sign in as one of its readers to see it on the map.'),
+    ).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Dataset'), { target: { value: 'chirps3_monthly' } })
+    await waitFor(() => expect(drawn.layers.map((layer) => layer.id)).toEqual(['zarr-layer']))
+    expect(await screen.findByText('About this dataset')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Dataset'), { target: { value: '' } })
+    await waitFor(() => expect(drawn.layers).toEqual([]))
+    expect(screen.getByText('Select a dataset to visualise it on the map.')).toBeTruthy()
+})

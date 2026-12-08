@@ -65,18 +65,6 @@ _SPEC: dict[str, Any] = {
     },
     "destination": {"plugin": "dhis2", "settings": _SETTINGS},
 }
-_FORM = {
-    "id": "rain-to-dhis2",
-    "name": "Rain to DHIS2",
-    "workflow": "aggregate_by_features",
-    "destination": "dhis2",
-    "arg.dataset_id": "rain_monthly",
-    "arg.geometries": "districts",
-    "arg.method": "mean",
-    "dest.connection": "local",
-    "dest.data_set": "N63vVmt2uY0",
-    "dest.series.0.data_element": _ELEMENT,
-}
 
 
 def _spec(**changes: Any) -> PipelineSpec:
@@ -109,7 +97,6 @@ def datasets() -> list[Any]:
 def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, datasets: list[Any]) -> None:
     from open_geo_service.features import services as feature_services
     from open_geo_service.ingestions import services as ingestion_services
-    from open_geo_service.system import templates as system_templates
 
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
     # Event replay reads both job stores: keep them inside this test's directory.
@@ -126,7 +113,6 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, datasets: list[Any
     monkeypatch.setattr(workflow_store, "_load_records", lambda: [])
     listing = SimpleNamespace(items=datasets)
     monkeypatch.setattr(ingestion_services, "list_datasets", lambda: listing)
-    monkeypatch.setattr(system_templates, "list_datasets", lambda: listing)
     monkeypatch.setattr(
         feature_services,
         "list_feature_collections",
@@ -219,9 +205,9 @@ def _by_id(result: ValidationResult) -> dict[str, Check]:
 # --- schema: one workflow, opaque destination settings ---------------------------------------
 
 
-@pytest.mark.parametrize("pipeline_id", ["bad id", "a.b", "-x"])
-def test_spec_rejects_ids_that_cannot_name_an_export(pipeline_id: str) -> None:
-    with pytest.raises(ValueError, match="id must start"):
+@pytest.mark.parametrize("pipeline_id", ["bad id", "a.b", "-x", "workflows", "destinations"])
+def test_spec_rejects_ids_that_cannot_name_an_export_or_a_page(pipeline_id: str) -> None:
+    with pytest.raises(ValueError, match="id must start|id cannot be"):
         _spec(id=pipeline_id)
 
 
@@ -786,28 +772,6 @@ def test_approval_digest_includes_plugin_identity_and_resolved_destination(
     assert service.bindings_digest(spec, bound) != original
 
 
-def test_form_parsing_preserves_enum_and_row_scalar_types() -> None:
-    arguments = forms.parameter_fields([{"name": "level", "schema": {"type": "integer", "enum": [1, 2]}}])
-    assert forms.read_arguments({"arg.level": "2"}, arguments) == {"level": 2}
-    settings = forms.settings_fields(
-        {
-            "type": "object",
-            "properties": {
-                "series": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {"factor": {"type": "number"}, "enabled": {"type": "boolean"}},
-                    },
-                }
-            },
-        }
-    )
-    assert forms.read_settings({"dest.series.0.factor": "1.5", "dest.series.0.enabled": "true"}, settings) == {
-        "series": [{"factor": 1.5, "enabled": True}]
-    }
-
-
 def test_pipeline_settings_metadata_orders_sections_and_safely_falls_back() -> None:
     schema = {
         "type": "object",
@@ -856,7 +820,10 @@ def test_schema_only_destination_gets_sensible_form_defaults() -> None:
 
 def test_an_incompatible_text_hint_keeps_a_boolean_checkbox() -> None:
     fields = forms.settings_fields(
-        {"type": "object", "properties": {"enabled": {"type": "boolean"}}},
+        {
+            "type": "object",
+            "properties": {"enabled": {"type": "boolean"}, "choice": {"type": "boolean", "enum": [True, False]}},
+        },
         PipelineSettingsForm(
             title="Destination",
             fields=(SettingsFormField(name="enabled", widget="text"),),
@@ -864,6 +831,7 @@ def test_an_incompatible_text_hint_keeps_a_boolean_checkbox() -> None:
     )
 
     assert fields[0]["widget"] == "checkbox"
+    assert fields[1]["widget"] == "select", "a boolean enum is a select, not a checkbox"
 
 
 def test_dhis2_destination_rejects_the_removed_variable_selector() -> None:
@@ -885,116 +853,6 @@ def test_deprecated_plugin_settings_are_not_rendered() -> None:
     )
 
     assert [field["name"] for field in fields] == ["current"]
-
-
-def test_pipeline_settings_form_round_trips_scalar_enum_json_and_repeatable_rows() -> None:
-    fields = forms.settings_fields(
-        {
-            "type": "object",
-            "properties": {
-                "enabled": {"type": "boolean"},
-                "mode": {"type": "string", "enum": ["append", "replace"]},
-                "options": {"type": "object"},
-                "series": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {"name": {"type": "string"}, "factor": {"type": "number"}},
-                    },
-                },
-            },
-        }
-    )
-    submitted = forms.read_settings(
-        {
-            "dest.enabled.__present": "true",
-            "dest.mode": "replace",
-            "dest.options": '{"precision": 2}',
-            "dest.series.0.name": "rain",
-            "dest.series.0.factor": "1.5",
-            "dest.series.1.name": "",
-            "dest.series.1.factor": "",
-        },
-        fields,
-    )
-
-    assert submitted == {
-        "enabled": False,
-        "mode": "replace",
-        "options": {"precision": 2},
-        "series": [{"name": "rain", "factor": 1.5}],
-    }
-    by_name = {field["name"]: field for field in fields}
-    assert forms.setting_value(submitted, by_name["enabled"]) == "false"
-    assert forms.setting_value(submitted, by_name["options"]) == '{"precision": 2}'
-    assert forms.setting_rows(submitted, by_name["series"])[0] == {
-        "values": {"name": "rain", "factor": 1.5},
-        "existing": True,
-    }
-
-
-def test_pipeline_settings_form_preserves_an_existing_false_only_row() -> None:
-    fields = forms.settings_fields(
-        {
-            "type": "object",
-            "properties": {
-                "switches": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {"enabled": {"type": "boolean"}},
-                    },
-                }
-            },
-        }
-    )
-    rendered = forms.setting_rows({"switches": [{"enabled": False}]}, fields[0])
-
-    submitted = forms.read_settings(
-        {
-            "dest.switches.0.__present": "true",
-            "dest.switches.0.enabled.__present": "true",
-            "dest.switches.1.enabled.__present": "true",
-        },
-        fields,
-    )
-
-    assert rendered == [
-        {"values": {"enabled": False}, "existing": True},
-        {"values": {}, "existing": False},
-    ]
-    assert submitted == {"switches": [{"enabled": False}]}
-
-
-def test_boolean_enums_use_the_same_text_as_their_select_options() -> None:
-    setting = forms.settings_fields(
-        {"type": "object", "properties": {"enabled": {"type": "boolean", "enum": [True, False]}}}
-    )[0]
-    argument = forms.parameter_fields([{"name": "enabled", "schema": {"type": "boolean", "enum": [True, False]}}])[0]
-
-    assert setting["widget"] == "select"
-    assert forms.setting_value({"enabled": False}, setting) == "False"
-    assert forms.argument_value({"enabled": False}, argument) == "False"
-
-
-def test_an_empty_required_enum_does_not_populate_a_spare_row() -> None:
-    fields = forms.settings_fields(
-        {
-            "type": "object",
-            "properties": {
-                "rules": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {"mode": {"type": "string", "enum": ["append", "replace"]}},
-                        "required": ["mode"],
-                    },
-                }
-            },
-        }
-    )
-
-    assert forms.read_settings({"dest.rules.0.mode": ""}, fields) == {}
 
 
 def test_the_core_needs_no_dhis2_identifiers(instance: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1019,8 +877,6 @@ def test_the_core_needs_no_dhis2_identifiers(instance: None, monkeypatch: pytest
     for module in core:
         text = (source / module).read_text(encoding="utf-8")
         assert "dhis2" not in text.lower(), module
-    for template in ("pipeline_page.html", "pipelines_page.html"):
-        assert "dhis2" not in (source.parent / "templates" / template).read_text(encoding="utf-8").lower(), template
 
 
 def test_destination_settings_are_validated_by_the_plugin_schema(
@@ -1113,7 +969,7 @@ def test_dry_run_executes_the_run_graph_and_folds_the_report(
         record = record.model_copy(update={"dry_run": stored})
         with access.reading_as(Principal(id="token:reader", tier=Tier.AUTHENTICATED)):
             hidden = pipeline_views.readable_dry_run(record)
-        assert hidden is not None and hidden.withheld and hidden.error is None
+        assert hidden is not None and hidden.withheld and hidden.error is None and hidden.passed
         assert (hidden.values, hidden.periods, hidden.sample, hidden.report) == (0, [], [], None)
         assert pipeline_views.readable_dry_run(record) == stored
 
@@ -1161,62 +1017,9 @@ def test_dry_run_of_a_destination_without_dry_run_support_only_renders(
 
 @pytest.fixture
 def client(instance: None) -> TestClient:
-    from open_geo_service.main import app
+    from open_geo_service.main import service
 
-    return TestClient(app)
-
-
-def test_repeatable_plugin_fields_render_stored_rows_and_an_empty_spare_row(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _RowsPlugin(_DropPlugin):
-        id = "rows"
-
-        def destination_settings_schema(self) -> dict[str, Any]:
-            return {
-                "type": "object",
-                "properties": {
-                    "enabled": {"type": "boolean", "enum": [True, False]},
-                    "switches": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {"enabled": {"type": "boolean"}},
-                        },
-                    },
-                    "rules": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {"mode": {"type": "string", "enum": ["append", "replace"]}},
-                            "required": ["mode"],
-                        },
-                    },
-                },
-            }
-
-        def pipeline_settings_form(self) -> None:
-            return None
-
-    plugin = _RowsPlugin()
-    monkeypatch.setattr(service, "destination_plugins", lambda: {"rows": plugin})
-    record = store.create_record(
-        _spec(
-            id="row-form",
-            destination={
-                "plugin": "rows",
-                "settings": {"enabled": False, "switches": [{"enabled": False}]},
-            },
-        )
-    )
-
-    page = client.get(f"/pipelines/{record.spec.id}/edit", headers={"Accept": "text/html"})
-
-    assert page.status_code == 200
-    assert '<option value="False" selected>False</option>' in page.text
-    assert 'name="dest.switches.0.__present" value="true"' in page.text
-    assert 'name="dest.switches.1.__present"' not in page.text
-    assert 'name="dest.rules.0.mode">\n                        <option value="">(select)</option>' in page.text
+    return TestClient(service)
 
 
 class _LookupClient(_FakeClient):
@@ -1350,7 +1153,7 @@ def test_lookup_route_searches_the_destination_with_the_form_so_far(
     fake = _dhis2_lookups(monkeypatch)
     answer = client.post(
         "/pipelines/lookups/dhis2/data_elements",
-        data={"id": "x", "dest.connection": "local", "dest.data_set": "N63vVmt2uY0", "q": "rain"},
+        json={"q": "rain", "settings": {"connection": "local", "data_set": "N63vVmt2uY0"}},
     )
     assert answer.status_code == 200, answer.text
     assert answer.json() == {"options": [{"value": _ELEMENT, "label": "Rainfall total", "detail": "number"}]}
@@ -1360,30 +1163,32 @@ def test_lookup_route_searches_the_destination_with_the_form_so_far(
         "dataSetElements.dataSet.id:eq:N63vVmt2uY0",
     ]
 
-    # The asking field names its row, so the search sees that row's data element.
-    row = {"dest.connection": "local", "dest.series.0.data_element": _ELEMENT, "dest.series.1.data_element": ""}
+    # The asking row's values, so the search sees that row's data element.
+    local = {"connection": "local"}
     combos = client.post(
         "/pipelines/lookups/dhis2/category_option_combos",
-        data={**row, "field": "dest.series.0.category_option_combo", "q": "male"},
+        json={"q": "male", "settings": local, "row": {"data_element": _ELEMENT}},
     )
+    assert combos.status_code == 200, combos.text
     assert [option["value"] for option in combos.json()["options"]] == [_FEMALE, _MALE]
-    empty_row = client.post(
-        "/pipelines/lookups/dhis2/category_option_combos", data={**row, "field": "dest.series.1.category_option_combo"}
-    )
+    refused = client.post("/pipelines/lookups/dhis2/data_sets", json={"settings": {}, "extra": 1})
+    assert refused.status_code == 422
+    not_json = client.post("/pipelines/lookups/dhis2/data_sets", data={"q": "rain"})
+    assert not_json.status_code == 400 and "not JSON" in not_json.json()["detail"]
+    empty_row = client.post("/pipelines/lookups/dhis2/category_option_combos", json={"settings": local, "row": {}})
     assert empty_row.status_code == 400 and "data element first" in empty_row.json()["detail"]
 
-    missing = client.post("/pipelines/lookups/dhis2/data_sets", data={"q": "rain"})
+    missing = client.post("/pipelines/lookups/dhis2/data_sets", json={"q": "rain"})
     assert missing.status_code == 400 and "choose a DHIS2 connection first" in missing.json()["detail"]
-    unknown = client.post("/pipelines/lookups/dhis2/users", data={"dest.connection": "local"})
+    unknown = client.post("/pipelines/lookups/dhis2/users", json={"settings": local})
     assert unknown.status_code == 400 and "no lookup 'users'" in unknown.json()["detail"]
-    assert client.post("/pipelines/lookups/nope/data_sets", data={}).status_code == 404
-    assert client.post("/pipelines/lookups/drop/folder", data={}).status_code == 404 or True
+    assert client.post("/pipelines/lookups/nope/data_sets", json={}).status_code == 404
 
     def _down(path: str, *, params: Any = None) -> dict[str, Any]:
         raise RuntimeError("connection refused")
 
     monkeypatch.setattr(fake, "get", _down)
-    failed = client.post("/pipelines/lookups/dhis2/data_sets", data={"dest.connection": "local", "q": "x"})
+    failed = client.post("/pipelines/lookups/dhis2/data_sets", json={"q": "x", "settings": local})
     assert failed.status_code == 502 and "connection refused" in failed.json()["detail"]
 
     class _LegacyLookupPlugin:
@@ -1409,29 +1214,23 @@ def test_lookup_route_searches_the_destination_with_the_form_so_far(
             return [LookupOption(value=settings.get("folder", ""), label=query, detail=lookup)]
 
     monkeypatch.setattr(service, "destination_plugins", lambda: {"legacy": _LegacyLookupPlugin()})
-    legacy = client.post("/pipelines/lookups/legacy/folders", data={"dest.folder": "/srv/drop", "q": "archive"})
+    folder = {"q": "archive", "settings": {"folder": "/srv/drop"}}
+    legacy = client.post("/pipelines/lookups/legacy/folders", json=folder)
     assert legacy.status_code == 200, legacy.text
     assert legacy.json() == {"options": [{"value": "/srv/drop", "label": "archive", "detail": "folders"}]}
-    in_row = {"dest.folder": "/srv/drop", "dest.rules.0.target": "", "field": "dest.rules.0.target", "q": "archive"}
-    assert client.post("/pipelines/lookups/legacy/folders", data=in_row).json() == legacy.json()
+    in_row = {**folder, "row": {"target": ""}}
+    assert client.post("/pipelines/lookups/legacy/folders", json=in_row).json() == legacy.json()
 
-    monkeypatch.setattr(api_config, "is_read_only", lambda: True)
-    assert client.post("/pipelines/lookups/dhis2/data_sets", data={"dest.connection": "local"}).status_code == 403
+    monkeypatch.setattr(api_config, "is_reader", lambda: True)
+    assert client.post("/pipelines/lookups/dhis2/data_sets", json={"settings": local}).status_code == 503
 
 
-def test_validation_keeps_lookup_labels_and_the_pages_show_them(
+def test_validation_keeps_lookup_labels_and_the_pipeline_shows_them(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = _dhis2_lookups(monkeypatch)
-    create_page = client.get("/pipelines/new", headers={"Accept": "text/html"})
-    assert 'data-lookup-url="/pipelines/lookups/dhis2"' in create_page.text
-    assert 'name="dest.data_set" value="" data-lookup="data_sets" data-label=""' in create_page.text
-    assert 'name="dest.series.0.data_element" value="" data-lookup="data_elements"' in create_page.text
-    assert "input[data-lookup]" in create_page.text, "the lookup script is on the form page"
-    assert "lookup-value" not in create_page.text, "resolved names replace ids without showing an extra uid line"
-
-    created = client.post("/pipelines/new", data=_FORM, follow_redirects=False)
-    assert created.status_code == 303, created.text[:800]
+    created = client.post("/pipelines", json=_SPEC)
+    assert created.status_code == 201, created.text[:800]
     record = store.get_record("rain-to-dhis2")
     assert record is not None and record.validation is not None
     assert record.validation.labels == {
@@ -1441,14 +1240,7 @@ def test_validation_keeps_lookup_labels_and_the_pages_show_them(
     label_requests = [params for path, params in fake.gets if path in {"/api/dataSets", "/api/dataElements"}]
     assert [params["filter"] for params in label_requests] == ["id:in:[N63vVmt2uY0]", f"id:in:[{_ELEMENT}]"]
 
-    shown = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html"})
-    assert shown.status_code == 200
-    assert "<dt>Data set</dt>" in shown.text
-    assert 'OGS test <span class="mono note">N63vVmt2uY0</span>' in shown.text
-    assert f'Rainfall total <span class="mono note">{_ELEMENT}</span>' in shown.text
-    assert "Settings as JSON" in shown.text and "&#34;data_element&#34;: &#34;LeePHYkZwBk&#34;" in shown.text
-    assert "<dt>Connection</dt>" in shown.text and '<span class="mono">local</span>' in shown.text
-    # Clients read the same resources the page names, described by the plugin, from the record alone.
+    # Clients read the resources the pipeline names, described by the plugin, from the record alone.
     destination = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "application/json"}).json()["destination"]
     assert destination["plugin"] == "dhis2" and destination["title"] == "DHIS2"
     assert [(item["name"], item["value"], item["label"]) for item in destination["settings"][:2]] == [
@@ -1458,11 +1250,6 @@ def test_validation_keeps_lookup_labels_and_the_pages_show_them(
     assert destination["settings"][2]["rows"] == [
         [{"name": "data_element", "title": "Data element", "value": _ELEMENT, "label": "Rainfall total", "rows": None}]
     ]
-
-    edit_page = client.get("/pipelines/rain-to-dhis2/edit", headers={"Accept": "text/html"})
-    assert 'value="N63vVmt2uY0" data-lookup="data_sets" data-label="OGS test"' in edit_page.text
-    assert f'value="{_ELEMENT}" data-lookup="data_elements" data-label="Rainfall total"' in edit_page.text
-    assert 'name="dest.series.1.data_element" value="" data-lookup="data_elements" data-label=""' in edit_page.text
 
     # A destination that cannot answer leaves the labels out; the ids still show, and validation stands.
     def _down(path: str, *, params: Any = None) -> dict[str, Any]:
@@ -1474,94 +1261,61 @@ def test_validation_keeps_lookup_labels_and_the_pages_show_them(
     validation = service.validate_pipeline(record)
     assert validation.labels == {} and validation.valid
     monkeypatch.setattr(store, "get_record", lambda pipeline_id: record.model_copy(update={"validation": validation}))
-    shown = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html"})
-    assert '<span class="mono">N63vVmt2uY0</span>' in shown.text
-    assert 'OGS test <span class="mono note">' not in shown.text
+    shown = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "application/json"}).json()["destination"]
+    assert shown["settings"][1]["value"] == "N63vVmt2uY0" and shown["settings"][1]["label"] is None
 
 
-def test_page_folds_a_green_validation_and_opens_a_red_one(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_pipeline_is_created_from_its_workflows_and_destinations(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _dhis2(monkeypatch)
-    record = store.create_record(_spec(), service.validate_pipeline(store.create_record(_spec(id="probe"))))
-    assert record.validation is not None and record.validation.valid
-    page = client.get(f"/pipelines/{record.spec.id}", headers={"Accept": "text/html"}).text
-    title = page.split('<div class="page-title">', 1)[1].split("</div>", 1)[0]
-    assert 'class="button-link primary pipeline-edit-action"' in title
-    assert ">Edit pipeline</a>" in title
-    assert 'class="chip' not in title, "status belongs to the detail cards below the title"
-    assert '<details class="panel panel-fold" id="validation" >' in page, "a valid pipeline's checks stay folded"
-    assert '<summary class="fold-summary fold-pass">' in page
-    assert '<details class="panel panel-fold" id="dry-run" open>' in page, "no dry run yet, so its form shows"
-    assert '<summary class="fold-summary fold-none">' in page and '<span class="chip">not run</span>' in page
-    assert '<details class="panel panel-fold" id="delete">' in page
-    assert '<details class="panel panel-fold" id="about">' in page, "the read-only pipeline facts fold too"
-    assert '<h3 id="about-title">Definition</h3>' in page
-    assert '<h3 id="about-title">Pipeline</h3>' not in page
-    assert "aggregate_by_features to DHIS2, revision 1, created 20" in page
-    assert f"{record.validation.checked_at[:10]} {record.validation.checked_at[11:16]} UTC" in page
-    assert record.validation.checked_at not in page, "timestamps are shown as date, time and UTC"
-
-    broken = store.create_record(
-        _spec(id="broken", destination={"plugin": "dhis2", "settings": {**_SETTINGS, "connection": "nope"}})
-    )
-    store.install_validation(broken, service.validate_pipeline(broken), judged_revision=broken.revision)
-    store.save_record(broken)
-    page = client.get("/pipelines/broken", headers={"Accept": "text/html"}).text
-    assert '<details class="panel panel-fold" id="validation" open>' in page
-    assert '<summary class="fold-summary fold-fail">' in page and "check(s) failed" in page
-
-
-def test_page_creates_validates_and_shows_a_pipeline(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    _dhis2(monkeypatch)
-    page = client.get("/pipelines", headers={"Accept": "text/html"})
-    assert page.status_code == 200 and "Configured pipelines" in page.text and "New pipeline" not in page.text
-    create_page = client.get("/pipelines/new?dataset=rain_monthly", headers={"Accept": "text/html"})
-    assert create_page.status_code == 200 and "New pipeline" in create_page.text
-    assert "Configure DHIS2" in create_page.text
-    assert "Target" in create_page.text and "Series mapping" in create_page.text
-    assert '<select id="dest-connection"' in create_page.text
-    assert 'name="dest.series.0.variable"' not in create_page.text
-    for name in ("arg.dataset_id", "arg.geometries", "arg.method", "dest.connection", "dest.series.0.data_element"):
-        assert f'name="{name}"' in create_page.text, name
-    assert 'name="arg.temporal_extent"' in create_page.text and "Supplied by each run" in create_page.text
-    assert '<option value="rain_monthly" selected>' in create_page.text
-    created = client.post("/pipelines/new", data=_FORM, follow_redirects=False)
-    assert created.status_code == 303, created.text[:800]
-    assert created.headers["location"].endswith("/pipelines/rain-to-dhis2")
+    workflows = client.get("/pipelines/workflows").json()
+    destinations = client.get("/pipelines/destinations").json()
+    assert workflows["default"] == "aggregate_by_features"
+    workflow = next(item for item in workflows["items"] if item["id"] == "aggregate_by_features")
+    kinds = {field["name"]: field["kind"] for field in workflow["fields"]}
+    assert kinds["dataset_id"] == "dataset" and kinds["geometries"] == "features"
+    assert kinds["temporal_extent"] == "interval" and kinds["method"] == "enum"
+    item_types = {field["name"]: field["item_type"] for field in workflow["fields"]}
+    assert item_types["dataset_id"] == "coverage" and item_types["geometries"] is None
+    [dhis2] = [item for item in destinations["items"] if item["id"] == "dhis2"]
+    assert dhis2["form"]["title"] == "DHIS2"
+    assert [section["title"] for section in dhis2["form"]["sections"]][:2] == ["Target", "Series mapping"]
+    fields = {field["name"]: field for section in dhis2["form"]["sections"] for field in section["fields"]}
+    assert fields["connection"]["widget"] == "select"
+    columns = {column["name"]: column for column in fields["series"]["columns"]}
+    assert columns["data_element"]["widget"] == "lookup" and "variable" not in columns
+    created = client.post("/pipelines", json=_SPEC)
+    assert created.status_code == 201, created.text[:800]
     stored = store.get_record("rain-to-dhis2")
     assert stored is not None and stored.spec == _spec()
-    validated = client.post(
-        "/pipelines/rain-to-dhis2/validate", headers={"Accept": "text/html"}, follow_redirects=False
-    )
-    assert validated.status_code == 303
-    shown = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html"})
-    assert shown.status_code == 200
-    assert "dhis2_metadata" in shown.text and "every organisation unit assigned" in shown.text
-    assert "aggregate_by_features" in shown.text and "Export definition" in shown.text
-    assert '<span class="flow-label">Destination</span><strong>DHIS2</strong>' in shown.text
-    assert "<dt>Destination</dt><dd>DHIS2</dd>" in shown.text
+    validated = client.post("/pipelines/rain-to-dhis2/validate")
+    assert validated.status_code == 200, validated.text
+    checks = {check["id"]: check for check in validated.json()["checks"]}
+    assert "every organisation unit assigned" in checks["dhis2_metadata"]["message"]
     listed = client.get("/pipelines", headers={"Accept": "application/json"}).json()
     assert [item["spec"]["id"] for item in listed["items"]] == ["rain-to-dhis2"]
     assert listed["items"][0]["validation"]["valid"] is True
+    assert listed["items"][0]["dry_run"] is None
 
 
 def test_a_dataset_parameter_offers_and_accepts_only_datasets_of_its_kind(client: TestClient) -> None:
     """A `collection-id` parameter takes a raster unless it declares `itemType` (CLIM-1558)."""
-    import re
-
     from open_geo_service.ingestions import services as ingestion_services
 
     table = _dataset(dataset_id="rain_districts")
     table.item_type = "table"
     ingestion_services.list_datasets().items.append(table)
 
-    def offered(workflow: str) -> list[str]:
-        page = client.get(f"/pipelines/new?workflow={workflow}", headers={"Accept": "text/html"}).text
-        select = re.search(r'name="arg\.dataset_id".*?</select>', page, re.S)
-        assert select is not None, workflow
-        return re.findall(r'<option value="([^"]+)"', select.group(0))
+    workflows = client.get("/pipelines/workflows").json()
 
-    assert offered("aggregate_by_features") == ["rain_monthly"]
-    assert offered("values_from_table") == ["rain_districts"]
+    def takes(workflow: str) -> str:
+        [item] = [item for item in workflows["items"] if item["id"] == workflow]
+        [field] = [field for field in item["fields"] if field["name"] == "dataset_id"]
+        return str(field["item_type"])
+
+    # The form offers the published datasets of that kind, from GET /datasets.
+    assert (takes("aggregate_by_features"), takes("values_from_table")) == ("coverage", "table")
 
     for workflow, dataset_id, message in (
         ("aggregate_by_features", "rain_districts", "is a table dataset; the workflow takes a coverage dataset"),
@@ -1573,19 +1327,6 @@ def test_a_dataset_parameter_offers_and_accepts_only_datasets_of_its_kind(client
         spec = {**_SPEC, "id": f"wrong-{workflow}", "workflow": {"id": workflow, "arguments": arguments}}
         refused = client.post("/pipelines", json=spec)
         assert refused.status_code == 422 and message in refused.text, refused.text
-
-
-def test_a_second_plugin_renders_its_own_pipeline_settings(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    plugin = _DropPlugin()
-    monkeypatch.setattr(service, "destination_plugins", lambda: {plugin.id: plugin})
-
-    page = client.get("/pipelines/new", headers={"Accept": "text/html"})
-
-    assert page.status_code == 200
-    assert "Configure Secure file drop" in page.text
-    assert "Storage" in page.text and "Destination folder" in page.text
-    assert 'type="text"' in page.text and 'name="dest.folder"' in page.text
-    assert "Configure DHIS2" not in page.text
 
 
 def test_pipeline_list_never_exposes_a_pending_run_process(client: TestClient) -> None:
@@ -1610,25 +1351,7 @@ def test_pipeline_list_never_exposes_a_pending_run_process(client: TestClient) -
         assert "process" not in shown and "idempotency_key" not in shown
 
 
-def test_read_only_pipeline_pages_hide_create_and_edit_forms(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store.create_record(_spec())
-    monkeypatch.setattr(api_config, "is_read_only", lambda: True)
-    listing = client.get("/pipelines", headers={"Accept": "text/html"})
-    assert 'href="/pipelines/new"' not in listing.text
-    create = client.get("/pipelines/new", headers={"Accept": "text/html"})
-    edit = client.get("/pipelines/rain-to-dhis2/edit", headers={"Accept": "text/html"})
-    assert "read-only" in create.text and "<form" not in create.text
-    assert "read-only" in edit.text and "<form" not in edit.text
-
-
-def test_the_dataset_page_offers_to_create_a_pipeline() -> None:
-    template = Path(service.__file__).parent.parent / "templates" / "dataset_page.html"
-    assert "/pipelines/new?dataset=" in template.read_text(encoding="utf-8")
-
-
-def test_detail_get_is_read_only_and_renders_stored_invalid_validation(
+def test_detail_get_is_read_only_and_returns_stored_invalid_validation(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     record = store.create_record(
@@ -1644,19 +1367,10 @@ def test_detail_get_is_read_only_and_renders_stored_invalid_validation(
         raise AssertionError("GET must not validate")
 
     monkeypatch.setattr(service, "validate_pipeline", refuse_validation)
-    shown = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html"})
-    assert shown.status_code == 200 and "DHIS2 was unavailable" in shown.text
     as_json = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "application/json"})
     assert as_json.status_code == 200 and as_json.json()["validation"]["valid"] is False
+    assert as_json.json()["validation"]["checks"][0]["message"] == "DHIS2 was unavailable"
     assert store.get_record("rain-to-dhis2") == record
-
-
-def test_page_keeps_the_draft_on_a_bad_form(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    _dhis2(monkeypatch)
-    response = client.post("/pipelines/new", data={**_FORM, "dest.series.0.data_element": "bad"})
-    assert response.status_code == 400
-    assert "data_element must be a DHIS2 UID" in response.text and 'value="rain-to-dhis2"' in response.text
-    assert store.list_records() == []
 
 
 def test_api_creates_dry_runs_and_switches_modes(
@@ -1710,12 +1424,11 @@ def test_api_creates_dry_runs_and_switches_modes(
     assert ran.status_code == 200 and ran.json()["values"] == 4 and ran.json()["report"]["outcome"] == "dry_run"
     live = client.post("/pipelines/rain-to-dhis2/mode/live", headers={"Accept": "application/json"})
     assert live.status_code == 200 and live.json()["spec"]["delivery"]["mode"] == "live" and live.json()["approved"]
+    assert live.json()["dry_run"]["passed"] is True
     safe = client.post("/pipelines/rain-to-dhis2/mode/dry_run", headers={"Accept": "application/json"})
     assert safe.status_code == 200 and safe.json()["spec"]["delivery"]["mode"] == "dry_run"
-    paused = client.post("/pipelines/rain-to-dhis2/mode/paused", headers={"Accept": "application/json"})
+    paused = client.post("/pipelines/rain-to-dhis2/mode/paused")
     assert paused.status_code == 200 and paused.json()["automation_since"] is None
-    page = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html"})
-    assert page.status_code == 200 and "Resume as dry run" in page.text
     assert client.get("/pipelines/missing", headers={"Accept": "application/json"}).status_code == 404
 
 
@@ -1786,10 +1499,8 @@ def test_save_refuses_an_invalid_pipeline(client: TestClient, monkeypatch: pytes
     monkeypatch.setattr(dhis2_module, "get_connection", lambda connection_id: (_ for _ in ()).throw(OSError("down")))
     refused = client.post("/pipelines", json=_SPEC)
     assert refused.status_code == 422
-    assert any(check["id"] == "dhis2_metadata" for check in refused.json()["detail"]["checks"]["checks"])
-    page = client.post("/pipelines/new", data=_FORM)
-    assert page.status_code == 400 and "not saved" in page.text and "could not read" in page.text
-    assert 'value="rain-to-dhis2"' in page.text
+    checks = {check["id"]: check for check in refused.json()["detail"]["checks"]["checks"]}
+    assert "could not read" in checks["dhis2_metadata"]["message"]
     assert store.list_records() == []
 
 
@@ -1799,10 +1510,6 @@ def test_edit_keeps_the_approval_only_for_the_same_bindings(
     _dhis2(monkeypatch)
     _validated()
     _approve()
-    form = client.get("/pipelines/rain-to-dhis2/edit", headers={"Accept": "text/html"})
-    assert form.status_code == 200 and "Edit pipeline" in form.text and "readonly" in form.text
-    assert 'action="/pipelines/rain-to-dhis2/edit"' in form.text and 'name="revision" value="1"' in form.text
-
     renamed = client.put("/pipelines/rain-to-dhis2", json={**_SPEC, "name": "Renamed", "revision": 1})
     assert renamed.status_code == 200 and renamed.json()["approved"] is True
 
@@ -1842,12 +1549,10 @@ def test_a_stale_edit_is_refused_and_concurrent_run_state_is_kept(
             ),
         )
 
-    # A run hand-off lands between the edit form being read and saved: the edit keeps it.
+    # A run hand-off lands between the pipeline being read and saved: the edit keeps it.
     store.update_record("rain-to-dhis2", _run_lands)
-    saved = client.post(
-        "/pipelines/rain-to-dhis2/edit", data={**_FORM, "name": "Renamed", "revision": "1"}, follow_redirects=False
-    )
-    assert saved.status_code == 303, saved.text[:600]
+    saved = client.put("/pipelines/rain-to-dhis2", json={**_SPEC, "name": "Renamed", "revision": 1})
+    assert saved.status_code == 200, saved.text[:600]
     record = store.get_record("rain-to-dhis2")
     assert record is not None and record.spec.name == "Renamed" and [run.run_id for run in record.runs] == ["r1"]
 
@@ -1856,18 +1561,11 @@ def test_a_stale_edit_is_refused_and_concurrent_run_state_is_kept(
     assert store.get_record("rain-to-dhis2").spec.name == "Renamed"  # type: ignore[union-attr]
 
 
-def test_delete_from_api_and_from_the_page(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_delete_a_pipeline(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _dhis2(monkeypatch)
     _validated()
     assert client.delete("/pipelines/rain-to-dhis2").status_code == 204
     assert client.delete("/pipelines/rain-to-dhis2").status_code == 404
-    assert store.get_record("rain-to-dhis2") is None
-
-    _validated()
-    unconfirmed = client.post("/pipelines/rain-to-dhis2/delete", data={}, follow_redirects=False)
-    assert unconfirmed.status_code == 400 and store.get_record("rain-to-dhis2") is not None
-    confirmed = client.post("/pipelines/rain-to-dhis2/delete", data={"confirm": "yes"}, follow_redirects=False)
-    assert confirmed.status_code == 303 and confirmed.headers["location"].endswith("/pipelines")
     assert store.get_record("rain-to-dhis2") is None
 
 
@@ -2051,8 +1749,6 @@ def test_run_once_stores_its_intent_first_and_delivers_once(
     )
     assert again.status_code == 200 and again.json()["delivery_job_id"] == "delivery-1" and len(deliveries) == 1
 
-    page = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html"})
-    assert page.status_code == 200 and "Run once" in page.text and run["job_id"][:8] in page.text
     as_json = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "application/json"}).json()
     assert as_json["latest_run"]["run_id"] == run["run_id"] and as_json["latest_run"]["job_status"] == "finished"
     assert [item["run_id"] for item in client.get(as_json["links"]["runs"]).json()["items"]] == [run["run_id"]]
@@ -2173,15 +1869,11 @@ def test_a_permanent_submission_failure_is_not_retried_and_can_run_again(
     body = retried.json()
     assert body["trigger"] == "retry" and body["retry_of"] == failed.run_id and body["submission"] == "submitted"
     assert body["started_by"] == "token:caps" and failed.started_by is None
-    # Run status stays a public read, without who started it, in JSON and on the page.
+    # Run status stays a public read, without who started it; an operator sees who did.
     run_url = f"/pipelines/rain-to-dhis2/runs/{body['run_id']}"
     assert client.get(run_url, headers={"Accept": "application/json"}).json()["started_by"] is None
-    assert "by token:caps" not in client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html"}).text
     operator = {"Authorization": "Bearer caps-secret-0123456789abcdef0123456789"}
-    assert (
-        client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html", **operator}).text.count("by token:caps")
-        == 1
-    )
+    assert client.get(run_url, headers=operator).json()["started_by"] == "token:caps"
     assert (body["start"], body["end"]) == ("2025-01-01", "2025-01-31") and body["job_id"] != failed.job_id
     # A person granted the operator tier can retry too, and the run names them.
     api_config._cache["authentication"]["oidc"] = [  # type: ignore[index]
@@ -2193,7 +1885,8 @@ def test_a_permanent_submission_failure_is_not_retried_and_can_run_again(
         headers={"Accept": "application/json", **provider.bearer("alice")},
     ).json()
     assert (by_alice["started_by"], by_alice["started_by_name"]) == (f"oidc:{ISSUER}#sub-alice", "alice")
-    assert "by alice" in client.get("/pipelines/rain-to-dhis2", headers={"Accept": "text/html", **operator}).text
+    alice_url = f"/pipelines/rain-to-dhis2/runs/{by_alice['run_id']}"
+    assert client.get(alice_url, headers=operator).json()["started_by_name"] == "alice"
 
 
 def test_delivery_hand_off_recovers_transient_failures_and_stops_on_permanent_ones(
@@ -2291,8 +1984,7 @@ def test_resuming_releases_eligible_held_deliveries(
         "rain-to-dhis2",
         runner.RunContext(intervals=[("2025-01-01", "2025-01-31")], mode="live"),
     )[0]
-    html = {"Accept": "text/html"}
-    assert client.post("/pipelines/rain-to-dhis2/mode/paused", headers=html, follow_redirects=False).status_code == 303
+    assert client.post("/pipelines/rain-to-dhis2/mode/paused").status_code == 200
     dry = runner.run_pipeline("rain-to-dhis2", runner.RunContext(intervals=[("2025-02-01", "2025-02-28")]))[0]
     runner.on_job_finished(openeo.finish(live.job_id))
     runner.on_job_finished(openeo.finish(dry.job_id))
@@ -2300,9 +1992,9 @@ def test_resuming_releases_eligible_held_deliveries(
     assert deliveries == [] and all(run.delivery == "held" for run in store.get_record("rain-to-dhis2").runs)  # type: ignore[union-attr]
 
     # Resuming as a dry run releases the dry-run delivery; the live one waits for live.
-    assert client.post("/pipelines/rain-to-dhis2/mode/dry_run", headers=html, follow_redirects=False).status_code == 303
+    assert client.post("/pipelines/rain-to-dhis2/mode/dry_run").status_code == 200
     assert [(call[1], call[2]) for call in deliveries] == [(dry.job_id, True)]
-    assert client.post("/pipelines/rain-to-dhis2/mode/live", headers=html, follow_redirects=False).status_code == 303
+    assert client.post("/pipelines/rain-to-dhis2/mode/live").status_code == 200
     assert [(call[1], call[2]) for call in deliveries] == [(dry.job_id, True), (live.job_id, False)]
 
 
@@ -2474,7 +2166,7 @@ def test_a_missing_delivery_record_is_unknown_and_resolved_by_an_operator(
     run = runner.run_pipeline("rain-to-dhis2", runner.RunContext(intervals=[("2025-01-01", "2025-01-31")]))[0]
     runner.on_job_finished(openeo.finish(run.job_id))
     deliveries.outcomes["delivery-1"] = ("missing", None)
-    # Read as unknown before recovery records it, which a read-only instance never does.
+    # Read as unknown before recovery records it, which a reader never does.
     polled = client.get(f"/pipelines/rain-to-dhis2/runs/{run.run_id}", headers=json_only).json()
     assert polled["status"] == "needs_attention" and "no longer exists" in polled["failure"]["message"]
     runner.recover_runs()
@@ -2512,7 +2204,7 @@ def test_a_refused_redelivery_leaves_the_earlier_round_unchanged(
     _dhis2(monkeypatch)
     _validated()
     _approve(live=True)
-    json_only, html = {"Accept": "application/json"}, {"Accept": "text/html"}
+    json_only = {"Accept": "application/json"}
     run = runner.run_pipeline(
         "rain-to-dhis2",
         runner.RunContext(intervals=[("2025-01-01", "2025-01-31")], mode="live"),
@@ -2536,13 +2228,13 @@ def test_a_refused_redelivery_leaves_the_earlier_round_unchanged(
     assert before == (0, "submitted", "failed", "delivery-1", "/exports/rain-to-dhis2/jobs/delivery-1", 1)
 
     # Paused: a live delivery may not go out, so sending again is refused before anything changes.
-    assert client.post("/pipelines/rain-to-dhis2/mode/paused", headers=html, follow_redirects=False).status_code == 303
+    assert client.post("/pipelines/rain-to-dhis2/mode/paused").status_code == 200
     paused = client.post(f"/pipelines/rain-to-dhis2/runs/{run.run_id}/redeliver", headers=json_only)
     assert paused.status_code == 409 and "make it live" in paused.text
     assert delivery_state() == before and len(deliveries) == 1
 
     # A destination that does not declare a repeat harmless: refused, unchanged.
-    assert client.post("/pipelines/rain-to-dhis2/mode/live", headers=html, follow_redirects=False).status_code == 303
+    assert client.post("/pipelines/rain-to-dhis2/mode/live").status_code == 200
     monkeypatch.setattr(Dhis2ExportPlugin, "redelivery_safe", False)
     unsafe = client.post(f"/pipelines/rain-to-dhis2/runs/{run.run_id}/redeliver", headers=json_only)
     assert unsafe.status_code == 409 and delivery_state() == before
@@ -2578,9 +2270,8 @@ def test_the_skipped_list_is_bounded_and_says_what_it_dropped(
 ) -> None:
     _dhis2(monkeypatch)
     _validated()
-    monkeypatch.setattr(runner, "_SKIPPED_KEPT", 2)
-    html = {"Accept": "text/html"}
-    assert client.post("/pipelines/rain-to-dhis2/mode/paused", headers=html, follow_redirects=False).status_code == 303
+    monkeypatch.setattr(runner, "SKIPPED_KEPT", 2)
+    assert client.post("/pipelines/rain-to-dhis2/mode/paused").status_code == 200
     start = datetime.now(UTC)
     for n in range(4):
         runner.consume([_update_event(f"evt-{n}", when=start + timedelta(seconds=n))])
@@ -2588,12 +2279,12 @@ def test_the_skipped_list_is_bounded_and_says_what_it_dropped(
     assert [item.event_id for item in events.skipped] == ["evt-3", "evt-2"]
     assert events.skipped_discarded == 2
     assert events.skipped_discarded_through == (start + timedelta(seconds=1)).isoformat()
-    assert client.post("/pipelines/rain-to-dhis2/mode/dry_run", headers=html, follow_redirects=False).status_code == 303
+    assert client.post("/pipelines/rain-to-dhis2/mode/dry_run").status_code == 200
     resumed = store.get_record("rain-to-dhis2").events  # type: ignore[union-attr]
     assert resumed.skipped_discarded == 2
     assert resumed.skipped_discarded_through == (start + timedelta(seconds=1)).isoformat()
-    page = client.get("/pipelines/rain-to-dhis2", headers=html)
-    assert "2 older entries were discarded" in page.text and "not an audit trail" in page.text
+    view = client.get("/pipelines/rain-to-dhis2", headers={"Accept": "application/json"}).json()
+    assert view["events"]["skipped_discarded"] == 2
 
 
 @pytest.mark.parametrize(
@@ -2678,12 +2369,7 @@ def test_live_runs_and_deliveries_follow_the_mode(
     )[0]
     assert live.mode == "live"
     # Paused while the live job ran: the job finishes, its delivery is held.
-    assert (
-        client.post(
-            "/pipelines/rain-to-dhis2/mode/paused", headers={"Accept": "text/html"}, follow_redirects=False
-        ).status_code
-        == 303
-    )
+    assert client.post("/pipelines/rain-to-dhis2/mode/paused").status_code == 200
     runner.on_job_finished(openeo.finish(live.job_id))
     held = store.get_record("rain-to-dhis2")
     assert held is not None and held.runs[0].delivery == "held" and deliveries == []
@@ -2696,24 +2382,12 @@ def test_live_runs_and_deliveries_follow_the_mode(
     dry = runner.run_pipeline("rain-to-dhis2", runner.RunContext(intervals=[("2025-02-01", "2025-02-28")]))[0]
     runner.on_job_finished(openeo.finish(dry.job_id))
     assert store.get_record("rain-to-dhis2").runs[0].delivery == "held"  # type: ignore[union-attr]
-    assert (
-        client.post(
-            f"/pipelines/rain-to-dhis2/runs/{dry.run_id}/deliver",
-            headers={"Accept": "text/html"},
-            follow_redirects=False,
-        ).status_code
-        == 303
-    )
+    assert client.post(f"/pipelines/rain-to-dhis2/runs/{dry.run_id}/deliver").status_code == 200
     assert deliveries[-1][2] is True
 
     with pytest.raises(runner.RunRefused, match="needs the pipeline to be live"):
         runner.run_pipeline("rain-to-dhis2", runner.RunContext(intervals=[("2025-01-01", "2025-01-31")], mode="live"))
-    assert (
-        client.post(
-            "/pipelines/rain-to-dhis2/mode/live", headers={"Accept": "text/html"}, follow_redirects=False
-        ).status_code
-        == 303
-    )
+    assert client.post("/pipelines/rain-to-dhis2/mode/live").status_code == 200
     released = client.post(
         f"/pipelines/rain-to-dhis2/runs/{live.run_id}/deliver", headers={"Accept": "application/json"}
     )
@@ -3088,10 +2762,9 @@ def test_updates_while_paused_are_listed_not_run_on_resume(
 ) -> None:
     _dhis2(monkeypatch)
     _validated()
-    html = {"Accept": "text/html"}
-    assert client.post("/pipelines/rain-to-dhis2/mode/paused", headers=html, follow_redirects=False).status_code == 303
+    assert client.post("/pipelines/rain-to-dhis2/mode/paused").status_code == 200
     runner.consume([_update_event("evt-paused", when=datetime.now(UTC))])
-    assert client.post("/pipelines/rain-to-dhis2/mode/dry_run", headers=html, follow_redirects=False).status_code == 303
+    assert client.post("/pipelines/rain-to-dhis2/mode/dry_run").status_code == 200
     runner.consume([_update_event("evt-paused", when=datetime.now(UTC) - timedelta(seconds=1))])  # replayed late
     record = store.get_record("rain-to-dhis2")
     assert record is not None and record.runs == [] and openeo.started == []
@@ -3537,6 +3210,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     """
     from openeo_pg_parser_networkx.process_registry import Process
 
+    from open_geo_service import storage
     from open_geo_service.exports.dhis2_renderer import Dhis2ExportPlugin
     from open_geo_service.exports.report import ExportOutcome, ExportReport
     from open_geo_service.features import services as feature_services
@@ -3544,7 +3218,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.ingestions.schemas import ArtifactProvenance
     from open_geo_service.jobs import service as job_service_module
-    from open_geo_service.jobs.models import JobStatus
+    from open_geo_service.jobs.models import JobRecord, JobStatus
     from open_geo_service.openeo import execution
     from open_geo_service.openeo import jobs as openeo_jobs
     from open_geo_service.shared.provenance import record_source
@@ -3749,18 +3423,23 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
             (feature, period.replace("-", ""), value) for feature, period, value in revised
         ]
 
+        def deliver(key: str) -> JobRecord:
+            """The first run's result delivered again through the route, once its delivery has finished."""
+            accepted = client.post(
+                "/exports/rain-to-table", json={"job_id": polled["job_id"]}, headers={"Idempotency-Key": key}
+            )
+            assert accepted.status_code == 202, accepted.text
+            job = native.get_job_or_404(accepted.json()["delivery_job_id"])
+            while job.status not in {JobStatus.SUCCESSFUL, JobStatus.FAILED, JobStatus.CANCELLED}:
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+                job = native.get_job_or_404(accepted.json()["delivery_job_id"])
+            return job
+
         # The first run's result delivered again, after the revised one: the revised values stay,
         # because a later computation wrote them.
         computed = {row["computed_at"] for row in client.get("/tables/rain_districts/rows").json()["items"]}
-        late = client.post(
-            "/exports/rain-to-table", json={"job_id": polled["job_id"]}, headers={"Idempotency-Key": "late"}
-        )
-        assert late.status_code == 202, late.text
-        delivery = native.get_job_or_404(late.json()["delivery_job_id"])
-        while delivery.status not in {JobStatus.SUCCESSFUL, JobStatus.FAILED, JobStatus.CANCELLED}:
-            assert time.monotonic() < deadline
-            time.sleep(0.05)
-            delivery = native.get_job_or_404(late.json()["delivery_job_id"])
+        delivery = deliver("late")
         assert delivery.status == JobStatus.SUCCESSFUL, delivery.error
         assert current() == revised
         # The revision announced its periods; the late delivery changed nothing and announced nothing.
@@ -3770,6 +3449,35 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         # And the record still names the revision's run, which computed the values it holds.
         provenance = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].provenance
         assert provenance is not None and provenance.producer_job_id == automatic.job_id
+
+        # The record names a file that is gone, or one a newer file replaced, as after restoring
+        # older records: a delivery is refused and removes nothing, rather than starting the table
+        # over or removing the newer file (CLIM-2102). Once the record names the newest file, the
+        # same delivery merges into the earlier rows.
+        [held] = ingestion_services.published_table_artifacts_by_dataset()["rain_districts"].asset_paths
+        content = storage.read(held)
+        folder = layout.dataset_dir(layout.Kind.TABLE, "rain_districts")
+
+        def put(path: Path) -> None:
+            staged = tmp_path / "staged.parquet"
+            staged.write_bytes(content)
+            storage.write_file(path, staged)
+
+        newer = folder / "99991231T000000000000Z-newer.parquet"
+        for case, expected in (("missing-file", f"{held}, which is missing"), ("newer-file", f"newer files: {newer}")):
+            if case == "missing-file":
+                storage.remove(Path(held))
+            else:
+                put(Path(held))
+                put(newer)
+            others = storage.files(folder, ".parquet")
+            refused = deliver(case)
+            assert isinstance(refused.result, dict) and refused.result["outcome"] == ExportOutcome.REJECTED, refused
+            assert expected in str(refused.result["message"])
+            assert storage.files(folder, ".parquet") == others
+        storage.remove(newer)
+        assert deliver("file-back").status == JobStatus.SUCCESSFUL
+        assert current() == revised
 
         # One writer per table: the pipeline that wrote it. Another naming it is refused when
         # saved, also once the writer is deleted, and the store refuses a write from it anyway.

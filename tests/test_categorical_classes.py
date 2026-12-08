@@ -15,14 +15,18 @@ import jsonschema
 import numpy as np
 import pytest
 import xarray as xr
+import yaml
+from fastapi.testclient import TestClient
 
 from open_geo_service.data_manager.services.downloader import resampling_method_from_template
+from open_geo_service.data_registry.services import datasets as registry
 from open_geo_service.plugins.processes.aggregate_spatial_classes import aggregate_spatial_classes
 from open_geo_service.plugins.processes.aggregate_spatial_weighted import aggregate_spatial_weighted
 from open_geo_service.shared.cf import cf_attrs_from_template
 from open_geo_service.shared.classes import (
     Classification,
     cf_flag_attrs,
+    class_colors,
     classification_from_template,
     cube_classes,
     stac_classes,
@@ -101,6 +105,22 @@ def test_the_classes_reach_the_store_as_cf_flags() -> None:
 
     assert attrs["flag_values"] == [0, 1, 2, 3]
     assert attrs["flag_meanings"] == "No_warning Caution_35-38_C Warning_38-40_C Danger_40_C_and_above"
+
+
+def test_a_data_source_gives_each_class_the_colour_it_is_drawn_in(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A class without a declared colour gets the fallback the thumbnail and map viewer use, for the legend."""
+    undeclared = {**HEAT_LEVELS, "id": "heat_levels_partly_coloured", "variable": "level", "sync": {"kind": "static"}}
+    undeclared["classes"] = [HEAT_LEVELS["classes"][0], {"value": 1, "label": "Caution"}]
+    (tmp_path / "heat.yaml").write_text(yaml.safe_dump([undeclared]), encoding="utf-8")
+    monkeypatch.setattr(registry, "CONFIGS_DIR", tmp_path)
+
+    sources = {source["id"]: source for source in client.get("/data-sources").json()}
+
+    expected = class_colors(classification_from_template(undeclared))  # type: ignore[arg-type]
+    assert [c["color"] for c in sources["heat_levels_partly_coloured"]["classes"]] == expected
+    assert expected[0] == "#ffffb2" and expected[1].startswith("#")
 
 
 def test_the_classes_reach_stac() -> None:
@@ -250,23 +270,22 @@ def test_a_published_collection_carries_its_classes_in_stac(
     client: Any, monkeypatch: pytest.MonkeyPatch, template: dict[str, Any]
 ) -> None:
     from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.shared import layout
     from open_geo_service.shared.classes import STAC_CLASSIFICATION_EXTENSION
     from open_geo_service.stac import services as stac_services
 
     from .test_stac import _artifact, _minimal_xstac_payload
 
-    raster = _artifact(artifact_id="a1", dataset_id="heat_levels")
+    # In the data folder, so the written catalog holds its asset.
+    raster = _artifact(artifact_id="a1", dataset_id="heat_levels", path=str(layout.raster_store("heat_levels")))
     monkeypatch.setattr(ingestion_services, "stac_eligible_artifacts_by_dataset", lambda: {"heat_levels": raster})
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {**template, "period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
-    monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://testserver")  # so the Zarr asset is written
     doc = client.get("/stac/rasters/heat_levels/collection.json").json()
 
     if "classes" in template:
-        classes = doc["assets"]["zarr"]["classification:classes"]
+        classes = doc["assets"]["icechunk"]["classification:classes"]
         assert [entry["value"] for entry in classes] == [0, 1, 2, 3]
         assert STAC_CLASSIFICATION_EXTENSION in doc["stac_extensions"]
         # The collection declares Portolan v0.3.0, whose class rule requires a title on every class.
@@ -280,7 +299,7 @@ def test_a_published_collection_carries_its_classes_in_stac(
         for asset in doc["assets"].values():
             jsonschema.validate(asset["classification:classes"], class_list)
     else:
-        assert "classification:classes" not in doc["assets"]["zarr"]
+        assert "classification:classes" not in doc["assets"]["icechunk"]
         assert STAC_CLASSIFICATION_EXTENSION not in doc["stac_extensions"]
 
 

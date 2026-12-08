@@ -260,8 +260,10 @@ def test_a_reader_during_a_write_sees_the_files_before_it(
 def test_a_replaced_file_is_removed_once_the_grace_period_has_passed(
     stores: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first = _write([_row("D1", 1.0)], written_at=FIRST)
-    second = _write([_row("D1", 2.0)], written_at=LATER)
+    # In reverse `written_at` order, as a late delivery of an older export. Files are named by
+    # when they are written, so the replaced first one does not look newer and the third goes ahead.
+    first = _write([_row("D1", 1.0)], written_at=LATER)
+    second = _write([_row("D1", 2.0)], written_at=FIRST)
     # File times are not read: the replaced file looking newest changes nothing.
     if storage.backend_settings() is None:  # a bucket sets its own times
         os.utime(first.asset_paths[0], (time.time() + 1000, time.time() + 1000))
@@ -412,14 +414,11 @@ def test_an_unknown_or_unpublished_table_is_not_served(client: TestClient) -> No
     assert client.get("/tables/districts/rows").status_code == 404
 
 
-def test_the_dataset_pages_render_a_table_dataset(client: TestClient) -> None:
+def test_a_table_dataset_is_listed_and_described_as_one(client: TestClient) -> None:
     _write([_row("D1", 1.0)])
-    listing = client.get("/datasets", params={"f": "html"})
-    assert listing.status_code == 200
-    assert 'data-kind="table"' in listing.text
+    listed = {item["dataset_id"]: item for item in client.get("/datasets").json()["items"]}
+    assert listed["precip_districts"]["itemType"] == "table"
     assert client.get("/datasets/precip_districts").json()["itemType"] == "table"
-    assert client.get("/datasets/precip_districts", params={"f": "html"}).status_code == 200
-    assert client.get("/", headers={"Accept": "text/html"}).status_code == 200
 
 
 # --- the `table` pipeline destination (CLIM-1554) -------------------------------------------
@@ -993,11 +992,11 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
     listed = {source["id"]: source for source in client.get("/data-sources").json()}
     assert listed["district_rainfall"]["itemType"] == "table"
     assert listed["district_rainfall"]["schema"] == "aggregation"
-    assert "Rainfall by district" in client.get("/data-sources", params={"f": "html"}).text
-    page = client.get("/data-sources/district_rainfall", params={"f": "html"}).text
-    assert "Feature collection" in page
-    assert 'name="overwrite"' not in page  # rows of a fetched period replace the stored ones; others stay
-    assert client.get("/data-sources/district_rainfall").json()["has_data"] is False
+    described = client.get("/data-sources/district_rainfall").json()
+    assert described["collection"] == "districts"
+    # No dates required and no overwrite offered: rows of a fetched period replace the stored ones; others stay.
+    assert described["ingest"]["direction"] == "table" and described["ingest"]["start_required"] is False
+    assert described["has_data"] is False
 
     assert client.post("/ingestions", json={"dataset_id": "district_rainfall"}).status_code == 200
     rows = client.get("/tables/district_rainfall/rows").json()["items"]
@@ -1028,7 +1027,7 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
     }
     assert [link["href"] for link in stac["links"] if link["rel"] == "via"] == ["https://met.example.org/rainfall"]
     assert "Monthly rainfall per district" in client.get("/stac/tables/district_rainfall/README.md").text
-    assert "its data source" in client.get("/datasets/district_rainfall", params={"f": "html"}).text
+    assert dataset["source_dataset_id"] == "district_rainfall"
 
     # A table a template writes takes no pipeline's rows.
     from open_geo_service.exports.delivery import JobDeliveryContext
@@ -1110,7 +1109,7 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
     assert "Clinic visits by district" not in client.get("/data-sources", params={"f": "html"}).text
 
     # A schema file that cannot be read refuses startup, naming the file, rather than failing every listing.
-    from open_geo_service.main import app
+    from open_geo_service.main import service
     from open_geo_service.tables.schemas import reset_schema_caches
     from open_geo_service.tables.templates import reset_table_template_caches
 
@@ -1118,7 +1117,7 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
     schema_file.write_text(VISITS_SCHEMA.replace("unit: visits", "units: visits"), encoding="utf-8")
     reset_schema_caches()
     reset_table_template_caches()
-    with pytest.raises(ValueError, match=r"table schema 'district_visits' in .*\(visits.yaml\)"), TestClient(app):
+    with pytest.raises(ValueError, match=r"table schema 'district_visits' in .*\(visits.yaml\)"), TestClient(service):
         pass
 
 
@@ -1130,8 +1129,11 @@ def test_a_table_template_in_an_installed_plugin_package_is_discovered(
 
     (tmp_path / "tables").mkdir()
     (tmp_path / "tables" / "rainfall.yaml").write_text(RAINFALL_TEMPLATE, encoding="utf-8")
+    # Only the tables folder: the raster templates, read to check ids, would refuse a table template.
     monkeypatch.setattr(
-        plugin_discovery, "iter_plugin_subdirs", lambda _sub: iter([("met", "met", tmp_path / "tables")])
+        plugin_discovery,
+        "iter_plugin_subdirs",
+        lambda sub: iter([("met", "met", tmp_path / "tables")] if sub == "tables" else []),
     )
     reset_table_template_caches()
     try:

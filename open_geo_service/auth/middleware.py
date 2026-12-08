@@ -18,7 +18,7 @@ from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from open_geo_service import config as api_config
-from open_geo_service import read_only
+from open_geo_service import reader
 from open_geo_service.auth import oidc, sessions
 from open_geo_service.auth.route_table import gated, listed_tier
 from open_geo_service.auth.tokens import (
@@ -32,9 +32,9 @@ from open_geo_service.auth.tokens import (
     authenticate,
     authentication_on,
 )
-from open_geo_service.ingestions import access
-from open_geo_service.shared.negotiation import prefers_html, wants_json
+from open_geo_service.shared.negotiation import prefers_html
 from open_geo_service.shared.urls import BASE_URL_ENV, mount_prefix, strip_mount
+from open_geo_service.system.app import opens_app
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def session_cookie_path(request: Request) -> str:
 
 
 class AccessMiddleware:
-    """Resolve the caller, apply read-only mode, and compare the caller's tier with the route's.
+    """Resolve the caller, compare the caller's tier with the route's, and refuse writes on a reader.
 
     Registered inside CORS, so a refusal still carries the headers a browser needs to read it.
     `OPTIONS` preflights pass, so a browser learns about the refusal from the real request.
@@ -100,10 +100,6 @@ class AccessMiddleware:
         if required is None and not _served(scope):
             # Answered 404 by the application, rather than refused as if it were a gated route.
             await self.app(scope, receive, send)
-            return
-        if api_config.is_read_only() and read_only.is_blocked(method, path):
-            message = read_only.MESSAGE.format(method=method, path=path)
-            await _refuse(403, "read-only", "PermissionsInsufficient", message)(scope, receive, send)
             return
         principal = OPEN
         settings = access_settings()
@@ -160,9 +156,14 @@ class AccessMiddleware:
                     message = f"{method} {path} needs the {tier} tier, which {principal.id} does not have."
                     await _refuse(403, "authentication", "PermissionsInsufficient", message)(scope, receive, send)
                 return
-            if require_for_read or (principal is not ANONYMOUS and access.any_restricted()):
-                # Each answer is for one caller now, so a shared cache in front must not keep it.
+            if require_for_read or principal is not ANONYMOUS:
+                # The answer can be for this caller alone (their stored workflows and jobs, the
+                # datasets they may read), so a shared cache in front must not keep it.
                 send = _private(send)
+        if api_config.is_reader() and reader.refuses(method, path):
+            message = reader.MESSAGE.format(method=method, path=path)
+            await _refuse(503, "reader", "ServiceUnavailable", message)(scope, receive, send)
+            return
         scope.setdefault("state", {})["principal"] = principal
         reset = _viewer.set(principal)
         try:
@@ -276,15 +277,17 @@ def _private(send: Send) -> Send:
 
 
 def _asks_for_page(scope: Scope, path: str) -> bool:
-    """Whether a browser asks for a page rather than data, as the routes decide it.
+    """Whether a browser navigates to the address rather than a client asking for data.
 
-    `/` answers HTML unless JSON is asked for (see `read_index`); data routes answer HTML only
-    to a client that ranks it above JSON.
+    `/` sends a browser to the web interface unless JSON is asked for (see `read_index`); on any
+    other route only a client that ranks HTML above JSON is taken for a browser, so a script
+    that sends no Accept header is refused rather than redirected to sign in. An instance without
+    the web app has no pages, and no sign-in page, so it refuses a browser as it refuses a script.
     """
     request = Request(scope)
     if path == "/":
-        return not wants_json(request)
-    return prefers_html(request)
+        return opens_app(request)
+    return api_config.is_app_enabled() and prefers_html(request)
 
 
 def _to_sign_in(request: Request, path: str) -> RedirectResponse:

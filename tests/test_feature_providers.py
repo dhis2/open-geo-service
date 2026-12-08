@@ -142,7 +142,7 @@ def test_a_different_provider_is_refused_before_its_callable_runs() -> None:
         called.append(True)
         return _collection()
 
-    with pytest.raises(ValueError, match="owned by provider 'dhis2'.*provider 'overture' cannot overwrite it"):
+    with pytest.raises(ValueError, match="fetched by provider 'dhis2', so provider 'overture' may not overwrite it"):
         feature_services._refresh_feature_collection_from_provider(
             template=DISTRICTS_TEMPLATE, provider_name="overture", provider=overture
         )
@@ -161,7 +161,7 @@ def test_an_unowned_record_is_refused_for_every_provider_before_its_callable_run
         called.append(True)
         return _collection()
 
-    with pytest.raises(ValueError, match="not provider-owned and cannot be overwritten by provider 'dhis2'"):
+    with pytest.raises(ValueError, match="not fetched by a provider, so no provider may overwrite it"):
         feature_services._refresh_feature_collection_from_provider(
             template=DISTRICTS_TEMPLATE, provider_name="dhis2", provider=dhis2
         )
@@ -182,7 +182,7 @@ def test_a_changed_template_cannot_transfer_ownership_implicitly() -> None:
     # The template itself now claims a different provider -- as if an operator edited the YAML.
     relabelled_template = {**DISTRICTS_TEMPLATE, "provider": "overture"}
 
-    with pytest.raises(ValueError, match="owned by provider 'dhis2'"):
+    with pytest.raises(ValueError, match="fetched by provider 'dhis2'"):
         feature_services._refresh_feature_collection_from_provider(
             template=relabelled_template, provider_name="overture", provider=_provider
         )
@@ -203,7 +203,7 @@ def test_two_competing_providers_cannot_both_pass_ownership_validation() -> None
         template=DISTRICTS_TEMPLATE, provider_name="dhis2", provider=_provider
     )
 
-    with pytest.raises(ValueError, match="owned by provider 'dhis2'"):
+    with pytest.raises(ValueError, match="fetched by provider 'dhis2'"):
         feature_services._refresh_feature_collection_from_provider(
             template=DISTRICTS_TEMPLATE, provider_name="overture", provider=_provider
         )
@@ -264,15 +264,15 @@ def test_a_provider_returning_broken_identity_fails_before_anything_is_written()
     assert ingestion_services._load_records() == []
 
 
-def test_a_read_only_instance_never_invokes_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_reader_never_invokes_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     """Refuses before the lock and before the callable, and leaves nothing behind.
 
-    A read-only instance serves what it already holds and never fetches or writes -- and a
+    A reader serves what it already holds and never fetches or writes -- and a
     provider call is squarely a fetch, so this is refused unconditionally, whether or not a
     record already exists and regardless of who would own the result.
     """
     original = api_config.get_config
-    monkeypatch.setattr(api_config, "get_config", lambda: {**original(), "read_only": True})
+    monkeypatch.setattr(api_config, "get_config", lambda: {**original(), "role": "reader"})
 
     called = []
 
@@ -280,7 +280,7 @@ def test_a_read_only_instance_never_invokes_the_provider(monkeypatch: pytest.Mon
         called.append(True)
         return _collection()
 
-    with pytest.raises(ValueError, match="read-only"):
+    with pytest.raises(ValueError, match="reader"):
         feature_services._refresh_feature_collection_from_provider(
             template=DISTRICTS_TEMPLATE, provider_name="dhis2", provider=dhis2
         )

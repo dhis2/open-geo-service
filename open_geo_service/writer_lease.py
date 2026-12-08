@@ -10,7 +10,7 @@ or when :data:`TAKE_OVER_ENV` is set.
 The writing server takes it at startup, and every write to a store or a record checks it
 (:func:`ensure_held`), so a script or notebook that writes without taking it first still cannot
 write beside the server. Both keep it until the process exits. A host command takes it for its
-run (:func:`hold`). A read-only server refuses every write (:func:`refuse_writes`).
+run (:func:`hold`). A reader (`role: reader`) refuses every write (:func:`refuse_writes`).
 """
 
 from __future__ import annotations
@@ -55,15 +55,15 @@ class _Hold:
 # The leases this process holds, by data folder. Several only in tests, which switch instances.
 _held: dict[Path, _Hold] = {}
 _held_mutex = threading.Lock()
-# Set by a read-only server, which must never become the writer, not even when none is running.
-_read_only = False
+# Set by a reader, which must never become the writer, not even when none is running.
+_reader = False
 # One per feature collection or table dataset written in this process (`dataset_lock`).
 _dataset_locks: dict[str, threading.Lock] = {}
 _dataset_locks_mutex = threading.Lock()
 
 
 class WriterLeaseHeld(RuntimeError):
-    """This process may not write: another process holds the writer lease, or it is a read-only server."""
+    """This process may not write: another process holds the writer lease, or it is a reader."""
 
 
 @contextmanager
@@ -89,11 +89,11 @@ def ensure_held(role: str = "a script or notebook") -> None:
 
     Called by the writing server at startup and before every write to a store or a record.
     *role* is as for :func:`hold`. Raises :class:`WriterLeaseHeld` when another process holds
-    it, or when this process is a read-only server.
+    it, or when this process is a reader.
     """
     data_root = api_config.get_data_root()
-    if _read_only:
-        raise WriterLeaseHeld(f"This server is read-only and does not write to {data_root}.")
+    if _reader:
+        raise WriterLeaseHeld(f"This server is a reader (role: reader) and does not write to {data_root}.")
     if _acquire(data_root, role):
         # A warning for a script or notebook, so it shows under the default logging: while it
         # runs, the server refuses to start.
@@ -116,9 +116,9 @@ def dataset_lock(dataset_id: str) -> threading.Lock:
 
 
 def refuse_writes() -> None:
-    """Make every later write in this process raise :class:`WriterLeaseHeld`; for a read-only server."""
-    global _read_only
-    _read_only = True
+    """Make every later write in this process raise :class:`WriterLeaseHeld`; for a reader."""
+    global _reader
+    _reader = True
 
 
 def release_all() -> None:
@@ -126,8 +126,8 @@ def release_all() -> None:
 
     The tests run many instances in one process.
     """
-    global _read_only
-    _read_only = False
+    global _reader
+    _reader = False
     for data_root in list(_held):
         _release(data_root)
 
@@ -177,7 +177,7 @@ def _acquire_bucket(holder: Mapping[str, object]) -> S3Lease | None:
     except s3_lease.LeaseRefusedError as exc:
         raise WriterLeaseHeld(
             f"{exc}, in bucket {settings.bucket}. One process per instance writes: to run a second server "
-            "beside the writer, set read_only: true. To replace the writer, stop it and start this one with "
+            "beside the writer, set role: reader. To replace the writer, stop it and start this one with "
             f"its data_dir; once that is done, {TAKE_OVER_ENV}=1 takes over a lease it did not release."
         ) from exc
     return lease
@@ -289,5 +289,5 @@ def _refusal(data_root: Path) -> str:
         who = "another process"
     return (
         f"{who} is already writing to {data_root}. One process per instance writes: stop it first, "
-        "or, to run a second server beside it, set read_only: true."
+        "or, to run a second server beside it, set role: reader."
     )

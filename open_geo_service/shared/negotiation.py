@@ -60,10 +60,9 @@ def wants_json(request: Request) -> bool:
 def prefers_html(request: Request) -> bool:
     """Whether a client asked for HTML over JSON, for an endpoint that is JSON by default.
 
-    Stricter than `wants_json` on purpose. `/` has always defaulted to HTML; a data endpoint
-    has always answered JSON, and scripts calling it may send no Accept header or `*/*`.
-    Those keep getting JSON, and only a client that ranks `text/html` above JSON — a browser —
-    gets the page. `?f=html` and `?f=json` override either way.
+    Stricter than `wants_json` on purpose: scripts calling a data endpoint may send no Accept
+    header or `*/*`, and are not taken for a browser; only a client that ranks `text/html`
+    above JSON is. `?f=html` and `?f=json` override either way.
     """
     requested = request.query_params.get("f")
     if requested in {"html", "json"}:

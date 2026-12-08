@@ -293,15 +293,15 @@ def test_delivery_route_requires_idempotency_key(
     assert "Idempotency-Key" in response.json()["detail"]
 
 
-def test_delivery_route_refused_in_read_only(saved: Path, fake_send: list[dict[str, Any]], client: TestClient) -> None:
-    config.get_config()["read_only"] = True
+def test_delivery_route_refused_on_a_reader(saved: Path, fake_send: list[dict[str, Any]], client: TestClient) -> None:
+    config.get_config()["role"] = "reader"
     response = client.post(
         "/exports/rain",
         json={"job_id": "source"},
         headers={"Idempotency-Key": "ro-key"},
     )
-    assert response.status_code == 403
-    assert response.json()["code"] == "PermissionsInsufficient"
+    assert response.status_code == 503
+    assert response.json()["id"] == "reader"
 
 
 def _await_terminal(service: Any, job_id: str, timeout: float = 5.0) -> JobRecord:

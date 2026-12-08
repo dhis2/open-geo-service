@@ -111,7 +111,7 @@ install: ## Install dependencies with uv
 
 run: ## Start the API with uvicorn
 	set -a && . ./.env && set +a && \
-		uv run uvicorn open_geo_service.main:app --reload --reload-include "*.yaml" --reload-include "*.yml" --port 9000
+		uv run uvicorn open_geo_service.main:service --reload --reload-include "*.yaml" --reload-include "*.yml" --port 9000
 ```
 
 ## Step 4: Configure the instance
@@ -142,7 +142,8 @@ plugins_dir: ./plugins/
 | `storage` | No | Where `catalog/` is: in `data_dir` without it, or in an S3-compatible bucket with `backend: s3` — see [In an S3 bucket](data_folder_layout.md#in-an-s3-bucket). The rest of `data_dir` stays on the local disk |
 | `plugins_dir` | No | Directory containing `rasters/`, `vectors/`, `processes/` and `workflows/` plugin subdirectories |
 | `snapshot_retention_days` | No | How long a raster store keeps the versions it replaced, for rollback and for readers still on them. One snapshot per sync; about 1.8 MB a day for an appending daily store, so tens of MB per dataset at the default. `0` keeps only the current version. Defaults to `30` |
-| `read_only` | No | Set `true` to refuse all state-changing requests — see [Read-only instances](#read-only-instances). Defaults to `false` |
+| `role` | No | `writer`, the default, or `reader` for a second server on the data folder another process writes — see [A reader beside the writer](#a-reader-beside-the-writer) |
+| `app` | No | Set `false` to run without the web app at `/app/` — see [Running without it](app_development.md#running-without-it). Defaults to `true` |
 | `mcp` | No | Set `true` to serve the MCP endpoint at `/mcp`, for AI assistants — see [AI assistants (MCP)](mcp.md). Defaults to `false` |
 | `scheduler` | No | Instance-level scheduled dataset-sync configuration. See [Scheduled dataset synchronization](scheduled_sync.md) |
 
@@ -179,7 +180,7 @@ make run
 ```
 
 Visit `http://127.0.0.1:9000` to confirm the service is running. From there, open a data
-source to ingest it and `/map` to view the result — see [Using the web interface](web_interface.md).
+source to ingest it and `/app/map` to view the result — see [Using the web interface](app.md).
 The `/extent` endpoint should return your configured bounding box.
 
 ---
@@ -233,16 +234,15 @@ Pinning to a released version (`==X.Y.Z`) is recommended over tracking `main`: a
 
 A release that changes the [data folder layout](data_folder_layout.md) reads only the new one.
 A writable server refuses to start until the data is moved, as its syncs would otherwise download
-the data again into the new layout; a read-only one logs a warning. Move the data with
+the data again into the new layout; a reader logs a warning. Move the data with
 `migrate_layout`, which renames files on the same disk and downloads nothing:
 
-1. Stop every server on the data folder, the read-only ones too.
+1. Stop every server on the data folder, the readers too.
 2. Back up the data folder.
 3. From the directory the instance's `.env` is in, see what would change:
    `uv run python -m open_geo_service.migrate_layout --dry-run`
-4. Run it without `--dry-run`, then start the writable server before any read-only one: the
-   writer writes the catalog in `catalog/` at startup, and a read-only server serves only what
-   is there.
+4. Run it without `--dry-run`, then start the writer before any reader: the writer writes the
+   catalog in `catalog/` at startup, and a reader serves only what is there.
 
 It also gives each raster store written before the `ingest` branch existed that branch, and
 makes `main` its published version; until then no server reads the store. If a store fails, it
@@ -336,12 +336,24 @@ authentication:
       tier: authenticated
 ```
 
-With no tokens listed, authentication is off and nothing changes. With at least one, reads stay
-public, `POST /result`, batch jobs and stored process graph writes need an `authenticated` or
+With no tokens or providers listed, authentication is off and nothing changes. With at least
+one, or with `enabled: true` in the block, reads stay public, `POST /result`, batch jobs and stored process graph writes need an `authenticated` or
 `operator` token, and ingestion, sync, schedules, pipelines, export delivery and a batch job
 that publishes to a dataset (`save_result` with a `dataset_id`) need an `operator` token. Open Geo Service refuses to start when a variable is unset, a secret is shorter than 32
 characters, or an id or secret repeats; `openssl rand -hex 32` makes a suitable secret. The
 block does not take `${...}` interpolation.
+
+A public instance that hands out no credentials turns authentication on without any:
+
+```yaml
+authentication:
+  enabled: true
+```
+
+Anyone can then browse the catalogue, the data and the map, and nothing can be changed or
+computed, through MCP either. Add a token or provider for the operators and for those who
+compute, such as a token with the `authenticated` tier for each organisation using the openEO
+Web Editor.
 
 A client sends the secret as `Authorization: Bearer <secret>`. An openEO client signs in with
 the token id as the username and the secret as the password:
@@ -515,8 +527,8 @@ from it are held to its readers, including results made before it was restricted
 published to another dataset or delivered through an export or a pipeline. So a derived dataset
 whose `produced_by` recipe loads a restricted dataset fails on every sync, even when it is
 restricted to the same readers (CLIM-2095). A restriction needs
-authentication: it is refused while authentication is off, and an instance with restricted
-datasets will not start without it. While any dataset is restricted, serve `catalog/` only
+a token or OIDC provider for its readers to sign in with: it is refused without one, and an
+instance with restricted datasets will not start without one. While any dataset is restricted, serve `catalog/` only
 through Open Geo Service, never from a static host or bucket, which would serve its files to
 anyone. With `catalog/` in an S3 bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)),
 keep the bucket private and its credentials with the writer alone: anyone who can read the
@@ -524,35 +536,27 @@ bucket reads a restricted dataset's files past these checks.
 
 The design and the later steps are in [Authentication and authorization](authentication.md).
 
-### Read-only instances
+### A reader beside the writer
 
-For an instance that should be browsable but not changeable — a public demo, a shared
-reference endpoint:
+A second server can serve the data folder another process writes, such as a public server
+beside a private worker that ingests and syncs:
 
 ```yaml
-read_only: true
+role: reader
 ```
 
-Every state-changing request is refused with `403`, the openEO capabilities document stops
-advertising the endpoints that would refuse, and `GET /info` reports `read_only: true`.
+A reader takes no writer lease and runs no scheduler, job recovery or statistics pass. It reads
+the writer's state database, so it runs on the same machine (see
+[SQLite for operational storage](sqlite_for_operational_storage.md)). It answers every route
+above the public tier with `503`, except `POST /result`, after the caller's tier has been
+checked: who may call a route is decided by [Authentication](#authentication), on a reader as on
+a writer. The openEO capabilities document leaves out what a reader refuses, `GET /info` reports
+`role: reader`, the OpenAPI document marks the closed operations with `x-closed-on-reader`, and
+the web interface leaves out its forms.
 
-Still available: the catalogue and metadata (`/collections`, `/stac`, `/datasets`,
-`/processes`, `/process_graphs`, `/extent`), the data (`/zarr/…`, `/icechunk/…`, downloads),
-the landing page and `/map`, and `POST /result` for synchronous openEO process graphs.
-
-Refused: every route above the public tier (see [Authentication](#authentication)), which is
-ingestion and sync (the pages leave their forms out), stored process graph writes, batch jobs,
-schedules, pipelines and export delivery. No token lifts read-only mode.
-
-Read-only applies to HTTP only, so ingestion becomes an operator task on the host. Until a
-CLI command exists, run it inside the container or virtualenv. The process becomes the
-instance's writer at its first write (see [One writer per instance](#one-writer-per-instance)):
-
-```python
-from open_geo_service.ingestions.processes import execute_ingestion
-
-execute_ingestion(dataset_id="era5land_temperature_monthly", start="2016-01", end="2016-12")
-```
+`role: reader` replaces `read_only: true`, which also closed routes to every caller. A config
+with `read_only` is refused at startup: set `role: reader` for a reader, and turn on
+authentication to refuse changes to callers without an operator credential.
 
 ### One writer per instance
 
@@ -561,18 +565,18 @@ jobs all run in it. This is a permanent rule, not a current limitation. Writes a
 reads are constant, and reads scale without more writers.
 
 - **The writer** holds the writer lease: a lock on `writer.lock` in the data folder, with who
-  holds it in `writer.json` beside it. The server of an instance without `read_only: true`
-  takes it at startup, and any other process at its first write (a raster store, a feature
+  holds it in `writer.json` beside it. A server with the default `role: writer` takes it at
+  startup, and any other process at its first write (a raster store, a feature
   collection, a table, or a record such as a job). Each keeps it until it exits.
 - **A second writer is refused.** A second server on the same data folder (another replica),
   a host command such as `migrate_layout`, or a script that writes stops with an error naming
   the holder, its process id and host. Nothing waits: stop the writer first, or make the
-  second server read-only.
+  second server a reader.
 - **One worker.** Run a writing server with one uvicorn worker. With `--workers 2`, the second
   worker is refused and uvicorn stops the whole server.
-- **Readers run beside it.** Any number of `read_only: true` servers can serve the same data
+- **Readers run beside it.** Any number of `role: reader` servers can serve the same data
   folder to more users. They take no lease, recover no jobs and refuse every write, so a
-  read-only server never becomes the writer, not even when none is running.
+  reader never becomes the writer, not even when none is running.
 - **Different datasets are no exception.** Two writers on different datasets are not
   supported either.
 
@@ -640,7 +644,7 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
   `tmp/`. Network file storage such as EFS is not suitable.
 - **It serves the reads as well.** `catalog/` holds datasets that are not published, so the
   bucket stays private and every read goes through GeoService, which reads from the bucket,
-  unless public reads are on (below). Read-only servers on other machines have no records to
+  unless public reads are on (below). Readers on other machines have no records to
   serve from yet. Size the machine and its outgoing traffic for the readers.
 - **Time to stop.** A stopping writer releases the lease only after its open requests have
   finished, which can take longer than the 10 s Docker waits by default (30 s on Kubernetes)
@@ -764,24 +768,32 @@ backups. A version overwritten or removed by mistake, or by a restore, can then 
 3. Copy `catalog/vectors/` and `catalog/tables/` under the bucket's prefix to another prefix,
    or note the time to find their bucket versions by. The writer can write before step 5: it
    recovers jobs at startup, and a schedule or a pipeline delivery can write to a table. A
-   write keeps only the files its new record names, and a restored record whose file is gone
-   is left out, so the write starts the table over and removes the newer file. A table fed by
-   a pipeline has no provider to fetch it from again.
+   table fed by a pipeline has no provider to fetch it from again. GeoService 0.2.0 and
+   earlier named a table's files by their rows' time, not by when they were written, so a late
+   delivery's file can sort before the one it replaced, and the refusal in step 6 misses it.
+   Before step 4, check every table dataset whose folder holds a Parquet file besides the one
+   its record names, as step 6 describes, and choose the file to keep by its rows or its
+   modification time, not by its name.
 4. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
    the lost writer's, so it is refused without the setting. If the lost writer had stopped
    cleanly, its lease holds a digest of its newer records, which the setting never overrides:
    delete `writer.json` under the bucket's prefix first, the deliberate choice to start from
    the snapshot's records.
-5. Fetch again every vector and table dataset updated after the snapshot. Its record names a
-   file that a later version replaced and removed, so it is left out of the listings and the
-   catalog until then. Raster records are brought into step with their stores at startup.
-   A start with the takeover setting keeps the newer files no restored record names, the only
-   copy of data the provider may no longer serve; restart without the setting only after the
-   fetches, as that start removes them.
-6. Check each table dataset's periods (`GET /tables/{id}/rows`) against its file in the copy
-   before the restore counts as done. A table that was started over lacks the earlier periods:
-   fetch them again, or run its pipeline over them (`POST /pipelines/{id}/runs`). Keep the copy
-   until every table is whole.
+5. Fetch again every vector dataset updated after the snapshot, and every table dataset once
+   step 6 has brought its newest file back under its recorded name. A record that names a
+   removed file is left out of the listings and the catalog until then. Raster records are
+   brought into step with their stores at startup. A start with the takeover setting keeps the
+   newer files no restored record names, the only copy of data the provider may no longer
+   serve; restart without the setting only after the fetches, as that start removes them.
+6. A table dataset whose restored record does not name the newest Parquet file in its folder
+   refuses every write, its fetch and its pipeline's deliveries: the recorded file was removed,
+   or is still there but older. The refusal names the files. Each write merges into the file
+   before it, so the newest holds the table's values as of the loss, but it may be from a write
+   the lost writer had not finished recording, which no caller was told had succeeded. Keep it
+   to keep that write's rows, or keep the one before it to leave them out: move the file you
+   keep to the recorded name and remove every newer one; the next write merges into it. Then
+   check its periods (`GET /tables/{id}/rows`) against the copy before the restore counts as
+   done, and keep the copy until every table is whole.
 
 **Providers.** The writer lease needs a bucket that refuses a create-only write when the object
 exists and a write whose ETag no longer matches. These passed the S3 tests:

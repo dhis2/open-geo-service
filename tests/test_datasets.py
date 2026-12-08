@@ -7,9 +7,9 @@ import icechunk
 import numpy as np
 import pytest
 import xarray as xr
-import zarr
+from fastapi.responses import FileResponse
 from fastapi.testclient import TestClient
-from icechunk.store import IcechunkStore
+from starlette.responses import Response
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
@@ -178,19 +178,19 @@ def test_list_datasets_groups_artifacts_by_managed_dataset_id(monkeypatch: pytes
     assert dataset.units == "mm"
     assert dataset.extent.temporal.end == "2026-01-11"
     assert dataset.publication.status == PublicationStatus.PUBLISHED
-    assert any(link.href == f"/zarr/{dataset.dataset_id}" for link in dataset.links)
     assert any(link.href == f"/stac/rasters/{dataset.dataset_id}/collection.json" for link in dataset.links)
 
 
-def test_dataset_links_include_stac_for_published_icechunk() -> None:
+def test_dataset_links_name_the_stac_collection_of_a_published_raster() -> None:
+    """Not the repository itself: the collection's asset names it, with how to open it."""
     links = services._dataset_links(
         "chirps3_precipitation_daily", _artifact(artifact_id="a1"), published=_artifact(artifact_id="a1")
     )
 
-    assert any(
-        link.rel == "stac" and link.href == "/stac/rasters/chirps3_precipitation_daily/collection.json"
-        for link in links
-    )
+    assert {link.rel: link.href for link in links} == {
+        "self": "/datasets/chirps3_precipitation_daily",
+        "stac": "/stac/rasters/chirps3_precipitation_daily/collection.json",
+    }
 
 
 def test_dataset_links_omit_catalogue_links_for_unpublished() -> None:
@@ -201,128 +201,19 @@ def test_dataset_links_omit_catalogue_links_for_unpublished() -> None:
     # state an unpublished-only dataset is actually in.
     links = services._dataset_links("chirps3_precipitation_daily", unpublished, published=None)
 
-    assert all(link.rel not in {"zarr", "stac"} for link in links)
+    assert all(link.rel != "stac" for link in links)
 
 
-def test_dataset_links_include_zarr_and_stac_for_icechunk() -> None:
-    artifact = _artifact(artifact_id="a3")
-
-    links = services._dataset_links("chirps3_precipitation_daily", artifact, published=artifact)
-
-    assert any(link.rel == "zarr" for link in links)
-    assert any(link.rel == "stac" for link in links)
-    assert all(link.rel != "ogc-collection" for link in links)
-
-
-def test_get_dataset_zarr_store_file_reads_icechunk_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store_path = tmp_path / "chirps3.icechunk"
-    storage = icechunk.local_filesystem_storage(str(store_path))
-    repo = icechunk.Repository.create(storage)
-    repo.create_branch("ingest", repo.lookup_branch("main"))
-    session = repo.writable_session("ingest")
-    ds = xr.Dataset(
-        {"precip": (("t", "y", "x"), [[[1.0]]])},
-        coords={"t": ["2026-01-01"], "x": [1.0], "y": [2.0]},
-        attrs={"proj:code": "EPSG:4326"},
-    )
-    ds.to_zarr(session.store, mode="w", zarr_format=3)
-    session.commit("seed metadata")
-    ds.close()
-
-    artifact = _artifact(artifact_id="a5")
-    artifact.format = ArtifactFormat.ICECHUNK
-    artifact.path = str(store_path)
-    artifact.asset_paths = [str(store_path)]
-    monkeypatch.setattr(
-        services,
-        "latest_published_raster_artifacts_by_dataset",
-        lambda: {"chirps3_precipitation_daily": artifact},
-    )
-
-    response = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "zarr.json")
-
-    assert isinstance(response, services.JSONResponse)
-    assert b'"node_type":"group"' in response.body
-
-
-def test_zarr_store_root_serves_group_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A trailing slash addresses the store root, and must not look like a missing store.
-
-    No Zarr library requests the root — they treat the URL as a base and append keys — but a
-    person pasting the URL does, and FastAPI redirects the slashless form here too, so a 404
-    made the root of every store a dead end reachable by the most obvious route.
-    """
-    store_path = tmp_path / "root.icechunk"
+def test_icechunk_route_serves_the_published_artifact_when_a_newer_one_is_unpublished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store_path = layout.raster_store("published")
     repo = icechunk.Repository.create(icechunk.local_filesystem_storage(str(store_path)))
     repo.create_branch("ingest", repo.lookup_branch("main"))
     session = repo.writable_session("ingest")
     ds = xr.Dataset(
         {"precip": (("t", "y", "x"), [[[1.0]]])},
         coords={"t": ["2026-01-01"], "x": [1.0], "y": [2.0]},
-        attrs={"proj:code": "EPSG:4326"},
-    )
-    ds.to_zarr(session.store, mode="w", zarr_format=3)
-    session.commit("seed metadata")
-    ds.close()
-
-    artifact = _artifact(artifact_id="a-root")
-    artifact.format = ArtifactFormat.ICECHUNK
-    artifact.path = str(store_path)
-    artifact.asset_paths = [str(store_path)]
-    monkeypatch.setattr(
-        services,
-        "latest_published_raster_artifacts_by_dataset",
-        lambda: {"chirps3_precipitation_daily": artifact},
-    )
-
-    # "" is what the route passes for both /zarr/{id} (after its redirect) and /zarr/{id}/.
-    response = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "")
-
-    assert isinstance(response, services.JSONResponse)
-    assert b'"node_type":"group"' in response.body
-
-
-def test_get_dataset_zarr_store_file_rejects_invalid_icechunk_relative_path(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store_path = tmp_path / "chirps3.icechunk"
-    storage = icechunk.local_filesystem_storage(str(store_path))
-    repo = icechunk.Repository.create(storage)
-    repo.create_branch("ingest", repo.lookup_branch("main"))
-    session = repo.writable_session("ingest")
-    ds = xr.Dataset(
-        {"precip": (("t", "y", "x"), [[[1.0]]])},
-        coords={"t": ["2026-01-01"], "x": [1.0], "y": [2.0]},
-    )
-    ds.to_zarr(session.store, mode="w", zarr_format=3)
-    session.commit("seed metadata")
-    ds.close()
-
-    artifact = _artifact(artifact_id="a5-invalid")
-    artifact.format = ArtifactFormat.ICECHUNK
-    artifact.path = str(store_path)
-    artifact.asset_paths = [str(store_path)]
-    monkeypatch.setattr(
-        services,
-        "latest_published_raster_artifacts_by_dataset",
-        lambda: {"chirps3_precipitation_daily": artifact},
-    )
-
-    with pytest.raises(services.HTTPException, match="invalid segments"):
-        services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "../zarr.json")
-
-
-def test_zarr_route_serves_the_published_artifact_when_a_newer_one_is_unpublished(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store_path = tmp_path / "published.icechunk"
-    repo = icechunk.Repository.create(icechunk.local_filesystem_storage(str(store_path)))
-    repo.create_branch("ingest", repo.lookup_branch("main"))
-    session = repo.writable_session("ingest")
-    ds = xr.Dataset(
-        {"precip": (("t", "y", "x"), [[[1.0]]])},
-        coords={"t": ["2026-01-01"], "x": [1.0], "y": [2.0]},
-        attrs={"release": "published"},
     )
     ds.to_zarr(session.store, mode="w", zarr_format=3)
     session.commit("seed published metadata")
@@ -341,10 +232,15 @@ def test_zarr_route_serves_the_published_artifact_when_a_newer_one_is_unpublishe
         lambda: {"chirps3_precipitation_daily": [published, unpublished]},
     )
 
-    response = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "zarr.json")
+    response = services.serve_icechunk_file("chirps3_precipitation_daily", "repo")
 
-    assert isinstance(response, services.JSONResponse)
-    assert b'"release":"published"' in response.body
+    assert _served_store(response) == store_path
+
+
+def _served_store(response: Response) -> Path:
+    """The store whose `repo` file *response* serves."""
+    assert isinstance(response, FileResponse)
+    return Path(response.path).parent
 
 
 def _seeded_icechunk_store(path: Path, source: str) -> ArtifactRecord:
@@ -361,28 +257,13 @@ def _seeded_icechunk_store(path: Path, source: str) -> ArtifactRecord:
     return artifact
 
 
-def test_zarr_route_serves_store_metadata_and_ranged_chunks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    artifact = _seeded_icechunk_store(tmp_path / "store.icechunk", "seeded")
-    monkeypatch.setattr(services, "latest_published_raster_artifacts_by_dataset", lambda: {"rain": artifact})
-
-    metadata = services.get_dataset_zarr_store_file_or_404("rain", "")
-    whole = services.get_dataset_zarr_store_file_or_404("rain", "v/c/0")
-    ranged = services.get_dataset_zarr_store_file_or_404("rain", "v/c/0", range_header="bytes=2-5")
-
-    assert isinstance(metadata, services.JSONResponse)
-    assert b'"source":"seeded"' in metadata.body
-    assert isinstance(whole, services.Response) and isinstance(ranged, services.Response)
-    assert ranged.status_code == 206
-    assert ranged.body == whole.body[2:6]
-
-
-def test_zarr_route_loads_records_only_when_they_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_icechunk_route_loads_records_only_when_they_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     artifacts_dir = tmp_path / "artifacts"
     monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
     monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     stores = {}
     for name in ("first", "second"):
-        artifact = _seeded_icechunk_store(tmp_path / f"{name}.icechunk", name)
+        artifact = _seeded_icechunk_store(layout.raster_store(name), name)
         artifact.created_at = datetime.fromisoformat(f"2026-01-1{len(stores)}T00:00:00+00:00")
         stores[name] = artifact
     services._save_records([stores["first"]])
@@ -396,17 +277,16 @@ def test_zarr_route_loads_records_only_when_they_change(tmp_path: Path, monkeypa
 
     monkeypatch.setattr(services, "_load_records", counting_load_records)
 
-    roots = [services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "") for _ in range(3)]
+    served = [_served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo")) for _ in range(3)]
     services._save_records([stores["first"], stores["second"]])
-    after_write = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "")
+    after_write = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
 
-    assert all(isinstance(root, services.Response) and b'"source":"first"' in root.body for root in roots)
-    assert isinstance(after_write, services.Response)
-    assert b'"source":"second"' in after_write.body
+    assert served == [layout.raster_store("first")] * 3
+    assert after_write == layout.raster_store("second")
     assert loads == 2
 
 
-def test_zarr_route_sees_a_record_write_the_modification_time_misses(
+def test_icechunk_route_sees_a_record_write_the_modification_time_misses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     artifacts_dir = tmp_path / "artifacts"
@@ -414,22 +294,20 @@ def test_zarr_route_sees_a_record_write_the_modification_time_misses(
     monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     artifacts = []
     for name in ("store", "other"):
-        artifact = _seeded_icechunk_store(tmp_path / f"{name}.icechunk", name)
+        artifact = _seeded_icechunk_store(layout.raster_store(name), name)
         artifact.artifact_id = "a"
         artifacts.append(artifact)
     services._save_records([artifacts[0]])
-    first = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "")
+    first = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
     before = services.ARTIFACTS_INDEX_PATH.stat()
 
     services._save_records([artifacts[1]])
     # A coarse clock: the second write gets the first one's modification time, at the same size.
     os.utime(services.ARTIFACTS_INDEX_PATH, ns=(before.st_atime_ns, before.st_mtime_ns))
     assert services.ARTIFACTS_INDEX_PATH.stat().st_size == before.st_size
-    second = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "")
+    second = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
 
-    assert isinstance(first, services.Response)
-    assert isinstance(second, services.Response)
-    assert b'"source":"store"' in first.body and b'"source":"other"' in second.body
+    assert (first, second) == (layout.raster_store("store"), layout.raster_store("other"))
 
 
 def test_a_record_write_never_leaves_readers_a_partial_records_file(
@@ -513,150 +391,6 @@ def _published_icechunk_store(
         services, "latest_published_raster_artifacts_by_dataset", lambda: {"chirps3_precipitation_daily": artifact}
     )
     return repo
-
-
-def test_zarr_route_keeps_an_icechunk_store_open_and_follows_new_commits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo = _published_icechunk_store(tmp_path / "open.icechunk", monkeypatch, [1.0])
-    opens: list[object] = []
-    sessions: list[object] = []
-    open_repository, open_session = icechunk.Repository.open, icechunk.Repository.readonly_session
-    monkeypatch.setattr(
-        icechunk.Repository, "open", lambda storage, *args: opens.append(storage) or open_repository(storage, *args)
-    )
-    monkeypatch.setattr(
-        icechunk.Repository,
-        "readonly_session",
-        lambda self, *args, **kwargs: sessions.append(kwargs) or open_session(self, *args, **kwargs),
-    )
-
-    def chunk() -> bytes:
-        response = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "precip/c/0/0")
-        assert isinstance(response, services.Response)
-        return bytes(response.body)
-
-    before = [chunk() for _ in range(3)]
-    session = repo.writable_session("ingest")
-    xr.Dataset({"precip": (("t", "x"), [[2.0]])}, coords={"t": ["2026-01-01"]}).to_zarr(
-        session.store, mode="w", zarr_format=3
-    )
-    session.commit("revise")
-    after = chunk()
-
-    assert before == [before[0]] * 3
-    assert after != before[0]
-    assert (len(opens), len(sessions)) == (1, 2)
-
-
-def test_parallel_first_chunk_requests_open_a_store_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A map view's first chunk requests arrive together, in worker threads; one opens the store for all."""
-    import threading
-    import time
-
-    _published_icechunk_store(tmp_path / "parallel.icechunk", monkeypatch, [1.0])
-    opens: list[object] = []
-    sessions: list[object] = []
-    open_repository, open_session = icechunk.Repository.open, icechunk.Repository.readonly_session
-
-    def slow_open(storage: object, *args: object) -> icechunk.Repository:
-        opens.append(storage)
-        time.sleep(0.05)  # Long enough for every request to reach the cache before the first open ends.
-        return open_repository(storage, *args)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(icechunk.Repository, "open", slow_open)
-    monkeypatch.setattr(
-        icechunk.Repository,
-        "readonly_session",
-        lambda self, *args, **kwargs: sessions.append(kwargs) or open_session(self, *args, **kwargs),
-    )
-    start = threading.Barrier(8)
-    bodies: list[bytes] = []
-
-    def chunk() -> None:
-        start.wait()
-        response = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "precip/c/0/0")
-        assert isinstance(response, services.Response)
-        bodies.append(bytes(response.body))
-
-    threads = [threading.Thread(target=chunk) for _ in range(8)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-    assert len(bodies) == 8 and len(set(bodies)) == 1
-    assert (len(opens), len(sessions)) == (1, 1)
-
-
-def test_zarr_route_reads_only_the_requested_range_of_an_icechunk_chunk(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _published_icechunk_store(tmp_path / "ranged.icechunk", monkeypatch, [float(i) for i in range(64)])
-
-    def get(key: str, range_header: str | None = None) -> services.Response:
-        response = services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", key, range_header)
-        assert isinstance(response, services.Response)
-        return response
-
-    full = bytes(get("precip/c/0/0").body)
-    reads: list[object] = []
-    store_get = IcechunkStore.get
-
-    async def recording_get(self: IcechunkStore, key: str, prototype: object, byte_range: object = None) -> object:
-        reads.append(byte_range)
-        return await store_get(self, key, prototype, byte_range)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(IcechunkStore, "get", recording_get)
-    middle = get("precip/c/0/0", "bytes=2-5")
-    suffix = get("precip/c/0/0", "bytes=-4")
-
-    assert (middle.status_code, middle.body, middle.headers["content-range"]) == (
-        206,
-        full[2:6],
-        f"bytes 2-5/{len(full)}",
-    )
-    assert suffix.body == full[-4:]
-    assert None not in reads, "a range request read the whole chunk"
-    assert get("precip/c/0/0", f"bytes={len(full)}-").status_code == 416
-    # zarr-viewer's layout probe is not a Zarr key at all; it is missing, not a server error.
-    with pytest.raises(services.HTTPException) as probe:
-        get("refs/branch.main/ref.json")
-    assert probe.value.status_code == 404
-
-
-def test_zarr_route_answers_a_range_on_an_unwritten_icechunk_chunk_as_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Icechunk sizes an unwritten chunk as 0; a range on it is a 404, which clients read as the fill value."""
-    repo = _published_icechunk_store(tmp_path / "gaps.icechunk", monkeypatch, [1.0])
-    session = repo.writable_session("ingest")
-    gaps = zarr.open_group(session.store, mode="a").create_array(
-        "gaps", shape=(2,), chunks=(1,), dtype="f4", fill_value=float("nan")
-    )
-    gaps[0] = 1.0
-    session.commit("one chunk of two")
-
-    for range_header in ("bytes=0-3", "bytes=-4"):
-        with pytest.raises(services.HTTPException) as missing:
-            services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "gaps/c/1", range_header)
-        assert missing.value.status_code == 404
-
-
-def test_zarr_route_answers_an_unreadable_icechunk_chunk_as_a_server_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A chunk file that is gone is broken data, not missing data: a 500, never a 404 drawn as the fill value."""
-    store_path = tmp_path / "broken.icechunk"
-    # Random values, so the chunk is too large to be stored inline in the manifest.
-    _published_icechunk_store(store_path, monkeypatch, list(np.random.default_rng(0).random(4096)))
-    for chunk_file in (store_path / "chunks").iterdir():
-        chunk_file.unlink()
-
-    for range_header in (None, "bytes=0-3"):
-        with pytest.raises(services.HTTPException) as broken:
-            services.get_dataset_zarr_store_file_or_404("chirps3_precipitation_daily", "precip/c/0/0", range_header)
-        assert broken.value.status_code == 500
 
 
 def test_icechunk_route_lets_browsers_keep_files_named_by_id_and_revalidate_the_rest(

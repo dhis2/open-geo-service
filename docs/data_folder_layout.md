@@ -92,8 +92,8 @@ are written and read through the same storage package, with the same timeouts an
 every client, so an unreachable bucket fails a write within seconds. A file written in `tmp/`
 is uploaded, in parts when it is large, and appears in the bucket only whole. A create-only
 write is decided by the bucket's conditional write, which the server has to support: RustFS,
-which the tests run against, does. GeoService still serves `/stac`, `/zarr`, `/icechunk` and
-the file downloads from the bucket.
+which the tests run against, does. GeoService still serves `/stac`, `/icechunk` and the file
+downloads from the bucket.
 
 Each file GeoService writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
 sends for it, so a client reading the bucket directly gets the same. The headers are set when an
@@ -153,17 +153,16 @@ The writer keeps a STAC catalog of the published datasets in `catalog/`, in the 
 Portolan catalog: the root `catalog.json`, a sub-catalog per kind of dataset, and a
 `collection.json` beside each dataset's data, each with a `README.md` and an `AGENTS.md`. It
 rewrites them whenever a record changes, before the write returns, and all of them when it
-starts, which picks up an upgrade, a changed template or a changed public address. A read-only
-server writes none of it, so after an upgrade the writer starts first.
+starts, which picks up an upgrade, a changed template or a changed public address. A reader
+writes none of it, so after an upgrade the writer starts first.
 
 - **Only what is published is listed.** A dataset written but not yet published has its folder
   and data, but no `collection.json`, and no catalog links to it.
 - **Every link stays inside `catalog/`.** Links between documents are relative, and so are the
   data assets: the Icechunk store, the GeoParquet and PMTiles files, the Parquet file, the
   thumbnail, so the catalog can be read from any host without GeoService.
-- **What needs the public address is written only with it.** A raster's `zarr` asset, which
-  GeoService generates on request, and the host provider's address are written only when
-  `GEOSERVICE_BASE_URL` is set. So is a feature collection's MapLibre style, a file in its
+- **What needs the public address is written only with it.** The host provider's address is
+  written only when `GEOSERVICE_BASE_URL` is set. So is a feature collection's MapLibre style, a file in its
   `styles/` folder that its `style` asset links: MapLibre resolves the tiles URL in a style
   against the page rather than the style, so the style names its PMTiles file by absolute URL.
   Portolan asks for the host's address and for a style beside PMTiles, so a catalog meant to be
@@ -173,17 +172,16 @@ server writes none of it, so after an upgrade the writer starts first.
 datasets it holds those written but not yet published, such as an openEO result saved with
 `publish: false`, and every Icechunk store's write branch, which holds what a sync has written
 before it is published. `/stac` serves `catalog/` as a static host of it would, with one
-difference: it answers 404 for every file in a folder without a `collection.json`, as `/zarr`
-and `/icechunk` do for an unpublished store. A published store is served whole, its write branch
+difference: it answers 404 for every file in a folder without a `collection.json`, as
+`/icechunk` does for an unpublished store. A published store is served whole, its write branch
 included, as Icechunk readers open the repository rather than one branch.
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the
 unpublished datasets too, and a restricted dataset's files, which `/stac` serves only to its
 readers. A public copy needs an export of the published datasets, which GeoService does not have
 yet. The documents of an instance that requires sign-in also name its
-sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. The dataset
-pages and `/datasets/{id}` give the `/zarr` URL either way, and openEO's `/collections` are
-still built on request, with absolute links.
+sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. openEO's
+`/collections` are still built on request, with absolute links.
 
 ## Icechunk format version
 
@@ -210,6 +208,6 @@ the QGIS Datacube Viewer), and say in the release notes which of them it leaves 
 
 An instance written by an earlier version keeps its datasets in `rasters/`, `vectors/`,
 `tables/` and `thumbnails/` at the top of the data folder, and its raster stores without the
-`ingest` write branch: their `main` is the newest write, not the published version. A writable
-server refuses to start until they are moved, and a read-only one logs a warning and reads none
+`ingest` write branch: their `main` is the newest write, not the published version. A writer
+refuses to start until they are moved, and a reader logs a warning and reads none
 of those stores. Move them with `migrate_layout`; nothing is downloaded again. See [Upgrading](instance_guide.md#moving-to-a-new-data-folder-layout).

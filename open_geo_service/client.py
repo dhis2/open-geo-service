@@ -98,59 +98,51 @@ def _child_links(catalog: Any, source: str, url: str) -> list[dict]:
     return links
 
 
-def _zarr_asset_of(get: Callable[[str], Any], base_url: str, dataset_id: str) -> tuple[str, dict]:
-    """The Zarr asset of a raster: from its STAC collection, or from openEO's when the STAC has none.
+def _icechunk_asset_of(get: Callable[[str], Any], base_url: str, dataset_id: str) -> tuple[str, dict]:
+    """The Icechunk asset of a raster, from its STAC collection or, before it is written, openEO's.
 
-    The written catalog carries the `/zarr` URL only on an instance that knows its public
-    address, and lacks a collection the writer has not written yet; openEO's collection, built
-    on request, always has it.
+    The href is resolved against the collection, as the written catalog names the repository
+    relative to it.
     """
-    openeo_collection = f"{base_url}/collections/{dataset_id.rpartition('/')[2]}"
+    url = _collection_url(base_url, dataset_id)
     try:
-        collection = get(_collection_url(base_url, dataset_id))
+        collection = get(url)
     except httpx.HTTPStatusError as error:
         if error.response.status_code != 404:
             raise
-        return _zarr_asset(get(openeo_collection), dataset_id, base_url)
-    if (
-        isinstance(collection, dict)
-        and isinstance(collection.get("assets"), dict)
-        and "zarr" not in collection["assets"]
-    ):
-        collection = get(openeo_collection)
-    return _zarr_asset(collection, dataset_id, base_url)
+        url = f"{base_url}/collections/{dataset_id.rpartition('/')[2]}"
+        collection = get(url)
+    href, open_kwargs = _icechunk_asset(collection, dataset_id, url)
+    return urljoin(url, href), open_kwargs
 
 
-def _zarr_asset(collection: Any, dataset_id: str, source: str) -> tuple[str, dict]:
-    """Return the Zarr asset ``(href, open_kwargs)`` from a STAC collection response."""
+def _icechunk_asset(collection: Any, dataset_id: str, source: str) -> tuple[str, dict]:
+    """Return the Icechunk asset ``(href, open_kwargs)`` from a STAC collection response."""
     assets = collection.get("assets") if isinstance(collection, dict) else None
     if not isinstance(assets, dict):
         raise ValueError(f"STAC collection for '{dataset_id}' from {source} has a missing or invalid 'assets' field")
-    asset = assets.get("zarr")
+    asset = assets.get("icechunk")
     if not isinstance(asset, dict):
-        raise ValueError(f"Dataset '{dataset_id}' has no Zarr asset in the STAC collection")
+        raise ValueError(f"Dataset '{dataset_id}' has no Icechunk asset in the STAC collection")
     href = asset.get("href")
     if not isinstance(href, str) or not href:
-        raise ValueError(f"Zarr asset for '{dataset_id}' has a missing or invalid href")
+        raise ValueError(f"Icechunk asset for '{dataset_id}' has a missing or invalid href")
     open_kwargs = asset.get("xarray:open_kwargs", {})
     if not isinstance(open_kwargs, dict):
-        raise ValueError(f"Zarr asset for '{dataset_id}' has a malformed xarray:open_kwargs field")
+        raise ValueError(f"Icechunk asset for '{dataset_id}' has a malformed xarray:open_kwargs field")
     return href, open_kwargs
 
 
-def _open_zarr(href: str, open_kwargs: dict) -> xr.Dataset:
-    """Open a (possibly remote) Zarr store as an xarray Dataset, lazy-importing xarray."""
-    if importlib.util.find_spec("xarray") is None:
+def _open_icechunk(href: str, open_kwargs: dict) -> xr.Dataset:
+    """Open the published version (branch ``main``) of a repository over HTTP, lazy-importing xarray."""
+    if importlib.util.find_spec("xarray") is None or importlib.util.find_spec("icechunk") is None:
         raise ModuleNotFoundError(_XARRAY_INSTALL_HINT)
+    import icechunk
     import xarray as xr
 
-    ds: xr.Dataset = xr.open_zarr(href, **open_kwargs)
-    # Pyramided (multiscale) stores expose data under the highest-resolution group "0". The
-    # asset names that group itself; this covers a server that does not yet.
-    if not ds.data_vars:
-        ds.close()
-        without_group = {key: value for key, value in open_kwargs.items() if key != "group"}
-        ds = xr.open_zarr(href, group="0", **without_group)
+    repo = icechunk.Repository.open(icechunk.http_storage(href))
+    session = repo.readonly_session("main")
+    ds: xr.Dataset = xr.open_zarr(session.store, **open_kwargs)
     return ds
 
 
@@ -244,7 +236,7 @@ class GeoService:
     def open_dataset(self, dataset_id: str) -> xr.Dataset:
         """Open a published dataset as an xarray Dataset.
 
-        Fetches the STAC collection for ``dataset_id``, reads the Zarr asset metadata,
+        Fetches the STAC collection for ``dataset_id``, opens the Icechunk repository it names,
         and returns the opened (lazy) dataset. Requires the ``xarray`` extra. ``dataset_id``
         is a raster's id, alone or as its collection id (``rasters/{id}``).
         """
@@ -254,7 +246,7 @@ class GeoService:
             _raise_for_status(response)
             return response.json()
 
-        return _open_zarr(*_zarr_asset_of(get, self.base_url, dataset_id))
+        return _open_icechunk(*_icechunk_asset_of(get, self.base_url, dataset_id))
 
     def processes(self) -> list[dict]:
         """Return all openEO processes available on the instance (``GET /processes``)."""
@@ -321,8 +313,8 @@ def list_datasets(base_url: str | None = None) -> list[dict]:
 def open_dataset(dataset_id: str, *, base_url: str | None = None) -> xr.Dataset:
     """Open a published dataset as an xarray Dataset (one-shot, no persistent connection).
 
-    Fetches the STAC collection for ``dataset_id``, reads the Zarr asset metadata, and
-    returns the opened dataset. Requires the ``xarray`` extra. ``base_url`` defaults to
+    Fetches the STAC collection for ``dataset_id``, opens the Icechunk repository it names,
+    and returns the opened dataset. Requires the ``xarray`` extra. ``base_url`` defaults to
     the ``GEOSERVICE_BASE_URL`` environment variable, falling back to
     ``http://127.0.0.1:9000``.
     """
@@ -333,4 +325,4 @@ def open_dataset(dataset_id: str, *, base_url: str | None = None) -> xr.Dataset:
         _raise_for_status(response)
         return response.json()
 
-    return _open_zarr(*_zarr_asset_of(get, url, dataset_id))
+    return _open_icechunk(*_icechunk_asset_of(get, url, dataset_id))

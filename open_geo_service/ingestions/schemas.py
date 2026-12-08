@@ -497,7 +497,7 @@ class ArtifactStatistics(BaseModel):
     so a statistic added later is None on records measured before it rather than a migration.
 
     Each field can be named in a template's `display.range`, so a new one also needs its hover
-    text in `STATISTIC_TITLES` (`system/templates.py`).
+    text in the web app (`app/src/components/Display.tsx`).
     """
 
     min: float | None = None
@@ -624,6 +624,13 @@ class ArtifactRecord(BaseModel):
             "vector fields forever."
         ),
     )
+
+    @model_validator(mode="after")
+    def _named(self) -> "ArtifactRecord":
+        """A blank name is the dataset id: the catalog titles a collection by it, and Portolan needs a title."""
+        if not self.dataset_name.strip():
+            self.dataset_name = self.dataset_id
+        return self
 
     @model_validator(mode="after")
     def _shape_matches_the_format(self) -> "ArtifactRecord":
@@ -945,9 +952,9 @@ class DatasetListResponse(BaseModel):
                             "title": "Dataset detail",
                         },
                         {
-                            "href": "/zarr/chirps3_precipitation_daily_sle",
-                            "rel": "zarr",
-                            "title": "Zarr store",
+                            "href": "/stac/rasters/chirps3_precipitation_daily_sle/collection.json",
+                            "rel": "stac",
+                            "title": "STAC collection",
                         },
                     ],
                     "publication": {"status": "published", "published_at": "2026-03-27T08:40:24.346357Z"},

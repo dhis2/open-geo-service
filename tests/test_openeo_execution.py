@@ -454,23 +454,42 @@ def test_result_assets_none_output_returns_empty() -> None:
 
 
 def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Unpublished: dataset + zarr links, no STAC.
+    # Unpublished: dataset + icechunk links, no STAC.
     monkeypatch.setattr(
         "open_geo_service.ingestions.services.latest_published_raster_artifacts_by_dataset",
         lambda: {},
     )
     assets = _result_assets(_record("managed://my_aggregate"))
     assert assets["dataset"]["href"] == "/datasets/my_aggregate"
-    assert assets["zarr"]["href"] == "/zarr/my_aggregate"
+    assert assets["icechunk"]["href"] == "/icechunk/my_aggregate/"
     assert "stac" not in assets
 
-    # Published: STAC collection link is added.
+    # Published: STAC collection link is added, and a pyramid's asset names its data's level.
+    from open_geo_service.stac import services as stac_services
+
+    from .test_stac import _artifact
+
     monkeypatch.setattr(
         "open_geo_service.ingestions.services.latest_published_raster_artifacts_by_dataset",
-        lambda: {"my_aggregate": object()},
+        lambda: {"my_aggregate": _artifact(artifact_id="a1", dataset_id="my_aggregate")},
     )
+    reads: list[str] = []
+
+    def pyramid_once_readable(store_path: str) -> str:
+        reads.append(store_path)
+        if len(reads) == 1:
+            raise OSError("the bucket did not answer")
+        return "application/vnd.zarr; version=3; profile=multiscales"
+
+    monkeypatch.setattr(stac_services, "zarr_media_type", pyramid_once_readable)
+    stac_services._clear_xstac_collection_cache()  # an earlier test may have described the same record
+    # Not the empty root's arguments, when the root can't be read.
+    with pytest.raises(HTTPException) as unreadable:
+        _result_assets(_record("managed://my_aggregate"))
+    assert unreadable.value.status_code == 503
     published = _result_assets(_record("managed://my_aggregate"))
     assert published["stac"]["href"] == "/stac/rasters/my_aggregate/collection.json"
+    assert published["icechunk"]["xarray:open_kwargs"]["group"] == "0"
 
 
 def _store_finished_job(job_id: str) -> None:

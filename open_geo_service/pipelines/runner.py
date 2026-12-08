@@ -71,7 +71,7 @@ MAX_DELIVERY_ATTEMPTS = 5
 # Attempts to decide a dataset update whose run could not be started for a transient reason.
 MAX_EVENT_ATTEMPTS = 5
 # Skipped updates kept on the record for an operator.
-_SKIPPED_KEPT = 50
+SKIPPED_KEPT = 50
 # HTTP statuses that say "not now" rather than "never".
 _RETRYABLE_STATUSES = frozenset({408, 425, 429})
 # How far behind the safe bound the event checkpoint stays: covers the moment between an
@@ -724,7 +724,7 @@ def recover_runs() -> None:
     from open_geo_service.openeo.jobs import store_get_job
     from open_geo_service.openeo.schemas import OpenEOJobStatus
 
-    if api_config.is_read_only():
+    if api_config.is_reader():
         return
     for record in store.list_records():
         pipeline_id = record.spec.id
@@ -822,10 +822,10 @@ def _skip(pipeline_id: str, event: Any, reason: str, *, decide: bool = True) -> 
             current.events.retries.pop(event.event_id, None)
         if all(item.event_id != entry.event_id for item in current.events.skipped):
             current.events.skipped.insert(0, entry)
-            discarded = current.events.skipped[_SKIPPED_KEPT:]
+            discarded = current.events.skipped[SKIPPED_KEPT:]
             if discarded:
                 # Bounded history, not an audit trail: say how much was dropped, and up to when.
-                del current.events.skipped[_SKIPPED_KEPT:]
+                del current.events.skipped[SKIPPED_KEPT:]
                 current.events.skipped_discarded += len(discarded)
                 newest = max(item.time for item in discarded)
                 if (
@@ -973,7 +973,7 @@ def consume(events: list[Any]) -> None:
     """Decide the dataset updates just persisted, for every pipeline."""
     from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE
 
-    if api_config.is_read_only():
+    if api_config.is_reader():
         return
     updates = [event for event in events if event.type == DATASET_UPDATED_EVENT_TYPE]
     if not updates:
@@ -999,7 +999,7 @@ def reconcile_events() -> None:
     from open_geo_service.jobs.events import read_event_log
     from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE
 
-    if api_config.is_read_only():
+    if api_config.is_reader():
         return
     scan_start = utc_now()
     automating = [record for record in store.list_records() if store.automates(record.spec)]
