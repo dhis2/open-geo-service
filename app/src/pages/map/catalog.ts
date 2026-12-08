@@ -48,7 +48,15 @@ export type Collection = {
     'proj:code'?: string
     'table:row_count'?: number
     /** What each column of a table or feature collection holds; `ogs:represents` says what it means. */
-    'table:columns'?: { name: string; unit?: string; 'ogs:represents'?: string; 'ogs:key'?: boolean }[]
+    'table:columns'?: {
+        name: string
+        type?: string
+        unit?: string
+        'ogs:represents'?: string
+        'ogs:key'?: boolean
+        /** On the column of each period's first day: the dataset's period type. */
+        'ogs:period_type'?: string
+    }[]
 }
 
 export type Kind = 'raster' | 'vector' | 'table'

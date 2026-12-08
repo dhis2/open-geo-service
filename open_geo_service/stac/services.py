@@ -830,6 +830,10 @@ COLUMN_REPRESENTS = "ogs:represents"
 The table extension says nothing about what a column means, and a table has no fixed schema, so a
 client reads this rather than guessing from column names (docs/managed_data_api_guide.md)."""
 
+COLUMN_PERIOD_TYPE = "ogs:period_type"
+"""On the column holding each period's first day: the dataset's period type, so a client names the
+periods as the rows route does (`2026-01`, `2026-W01`) from the stored dates alone."""
+
 COLUMN_KEY = "ogs:key"
 """True on each `table:columns` entry that is part of the key: the columns that tell rows apart."""
 
@@ -857,6 +861,8 @@ def _table_dataset_columns(artifact: ArtifactRecord) -> list[dict[str, object]]:
             column["unit"] = unit
         if described is not None and described.represents:
             column[COLUMN_REPRESENTS] = described.represents
+            if described.represents == "period_start" and artifact.period_type:
+                column[COLUMN_PERIOD_TYPE] = artifact.period_type
         if field.name in declared.key:
             column[COLUMN_KEY] = True
         columns.append(column)

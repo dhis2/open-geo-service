@@ -828,6 +828,18 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     assert "credentials" not in [
         link["rel"] for link in client.get("/stac/vectors/districts/collection.json").json()["links"]
     ]
+    # A feature collection names its data and its tiles there once restricted, and a table its file.
+    restricted = {"mode": "restricted", "readers": ["token:notebook"]}
+    for kind, dataset_id, names in (
+        ("vectors", "districts", {"data": ".parquet", "tiles": ".pmtiles"}),
+        ("tables", "rain_districts", {"data": ".parquet"}),
+    ):
+        assert client.put(f"/datasets/{dataset_id}/access", json=restricted, headers=OPERATOR).status_code == 200
+        assets = client.get(f"/stac/{kind}/{dataset_id}/collection.json", headers=notebook).json()["assets"]
+        folder = f"s3://{settings.bucket}/{settings.under_prefix(f'catalog/{kind}/{dataset_id}/')}"
+        for name, suffix in names.items():
+            href = assets[name]["alternate"]["s3"]["href"]
+            assert href.startswith(folder) and href.endswith(suffix), (dataset_id, name)
     # Kept in the written catalog, on the instance.
     written = json.loads(storage.read(data / "catalog/rasters/rain/collection.json"))
     assert f"{PUBLIC}/datasets/rain/credentials" in [link["href"] for link in written["links"]]

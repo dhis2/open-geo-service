@@ -7,7 +7,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { Protocol as PMTilesProtocol } from 'pmtiles'
 import { ApiError } from '../../api/client'
 import { instanceUrl } from '../../app/config'
-import { bucketStorage } from './bucket'
+import { bucketFile, bucketStorage, bucketTiles } from './bucket'
 import {
     type CatalogEntry,
     type Collection,
@@ -35,7 +35,8 @@ import {
 setWorkerUrl(workerUrl)
 // A feature collection is drawn from its PMTiles archive (CLIM-1177): MapLibre reads the tiles
 // in view with range requests, through the `pmtiles://` protocol.
-addProtocol('pmtiles', new PMTilesProtocol().tile)
+const pmtiles = new PMTilesProtocol()
+addProtocol('pmtiles', pmtiles.tile)
 
 export const MAP_UNAVAILABLE =
     'Map rendering is unavailable in this browser session because WebGL could not be initialized. Dataset discovery still works.'
@@ -367,7 +368,9 @@ async function styleOf(collection: Collection, datasetId: string): Promise<Featu
     }
     // The tiles are read from where the collection was: a saved style names the bucket's archive,
     // which refuses for a while after a dataset is made public, when the collection came from GeoService.
-    return { ...style, tiles: `pmtiles://${collection.assets.tiles.href}` }
+    // A dataset that needs sign-in is read from the bucket with credentials GeoService issues, where it does.
+    const tiles = collection.assets.tiles
+    return { ...style, tiles: bucketTiles(pmtiles, collection, tiles) ?? `pmtiles://${tiles.href}` }
 }
 
 function addStyle(map: MapLibreMap, { sources, layers, tiles }: FeatureStyle): void {
@@ -407,9 +410,14 @@ async function showTable(
     superseded: () => boolean,
 ): Promise<Shown | null> {
     const meanings = columnMeanings(collection)
+    // A table that needs sign-in is read from the bucket with credentials GeoService issues, where it does.
+    const inBucket = collection.assets?.data ? bucketFile(collection, collection.assets.data) : null
     let all: Row[]
     try {
-        all = (await fetchJson<{ items: Row[] }>(instanceUrl(`/tables/${encodeURIComponent(datasetId)}/rows`))).items
+        all = inBucket
+            ? // Loaded only for such a table: the Parquet reader and its codecs, which nothing else needs.
+              await (await import('./parquet')).parquetRows(await inBucket(), collection)
+            : (await fetchJson<{ items: Row[] }>(instanceUrl(`/tables/${encodeURIComponent(datasetId)}/rows`))).items
     } catch (error) {
         throw new Error(`Failed to load the table's rows: ${(error as Error).message}`, { cause: error })
     }

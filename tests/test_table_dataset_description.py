@@ -168,6 +168,9 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert all(column["description"] and column["type"] for column in columns.values())
     assert columns["value"]["unit"] == "mm"
     assert columns["period_start"]["type"] == "date32[day]"
+    # Its period type, so a client reading the file names the periods as the rows route does.
+    assert columns["period_start"]["ogs:period_type"] == "monthly"
+    assert not [name for name, column in columns.items() if "ogs:period_type" in column and name != "period_start"]
     # What each column represents and which are the key, so a client needs no column names.
     assert (columns["feature_id"]["ogs:represents"], columns["value"]["ogs:represents"]) == ("feature_id", "value")
     assert "ogs:represents" not in columns["class"] and "ogs:represents" not in columns["written_at"]
