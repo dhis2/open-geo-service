@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.data_registry.services import datasets as registry_datasets
+from open_geo_service.ingestions import records
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import PublicationStatus
 from open_geo_service.jobs import store as native_store
@@ -416,9 +417,11 @@ def test_a_coverage_recorded_as_dates_is_compared_with_periods_by_when_they_star
     # As a dataset published before coverage was named in periods recorded it.
     dated = before.coverage.temporal.model_copy(update={"start": "2025-12-29", "end": "2026-01-12"})
     redated = before.model_copy(update={"coverage": before.coverage.model_copy(update={"temporal": dated})})
-    ingestion_services._save_records(
-        [redated if r.artifact_id == before.artifact_id else r for r in ingestion_services._load_records()]
-    )
+
+    def redate(stored: list[Any]) -> None:
+        stored[:] = [redated if r.artifact_id == before.artifact_id else r for r in stored]
+
+    records.mutate_records(redate)
 
     _job("second", 7.0, monkeypatch, start="2025-12-29", freq="W-MON")
     service._execute("second")
