@@ -1,6 +1,6 @@
 """Pending-collection markers in the state database, one row per raster dataset.
 
-Replaces the files under `gc-pending/` (`shared/layout.collection_marker`) that
+Replaces the files under `gc-pending/` (`storage/layout.collection_marker`) that
 `ingestions/services.py` writes, reads and removes. A marker says when a rollback or replacement
 left unreachable objects in a dataset's store, so a collection runs once they are old enough.
 Nothing calls this module until the switch to the state database.

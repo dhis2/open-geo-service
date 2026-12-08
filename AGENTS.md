@@ -11,7 +11,7 @@ Key concepts:
 - **Data sources** — upstream datasets this instance can fetch, each described by a **dataset template**: a YAML entry in `plugins/rasters/` (variable, period type, download plugin), `plugins/vectors/` (feature provider and its params) or `plugins/tables/` (table schema and row plugin). These are blueprints; the data sources are listed at `GET /data-sources` and on the Data sources page.
 - **Artifacts / managed datasets** — ingested instances of a template for a specific spatial extent and time range. Exposed under `/datasets` and `/icechunk/{dataset_id}/`.
 - **Extent** — a single named spatial bounding box configured at instance setup time (`id`, `bbox`, optional `country_code`). Exposed at `GET /extent`.
-- **Data folder** — datasets in `<data_dir>/catalog/<kind>/<id>/`, GeoService's own state beside `catalog/`; every path is built in `shared/layout.py` (`docs/data_folder_layout.md`).
+- **Data folder** — datasets in `<data_dir>/catalog/<kind>/<id>/`, GeoService's own state beside `catalog/`; every path is built in `storage/layout.py` (`docs/data_folder_layout.md`).
 - **GeoZarr stores** — datasets are stored as chunked Zarr v3 archives with GeoZarr spatial attributes. Flat stores for small extents; multiscale pyramids for large ones. Each is an Icechunk repository, served as files over HTTP with no specialised server middleware.
 - **Feature collections** — vector datasets (org unit polygons, facility points) stored as GeoParquet under `<data_dir>/catalog/vectors/<id>/`, tracked by the same `ArtifactRecord` as rasters and discriminated by `itemType: "feature"`. A record is what makes a collection exist: the listing reads records, never the filesystem, so the store directory is not an inbox.
 
@@ -28,7 +28,7 @@ open_geo_service/
   publications/     # STAC publication metadata
   extents/          # spatial extent config
   shared/           # dhis2 adapter, time utils
-  storage/          # the one way into catalog/: object interface (local.py), S3 backend (s3.py) and its writer lease (s3_lease.py), Icechunk repositories (icechunk.py)
+  storage/          # the one way into the data folder: layout, backends (local.py, s3.py), Icechunk repositories, writer lease, store retention; enforced by `make lint`
   streaming/        # BaseDatasetPlugin, ingest orchestrator, normalize_period
   main.py           # FastAPI app, CORS middleware, route registration
 open_geo_service/plugins/rasters/   # built-in raster dataset templates (chirps3.yaml, worldpop.yaml, …)
@@ -45,7 +45,7 @@ docs/
 ```bash
 make run      # start uvicorn with --reload
 make fix      # ruff autofix + format, whole tree
-make lint     # ruff check + ruff format + mypy + pyright
+make lint     # ruff check + ruff format + mypy + pyright + import-linter
 make test     # pytest on PYTEST_WORKERS workers (default 2); S3 tests run against RustFS when Docker runs
 make test-serial  # pytest in one process, to diagnose a failure
 make test-integration  # fetch from every built-in data source; needs their keys

@@ -31,7 +31,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.features import services as feature_services
 from open_geo_service.features import templates as feature_templates
@@ -49,10 +49,10 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.main import service
-from open_geo_service.shared import layout, versions
+from open_geo_service.shared import versions
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import services as stac_services
-from open_geo_service.storage import bucket_policy
+from open_geo_service.storage import bucket_policy, layout, writer_lease
 from open_geo_service.storage.s3 import S3Objects, S3Settings
 from open_geo_service.tables import store as table_store
 from tests.test_authentication import (

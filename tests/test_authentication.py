@@ -31,11 +31,11 @@ from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.main import service
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
-from open_geo_service.shared import layout
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import documents as stac_documents
 from open_geo_service.stac import services as stac_services
 from open_geo_service.stac.services import AUTHENTICATION_EXTENSION
+from open_geo_service.storage import layout
 
 from .conftest import MountedClientFactory
 

@@ -27,10 +27,10 @@ from typing import Any
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
-from open_geo_service.shared import layout
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.classes import class_colors, classification_from_template
 from open_geo_service.shared.display import display_midpoint
+from open_geo_service.storage import layout
 
 # The longest side is rendered at this size and the other follows, so the aspect ratio is
 # never distorted. Every thumbnail therefore has the same longest side whatever the store's

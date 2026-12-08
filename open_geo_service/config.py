@@ -210,7 +210,7 @@ def get_data_root() -> Path:
 
     ``get_data_dir`` returns None when no config file is present. Every consumer that
     needs a concrete directory then repeats the same XDG fallback, so it lives here
-    instead. `shared.layout` says where each file under it lives.
+    instead. `storage.layout` says where each file under it lives.
     """
     data_dir = get_data_dir()
     if data_dir is not None:

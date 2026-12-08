@@ -15,7 +15,7 @@ from open_geo_service.data_accessor.services.accessor import (
 )
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.shared import layout
+from open_geo_service.storage import layout
 
 
 def test_raster_stores_live_in_the_data_dir_from_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

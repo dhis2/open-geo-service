@@ -12,7 +12,7 @@ from typing import Any
 
 import portalocker
 
-from open_geo_service import writer_lease
+from open_geo_service.storage import writer_lease
 
 # Read once at import: os.umask can only be read by setting it, which is not thread-safe later.
 _UMASK = os.umask(0)

@@ -63,6 +63,22 @@ data/
   records, never the folder, and `/stac` serves no file in the folder of a dataset not
   published (see below).
 
+## The storage package
+
+`open_geo_service/storage/` is the one way into the data folder. It holds the layout
+(`layout.py`, every path to a dataset file), the local and S3 backends (`local.py`, `s3.py`), the
+Icechunk repositories (`icechunk.py`), the writer lease (`writer_lease.py`, with `s3_lease.py` in
+a bucket), and the write locks, expiry and garbage collection of raster stores (`retention.py`).
+Only the package opens a repository or an object store: `make lint` checks it with the
+import-linter contract in `pyproject.toml`. The two exceptions touch no data folder: the CHIRPS3
+plugin reads its source's own Icechunk repository, and the Python client opens a published
+dataset over HTTP.
+
+`data_dir` is the one folder setting. It holds the writer's state and, with the local backend,
+`catalog/` too, so a laptop or server has one folder to move and back up. With the S3 backend
+`catalog/` is in the bucket and prefix the `storage` block names, and the state stays in
+`data_dir` on the writer's disk. Only the package works out where `catalog/` is.
+
 ## In an S3 bucket
 
 `catalog/` can be in an S3-compatible bucket instead of the data folder, set with a `storage`

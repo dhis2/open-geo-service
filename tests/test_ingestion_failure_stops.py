@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from open_geo_service import config as api_config
 from open_geo_service.ingestions import services
-from open_geo_service.shared import layout
+from open_geo_service.storage import layout, retention
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
 
 _PERIODS = [f"2026-01-{day:02d}" for day in range(1, 7)]
@@ -105,7 +105,7 @@ def test_commit_conflict_stops_the_loop_and_releases_the_lock(
     assert commits == ["ingest: 2026-01-01", "ingest: 2026-01-01 to 2026-01-02", "ingest: 2026-01-01 to 2026-01-03"]
     assert "2026-01-05" not in ingestion["plugin"].fetched
     # The lock is free: another ingestion can start at once and resume from the committed prefix.
-    lock = services._acquire_store_lock(ingestion["store_path"])
+    lock = retention.store_lock(ingestion["store_path"])
     assert lock.acquire(blocking=False)
     lock.release()
     monkeypatch.setattr(icechunk.Session, "commit", original_commit)
@@ -136,7 +136,7 @@ class _OtherProcessLock:
 
 def test_store_held_by_another_write_is_refused_before_any_work(ingestion: dict[str, Any]) -> None:
     store_path: Path = ingestion["store_path"]
-    other = services._acquire_store_lock(store_path)  # another ingest of this store, in the writer
+    other = retention.store_lock(store_path)  # another ingest of this store, in the writer
     assert other.acquire(blocking=False)
     try:
         with pytest.raises(HTTPException) as error:
@@ -155,7 +155,7 @@ def test_store_held_by_another_write_is_refused_before_any_work(ingestion: dict[
 def test_store_contention_is_refused_before_plugin_is_created(
     ingestion: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    other = services._acquire_store_lock(ingestion["store_path"])
+    other = retention.store_lock(ingestion["store_path"])
     assert other.acquire(blocking=False)
     created: list[bool] = []
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: created.append(True))
@@ -186,7 +186,7 @@ def test_publishing_a_managed_dataset_waits_for_the_store_writer(
         {"precip": (("t", "y", "x"), np.ones((1, 2, 2), dtype="float32"))},
         coords={"t": np.array(["2026-01-01"], dtype="datetime64[ns]"), "y": [3.5, 2.5], "x": [1.5, 2.5]},
     )
-    lock = services._acquire_store_lock(layout.raster_store("derived_precip"))
+    lock = retention.store_lock(layout.raster_store("derived_precip"))
     assert lock.acquire(blocking=False)
     try:
         with pytest.raises(RuntimeError, match="is being written by an ingestion, sync, or another job"):
@@ -256,7 +256,7 @@ def test_failed_job_exposes_failure_only_after_its_lock_is_free(
     def observe(job_id: str, mutation: Any) -> Any:
         updated = original_mutate(job_id, mutation)
         if updated.status == JobStatus.FAILED:
-            probe = services._acquire_store_lock(ingestion["store_path"])
+            probe = retention.store_lock(ingestion["store_path"])
             acquired = probe.acquire(blocking=False)
             lock_free_when_failed.append(acquired)
             if acquired:

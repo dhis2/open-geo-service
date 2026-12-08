@@ -4,7 +4,7 @@ A table's rows follow its schema (`tables.schemas`, CLIM-1971): the columns it d
 that says which stored row a write replaces, and what columns represent, which adds rules: feature ids checked
 against their collection and periods stored as their first day. The dataset's record names its schema.
 
-One folder per table dataset (`shared.layout`), holding the dataset's one file of
+One folder per table dataset (`storage.layout`), holding the dataset's one file of
 current values. No history is kept: a revised value replaces its row, and a value written again
 unchanged keeps the row and its `written_at`, so `written_at` says when each value last changed.
 
@@ -37,7 +37,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.dataset as pds
 
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -47,9 +47,10 @@ from open_geo_service.ingestions.schemas import (
     CoverageSpatial,
     CoverageTemporal,
 )
-from open_geo_service.shared import layout, versions
+from open_geo_service.shared import versions
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION
 from open_geo_service.shared.urls import require_segment_safe_id
+from open_geo_service.storage import layout, writer_lease
 from open_geo_service.tables.schemas import (
     COMPUTED_AT,
     DEFAULT_SCHEMA,

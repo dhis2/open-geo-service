@@ -47,7 +47,7 @@ from open_geo_service.pipelines.schemas import (
     ValidationResult,
     WorkflowReference,
 )
-from open_geo_service.shared import layout
+from open_geo_service.storage import layout
 from tests.test_authentication import CLIENT_ID, ISSUER, FakeProvider
 
 from .conftest import MountedClientFactory, WebhookReceiver
@@ -3760,7 +3760,7 @@ def test_feature_names_read_only_the_id_and_name_columns(monkeypatch: pytest.Mon
     from shapely.geometry import Point
 
     from open_geo_service.features import services as feature_services
-    from open_geo_service.shared import layout
+    from open_geo_service.storage import layout
 
     path = layout.dataset_dir(layout.Kind.VECTOR, "districts") / "districts.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -32,8 +32,8 @@ from open_geo_service.openeo import execution
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo.execution import SaveResultEnvelope
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
-from open_geo_service.shared import layout
 from open_geo_service.shared.time import utc_now
+from open_geo_service.storage import layout, retention
 from tests.test_managed_publish_units import managed_instance  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 _DATASET = "derived_precip"
@@ -523,7 +523,7 @@ def test_recovery_waits_when_another_writer_holds_the_store(
     _wrap_writer(monkeypatch, after_commit=True)
     with pytest.raises(_Crash):
         service._execute("job-1")
-    lock = ingestion_services._acquire_store_lock(_store())
+    lock = retention.store_lock(_store())
     assert lock.acquire(blocking=False)
     try:
         with pytest.raises(RuntimeError, match="recovery deferred"):
@@ -545,7 +545,7 @@ def test_startup_recovery_retries_after_the_store_lock_is_released(
     _wrap_writer(monkeypatch, after_commit=True)
     with pytest.raises(_Crash):
         service._execute("job-1")
-    lock = ingestion_services._acquire_store_lock(_store())
+    lock = retention.store_lock(_store())
     assert lock.acquire(blocking=False)
     service.lease_poll_seconds = 0.01
     try:
@@ -829,7 +829,7 @@ def test_a_store_held_by_another_writer_emits_no_success(
     service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _job("job-1", 5.0, monkeypatch)
-    lock = ingestion_services._acquire_store_lock(_store())
+    lock = retention.store_lock(_store())
     assert lock.acquire(blocking=False)
     try:
         service._execute("job-1")

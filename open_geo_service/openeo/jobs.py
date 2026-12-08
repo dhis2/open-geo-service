@@ -62,7 +62,6 @@ from open_geo_service.openeo.schemas import (
     OpenEOLogLevel,
 )
 from open_geo_service.openeo.store_sqlite import serialize as _serialize
-from open_geo_service.shared import layout
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cancellation import (
     ExecutionCancelled,
@@ -88,6 +87,7 @@ from open_geo_service.shared.vectors import (
     feature_id_field,
     vector_dim,
 )
+from open_geo_service.storage import layout, retention
 from open_geo_service.streaming.store import COMPLETE_VERSION
 
 _T = TypeVar("_T")
@@ -1093,9 +1093,8 @@ class OpenEOJobService:
         publication = record.publication if record is not None else None
         if publication is None or publication.state != "committing":
             return None
-        from open_geo_service.ingestions import services as ingestion_services
 
-        store_lock = ingestion_services._acquire_store_lock(Path(publication.store_path))
+        store_lock = retention.store_lock(Path(publication.store_path))
         if not store_lock.acquire(blocking=False):
             raise RuntimeError(
                 f"Managed dataset '{publication.dataset_id}' is still being written; publication recovery deferred"
@@ -1790,7 +1789,7 @@ def _write_managed_zarr(
 
     # The same writer lock as ingestion and sync. Publishing into a store while one of those
     # writes it would make one of them fail with an Icechunk commit conflict.
-    store_lock = ingestion_services._acquire_store_lock(store_path)
+    store_lock = retention.store_lock(store_path)
     if not store_lock.acquire(blocking=False):
         raise RuntimeError(
             f"Managed dataset '{dataset_id}' is being written by an ingestion, sync, or another job; "

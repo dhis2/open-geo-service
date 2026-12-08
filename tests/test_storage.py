@@ -24,8 +24,8 @@ from open_geo_service.features import services as feature_services
 from open_geo_service.features import store as feature_store
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.main import service
-from open_geo_service.shared import layout
 from open_geo_service.stac import catalog_files
+from open_geo_service.storage import layout
 from open_geo_service.storage import local as storage_local
 from open_geo_service.tables import store as table_store
 

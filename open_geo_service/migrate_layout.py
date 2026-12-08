@@ -36,9 +36,9 @@ from typing import Any
 
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]  # loads .env
 from open_geo_service import config as api_config
-from open_geo_service import storage, writer_lease
-from open_geo_service.shared import layout
+from open_geo_service import storage
 from open_geo_service.shared.urls import ID_RULE, is_segment_safe_id
+from open_geo_service.storage import layout, writer_lease
 
 _PATH_FIELDS = ("path", "asset_paths")
 

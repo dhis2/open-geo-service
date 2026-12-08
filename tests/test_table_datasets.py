@@ -20,7 +20,8 @@ from open_geo_service import config as api_config
 from open_geo_service import storage
 from open_geo_service.features import store as feature_store
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.shared import layout, versions
+from open_geo_service.shared import versions
+from open_geo_service.storage import layout
 from open_geo_service.storage import local as storage_local
 from open_geo_service.tables import store
 
@@ -333,7 +334,7 @@ def test_a_write_waits_for_another_write_to_the_same_dataset() -> None:
     keeps other processes out (`test_writer_lease.py`), so the lock is in-process (CLIM-1985)."""
     import threading
 
-    from open_geo_service import writer_lease
+    from open_geo_service.storage import writer_lease
 
     with writer_lease.dataset_lock("precip_districts"):
         writer = threading.Thread(target=_write, args=([_row("D1", 1.0)],))

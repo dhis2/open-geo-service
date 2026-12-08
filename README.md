@@ -56,7 +56,7 @@ uv run uvicorn open_geo_service.main:service --reload
 ```bash
 make sync   # install all dependencies (client + server + xarray)
 make run    # start the dev server with hot reload
-make lint   # ruff + mypy + pyright
+make lint   # ruff + mypy + pyright + import-linter
 make test   # pytest on 2 workers; PYTEST_WORKERS=4 for more
 make test-serial  # pytest in one process, to diagnose a failure
 make test-integration  # fetch from every built-in data source; needs their keys

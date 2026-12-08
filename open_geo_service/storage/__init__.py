@@ -25,6 +25,7 @@ from starlette.responses import Response
 from open_geo_service import config as api_config
 from open_geo_service.storage import s3
 from open_geo_service.storage.icechunk import (
+    RefNotFoundError,
     icechunk_storage,
     open_or_create_repository,
     open_repository,
@@ -36,6 +37,7 @@ __all__ = [
     "Listed",
     "ObjectStore",
     "Objects",
+    "RefNotFoundError",
     "backend_settings",
     "exists",
     "file_response",
@@ -96,7 +98,7 @@ def objects() -> ObjectStore:
 
 
 def _local_objects(root: Path) -> Objects:
-    from open_geo_service.shared import layout
+    from open_geo_service.storage import layout
 
     return _objects_at(root, layout.STAGING)
 
@@ -119,7 +121,7 @@ def locate(path: Path | str) -> tuple[ObjectStore, str]:
     backend, any other on the local disk. A path outside the data folder is refused: object
     storage has nothing else.
     """
-    from open_geo_service.shared import layout
+    from open_geo_service.storage import layout
 
     root = api_config.get_data_root()
     # As written first, so a folder of `catalog/` that is a link to another disk stays in it;
@@ -211,7 +213,7 @@ def write_state(path: Path, data: bytes) -> None:
     The writer's state stays on the writer's disk, wherever `catalog/` is (docs/data_folder_layout.md),
     so *path* is any local file rather than a key in the data folder.
     """
-    from open_geo_service.shared import layout
+    from open_geo_service.storage import layout
 
     Objects(path.parent, staging=layout.staging_dir()).put(path.name, data)
 

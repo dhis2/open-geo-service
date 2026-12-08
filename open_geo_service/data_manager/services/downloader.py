@@ -14,8 +14,7 @@ from topozarr import CoarseningMethod
 from topozarr.coarsen import create_pyramid
 from xarray.backends.zarr import FillValueCoder
 
-from open_geo_service import storage, writer_lease
-from open_geo_service.shared import layout
+from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.classes import classification_from_template
 from open_geo_service.shared.crs import store_crs_attrs
@@ -27,6 +26,7 @@ from open_geo_service.shared.geozarr import (
 )
 from open_geo_service.shared.provisional import FETCHED_AT
 from open_geo_service.shared.raster_contract import prepare_for_publication
+from open_geo_service.storage import layout, writer_lease
 
 logger = logging.getLogger(__name__)
 

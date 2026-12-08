@@ -23,8 +23,8 @@ import obstore
 import obstore.exceptions
 from obstore.store import LocalStore
 
-from open_geo_service import writer_lease
 from open_geo_service.shared.persistence import replace_file
+from open_geo_service.storage import writer_lease
 
 # Read once at import: os.umask can only be read by setting it, which is not thread-safe later.
 _UMASK = os.umask(0)

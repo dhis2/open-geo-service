@@ -32,7 +32,7 @@ from open_geo_service.features import tiles
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord, FeatureDetail
-from open_geo_service.shared import geoparquet, layout
+from open_geo_service.shared import geoparquet
 from open_geo_service.shared.classes import (
     STAC_CLASSIFICATION_EXTENSION,
     classification_from_template,
@@ -52,6 +52,7 @@ from open_geo_service.shared.time import (
 )
 from open_geo_service.shared.urls import absolute_base, absolute_url, path_segment, self_url
 from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
+from open_geo_service.storage import layout
 from open_geo_service.storage.headers import MARKDOWN_MEDIA_TYPE
 
 CATALOG_DESCRIPTION = (

@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from open_geo_service import config, writer_lease
+from open_geo_service import config
 from open_geo_service.exports import reservations, reservations_sqlite
 from open_geo_service.ingestions import access_sqlite, records_sqlite
 from open_geo_service.ingestions import collection_markers_sqlite as markers
@@ -40,6 +40,7 @@ from open_geo_service.scheduler import store_sqlite as schedules_sqlite
 from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult
 from open_geo_service.scheduler.store import StoredSchedule
 from open_geo_service.state import db, migrate
+from open_geo_service.storage import writer_lease
 
 
 @pytest.fixture

@@ -16,10 +16,10 @@ from open_geo_service.features import store
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
-from open_geo_service.shared import layout
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import absolute_url, path_segment
 from open_geo_service.stac import services
+from open_geo_service.storage import layout
 
 if TYPE_CHECKING:
     from open_geo_service.tables.schemas import TableSchema

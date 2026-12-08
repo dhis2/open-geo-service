@@ -25,10 +25,10 @@ from open_geo_service.ingestions.schemas import (
     CoverageTemporal,
     PublicationStatus,
 )
-from open_geo_service.shared import layout
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import services as stac_services
+from open_geo_service.storage import layout
 
 DATACUBE_FIELDS = ("cube:dimensions", "cube:variables")
 ZARR_EXTENSION = "https://stac-extensions.github.io/zarr/v1.1.0/schema.json"
@@ -514,7 +514,7 @@ def test_a_feature_collections_data_files_carry_their_size_but_are_not_hashed(
     """Hashing on request would read every GeoParquet and PMTiles file on a cold cache; only thumbnails are hashed."""
     import hashlib
 
-    from open_geo_service.shared import layout
+    from open_geo_service.storage import layout
 
     hashed: list[int] = []
     sha256 = hashlib.sha256
@@ -542,7 +542,7 @@ def test_a_collection_with_no_file_left_does_not_declare_the_file_extension(
 ) -> None:
     """The extension is declared for the `file:*` fields an asset carries, as on a raster collection."""
     from open_geo_service.features import tiles
-    from open_geo_service.shared import layout
+    from open_geo_service.storage import layout
 
     data = Path(str(districts.path))
     tiles.archive_path(data).unlink(missing_ok=True)

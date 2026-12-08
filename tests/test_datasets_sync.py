@@ -28,8 +28,8 @@ from open_geo_service.ingestions.schemas import (
     SyncKind,
     SyncResponse,
 )
-from open_geo_service.shared import layout
 from open_geo_service.shared.time import next_period_string
+from open_geo_service.storage import layout, retention
 
 
 def _version(value: str, authority: str = "worldpop") -> ArtifactVersion:
@@ -1778,7 +1778,7 @@ def test_maybe_build_pyramid_calls_write_to_icechunk_store(tmp_path: Path, monke
 
     def fake_write(ds_arg: xr.Dataset, path: Path, *a: object, **kw: object) -> None:
         # Marked before anything is written, so a build killed part way is collected too.
-        assert services._collection_marker(path).exists()
+        assert retention.collection_marker(path).exists()
         written.append((ds_arg, path))
 
     monkeypatch.setattr(downloader, "write_to_icechunk_store", fake_write)
@@ -1863,7 +1863,7 @@ def test_maybe_build_pyramid_falls_back_on_build_error(tmp_path: Path, monkeypat
     assert result.completed is False
     assert result.rewritten is False
     # What the failed build wrote is collected later, even if this store never updates again.
-    assert services._collection_marker(icechunk_path).exists()
+    assert retention.collection_marker(icechunk_path).exists()
 
 
 def test_plan_sync_append_for_icechunk_artifact(
@@ -1900,7 +1900,7 @@ def test_cleanup_removes_the_branches_a_killed_ingest_left(tmp_path: Path, monke
     import icechunk
 
     from open_geo_service import storage
-    from open_geo_service.ingestions.services import clean_up_interrupted_ingest
+    from open_geo_service.storage.retention import clean_up_interrupted_ingest
 
     target = tmp_path / "ds.icechunk"
     repo = storage.open_or_create_repository(target)
@@ -1971,9 +1971,8 @@ def _rolled_back_store(target: Path) -> Any:
 @pytest.fixture
 def collect_immediately(monkeypatch: pytest.MonkeyPatch) -> None:
     """Collect with no retention, so objects committed moments ago are eligible."""
-    from open_geo_service.ingestions import services
 
-    monkeypatch.setattr(services, "_GC_RETENTION", timedelta(0))
+    monkeypatch.setattr(retention, "GC_RETENTION", timedelta(0))
 
 
 def test_collection_keeps_the_snapshot_a_reader_opened_during_the_attempt(tmp_path: Path) -> None:
@@ -1982,7 +1981,7 @@ def test_collection_keeps_the_snapshot_a_reader_opened_during_the_attempt(tmp_pa
     import xarray as xr
 
     from open_geo_service import storage
-    from open_geo_service.ingestions.services import collect_unreachable_objects
+    from open_geo_service.storage.retention import collect_unreachable_objects
 
     target = tmp_path / "ds.icechunk"
     repo = storage.open_or_create_repository(target)
@@ -2005,7 +2004,7 @@ def test_collecting_unreachable_objects_frees_a_rolled_back_attempt(tmp_path: Pa
     import numpy as np
     import xarray as xr
 
-    from open_geo_service.ingestions.services import collect_unreachable_objects
+    from open_geo_service.storage.retention import collect_unreachable_objects
 
     target = tmp_path / "ds.icechunk"
     repo = _rolled_back_store(target)
@@ -2023,7 +2022,7 @@ def test_collecting_unreachable_objects_frees_a_rolled_back_attempt(tmp_path: Pa
 def test_collection_keeps_what_a_branch_still_reaches(tmp_path: Path, collect_immediately: None) -> None:
     """Only unreachable data goes: commits another branch points at survive the reset."""
     from open_geo_service import storage
-    from open_geo_service.ingestions.services import collect_unreachable_objects
+    from open_geo_service.storage.retention import collect_unreachable_objects
 
     target = tmp_path / "ds.icechunk"
     repo = storage.open_or_create_repository(target)
@@ -2042,7 +2041,7 @@ def test_collection_keeps_what_a_branch_still_reaches(tmp_path: Path, collect_im
 
 def test_cleanup_collects_what_a_killed_ingest_left_unreachable(tmp_path: Path, collect_immediately: None) -> None:
     """A killed ingest leaves its rollback branch; cleanup removes it and collects what it pinned."""
-    from open_geo_service.ingestions.services import clean_up_interrupted_ingest
+    from open_geo_service.storage.retention import clean_up_interrupted_ingest
 
     target = tmp_path / "ds.icechunk"
     repo = _rolled_back_store(target)
@@ -2056,9 +2055,8 @@ def test_cleanup_collects_what_a_killed_ingest_left_unreachable(tmp_path: Path, 
 @pytest.fixture
 def short_retention(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> float:
     """A real retention window, one second long, so a test can wait it out."""
-    from open_geo_service.ingestions import services
 
-    monkeypatch.setattr(services, "_GC_RETENTION", timedelta(seconds=1))
+    monkeypatch.setattr(retention, "GC_RETENTION", timedelta(seconds=1))
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
     return 1.1
 
@@ -2071,20 +2069,18 @@ def test_a_collection_left_pending_frees_the_attempt_once_due(tmp_path: Path, sh
     """
     import time
 
-    from open_geo_service.ingestions import services
-
     target = layout.raster_store("ds")
     repo = _rolled_back_store(target)
     repo.delete_branch("ogs-ingest-rollback-attempt")
     before = _chunk_files(target)
 
-    services.collect_unreachable_objects(repo, target)
-    services._mark_collection_pending(target)
+    retention.collect_unreachable_objects(repo, target)
+    retention.mark_collection_pending(target)
     assert _chunk_files(target) == before, "precondition: the window keeps the fresh commits"
-    assert services.collect_pending_garbage_everywhere() == 0, "not due yet"
+    assert retention.collect_pending_garbage_everywhere() == 0, "not due yet"
 
     time.sleep(short_retention)
-    assert services.collect_pending_garbage_everywhere() == 1
+    assert retention.collect_pending_garbage_everywhere() == 1
     assert _chunk_files(target) == before - 10
     assert not layout.collection_marker("ds").exists()
 
@@ -2092,16 +2088,14 @@ def test_a_collection_left_pending_frees_the_attempt_once_due(tmp_path: Path, sh
 def test_the_next_ingest_runs_a_pending_collection(tmp_path: Path, short_retention: float) -> None:
     import time
 
-    from open_geo_service.ingestions import services
-
     target = layout.raster_store("ds")
     repo = _rolled_back_store(target)
     repo.delete_branch("ogs-ingest-rollback-attempt")
     before = _chunk_files(target)
-    services._mark_collection_pending(target)
+    retention.mark_collection_pending(target)
     time.sleep(short_retention)
 
-    services.clean_up_interrupted_ingest(target)  # first thing every ingest does, under the lock
+    retention.clean_up_interrupted_ingest(target)  # first thing every ingest does, under the lock
 
     assert _chunk_files(target) == before - 10
     assert not layout.collection_marker("ds").exists()
@@ -2110,17 +2104,15 @@ def test_the_next_ingest_runs_a_pending_collection(tmp_path: Path, short_retenti
 def test_the_sweep_skips_a_store_an_ingest_holds(tmp_path: Path, short_retention: float) -> None:
     import time
 
-    from open_geo_service.ingestions import services
-
     target = layout.raster_store("ds")
     repo = _rolled_back_store(target)
     repo.delete_branch("ogs-ingest-rollback-attempt")
-    services._mark_collection_pending(target)
+    retention.mark_collection_pending(target)
     time.sleep(short_retention)
-    lock = services._acquire_store_lock(target)
+    lock = retention.store_lock(target)
     assert lock.acquire(blocking=False)
     try:
-        assert services.collect_pending_garbage_everywhere() == 0
+        assert retention.collect_pending_garbage_everywhere() == 0
     finally:
         lock.release()
     assert layout.collection_marker("ds").exists(), "left for the next sweep"

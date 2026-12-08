@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.features.services import refresh_feature_collection
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.processes import execute_ingestion
@@ -29,13 +29,13 @@ from open_geo_service.pipelines.store import delete_record as delete_pipeline_re
 from open_geo_service.shared.persistence import index_lock
 from open_geo_service.shared.time import utc_now
 from open_geo_service.stac.catalog_files import write_catalog
-from open_geo_service.storage import s3_lease
+from open_geo_service.storage import s3_lease, writer_lease
+from open_geo_service.storage.writer_lease import WriterLeaseHeld
 from open_geo_service.tables.store import write_rows
-from open_geo_service.writer_lease import WriterLeaseHeld
 
 _HOLD = """
 import sys
-from open_geo_service import writer_lease
+from open_geo_service.storage import writer_lease
 with writer_lease.hold("server"):
     print("held", flush=True)
     sys.stdin.read()
@@ -52,7 +52,7 @@ def start_other_writer() -> subprocess.Popen[str]:
 
 _FORK_AFTER_TAKING_THE_LEASE = """
 import os, sys
-from open_geo_service import writer_lease
+from open_geo_service.storage import writer_lease
 writer_lease.ensure_held()
 writer_lease.dataset_lock("districts").acquire()
 child = os.fork()
@@ -102,7 +102,7 @@ def test_a_second_writer_is_refused_until_the_first_exits(other_writer: subproce
 
     # Kept after shutdown, while job workers stopped without waiting may still write.
     takeover = subprocess.run(
-        [sys.executable, "-c", "from open_geo_service import writer_lease; writer_lease.ensure_held()"],
+        [sys.executable, "-c", "from open_geo_service.storage import writer_lease; writer_lease.ensure_held()"],
         capture_output=True,
         text=True,
     )
@@ -154,9 +154,10 @@ def test_only_the_writer_writes_and_a_reader_runs_beside_it(
 
 
 def test_opening_a_store_drops_only_the_concurrent_commits_warning(tmp_path: Path) -> None:
-    # A fresh process: Icechunk emits each of these warnings once per process.
+    # A fresh process: Icechunk emits each of these warnings once per process. Every store open
+    # goes through the storage package, whose import routes the logs.
     script = (
-        "import open_geo_service.startup, icechunk, sys\n"
+        "import open_geo_service.startup, open_geo_service.storage, icechunk, sys\n"
         "icechunk.Repository.create(icechunk.local_filesystem_storage(sys.argv[1]))\n"
         "icechunk.Repository.open(icechunk.local_filesystem_storage(sys.argv[1]))\n"
     )
@@ -177,7 +178,8 @@ _FEATURE = {
 _WRITE_TO_THE_BUCKET = """
 import json, sys, time
 from pathlib import Path
-from open_geo_service import config, writer_lease
+from open_geo_service import config
+from open_geo_service.storage import writer_lease
 from open_geo_service.storage import s3_lease
 
 from open_geo_service.ingestions import services

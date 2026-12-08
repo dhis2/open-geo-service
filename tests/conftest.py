@@ -45,14 +45,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from starlette.types import ASGIApp, Receive, Scope, Send  # noqa: E402
 
 from open_geo_service import config as api_config  # noqa: E402
-from open_geo_service import plugin_discovery, writer_lease  # noqa: E402
+from open_geo_service import plugin_discovery  # noqa: E402
 from open_geo_service.features import tiles  # noqa: E402
 from open_geo_service.ingestions import services as ingestion_services  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo import earthkit_processes, xclim_processes  # noqa: E402
 from open_geo_service.shared import compute, urls  # noqa: E402
 from open_geo_service.stac import catalog_files  # noqa: E402
-from open_geo_service.storage import s3_lease  # noqa: E402
+from open_geo_service.storage import s3_lease, writer_lease  # noqa: E402
 
 _connect = socket.socket.connect
 _connect_ex = socket.socket.connect_ex

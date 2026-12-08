@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from open_geo_service import config, writer_lease
+from open_geo_service import config
 from open_geo_service.jobs import store, store_sqlite
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.openeo import jobs as openeo_jobs
@@ -16,6 +16,7 @@ from open_geo_service.openeo import store_sqlite as openeo_store_sqlite
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 from open_geo_service.shared.time import utc_now
 from open_geo_service.state import migrate
+from open_geo_service.storage import writer_lease
 
 
 @pytest.fixture(params=["json", "sqlite"])

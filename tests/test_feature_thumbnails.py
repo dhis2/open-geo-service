@@ -19,8 +19,9 @@ from PIL import Image
 from open_geo_service import config as api_config
 from open_geo_service.features import services as feature_services
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.shared import layout, thumbnails
+from open_geo_service.shared import thumbnails
 from open_geo_service.shared.thumbnails import THUMBNAIL_LONG_SIDE_PIXELS
+from open_geo_service.storage import layout
 
 TEMPLATE = {"id": "districts", "name": "District boundaries", "id_property": "code"}
 

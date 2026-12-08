@@ -22,6 +22,7 @@ lint: ## Check linting, formatting, and types (no autofix)
 	uv run ruff format --check .
 	uv run mypy open_geo_service/
 	uv run pyright
+	uv run lint-imports
 
 fix: ## Autofix ruff lint and format issues
 	uv run ruff check --fix .
