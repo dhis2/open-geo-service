@@ -456,7 +456,7 @@ def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyP
     )
     assets = _result_assets(_record("managed://my_aggregate"))
     assert assets["dataset"]["href"] == "/datasets/my_aggregate"
-    assert assets["icechunk"]["href"] == "/icechunk/my_aggregate/"
+    assert assets["icechunk"]["href"] == "/stac/rasters/my_aggregate/my_aggregate.icechunk/"
     assert "stac" not in assets
 
     # Published: STAC collection link is added, and a pyramid's asset names its data's level.

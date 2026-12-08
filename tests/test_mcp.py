@@ -40,7 +40,7 @@ _RAIN_COLLECTION = {
     "title": "Rain",
     "description": "Synthetic rain.",
     "extent": {"spatial": {"bbox": [[0.0, 0.0, 4.0, 4.0]]}},
-    "assets": {"icechunk": {"href": "http://testserver/icechunk/rain/"}},
+    "assets": {"icechunk": {"href": "./rain.icechunk/"}},
     "renders": {"default": {"ogs:variable": "tp"}},
     "cube:variables": {"tp": {"unit": "mm/d"}},
     "cube:dimensions": {
@@ -81,8 +81,8 @@ def rain(monkeypatch: pytest.MonkeyPatch, regions: ArtifactRecord) -> None:  # n
     monkeypatch.setattr(
         stac_services,
         "build_collection_for_artifact",
-        lambda dataset_id, artifact, request, **kwargs: (
-            dict(_RAIN_COLLECTION) if dataset_id == "rain" else build(dataset_id, artifact, request, **kwargs)
+        lambda dataset_id, artifact, where, **kwargs: (
+            dict(_RAIN_COLLECTION) if dataset_id == "rain" else build(dataset_id, artifact, where, **kwargs)
         ),
     )
     catalog_files.write_catalog()  # `/stac` serves the written files

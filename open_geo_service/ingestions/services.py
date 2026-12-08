@@ -15,9 +15,7 @@ from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException
-from starlette.responses import Response
 
-from open_geo_service import config as api_config
 from open_geo_service import storage
 from open_geo_service.data_accessor.services.accessor import get_data_coverage_for_paths
 from open_geo_service.data_manager.services import downloader
@@ -82,7 +80,7 @@ from open_geo_service.shared.time import (
     utc_today,
 )
 from open_geo_service.shared.urls import path_segment as _segment
-from open_geo_service.storage import headers, layout, retention, writer_lease
+from open_geo_service.storage import layout, retention, writer_lease
 from open_geo_service.streaming.orchestrator import run_static_ingest_sync, run_streaming_ingest_sync
 from open_geo_service.streaming.protocol import IngestionPlugin, StaticIngestionPlugin, close_ingestion_plugin
 from open_geo_service.streaming.store import (
@@ -99,10 +97,6 @@ from open_geo_service.streaming.store import (
 
 logger = logging.getLogger(__name__)
 MutationResult = TypeVar("MutationResult")
-
-
-# Published raster artifacts for the store routes; see `_latest_published_raster_artifacts_cached`.
-_store_artifacts_cache: tuple[tuple[str, str], dict[str, "ArtifactRecord"]] | None = None
 
 
 @dataclass(frozen=True)
@@ -2144,67 +2138,6 @@ def _refuse_non_raster_sync(artifact: ArtifactRecord) -> None:
             "synced on the raster period axis; refresh it by re-running its provider"
         ),
     )
-
-
-def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
-    """Serve a raw Icechunk store file for native SDK access via icechunk.http_storage()."""
-    artifact = _get_latest_published_icechunk_artifact(dataset_id)
-    # Normalised as written rather than resolved, so a linked folder of `catalog/` is served.
-    store_root = Path(os.path.abspath(artifact.path or artifact.asset_paths[0]))
-
-    # A client given the asset href, which ends in a slash, asks for `<href>/repo`; without the
-    # strip, `//repo` would name the absolute path /repo.
-    full_path = Path(os.path.abspath(store_root / file_path.lstrip("/")))
-    if not full_path.is_relative_to(store_root):
-        raise HTTPException(status_code=404, detail="Not found")
-    if not storage.exists(full_path):
-        raise HTTPException(status_code=404, detail=f"Icechunk store file not found: {file_path}")
-    top = full_path.relative_to(store_root).parts[0]
-    if top == "repo":
-        # Every reader starts at `repo`, which names the branches; refused for a store whose `main`
-        # is not yet the published version (`read_snapshot`).
-        try:
-            read_snapshot(storage.open_repository(store_root))
-        except storage.RefNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="Icechunk store has no readable branch") from exc
-
-    cache = headers.IMMUTABLE_CACHE if top in headers.IMMUTABLE_ICECHUNK_FOLDERS else headers.REVALIDATE
-    return storage.file_response(full_path, media_type="application/octet-stream", headers={"Cache-Control": cache})
-
-
-def _latest_published_raster_artifacts_cached() -> dict[str, ArtifactRecord]:
-    """Return `latest_published_raster_artifacts_by_dataset()`, recomputed only when the records change.
-
-    A map view requests hundreds of chunks, and resolving the dataset from scratch reads, validates
-    and path-resolves every record on the instance each time. The cache is keyed on the records'
-    version, which every write changes, by any process. A store deleted from disk without a record
-    change stays in the result until the next write; serving it then fails as a missing path.
-    """
-    global _store_artifacts_cache
-    # Shared by every caller, so read as the instance, and checked per caller by `_readable_store`.
-    with access.reading_as(None):
-        key = (str(api_config.get_data_root()), record_store.records_version())
-        if _store_artifacts_cache is not None and _store_artifacts_cache[0] == key:
-            return _store_artifacts_cache[1]
-        artifacts = latest_published_raster_artifacts_by_dataset()
-    _store_artifacts_cache = (key, artifacts)
-    return artifacts
-
-
-def _readable_store(dataset_id: str) -> ArtifactRecord | None:
-    """The published raster the current reader may read, from the records cached for every caller."""
-    artifact = _latest_published_raster_artifacts_cached().get(dataset_id)
-    return artifact if artifact is not None and access.readable(dataset_id) else None
-
-
-def _get_latest_published_icechunk_artifact(dataset_id: str) -> ArtifactRecord:
-    """Return the latest published Icechunk artifact for dataset_id, or raise 404/409."""
-    artifact = _readable_store(dataset_id)
-    if artifact is None:
-        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    if artifact.format != ArtifactFormat.ICECHUNK:
-        raise HTTPException(status_code=409, detail=f"Dataset '{dataset_id}' is not Icechunk-backed")
-    return artifact
 
 
 def _load_records() -> list[ArtifactRecord]:

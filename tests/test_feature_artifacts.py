@@ -894,15 +894,6 @@ def test_openeo_refuses_to_open_a_feature_collection_as_a_datacube() -> None:
     assert "raster datacube" in excinfo.value.detail
 
 
-def test_icechunk_route_does_not_serve_a_feature_collection(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The raster gate is what the store routes read, so a feature collection is simply not there."""
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
-
-    assert client.get("/icechunk/districts/repo").status_code == 404
-
-
 @pytest.mark.parametrize("plan_only", [True, False])
 def test_raster_sync_refuses_a_feature_collection(monkeypatch: pytest.MonkeyPatch, plan_only: bool) -> None:
     """Sync is period arithmetic; a collection with no temporal axis refreshes via its provider."""

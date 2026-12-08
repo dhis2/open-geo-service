@@ -438,7 +438,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     assert client.get("/features/districts/data.parquet").status_code == 200
     assert not (data / "tmp").exists()
 
-    # Not served before it is published, as `/icechunk` serves no unpublished store.
+    # Not served before it is published.
     unpublished = storage.files(data / "catalog" / "vectors" / "regions", ".parquet")[0]
     assert client.get(f"/stac/vectors/regions/{unpublished.name}").status_code == 404
     assert client.get("/stac/vectors/regions/collection.json").status_code == 404
@@ -467,7 +467,6 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     (data / "catalog" / "rasters").rename(elsewhere)
     (data / "catalog" / "rasters").symlink_to(elsewhere, target_is_directory=True)
     assert client.get("/stac/rasters/rain/rain.icechunk/repo").status_code == 200
-    assert client.get("/icechunk/rain/repo").status_code == 200
     assert client.get("/stac/rasters/rain/collection.json").status_code == 200
     assert client.get("/stac/rasters/districts/README.md").status_code == 404
     # Written through such a link too: a feature refresh and a table write, then read back.

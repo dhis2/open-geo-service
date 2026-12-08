@@ -19,7 +19,7 @@ The main branch now centers on one narrow vertical slice:
 2. define configured extents for the Open Geo Service instance
 3. ingest data into a managed dataset for one data source plus one extent
 4. publish that managed dataset as a STAC collection under `/stac`
-5. expose native metadata under `/datasets`, STAC discovery under `/stac`, and each raster's Icechunk repository under `/icechunk`
+5. expose native metadata under `/datasets`, STAC discovery under `/stac`, and each raster's Icechunk repository in its folder there
 6. sync existing managed datasets forward through `/sync`
 
 The public surface is intentionally small:
@@ -28,7 +28,6 @@ The public surface is intentionally small:
 - `/extent`
 - `/datasets`
 - `/stac/...`
-- `/icechunk/{dataset_id}/`
 - `/sync/{dataset_id}`
 
 ## Main Code References
@@ -117,11 +116,11 @@ Each dataset item includes:
 
 The public dataset response no longer exposes internal artifact ids, artifact counts, filesystem paths, or downloader implementation details.
 
-### 5. Raster data is served as its Icechunk repository under `/icechunk/{dataset_id}/`
+### 5. Raster data is served as its Icechunk repository in the catalog
 
 The raw data surface is:
 
-- `GET /icechunk/{dataset_id}/{path}`
+- `GET /stac/rasters/{dataset_id}/{dataset_id}.icechunk/{path}`
 
 It serves the repository's files as they are, with range requests, and only for a published dataset.
 
@@ -217,7 +216,7 @@ Implemented sync behavior:
 
 1. `/datasets/{dataset_id}` exposes native metadata and version summary
 2. `/stac/{kind}/{dataset_id}/collection.json` exposes standards-friendly discovery metadata for Icechunk readers
-3. `/icechunk/{dataset_id}/` serves the files of a published raster dataset's Icechunk repository
+3. `/stac/rasters/{dataset_id}/{dataset_id}.icechunk/` serves the files of a published raster dataset's Icechunk repository
 
 ### Sync
 
@@ -238,7 +237,6 @@ Implemented sync behavior:
 - `GET /extent`
 - `GET /datasets`
 - `GET /datasets/{dataset_id}`
-- `GET /icechunk/{dataset_id}/{path}`
 - `POST /sync/{dataset_id}`
 - `GET /sync/{dataset_id}/plan`
 
@@ -246,6 +244,7 @@ Implemented sync behavior:
 
 - `GET /stac/catalog.json`
 - `GET /stac/{kind}/{dataset_id}/collection.json`
+- `GET /stac/rasters/{dataset_id}/{dataset_id}.icechunk/{path}`
 
 ## What Is Still Deferred
 
@@ -262,7 +261,7 @@ The branch now presents a much cleaner product story:
 2. return datasets, not artifacts
 3. discover managed data under `/datasets`
 4. discover published datasets under `/stac/catalog.json`
-5. read each raster's Icechunk repository under `/icechunk/{dataset_id}/`
+5. read each raster's Icechunk repository beside its collection in `/stac`
 6. sync managed datasets through `/sync/{dataset_id}`
 
 Internal artifacts still exist, but only as a storage and provenance model.

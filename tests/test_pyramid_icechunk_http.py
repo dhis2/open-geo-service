@@ -119,7 +119,7 @@ def live_server() -> Generator[str, None, None]:
 
 @pytest.fixture
 def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
-    # In the suite's data folder, the only place `/icechunk` serves a repository from. Removed
+    # In the suite's data folder, the only place `/stac` serves a repository from. Removed
     # after, as a later test ingesting this data source would find its dates already stored.
     store_path = layout.raster_store(DATASET_ID)
     write_to_icechunk_store(pyramid, store_path, crs="EPSG:4326")
@@ -127,6 +127,7 @@ def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     artifact = _pyramid_artifact(store_path)
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
     stac_services._clear_xstac_collection_cache()
+    catalog_files.write_catalog()  # as publishing does
     yield
     shutil.rmtree(store_path.parent, ignore_errors=True)
 
@@ -140,7 +141,6 @@ def _assert_full_resolution(ds: Any) -> None:
 def test_the_client_opens_a_pyramid_at_its_data(live_server: str) -> None:
     """From the written catalog, which serves the repository it names."""
     service = GeoService(live_server)
-    catalog_files.write_catalog()
     collection = httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json", timeout=60).json()
     assert collection["assets"]["icechunk"]["xarray:open_kwargs"]["group"] == "0"
     with service.open_dataset(DATASET_ID) as ds:

@@ -28,6 +28,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.openeo import execution
 from open_geo_service.stac import services as stac_services
+from open_geo_service.storage import layout
 
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
 REGIONS_TEMPLATE = {"id": "regions", "name": "Regions", "id_property": "code"}
@@ -60,7 +61,7 @@ def regions(monkeypatch: pytest.MonkeyPatch) -> ArtifactRecord:
 
 
 def _raster_record(dataset_id: str = "rain") -> ArtifactRecord:
-    path = f"/tmp/{dataset_id}.icechunk"
+    path = str(layout.raster_store(dataset_id))
     return ArtifactRecord(
         artifact_id="r1",
         dataset_id=dataset_id,

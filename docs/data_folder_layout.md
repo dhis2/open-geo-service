@@ -111,8 +111,8 @@ are written and read through the same storage package, with the same timeouts an
 every client, so an unreachable bucket fails a write within seconds. A file written in `tmp/`
 is uploaded, in parts when it is large, and appears in the bucket only whole. A create-only
 write is decided by the bucket's conditional write, which the server has to support: RustFS,
-which the tests run against, does. GeoService still serves `/stac`, `/icechunk` and the file
-downloads from the bucket.
+which the tests run against, does. GeoService still serves `/stac` and the file downloads from
+the bucket.
 
 Each file GeoService writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
 sends for it, so a client reading the bucket directly gets the same. The headers are set when an
@@ -219,8 +219,8 @@ writes none of it, so after an upgrade the writer starts first.
 datasets it holds those written but not yet published, such as an openEO result saved with
 `publish: false`, and every Icechunk store's write branch, which holds what a sync has written
 before it is published. `/stac` serves `catalog/` as a static host of it would, with one
-difference: it answers 404 for every file in a folder without a `collection.json`, as
-`/icechunk` does for an unpublished store. A published store is served whole, its write branch
+difference: it answers 404 for every file in a folder without a `collection.json`, so for
+an unpublished store too. A published store is served whole, its write branch
 included, as Icechunk readers open the repository rather than one branch.
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the

@@ -1,13 +1,8 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-import icechunk
-import numpy as np
 import pytest
 import xarray as xr
-from fastapi.responses import FileResponse
-from fastapi.testclient import TestClient
-from starlette.responses import Response
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
@@ -28,7 +23,7 @@ from open_geo_service.ingestions.schemas import (
 from open_geo_service.plugins.rasters.chirps3 import CHIRPS3DailyPlugin
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared.time import daily_period_ids
-from open_geo_service.storage import collection_markers, layout, retention
+from open_geo_service.storage import collection_markers, retention
 
 from .conftest import store_records
 
@@ -204,85 +199,6 @@ def test_dataset_links_omit_catalogue_links_for_unpublished() -> None:
     assert all(link.rel != "stac" for link in links)
 
 
-def test_icechunk_route_serves_the_published_artifact_when_a_newer_one_is_unpublished(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store_path = layout.raster_store("published")
-    repo = icechunk.Repository.create(icechunk.local_filesystem_storage(str(store_path)))
-    repo.create_branch("ingest", repo.lookup_branch("main"))
-    session = repo.writable_session("ingest")
-    ds = xr.Dataset(
-        {"precip": (("t", "y", "x"), [[[1.0]]])},
-        coords={"t": ["2026-01-01"], "x": [1.0], "y": [2.0]},
-    )
-    ds.to_zarr(session.store, mode="w", zarr_format=3)
-    session.commit("seed published metadata")
-    ds.close()
-
-    published = _artifact(artifact_id="published", created_at="2026-01-10T00:00:00+00:00")
-    published.path = str(store_path)
-    published.asset_paths = [str(store_path)]
-    unpublished = _artifact(artifact_id="unpublished", created_at="2026-01-11T00:00:00+00:00")
-    unpublished.publication.status = PublicationStatus.UNPUBLISHED
-    unpublished.path = str(tmp_path / "missing-newer-store.icechunk")
-    unpublished.asset_paths = [unpublished.path]
-    monkeypatch.setattr(
-        services,
-        "group_datasets",
-        lambda: {"chirps3_precipitation_daily": [published, unpublished]},
-    )
-
-    response = services.serve_icechunk_file("chirps3_precipitation_daily", "repo")
-
-    assert _served_store(response) == store_path
-
-
-def _served_store(response: Response) -> Path:
-    """The store whose `repo` file *response* serves."""
-    assert isinstance(response, FileResponse)
-    return Path(response.path).parent
-
-
-def _seeded_icechunk_store(path: Path, source: str) -> ArtifactRecord:
-    """A raster record whose Icechunk store holds one small array, its root group carrying *source*."""
-    repo = icechunk.Repository.create(icechunk.local_filesystem_storage(str(path)))
-    repo.create_branch("ingest", repo.lookup_branch("main"))
-    session = repo.writable_session("ingest")
-    xr.Dataset({"v": ("x", np.arange(64.0))}, attrs={"source": source}).to_zarr(session.store, mode="w", zarr_format=3)
-    session.commit("seed")
-    artifact = _artifact(artifact_id=source)
-    artifact.format = ArtifactFormat.ICECHUNK
-    artifact.path = str(path)
-    artifact.asset_paths = [str(path)]
-    return artifact
-
-
-def test_icechunk_route_loads_records_only_when_they_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    stores = {}
-    for name in ("first", "second"):
-        artifact = _seeded_icechunk_store(layout.raster_store(name), name)
-        artifact.created_at = datetime.fromisoformat(f"2026-01-1{len(stores)}T00:00:00+00:00")
-        stores[name] = artifact
-    store_records([stores["first"]])
-    loads = 0
-    load_records = services._load_records
-
-    def counting_load_records() -> list[ArtifactRecord]:
-        nonlocal loads
-        loads += 1
-        return load_records()
-
-    monkeypatch.setattr(services, "_load_records", counting_load_records)
-
-    served = [_served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo")) for _ in range(3)]
-    store_records([stores["first"], stores["second"]])
-    after_write = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
-
-    assert served == [layout.raster_store("first")] * 3
-    assert after_write == layout.raster_store("second")
-    assert loads == 2
-
-
 def test_a_replace_refused_while_a_reader_holds_the_file_is_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -300,44 +216,6 @@ def test_a_replace_refused_while_a_reader_holds_the_file_is_retried(
     persistence.atomic_text(tmp_path / "index.json", "[]")
 
     assert (tmp_path / "index.json").read_text(encoding="utf-8") == "[]"
-
-
-def _published_icechunk_store(
-    store_path: Path, monkeypatch: pytest.MonkeyPatch, values: list[float]
-) -> icechunk.Repository:
-    repo = icechunk.Repository.create(icechunk.local_filesystem_storage(str(store_path)))
-    repo.create_branch("ingest", repo.lookup_branch("main"))
-    session = repo.writable_session("ingest")
-    xr.Dataset({"precip": (("t", "x"), [values])}, coords={"t": ["2026-01-01"]}).to_zarr(
-        session.store, mode="w", zarr_format=3
-    )
-    session.commit("seed")
-    artifact = _artifact(artifact_id="open-store")
-    artifact.path = str(store_path)
-    artifact.asset_paths = [str(store_path)]
-    monkeypatch.setattr(
-        services, "latest_published_raster_artifacts_by_dataset", lambda: {"chirps3_precipitation_daily": artifact}
-    )
-    return repo
-
-
-def test_icechunk_route_lets_browsers_keep_files_named_by_id_and_revalidate_the_rest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: TestClient
-) -> None:
-    store_path = layout.raster_store("chirps3_precipitation_daily")
-    # Large enough that Icechunk writes the chunk as a file rather than inline in the manifest.
-    _published_icechunk_store(store_path, monkeypatch, [float(i) for i in range(1000)])
-    files = {path.relative_to(store_path).parts[0]: path for path in store_path.rglob("*") if path.is_file()}
-
-    def cache_control(top: str) -> str:
-        response = client.get(f"/icechunk/chirps3_precipitation_daily/{files[top].relative_to(store_path)}")
-        assert response.status_code == 200
-        return response.headers["cache-control"]
-
-    named_by_id = ("chunks", "manifests", "snapshots", "transactions")
-    assert {top: cache_control(top) for top in named_by_id} == dict.fromkeys(named_by_id, "max-age=31536000, immutable")
-    # Moves with the branch: a browser that kept it would serve the store as it was.
-    assert cache_control("repo") == "no-cache"
 
 
 def test_list_ingestions_returns_most_recent_first(monkeypatch: pytest.MonkeyPatch) -> None:

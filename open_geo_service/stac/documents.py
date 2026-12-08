@@ -186,10 +186,17 @@ def _providers(template: dict[str, Any], artifact: ArtifactRecord, where: hrefs.
     return lines
 
 
-def _data_file(where: hrefs.Hrefs, dataset_id: str, artifact: ArtifactRecord, route: str) -> str:
-    """Where a reader reads the collection's data file or store: in the catalog, else the route."""
+def _data_file(where: hrefs.Hrefs, dataset_id: str, artifact: ArtifactRecord, route: str | None) -> str:
+    """Where a reader reads the collection's data file or store: in the catalog, else the route.
+
+    A raster has no route: its store is read in the catalog only, as its collection says.
+    """
     key = hrefs.data_key(dataset_id, artifact)
-    return where.file(key) if key is not None else where.shown(route)
+    if key is not None:
+        return where.file(key)
+    if route is None:
+        raise ValueError(f"The data of '{dataset_id}' is outside its folder")
+    return where.shown(route)
 
 
 def _collection_document(where: hrefs.Hrefs, artifact: ArtifactRecord) -> str:
@@ -203,7 +210,7 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs
     """
     # The same group the STAC `icechunk` asset names in its `xarray:open_kwargs`.
     data_group = services.data_group(artifact)
-    icechunk_href = _data_file(where, dataset_id, artifact, f"/icechunk/{path_segment(dataset_id)}/")
+    icechunk_href = _data_file(where, dataset_id, artifact, None)
     lines = [
         f"# Reading {artifact.dataset_name}",
         "",

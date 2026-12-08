@@ -467,7 +467,6 @@ def create_service() -> FastAPI:
     _service.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
     _service.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
     _service.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])
-    _service.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"], dependencies=check)
     _service.include_router(ingestion_routes.sync_router, prefix="/sync", tags=["Sync"])
     _service.include_router(scheduler_routes.router, prefix="/schedules", tags=["Schedules"])
     _service.include_router(openeo_routes.processes_router, prefix="/processes", tags=["openEO"])

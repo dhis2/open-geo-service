@@ -48,6 +48,11 @@ def style(kind: layout.Kind, dataset_id: str) -> str:
     return f"{layout.dataset_key(kind, dataset_id)}/{portolan.STYLES}/default.json"
 
 
+def raster_store(dataset_id: str) -> str:
+    """The key of a raster dataset's Icechunk store, which every raster keeps in its folder."""
+    return f"{layout.dataset_key(layout.Kind.RASTER, dataset_id)}/{layout.raster_store(dataset_id).name}/"
+
+
 def dataset_file(kind: layout.Kind, dataset_id: str, path: Path, *, store: bool = False) -> str | None:
     """The key of *path*, a file in a dataset's folder, in `catalog/`; None for a file outside it.
 

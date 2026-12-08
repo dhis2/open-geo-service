@@ -1270,7 +1270,7 @@ class OpenEOJobService:
                 _write_managed_zarr(result, options, job_id=job_id, provenance=provenance)
                 # Managed datasets are not served as job-local files; advertise the
                 # managed dataset via a marker that _result_assets expands into
-                # /datasets, /icechunk (and /stac when published) result links.
+                # /datasets and /stac result links.
                 return f"managed://{options['dataset_id']}"
             if fmt in _TABULAR_EXPORT_FORMATS:
                 return _write_dataset_tabular_export(result, results_dir, fmt, options)
@@ -2202,6 +2202,8 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 }
             return export_assets
     if output_path.startswith("managed://"):
+        from open_geo_service.stac import hrefs
+
         dataset_id = output_path[len("managed://") :]
         assets: dict[str, Any] = {
             "dataset": {
@@ -2211,7 +2213,7 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 "roles": ["metadata"],
             },
             "icechunk": {
-                "href": f"/icechunk/{dataset_id}/",
+                "href": f"/stac/{hrefs.raster_store(dataset_id)}",
                 "type": "application/vnd.zarr+icechunk",
                 "title": "Icechunk repository",
                 "roles": ["data"],
