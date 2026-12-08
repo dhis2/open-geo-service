@@ -493,6 +493,11 @@ def test_restricting_a_collection_takes_down_the_thumbnails_of_tables_over_it(
     with monkeypatch.context() as patch:
         patch.setattr(display, "_drawn_values", broken)
         assert policy("districts") == 404
+    # Nor does a table whose rows cannot be read to tell, and the access change still completes.
+    assert policy("districts", mode="unrestricted") == 200
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "summarize", broken)
+        assert policy("districts") == 404
 
 
 def test_the_thumbnail_shows_the_rows_a_reader_gets(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -176,19 +176,34 @@ def redraw_table_thumbnails(changed: str) -> None:
     """
     from open_geo_service import writer_lease
     from open_geo_service.ingestions import services as ingestion_services
-    from open_geo_service.tables.store import schema_of, summarize
 
     affected = [
         dataset_id
         for dataset_id, record in ingestion_services.published_table_artifacts_by_dataset().items()
-        if dataset_id == changed
-        or (schema_of(record).reports_on_features and changed in summarize(record).collection_ids)
+        if dataset_id == changed or _may_report_on(record, changed)
     ]
     for dataset_id in affected:
         with writer_lease.dataset_lock(dataset_id):
             record = ingestion_services.published_table_artifacts_by_dataset().get(dataset_id)
             if record is not None:
                 write_table_thumbnail(record, keep_on_error=False)
+
+
+def _may_report_on(record: ArtifactRecord, collection_id: str) -> bool:
+    """Whether the table reports on the collection; True when its rows cannot be read to tell.
+
+    So one unreadable table neither stops an access change, nor keeps a thumbnail its readers
+    may no longer see: drawn again, it is removed if it cannot be drawn.
+    """
+    from open_geo_service.tables.store import schema_of, summarize
+
+    if not schema_of(record).reports_on_features:
+        return False
+    try:
+        return collection_id in summarize(record).collection_ids
+    except Exception:
+        logger.warning("Could not read table '%s' to see whether it reports on '%s'", record.dataset_id, collection_id)
+        return True
 
 
 def _render(
