@@ -93,7 +93,7 @@ def _raster_artifact(
     dataset_id: str = "chirps3_precipitation_daily",
     status: PublicationStatus = PublicationStatus.PUBLISHED,
 ) -> ArtifactRecord:
-    path = f"/tmp/{dataset_id}.icechunk"
+    path = str(layout.raster_store(dataset_id))
     return ArtifactRecord(
         artifact_id=artifact_id,
         dataset_id=dataset_id,
@@ -1050,7 +1050,7 @@ def test_stac_collection_builder_still_serves_a_raster(client: TestClient, monke
             "extent": {"spatial": {"bbox": [[0, 0, 0, 0]]}, "temporal": {"interval": [[None, None]]}},
             "cube:dimensions": {},
             "cube:variables": {},
-            "assets": {"zarr": {}},
+            "assets": {"icechunk": {}},
         },
     )
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})

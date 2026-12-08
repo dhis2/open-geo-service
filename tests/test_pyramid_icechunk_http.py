@@ -138,12 +138,8 @@ def _assert_full_resolution(ds: Any) -> None:
 
 @pytest.mark.usefixtures("published")
 def test_the_client_opens_a_pyramid_at_its_data(live_server: str) -> None:
-    """From openEO's collection before the catalog is written, and from the written catalog after."""
+    """From the written catalog, which serves the repository it names."""
     service = GeoService(live_server)
-    assert httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json").status_code == 404
-    with service.open_dataset(DATASET_ID) as ds:
-        _assert_full_resolution(ds)
-
     catalog_files.write_catalog()
     collection = httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json", timeout=60).json()
     assert collection["assets"]["icechunk"]["xarray:open_kwargs"]["group"] == "0"

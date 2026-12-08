@@ -11,7 +11,7 @@ from fastapi import HTTPException, Request
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.urls import absolute_base, absolute_url
-from open_geo_service.stac import bucket_reads
+from open_geo_service.stac import hrefs
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import layout
 
@@ -124,8 +124,7 @@ def _add_geometry_dimension(collection: dict[str, Any], artifact: ArtifactRecord
 def _openeo_collection(dataset_id: str, artifact: ArtifactRecord, request: Request) -> dict[str, Any]:
     """The STAC collection with openEO links and the cube dimensions `load_collection` returns."""
     # Built from `artifact`, not looked up again, so one record describes the whole document.
-    built = stac_services.build_collection_for_artifact(dataset_id, artifact, request, bare_id=True)
-    built = bucket_reads.in_bucket(built, dataset_id, artifact, absolute_base(request))
+    built = stac_services.build_collection_for_artifact(dataset_id, artifact, hrefs.RequestHrefs(request), bare_id=True)
     collection = _rewrite_collection_links(built, artifact, request)
     if artifact.format == ArtifactFormat.GEOPARQUET:
         return _add_geometry_dimension(collection, artifact)

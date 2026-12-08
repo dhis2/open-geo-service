@@ -26,6 +26,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.openeo import collections as openeo_collections
 from open_geo_service.stac import services as stac_services
+from open_geo_service.storage import layout
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +53,9 @@ def _minimal_xstac_payload(dataset_id: str = "chirps3_precipitation_daily") -> d
     }
 
 
+_IN_ITS_FOLDER = "<the dataset's store>"
+
+
 def _artifact(
     *,
     artifact_id: str,
@@ -61,12 +65,14 @@ def _artifact(
     managed_dataset_id: str = "chirps3_precipitation_daily",
     status: PublicationStatus = PublicationStatus.PUBLISHED,
     format: ArtifactFormat = ArtifactFormat.ICECHUNK,
-    path: str | None = "/tmp/chirps3_precipitation_daily.icechunk",
+    path: str | None = _IN_ITS_FOLDER,
     asset_paths: list[str] | None = None,
     temporal_start: str = "2026-01-01",
     temporal_end: str = "2026-01-10",
     created_at: datetime | None = None,
 ) -> ArtifactRecord:
+    if path == _IN_ITS_FOLDER:
+        path = str(layout.raster_store(dataset_id))
     return ArtifactRecord(
         artifact_id=artifact_id,
         dataset_id=dataset_id,
@@ -265,7 +271,8 @@ def test_collection_uses_xstac_and_adds_expected_fields(
     payload = response.json()
     assert payload["type"] == "Collection"
     assert payload["description"] == "Published GeoZarr dataset for CHIRPS3 precipitation"
-    assert payload["assets"]["icechunk"]["href"].endswith("/icechunk/chirps3_precipitation_daily/")
+    store = "/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    assert payload["assets"]["icechunk"]["href"].endswith(store)
     assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-10T00:00:00Z"]]
     assert payload["cube:dimensions"]["x"]["step"] == 0.05
@@ -359,7 +366,6 @@ def test_collection_sets_hourly_step_to_pt1h(client: TestClient, monkeypatch: py
         dataset_name="ERA5-Land temperature",
         variable="t2m",
         managed_dataset_id="era5land_temperature_hourly",
-        path="/tmp/era5land_temperature_hourly.zarr",
         temporal_start="2026-01-01T00",
         temporal_end="2026-01-01T12",
     )
@@ -411,9 +417,7 @@ def test_collection_uses_root_href_for_icechunk_store(
     statistics: ArtifactStatistics | None,
     rescale: list[list[float]] | None,
 ) -> None:
-    artifact = _artifact(artifact_id="a1", format=ArtifactFormat.ICECHUNK, path="/tmp/chirps3.icechunk").model_copy(
-        update={"statistics": statistics}
-    )
+    artifact = _artifact(artifact_id="a1", format=ArtifactFormat.ICECHUNK).model_copy(update={"statistics": statistics})
     monkeypatch.setattr(
         ingestion_services,
         "list_artifacts",
@@ -447,7 +451,8 @@ def test_collection_uses_root_href_for_icechunk_store(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["assets"]["icechunk"]["href"].endswith("/icechunk/chirps3_precipitation_daily/")
+    store = "/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    assert payload["assets"]["icechunk"]["href"].endswith(store)
     assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["assets"]["icechunk"]["zarr:zarr_format"] == 3
     # The template declares no range, so the map viewer is told the measured one, and before
@@ -672,7 +677,6 @@ def test_collections_sorts_by_managed_dataset_id(client: TestClient, monkeypatch
                     dataset_name="AA Dataset",
                     variable="value",
                     managed_dataset_id="aa_dataset",
-                    path="/tmp/aa_dataset.zarr",
                 ),
             ]
         ),
@@ -1212,7 +1216,7 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
     monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     monkeypatch.setattr(stac_services, "zarr_media_type", growing_media_type)
 
-    same_path = "/tmp/chirps3_precipitation_daily.icechunk"
+    same_path = str(layout.raster_store("chirps3_precipitation_daily"))
     monkeypatch.setattr(
         ingestion_services,
         "list_artifacts",

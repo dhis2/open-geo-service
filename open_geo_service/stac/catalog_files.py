@@ -1,11 +1,10 @@
 """The STAC catalog written as files into `catalog/`, which `/stac` serves and any static host can.
 
-The documents are the ones the builders make for a request, with their links rewritten for a
-folder: a link between documents becomes relative, a link to a dataset's data becomes the file
-beside its `collection.json`, and a link to another GeoService route is dropped, so a copied
-`catalog/` is a complete catalog wherever it is hosted. What GeoService generates on request
-stays absolute and is written only when `GEOSERVICE_BASE_URL` is set: the instance's own address
-as a provider. A feature collection's MapLibre style is written as a file in
+The builders make each document for its place in the folder (`hrefs.WrittenHrefs`): a link
+between documents, and to a dataset's data beside its `collection.json`, is relative, and a link
+to a route only GeoService serves is left out, so a copied `catalog/` is a complete catalog
+wherever it is hosted. The instance's own address, as a provider, is written only when
+`GEOSERVICE_BASE_URL` is set. A feature collection's MapLibre style is written as a file in
 its `styles/` folder, also only then, as MapLibre resolves the tiles URL in a style against the
 page rather than the style, so the style names its tiles by absolute URL. For a dataset anyone may
 read from the bucket (`bucket_reads.py`), that URL is in the bucket, and the style is written with
@@ -15,33 +14,28 @@ or without `GEOSERVICE_BASE_URL`. The written layout is described in `docs/data_
 from __future__ import annotations
 
 import logging
-import posixpath
 import re
 import threading
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath
-from typing import Any
 
 from fastapi import HTTPException
-from starlette.requests import Request
 
 from open_geo_service import storage
 from open_geo_service.auth.tokens import auth_required_for_read
 from open_geo_service.features import services as features_services
+from open_geo_service.features import tiles
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.shared.urls import absolute_base, configured_base, configured_root_path
-from open_geo_service.stac import bucket_reads, documents, portolan
+from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
+from open_geo_service.shared.urls import configured_base, configured_public_root
+from open_geo_service.stac import bucket_reads, documents, hrefs, portolan
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import bucket_policy, headers, layout, writer_lease
 
 logger = logging.getLogger(__name__)
 
 _writing = threading.Lock()
-
-_PLACEHOLDER_HOST = "catalog.invalid"
-"""The host documents are built for when no public address is configured; never written."""
 
 
 def write_catalog() -> None:
@@ -214,217 +208,98 @@ def catalog_documents(in_bucket: Collection[str] | None = None) -> dict[str, por
     Written for every reader alike, so read as the instance: it lists a restricted dataset, marked
     as needing sign-in, and `served_file` serves its folder to its readers only. A feature
     collection's style names its tiles in the bucket when anyone may read it there, or only for the
-    datasets in *in_bucket* when given.
+    datasets in *in_bucket* when given. A collection that cannot be described is left out, and
+    the catalog described again without it, so no document names it or its files.
     """
+    left_out: set[str] = set()
     with (
         access.reading_as(None),
         ingestion_services.reading_published_records(stac_services._eligible_artifacts_by_dataset()) as published,
     ):
-        return _catalog_documents(published, in_bucket)
+        while True:
+            described = {dataset_id: record for dataset_id, record in published.items() if dataset_id not in left_out}
+            with ingestion_services.reading_published_records(described):
+                written, failed = _catalog_documents(described, in_bucket)
+            if not failed:
+                return written
+            left_out |= failed
 
 
 def _catalog_documents(
     published: dict[str, ArtifactRecord], in_bucket: Collection[str] | None
-) -> dict[str, portolan.Document]:
-    request = _catalog_request()
-    base = absolute_base(request)
+) -> tuple[dict[str, portolan.Document], set[str]]:
+    """The documents of *published*, and the datasets that could not be described."""
+    base = configured_public_root() if configured_base() else None
+    settings = storage.backend_settings()
+    bucket_is_public = settings is not None and settings.public_reads and not auth_required_for_read()
+
+    def bucket(dataset_id: str) -> str | None:
+        """Where readers read the dataset's style from the bucket, as anyone may read it there."""
+        return bucket_reads.catalog_url(dataset_id) if in_bucket is None or dataset_id in in_bucket else None
+
+    # A style can name its tiles only by absolute URL: in the bucket, or on the configured address.
+    styled = {
+        dataset_id
+        for dataset_id, artifact in published.items()
+        if artifact.format == ArtifactFormat.GEOPARQUET and (base or bucket(dataset_id))
+    }
+    written_catalog = hrefs.WrittenCatalog(base=base, bucket_is_public=bucket_is_public, styled=styled)
     built: dict[str, portolan.Document] = {}
-    styles: dict[str, portolan.Document] = {}  # written as built: MapLibre styles, not STAC
-    files: dict[str, str] = {}
-    described: dict[str, ArtifactRecord] = {}
+    failed: set[str] = set()
     for dataset_id, artifact in published.items():
         kind = layout.kind_of(artifact.format)
         folder = layout.dataset_key(kind, dataset_id)
-        style_key = bucket_reads.style_key(kind, dataset_id)
         try:
-            collection = stac_services.build_collection_for_artifact(dataset_id, artifact, request)
-            readme = documents.collection_readme(kind, dataset_id, request)
-            agents = documents.collection_agents(kind, dataset_id, request)
-            data_files = bucket_reads.data_files(dataset_id, artifact)
+            collection = stac_services.build_collection_for_artifact(
+                dataset_id, artifact, written_catalog.at(f"{folder}/collection.json")
+            )
+            built |= {
+                f"{folder}/collection.json": collection,
+                f"{folder}/README.md": documents.collection_readme(
+                    kind, dataset_id, written_catalog.at(f"{folder}/README.md")
+                ),
+                f"{folder}/AGENTS.md": documents.collection_agents(
+                    kind, dataset_id, written_catalog.at(f"{folder}/AGENTS.md")
+                ),
+            }
             assets = collection.get("assets")
-            # Not for tiles outside the dataset's folder, which the catalog does not hold.
-            tiles_key = data_files.get(f"/features/{dataset_id}/data.pmtiles")
-            # In the bucket for a dataset anyone may read, as its readers read the style from there.
-            bucket = bucket_reads.catalog_url(dataset_id) if in_bucket is None or dataset_id in in_bucket else None
-            if (bucket or configured_base()) and isinstance(assets, dict) and "style" in assets and tiles_key:
-                tiles_url = f"{bucket}/{tiles_key}" if bucket else f"{base}/stac/{tiles_key}"
-                styles[style_key] = features_services.published_collection_style_or_404(dataset_id, tiles_url)
-                data_files[f"/features/{dataset_id}/styles/default.json"] = style_key
+            if isinstance(assets, dict) and "style" in assets and artifact.path:
+                # Written as built: a MapLibre style, not STAC.
+                tiles_key = hrefs.dataset_file(kind, dataset_id, tiles.archive_path(Path(artifact.path)))
+                bucket_url = bucket(dataset_id)
+                tiles_url = f"{bucket_url}/{tiles_key}" if bucket_url else f"{base}/stac/{tiles_key}"
+                built[hrefs.style(kind, dataset_id)] = features_services.published_collection_style_or_404(
+                    dataset_id, tiles_url
+                )
         except Exception:
             logger.exception("Could not describe '%s' for the catalog; leaving it out", folder)
-            continue
-        built |= {f"{folder}/collection.json": collection, f"{folder}/README.md": readme, f"{folder}/AGENTS.md": agents}
-        files |= data_files
-        described[dataset_id] = artifact
-    # Only kinds with a collection written, so no sub-catalog is empty.
-    for kind in stac_services.published_kinds(described):
+            failed.add(dataset_id)
+    if failed:
+        return {}, failed
+    # Only kinds with a published collection, so no sub-catalog is empty.
+    for kind in stac_services.published_kinds(published):
+        here = kind.value
         built |= {
-            f"{kind.value}/catalog.json": stac_services.build_subcatalog(kind, request),
-            f"{kind.value}/README.md": documents.subcatalog_readme(kind, request),
-            f"{kind.value}/AGENTS.md": documents.subcatalog_agents(kind, request),
+            hrefs.subcatalog(kind): stac_services.build_subcatalog(kind, written_catalog.at(hrefs.subcatalog(kind))),
+            f"{here}/README.md": documents.subcatalog_readme(kind, written_catalog.at(f"{here}/README.md")),
+            f"{here}/AGENTS.md": documents.subcatalog_agents(kind, written_catalog.at(f"{here}/AGENTS.md")),
         }
     built |= {
-        "catalog.json": stac_services.build_catalog(request),
-        "README.md": documents.catalog_readme(request),
-        "AGENTS.md": documents.catalog_agents(request),
+        hrefs.CATALOG: stac_services.build_catalog(written_catalog.at(hrefs.CATALOG)),
+        "README.md": documents.catalog_readme(written_catalog.at("README.md")),
+        "AGENTS.md": documents.catalog_agents(written_catalog.at("AGENTS.md")),
     }
-    written = set(built) | set(styles)
-    return {
-        key: _localized_markdown(document, key, base, files, written)
-        if isinstance(document, str)
-        else _localized_json(dict(document), key, base, files, written)
-        for key, document in built.items()
-    } | styles
+    return {key: _noting_relative_paths(text) if isinstance(text, str) else text for key, text in built.items()}, set()
 
 
-def _catalog_request() -> Request:
-    """A request for the instance's public address, or for a placeholder host when none is configured.
+def _noting_relative_paths(text: str) -> str:
+    """*text*, saying what its paths are relative to when a code example opens one.
 
-    Under the configured `ROOT_PATH`, as uvicorn serves the app, so an origin-only address gains
-    the same prefix a request-built URL has.
+    The reader's code does not know where this file came from.
     """
-    return Request(
-        {
-            "type": "http",
-            "scheme": "https",
-            "server": (_PLACEHOLDER_HOST, 443),
-            "path": "/",
-            "root_path": configured_root_path(),
-            "query_string": b"",
-            "headers": [(b"host", _PLACEHOLDER_HOST.encode())],
-        }
-    )
-
-
-def _localizer(key: str, base: str, files: dict[str, str], written: set[str]) -> Callable[[str], str | None]:
-    """Where an href of the document at *key* points in the catalog, relative to it; None to drop it.
-
-    The configured address stays absolute for the routes a static host cannot serve, and, while
-    the bucket is open to public reads, for another dataset's files that only its readers may read.
-    """
-    here = posixpath.dirname(key) or "."
-    keep_base = bool(configured_base())
-    settings = storage.backend_settings()
-    # Read from the bucket, a relative link to a restricted dataset reaches a 403 that no sign-in
-    # opens, so it names the dataset on the instance instead, which knows its readers.
-    bucket_is_public = settings is not None and settings.public_reads and not auth_required_for_read()
-
-    def behind_sign_in(target: str) -> bool:
-        folder = PurePosixPath(target).parts[:3]
-        return (
-            len(folder) == 3
-            and PurePosixPath(here).parts[:2] != folder[:2]
-            and not bucket_reads.readable_by_anyone(folder[1])
-        )
-
-    def localize(href: str) -> str | None:
-        if not href.startswith(f"{base}/") and href != base:
-            return href  # relative already, or on another host
-        route, hash_, fragment = href.removeprefix(base).partition("#")
-        target = route.removeprefix("/stac/") if route.startswith("/stac/") else files.get(route)
-        if target is None:
-            return href if keep_base and _served_by_the_instance_only(route) else None
-        # A document left out of the catalog stays relative, so the callers drop the link to it.
-        written_or_file = not target.endswith(".json") or target in written
-        if keep_base and bucket_is_public and written_or_file and behind_sign_in(target):
-            return f"{base}/stac/{target}{hash_}{fragment}"
-        relative = posixpath.relpath(target.rstrip("/"), here) + ("/" if target.endswith("/") else "")
-        return ("" if relative.startswith("..") else "./") + relative + hash_ + fragment
-
-    return localize
-
-
-def _served_by_the_instance_only(route: str) -> bool:
-    """The routes a written document may name with the configured address: the instance itself, as a provider."""
-    return route in ("", "/")
-
-
-def _localized_json(
-    document: dict[str, Any], key: str, base: str, files: dict[str, str], written: set[str]
-) -> dict[str, Any]:
-    localize = _localizer(key, base, files, written)
-    here = posixpath.dirname(key)
-    links: list[dict[str, Any]] = []
-    for link in document.get("links", []):
-        href = localize(str(link.get("href", "")))
-        # No `self`: a document in a folder is wherever it is read from (PORTO-CORE-081).
-        if link.get("rel") == "self" or href is None:
-            continue
-        if (
-            href.endswith(".json")
-            and "://" not in href
-            and posixpath.normpath(posixpath.join(here, href)) not in written
-        ):
-            continue  # a collection left out of the catalog, or an input that is not published
-        links.append({**link, "href": href})
-    document["links"] = links
-    if isinstance(document.get("assets"), dict):
-        assets: dict[str, Any] = {}
-        for name, asset in document["assets"].items():
-            href = localize(str(asset.get("href", "")))
-            if href is not None:
-                assets[name] = {**asset, "href": href}
-        document["assets"] = assets
-        if isinstance(document.get("renders"), dict):
-            _drop_renders_of_missing_assets(document)
-    if isinstance(document.get("providers"), list):
-        document["providers"] = [_provider(provider, localize) for provider in document["providers"]]
-    return document
-
-
-def _drop_renders_of_missing_assets(document: dict[str, Any]) -> None:
-    """Leave out a render whose assets were not written."""
-    renders = {
-        name: render
-        for name, render in document["renders"].items()
-        if all(asset in document["assets"] for asset in render.get("assets", []))
-    }
-    if renders:
-        document["renders"] = renders
-        return
-    del document["renders"]
-    document["stac_extensions"] = [
-        ext for ext in document.get("stac_extensions", []) if ext != stac_services.RENDER_EXTENSION
-    ]
-
-
-def _provider(provider: dict[str, Any], localize: Callable[[str], str | None]) -> dict[str, Any]:
-    url = provider.get("url")
-    if not isinstance(url, str):
-        return provider
-    localized = localize(url)
-    if localized is None:
-        return {name: value for name, value in provider.items() if name != "url"}
-    return {**provider, "url": localized}
-
-
-def _localized_markdown(text: str, key: str, base: str, files: dict[str, str], written: set[str]) -> str:
-    """*text* with every URL on the instance localized, and the instance's own address left out without one.
-
-    A line linking a document that is not written, a collection left out, is dropped, as its JSON link is.
-    """
-    localize = _localizer(key, base, files, written)
-
-    def replace(match: re.Match[str]) -> str:
-        # Punctuation that ends the sentence a URL closes is not part of it.
-        url = match.group(0).rstrip(".,:;")
-        localized = localize(url)
-        shown = localized if localized is not None else url.removeprefix(base) or "/"
-        return shown + match.group(0)[len(url) :]
-
-    localized = re.sub(re.escape(base) + r"(?:/[^\s)\"'`<>]*)?", replace, text)
-    here = posixpath.dirname(key)
-
-    def missing(target: str) -> bool:
-        in_folder = target.endswith(".json") and "://" not in target
-        return in_folder and posixpath.normpath(posixpath.join(here, target)) not in written
-
-    lines = localized.split("\n")
-    kept = "\n".join(line for line in lines if not any(missing(t) for t in re.findall(r"\]\(([^)\s]+)\)", line)))
-    if re.search(r"[\"'](?:\./|\.\./)", kept):
-        # A path in a code example is opened by the reader's code, which does not know where this file came from.
-        kept = kept.rstrip("\n") + f"\n\n{RELATIVE_PATHS_NOTE}\n"
-    return kept
+    if re.search(r"[\"'](?:\./|\.\./)", text):
+        return text.rstrip("\n") + f"\n\n{RELATIVE_PATHS_NOTE}\n"
+    return text
 
 
 RELATIVE_PATHS_NOTE = (

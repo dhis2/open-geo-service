@@ -228,7 +228,9 @@ unpublished datasets too, and a restricted dataset's files, which `/stac` serves
 readers. A public copy needs an export of the published datasets, which GeoService does not have
 yet. The documents of an instance that requires sign-in also name its
 sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. openEO's
-`/collections` are still built on request, with absolute links.
+`/collections` are still built on request, from the same builders, with absolute links. Their
+assets name the same files, under `/stac` or `public_url`, so they can be read once the catalog
+has the dataset.
 
 ## Icechunk format version
 
