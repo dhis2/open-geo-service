@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from open_geo_service import config as api_config
-from open_geo_service import writer_lease
+from open_geo_service.storage import writer_lease
 
 DATABASE_NAME = "state.sqlite3"
 BUSY_TIMEOUT_SECONDS = 5.0

@@ -30,10 +30,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
 from open_geo_service.mcp_server.endpoint import current_scope
-from open_geo_service.shared import layout
 from open_geo_service.shared.time import iso_step_to_approx_hours
 from open_geo_service.shared.urls import absolute_base, is_segment_safe_id, path_segment
 from open_geo_service.stac.services import collection_path, subcatalog_path
+from open_geo_service.storage import layout
 
 logger = logging.getLogger(__name__)
 

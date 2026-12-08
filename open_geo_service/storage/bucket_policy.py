@@ -20,7 +20,7 @@ import boto3
 import botocore.config
 import botocore.exceptions
 
-from open_geo_service import writer_lease
+from open_geo_service.storage import writer_lease
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client

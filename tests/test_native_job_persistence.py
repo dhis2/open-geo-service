@@ -7,12 +7,12 @@ from typing import Any
 
 import pytest
 
-from open_geo_service import writer_lease
 from open_geo_service.jobs import store as job_store
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.openeo import job_store as openeo_store
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 from open_geo_service.shared.time import utc_now
+from open_geo_service.storage import writer_lease
 
 
 def _job(job_id: str, count: int = 0) -> JobRecord:

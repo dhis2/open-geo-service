@@ -19,10 +19,10 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from open_geo_service import writer_lease
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.state import db, migrate
+from open_geo_service.storage import writer_lease
 
 _POLICIES = TypeAdapter(dict[str, DatasetAccess])
 

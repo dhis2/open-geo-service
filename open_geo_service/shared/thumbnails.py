@@ -27,10 +27,10 @@ from typing import Any
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
-from open_geo_service.shared import layout
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.classes import class_colors, classification_from_template
 from open_geo_service.shared.display import display_midpoint
+from open_geo_service.storage import layout
 
 # The longest side is rendered at this size and the other follows, so the aspect ratio is
 # never distorted. Every thumbnail therefore has the same longest side whatever the store's
@@ -391,7 +391,7 @@ def write_dataset_thumbnail(
             list(zip(classification.values, class_colors(classification), strict=True)) if classification else None
         )
 
-        return _publish_thumbnail(
+        return publish_thumbnail(
             layout.Kind.RASTER,
             dataset_id,
             lambda pending: render_png(
@@ -408,7 +408,7 @@ def write_dataset_thumbnail(
         return None
 
 
-def _publish_thumbnail(kind: layout.Kind, dataset_id: str, render: Callable[[Path], object]) -> Path:
+def publish_thumbnail(kind: layout.Kind, dataset_id: str, render: Callable[[Path], object]) -> Path:
     """Run *render* against a staging file and move the result over the published thumbnail.
 
     Rendered to a staging file and moved into place, never written over the published file.
@@ -438,8 +438,11 @@ _FEATURE_LINE_WIDTH = 0.4
 _FEATURE_POINT_SIZE = 6.0
 
 
-def render_features_png(frame: Any, path: str | Path, *, long_side: int) -> Path:
+def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_column: str | None = None) -> Path:
     """Draw a GeoDataFrame's geometry to a transparent PNG whose longest side is *long_side*.
+
+    *fill_column* names a column of colours, one per feature (`none` for no fill), for a table
+    drawn over its features; without it every feature is drawn in the interface's greens.
 
     Polygons are filled and outlined, lines drawn as lines and points as dots, so a mixed
     collection (districts and the clinics in them) renders as what it holds. Geometry is
@@ -489,12 +492,19 @@ def render_features_png(frame: Any, path: str | Path, *, long_side: int) -> Path
         ax.set_axis_off()
         if not areas.empty:
             areas.geometry.simplify(pixel, preserve_topology=True).plot(
-                ax=ax, facecolor=_FEATURE_FILL, edgecolor=_FEATURE_EDGE, linewidth=_FEATURE_LINE_WIDTH
+                ax=ax,
+                facecolor=areas[fill_column].tolist() if fill_column else _FEATURE_FILL,
+                edgecolor=_FEATURE_EDGE,
+                linewidth=_FEATURE_LINE_WIDTH,
             )
         if not lines.empty:
             lines.geometry.simplify(pixel).plot(ax=ax, color=_FEATURE_EDGE, linewidth=_FEATURE_LINE_WIDTH * 2)
         if not points.empty:
-            points.plot(ax=ax, color=_FEATURE_EDGE, markersize=_FEATURE_POINT_SIZE)
+            points.plot(
+                ax=ax,
+                color=points[fill_column].replace("none", _FEATURE_EDGE).tolist() if fill_column else _FEATURE_EDGE,
+                markersize=_FEATURE_POINT_SIZE,
+            )
         # Half a pixel of margin, so outlines along the frame's edge are not clipped in half.
         ax.set_xlim(xmin - pixel / 2, xmax + pixel / 2)
         ax.set_ylim(ymin - pixel / 2, ymax + pixel / 2)
@@ -532,7 +542,7 @@ def write_feature_thumbnail(collection_path: str | Path, collection_id: str) -> 
             return None
         # Drawn in the instance CRS, the projection the instance's rasters are stored in.
         frame = frame.to_crs(api_config.get_crs())
-        return _publish_thumbnail(
+        return publish_thumbnail(
             layout.Kind.VECTOR,
             collection_id,
             lambda pending: render_features_png(frame, pending, long_side=THUMBNAIL_LONG_SIDE_PIXELS),

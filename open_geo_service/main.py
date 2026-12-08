@@ -15,7 +15,7 @@ from starlette.routing import Route
 
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from open_geo_service import config as api_config
-from open_geo_service import reader, storage, writer_lease
+from open_geo_service import reader, storage
 from open_geo_service.auth import account
 from open_geo_service.auth import routes as auth_routes
 from open_geo_service.auth.middleware import AccessMiddleware
@@ -29,6 +29,7 @@ from open_geo_service.ingestions import routes as ingestion_routes
 from open_geo_service.ingestions.access import RestrictedWithoutAuthentication
 from open_geo_service.jobs.service import get_job_service
 from open_geo_service.mcp_server.endpoint import McpEndpoint
+from open_geo_service.openeo import editor_page
 from open_geo_service.openeo import routes as openeo_routes
 from open_geo_service.openeo.jobs import get_openeo_job_service
 from open_geo_service.pipelines import routes as pipeline_routes
@@ -37,6 +38,7 @@ from open_geo_service.scheduler.service import get_scheduler_service
 from open_geo_service.shared import upstream_errors, urls
 from open_geo_service.stac import routes as stac_routes
 from open_geo_service.state.db import StateDatabaseUnavailable
+from open_geo_service.storage import writer_lease
 from open_geo_service.system import app as app_files
 from open_geo_service.system import routes as system_routes
 from open_geo_service.tables import routes as table_routes
@@ -47,10 +49,10 @@ logger = logging.getLogger(__name__)
 def _pna_trusted_origins() -> set[str]:
     """Return origins allowed to make Private Network Access requests.
 
-    Defaults to the openEO editor. Override with the GEOSERVICE_PNA_ORIGINS environment variable
-    (comma-separated).
+    None by default, as the instance serves its own openEO editor. Set the GEOSERVICE_PNA_ORIGINS
+    environment variable (comma-separated), for instance to add the hosted openEO editor.
     """
-    raw = os.getenv("GEOSERVICE_PNA_ORIGINS", "https://editor.openeo.org")
+    raw = os.getenv("GEOSERVICE_PNA_ORIGINS", "")
     return {o.strip() for o in raw.split(",") if o.strip()}
 
 
@@ -61,7 +63,7 @@ _MAINTENANCE_INTERVAL_S = 15 * 60
 
 async def _collect_pending_garbage_periodically() -> None:
     """Run due store collections in a worker thread, for as long as the service runs."""
-    from open_geo_service.ingestions.services import collect_pending_garbage_everywhere
+    from open_geo_service.storage.retention import collect_pending_garbage_everywhere
 
     while True:
         await asyncio.sleep(_MAINTENANCE_INTERVAL_S)
@@ -228,10 +230,10 @@ async def _services() -> AsyncGenerator[None]:
         # the stores alone.
         from open_geo_service.ingestions.services import (
             clean_up_interrupted_ingests,
-            collect_pending_garbage_everywhere,
             reconcile_published_branches,
             remove_files_no_record_names,
         )
+        from open_geo_service.storage.retention import collect_pending_garbage_everywhere
 
         try:
             clean_up_interrupted_ingests()
@@ -401,7 +403,7 @@ def create_service() -> FastAPI:
     ) -> Response:
         """Handle private/local network preflights.
 
-        Browsers gate a public-origin page (editor.openeo.org) fetching a
+        Browsers gate a public-origin page (the hosted openEO editor) fetching a
         localhost resource, and the server has to opt in. Chrome has shipped two spellings of
         that opt-in as the spec evolved — the older Private Network Access
         (``Access-Control-Request/Allow-Private-Network``) and the newer Local Network Access
@@ -423,7 +425,7 @@ def create_service() -> FastAPI:
             and origin is not None
         )
 
-        # Short-circuit PNA preflight for trusted origins (the openEO editor).
+        # Short-circuit PNA preflight for trusted origins (none by default).
         if is_pna_preflight and origin in _pna_trusted_origins():
             response = Response(status_code=200)
             response.headers["Access-Control-Allow-Origin"] = str(origin)
@@ -450,6 +452,7 @@ def create_service() -> FastAPI:
     _service.include_router(app_files.router)
     _service.include_router(auth_routes.router, tags=["System"])
     _service.include_router(account.router)
+    _service.include_router(editor_page.router)
     _service.include_router(openeo_routes.capabilities_router, tags=["openEO"])
     _service.include_router(stac_routes.router, prefix="/stac", tags=["STAC"])
     _service.include_router(

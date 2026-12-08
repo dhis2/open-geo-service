@@ -47,10 +47,10 @@ from open_geo_service.jobs.service import reset_job_service  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo.jobs import _result_assets, reset_openeo_job_service  # noqa: E402
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus  # noqa: E402
-from open_geo_service.shared import layout  # noqa: E402
 from open_geo_service.shared.time import utc_now  # noqa: E402
 from open_geo_service.stac import catalog_files  # noqa: E402
 from open_geo_service.stac import services as stac_services  # noqa: E402
+from open_geo_service.storage import layout  # noqa: E402
 from open_geo_service.streaming.store import publish_snapshot  # noqa: E402
 
 DATASET_ID = "chirps3_precipitation_daily"
