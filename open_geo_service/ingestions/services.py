@@ -318,6 +318,13 @@ def latest_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     }
 
 
+def latest_table_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `latest_table_artifacts_by_dataset`, from its own records."""
+    artifacts = dataset_artifacts(dataset_id)
+    latest = max(artifacts, key=lambda artifact: artifact.created_at) if artifacts else None
+    return latest if latest is not None and latest.format == ArtifactFormat.PARQUET else None
+
+
 def latest_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     """Return the latest table record for each dataset id, published or not (`latest_artifacts_by_dataset`)."""
     return {
