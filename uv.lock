@@ -380,6 +380,9 @@ wheels = [
 s3 = [
     { name = "mypy-boto3-s3" },
 ]
+sts = [
+    { name = "mypy-boto3-sts" },
+]
 
 [[package]]
 name = "botocore"
@@ -2418,6 +2421,15 @@ wheels = [
 ]
 
 [[package]]
+name = "mypy-boto3-sts"
+version = "1.44.20"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/db/a0/7a668636ae5b77ca8e48329ff77eb40a6e0f72c173df6077f565e29da905/mypy_boto3_sts-1.44.20.tar.gz", hash = "sha256:1a27e43d2e33c0fa6901a480be984b6d34a0111b6a80bb29e07795e29ef05927", size = 18244, upload-time = "2026-12-07T23:28:05.65Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/8f/5b176b47109a7faae263402e93ddb87cc56e9adf25fdaff44724c9fd055c/mypy_boto3_sts-1.44.20-py3-none-any.whl", hash = "sha256:16a222c1b146695db115c8132dcc57587261d48bff709b2e6314d6300bacea5b", size = 23348, upload-time = "2026-12-07T23:28:03.557Z" },
+]
+
+[[package]]
 name = "mypy-extensions"
 version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2819,7 +2831,7 @@ xarray = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "boto3-stubs", extra = ["s3"] },
+    { name = "boto3-stubs", extra = ["s3", "sts"] },
     { name = "httpx" },
     { name = "import-linter" },
     { name = "mypy" },
@@ -2894,7 +2906,7 @@ provides-extras = ["xarray", "dhis2", "server"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.40" },
+    { name = "boto3-stubs", extras = ["s3", "sts"], specifier = ">=1.40" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "import-linter", specifier = ">=2.17" },
     { name = "mypy", specifier = ">=1.19.1" },

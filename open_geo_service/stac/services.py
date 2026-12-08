@@ -50,7 +50,7 @@ from open_geo_service.shared.time import (
     resolve_iso_period_step,
 )
 from open_geo_service.shared.urls import path_segment
-from open_geo_service.stac import hrefs
+from open_geo_service.stac import credentials, hrefs
 from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
 from open_geo_service.storage import layout
 from open_geo_service.storage.headers import MARKDOWN_MEDIA_TYPE
@@ -365,7 +365,8 @@ def build_collection_for_artifact(
         collection = _build_raster_collection(dataset_id, artifact, where)
     collection["id"] = dataset_id if bare_id else collection_id(layout.kind_of(artifact.format), dataset_id)
     _drop_renders_of_missing_assets(collection)
-    return _declare_authentication(collection, where, restricted=dataset_id in access.restricted_datasets())
+    declared = _declare_authentication(collection, where, restricted=dataset_id in access.restricted_datasets())
+    return credentials.with_credentials(declared, dataset_id, where)
 
 
 def _drop_renders_of_missing_assets(collection: dict[str, Any]) -> None:

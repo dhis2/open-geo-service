@@ -6,8 +6,8 @@ GeoService serves by its path, such as `/datasets/rain`. An `Hrefs` turns each i
 
 - `WrittenHrefs`, for the catalog written into `catalog/`: a key becomes a path relative to the
   document, so a copied folder is a complete catalog wherever it is hosted. A route becomes the
-  instance's address only where a written document may name it, and only when
-  `GEOSERVICE_BASE_URL` is set.
+  instance's address only where a written document may name it (the instance itself, and a
+  dataset's bucket credentials), and only when `GEOSERVICE_BASE_URL` is set.
 - `RequestHrefs`, for a document built on request (openEO `/collections`): a key becomes its URL
   under `/stac/`, or in the bucket while anyone may read the dataset there (`bucket_reads.py`).
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 import posixpath
 import urllib.parse
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
@@ -101,6 +101,10 @@ class Hrefs(Protocol):
         """A data file or thumbnail in a dataset's folder."""
         ...
 
+    def key_of(self, href: str) -> str | None:
+        """The key *href* names, when `file` gave it."""
+        ...
+
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
         """A feature collection's MapLibre style; None when there is none to link."""
         ...
@@ -141,6 +145,7 @@ class WrittenHrefs:
 
     catalog: WrittenCatalog
     key: str
+    _files: dict[str, str] = field(default_factory=dict[str, str], compare=False)
 
     def document(self, key: str) -> str:
         return self._relative(key)
@@ -150,15 +155,23 @@ class WrittenHrefs:
         return None
 
     def file(self, key: str) -> str:
-        return self._relative(key)
+        href = self._relative(key)
+        self._files[href] = key
+        return href
+
+    def key_of(self, href: str) -> str | None:
+        return self._files.get(href)
 
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
         return self._relative(style(kind, dataset_id)) if dataset_id in self.catalog.styled else None
 
     def instance(self, route: str) -> str | None:
-        # Only the instance itself, as a provider: a written document names no other route.
+        # The instance itself, as a provider, and where a reader gets a credential for the bucket
+        # (`credentials.py`): the only routes a written document names, as no host of it serves others.
         base = self.catalog.base
-        return f"{base}/" if base and route == "/" else None
+        if not base or not (route == "/" or (route.startswith("/datasets/") and route.endswith("/credentials"))):
+            return None
+        return f"{base}/" if route == "/" else f"{base}{route}"
 
     def shown(self, route: str) -> str:
         return self.instance(route) or route
@@ -194,6 +207,7 @@ class RequestHrefs:
     """The hrefs of a document built for *request*: absolute, under `/stac/` or in the bucket."""
 
     request: Request
+    _files: dict[str, str] = field(default_factory=dict[str, str], compare=False)
 
     def document(self, key: str) -> str:
         return absolute_url(self.request, f"/stac/{key}")
@@ -203,7 +217,12 @@ class RequestHrefs:
 
     def file(self, key: str) -> str:
         bucket = bucket_reads.bucket_url(PurePosixPath(key).parts[1])
-        return f"{bucket}/{key}" if bucket else self.document(key)
+        href = f"{bucket}/{key}" if bucket else self.document(key)
+        self._files[href] = key
+        return href
+
+    def key_of(self, href: str) -> str | None:
+        return self._files.get(href)
 
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
         bucket = bucket_reads.bucket_url(dataset_id)

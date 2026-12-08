@@ -104,6 +104,10 @@ storage:
   public_reads: false           # true: anyone reads what is published from the bucket
   # public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
                                 # optional, with public_reads: where clients read catalog/ from
+  # read_role: arn:aws:iam::123456789012:role/geoservice-read
+                                # optional: readers of what needs sign-in read it from the bucket
+  # read_endpoint: https://s3.example.org
+                                # optional, with read_role and endpoint: where readers reach it
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores
@@ -141,6 +145,27 @@ read from there stay in the bucket. A feature collection's style in the catalog 
 there too. The API sends clients to the bucket for a dataset only once the catalog's documents
 for it are there. After the bucket refuses the policy, the API and the styles point at GeoService
 until a write is in force again.
+
+With `read_role`, readers of a dataset that needs sign-in can read it straight from the bucket
+too, restricted datasets included. GeoService decides who may read when a reader asks for a
+credential (`GET /datasets/{id}/credentials`), with the check every read of the dataset gets; the
+bucket enforces it on every read. The credential reads the dataset's folder,
+`catalog/{kind}/{id}/`, and nothing else, and expires after 30 minutes. The writer gets it by
+assuming the role with STS and narrowing the session to that folder, which AWS, MinIO and RustFS
+support alike. Such a dataset's collection links to the credential (`rel: credentials`) and names
+each file's address in the bucket as the asset's `alternate.s3`, behind an `s3` scheme of the
+STAC Authentication extension, with where the bucket is as a `storage:schemes` entry of the
+Storage extension (`aws-s3`, or `custom-s3` with the endpoint readers reach). The written catalog
+names the credential only with `GEOSERVICE_BASE_URL`, as the link is to the instance. The
+credential's key fields have the names of the AWS SDKs' container credentials response, so boto3
+and GDAL fetch and renew it from the route. The AWS SDKs renew credentials 15 minutes before they
+expire, so a credential must last longer than that, or they fetch one for each request.
+GeoService's own clients, the Python client and the map viewer, still read such a dataset
+through GeoService.
+
+Two costs come with it. Revoking a reader takes effect when their credential expires, up to 30
+minutes later. And a reader's credential reads the whole folder, so a raster's unpublished commits
+on its write branch too, which `/stac` serves as well.
 
 One writer per bucket holds across machines: the writer also holds a lease object,
 `writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per

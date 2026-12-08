@@ -346,11 +346,13 @@ without one. A reader started before the writer has set up the state database st
 `503` until it can read the restrictions; if it then finds some with no token or OIDC provider
 configured, it answers `503` to every read that consults them, and `GET /ready` fails.
 
-Browser map readers and object storage come later. Signed links work in QGIS, Python and browser
-readers alike, where a cookie serves only the Open Geo Service web interface: a Zarr store gets one
-signed path prefix, carried in the path because Zarr clients build chunk URLs by appending to the
-store path and drop a query string, and PMTiles, GeoParquet and thumbnails get short-lived signed
-URLs. A bucket gets the prefix-scoped credentials described in CLIM-2054. A STAC Browser on the
+On a bucket with `read_role`, a reader gets temporary credentials for the dataset's folder, after
+the same check, and reads it from the bucket with GDAL or boto3 (data_folder_layout.md, "In an S3
+bucket"). Signed links, for browser map readers outside the web interface, come later. They work
+in QGIS, Python and browser readers alike, where a cookie serves only the Open Geo Service web
+interface: a Zarr store gets one signed path prefix, carried in the path because Zarr clients
+build chunk URLs by appending to the store path and drop a query string, and PMTiles, GeoParquet
+and thumbnails get short-lived signed URLs. A STAC Browser on the
 instance's own origin sends the session cookie, so it shows a restricted collection's thumbnail
 to its readers without them.
 
