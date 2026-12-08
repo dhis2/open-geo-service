@@ -7,6 +7,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { Protocol as PMTilesProtocol } from 'pmtiles'
 import { ApiError } from '../../api/client'
 import { instanceUrl } from '../../app/config'
+import { bucketStorage } from './bucket'
 import {
     type CatalogEntry,
     type Collection,
@@ -233,9 +234,13 @@ async function showRaster(
     const dimensions = dimensionStates(collection['cube:dimensions'])
     // A raster is read from its Icechunk repository (CLIM-1580): the browser resolves chunks from
     // the manifests itself, so a bucket or CDN can serve the files too. `main` is what GeoService serves; `ingest` can hold a sync in progress.
+    // A dataset that needs sign-in is read from the bucket with credentials GeoService issues, where it does.
+    const inBucket = bucketStorage(collection, icechunk)
     let store: IcechunkStore
     try {
-        store = await IcechunkStore.open(icechunk.href, { branch: 'main' })
+        store = inBucket
+            ? await IcechunkStore.open(inBucket, { branch: 'main' })
+            : await IcechunkStore.open(icechunk.href, { branch: 'main' })
     } catch (error) {
         throw new Error(`Failed to open the dataset's repository: ${(error as Error).message}`, { cause: error })
     }

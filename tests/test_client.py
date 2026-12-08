@@ -102,17 +102,20 @@ def test_list_datasets_raises_on_http_error() -> None:
 
 
 def test_open_dataset_opens_the_repository_the_collection_names() -> None:
-    """The written catalog names the repository relative to the collection."""
+    """The written catalog names the repository relative to the collection; a token signs every read in."""
     collection = _make_collection("./chirps3_precipitation_daily_rwa.icechunk/")
+    signed_in = {"Authorization": "Bearer secret"}
     with (
-        patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)),
+        patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)) as mock_get,
         patch("open_geo_service.client._open_icechunk") as opened,
     ):
-        open_dataset("chirps3_precipitation_daily_rwa", base_url="http://localhost")
+        open_dataset("chirps3_precipitation_daily_rwa", base_url="http://localhost", token="secret")
 
+    assert mock_get.call_args.kwargs["headers"] == signed_in
     opened.assert_called_once_with(
         "http://localhost/stac/rasters/chirps3_precipitation_daily_rwa/chirps3_precipitation_daily_rwa.icechunk/",
         OPEN_KWARGS,
+        signed_in,
     )
 
 
@@ -132,7 +135,8 @@ def test_open_dataset_uses_default_base_url() -> None:
             open_dataset("any_dataset")
 
     # A bare id is a raster's, the only kind that opens as xarray.
-    mock_get.assert_called_once_with(f"{_FALLBACK_BASE_URL}/stac/rasters/any_dataset/collection.json", timeout=30)
+    url = f"{_FALLBACK_BASE_URL}/stac/rasters/any_dataset/collection.json"
+    mock_get.assert_called_once_with(url, headers={}, timeout=30)
 
 
 def test_open_dataset_uses_env_var_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -144,7 +148,8 @@ def test_open_dataset_uses_env_var_base_url(monkeypatch: pytest.MonkeyPatch) -> 
         with patch("open_geo_service.client._open_icechunk"):
             open_dataset("any_dataset")
 
-    mock_get.assert_called_once_with("http://env-host:4321/stac/rasters/any_dataset/collection.json", timeout=30)
+    url = "http://env-host:4321/stac/rasters/any_dataset/collection.json"
+    mock_get.assert_called_once_with(url, headers={}, timeout=30)
 
 
 # ── lazy xarray import ─────────────────────────────────────────────────────────
@@ -156,7 +161,7 @@ def test_open_icechunk_without_xarray_raises_helpful_error() -> None:
     # Simulate xarray not being installed (the base client has no xarray).
     with patch("open_geo_service.client.importlib.util.find_spec", return_value=None):
         with pytest.raises(ModuleNotFoundError, match=r"open-geo-service\[xarray\]"):
-            _open_icechunk("http://localhost/icechunk/x/", {})
+            _open_icechunk("http://localhost/icechunk/x/", {}, {})
 
 
 # ── GeoService class ───────────────────────────────────────────────────────
@@ -187,7 +192,7 @@ def test_open_dataset_uses_persistent_http_session() -> None:
     with patch("open_geo_service.client._open_icechunk") as opened:
         service.open_dataset("chirps3_precipitation_daily_rwa")
 
-    opened.assert_called_once_with("http://localhost/icechunk/rwa/", OPEN_KWARGS)
+    opened.assert_called_once_with("http://localhost/icechunk/rwa/", OPEN_KWARGS, {})
     mock_http.get.assert_called_once_with(
         "http://localhost/stac/rasters/chirps3_precipitation_daily_rwa/collection.json"
     )
@@ -270,7 +275,7 @@ def test_context_manager_closes_http_session() -> None:
 def test_accepts_custom_timeout() -> None:
     with patch("open_geo_service.client.httpx.Client") as mock_cls:
         GeoService("http://localhost", timeout=60)
-    mock_cls.assert_called_once_with(timeout=60)
+    mock_cls.assert_called_once_with(timeout=60, headers={})
 
 
 def test_strips_trailing_slash() -> None:
@@ -353,7 +358,7 @@ def test_a_raster_the_catalog_has_not_written_opens_from_openeo() -> None:
     with patch("open_geo_service.client._open_icechunk") as opened:
         service.open_dataset("rain")
 
-    opened.assert_called_once_with("http://ogs.example/icechunk/rain/", OPEN_KWARGS)
+    opened.assert_called_once_with("http://ogs.example/icechunk/rain/", OPEN_KWARGS, {})
 
 
 def test_an_openeo_error_message_reaches_the_caller() -> None:

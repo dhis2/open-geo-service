@@ -35,6 +35,7 @@ import importlib.util
 import json
 import os
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin, urlparse
@@ -57,6 +58,10 @@ _XARRAY_INSTALL_HINT = (
 
 def _default_base_url() -> str:
     return os.environ.get("GEOSERVICE_BASE_URL", _FALLBACK_BASE_URL)
+
+
+def _auth_headers(token: str | None) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def _id_from_href(href: str) -> str:
@@ -98,11 +103,12 @@ def _child_links(catalog: Any, source: str, url: str) -> list[dict]:
     return links
 
 
-def _icechunk_asset_of(get: Callable[[str], Any], base_url: str, dataset_id: str) -> tuple[str, dict]:
-    """The Icechunk asset of a raster, from its STAC collection or, before it is written, openEO's.
+def _open_dataset(get: Callable[[str], Any], base_url: str, dataset_id: str, headers: dict[str, str]) -> xr.Dataset:
+    """Open a raster from its STAC collection or, before it is written, openEO's.
 
-    The href is resolved against the collection, as the written catalog names the repository
-    relative to it.
+    From the bucket when the collection offers credentials for it, so the chunks do not pass
+    through the instance; else over HTTP. The href is resolved against the collection, as the
+    written catalog names the repository relative to it.
     """
     url = _collection_url(base_url, dataset_id)
     try:
@@ -113,7 +119,24 @@ def _icechunk_asset_of(get: Callable[[str], Any], base_url: str, dataset_id: str
         url = f"{base_url}/collections/{dataset_id.rpartition('/')[2]}"
         collection = get(url)
     href, open_kwargs = _icechunk_asset(collection, dataset_id, url)
-    return urljoin(url, href), open_kwargs
+    in_bucket = _in_bucket(collection)
+    if in_bucket is not None:
+        credentials = _BucketCredentials(urljoin(url, in_bucket[1]), headers)
+        return _open_icechunk_in_bucket(in_bucket[0], credentials, open_kwargs)
+    return _open_icechunk(urljoin(url, href), open_kwargs, headers)
+
+
+def _in_bucket(collection: dict) -> tuple[str, str] | None:
+    """The repository's `s3://` address and the link to credentials for it, when the collection offers both."""
+    asset = collection["assets"]["icechunk"]
+    alternate = asset.get("alternate", {}).get("s3", {}) if isinstance(asset.get("alternate"), dict) else {}
+    credentials = next(
+        (link.get("href") for link in collection.get("links", []) if link.get("rel") == "credentials"), None
+    )
+    s3_href = alternate.get("href") if isinstance(alternate, dict) else None
+    if isinstance(s3_href, str) and s3_href.startswith("s3://") and isinstance(credentials, str):
+        return s3_href, credentials
+    return None
 
 
 def _icechunk_asset(collection: Any, dataset_id: str, source: str) -> tuple[str, dict]:
@@ -133,15 +156,71 @@ def _icechunk_asset(collection: Any, dataset_id: str, source: str) -> tuple[str,
     return href, open_kwargs
 
 
-def _open_icechunk(href: str, open_kwargs: dict) -> xr.Dataset:
+def _open_icechunk(href: str, open_kwargs: dict, headers: dict[str, str]) -> xr.Dataset:
     """Open the published version (branch ``main``) of a repository over HTTP, lazy-importing xarray."""
     if importlib.util.find_spec("xarray") is None or importlib.util.find_spec("icechunk") is None:
         raise ModuleNotFoundError(_XARRAY_INSTALL_HINT)
     import icechunk
     import xarray as xr
 
-    repo = icechunk.Repository.open(icechunk.http_storage(href))
+    repo = icechunk.Repository.open(icechunk.http_storage(href, headers=headers or None))
     session = repo.readonly_session("main")
+    ds: xr.Dataset = xr.open_zarr(session.store, **open_kwargs)
+    return ds
+
+
+class _BucketCredentials:
+    """The temporary credentials for one dataset in the bucket, fetched again each time Icechunk asks.
+
+    A class rather than a closure, as Icechunk may pickle it with the repository. The first ones
+    fetched say where the bucket is, and are handed to Icechunk first rather than fetched twice.
+    """
+
+    def __init__(self, url: str, headers: dict[str, str]) -> None:
+        self.url = url
+        self.headers = headers
+        self._first: dict[str, Any] | None = None
+
+    def fetch(self) -> dict[str, Any]:
+        response = httpx.get(self.url, headers=self.headers, timeout=_DEFAULT_TIMEOUT)
+        _raise_for_status(response)
+        issued: dict[str, Any] = response.json()
+        self._first = issued
+        return issued
+
+    def __call__(self) -> Any:
+        import icechunk
+
+        issued, self._first = self._first or self.fetch(), None
+        return icechunk.S3StaticCredentials(
+            access_key_id=issued["access_key_id"],
+            secret_access_key=issued["secret_access_key"],
+            session_token=issued["session_token"],
+            expires_after=datetime.fromisoformat(issued["expiration"]),
+        )
+
+
+def _open_icechunk_in_bucket(href: str, credentials: _BucketCredentials, open_kwargs: dict) -> xr.Dataset:
+    """Open the published version of the repository at *href*, `s3://bucket/key/`, with *credentials*."""
+    if importlib.util.find_spec("xarray") is None or importlib.util.find_spec("icechunk") is None:
+        raise ModuleNotFoundError(_XARRAY_INSTALL_HINT)
+    import icechunk
+    import xarray as xr
+
+    issued = credentials.fetch()
+    bucket, _, key = href.removeprefix("s3://").partition("/")
+    endpoint = issued.get("endpoint")
+    storage = icechunk.s3_storage(
+        bucket=bucket,
+        prefix=key.rstrip("/"),
+        region=issued.get("region"),
+        endpoint_url=endpoint,
+        allow_http=bool(endpoint and endpoint.startswith("http://")),
+        force_path_style=endpoint is not None,
+        get_credentials=credentials,
+        scatter_initial_credentials=True,
+    )
+    session = icechunk.Repository.open(storage).readonly_session("main")
     ds: xr.Dataset = xr.open_zarr(session.store, **open_kwargs)
     return ds
 
@@ -203,11 +282,15 @@ class GeoService:
     Args:
         base_url: Base URL of the running Open Geo Service (e.g. ``http://localhost:9000``).
         timeout: Default HTTP request timeout in seconds (default: 30).
+        token: An API token's secret or an OpenID Connect access token, sent as a Bearer token, to
+            read what needs sign-in. A restricted dataset is then read from the bucket where the
+            instance issues credentials for it.
     """
 
-    def __init__(self, base_url: str, *, timeout: float = _DEFAULT_TIMEOUT) -> None:
+    def __init__(self, base_url: str, *, timeout: float = _DEFAULT_TIMEOUT, token: str | None = None) -> None:
         self.base_url = base_url.rstrip("/")
-        self._http = httpx.Client(timeout=timeout)
+        self._headers = _auth_headers(token)
+        self._http = httpx.Client(timeout=timeout, headers=self._headers)
 
     def close(self) -> None:
         """Close the underlying HTTP connection."""
@@ -246,7 +329,7 @@ class GeoService:
             _raise_for_status(response)
             return response.json()
 
-        return _open_icechunk(*_icechunk_asset_of(get, self.base_url, dataset_id))
+        return _open_dataset(get, self.base_url, dataset_id, self._headers)
 
     def processes(self) -> list[dict]:
         """Return all openEO processes available on the instance (``GET /processes``)."""
@@ -310,19 +393,20 @@ def list_datasets(base_url: str | None = None) -> list[dict]:
     return _catalogued_collections(get, url)
 
 
-def open_dataset(dataset_id: str, *, base_url: str | None = None) -> xr.Dataset:
+def open_dataset(dataset_id: str, *, base_url: str | None = None, token: str | None = None) -> xr.Dataset:
     """Open a published dataset as an xarray Dataset (one-shot, no persistent connection).
 
     Fetches the STAC collection for ``dataset_id``, opens the Icechunk repository it names,
     and returns the opened dataset. Requires the ``xarray`` extra. ``base_url`` defaults to
     the ``GEOSERVICE_BASE_URL`` environment variable, falling back to
-    ``http://127.0.0.1:9000``.
+    ``http://127.0.0.1:9000``. ``token`` signs in, as for :class:`GeoService`.
     """
     url = (base_url or _default_base_url()).rstrip("/")
+    headers = _auth_headers(token)
 
     def get(target: str) -> Any:
-        response = httpx.get(target, timeout=_DEFAULT_TIMEOUT)
+        response = httpx.get(target, headers=headers, timeout=_DEFAULT_TIMEOUT)
         _raise_for_status(response)
         return response.json()
 
-    return _open_icechunk(*_icechunk_asset_of(get, url, dataset_id))
+    return _open_dataset(get, url, dataset_id, headers)

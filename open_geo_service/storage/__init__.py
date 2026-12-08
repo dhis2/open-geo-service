@@ -32,6 +32,7 @@ from open_geo_service.storage.icechunk import (
     repository_exists,
 )
 from open_geo_service.storage.local import Listed, Objects, replace_file
+from open_geo_service.storage.read_credentials import ReadCredentialIssuer
 
 __all__ = [
     "Listed",
@@ -52,6 +53,7 @@ __all__ = [
     "open_repository",
     "parquet_filesystem",
     "read",
+    "read_credential_issuer",
     "remove",
     "replace_file",
     "repository_exists",
@@ -89,6 +91,24 @@ def backend_settings() -> s3.S3Settings | None:
     if backend == "s3":
         return s3.S3Settings.from_config(block)
     raise ValueError(f"storage.backend in GEOSERVICE_CONFIG must be local or s3, got '{backend}'")
+
+
+def read_credential_issuer() -> ReadCredentialIssuer | None:
+    """What issues readers credentials for a dataset's folder in the bucket; None where they read through GeoService.
+
+    STS on an S3 bucket with `storage.read_role`, the one issuer so far (`read_credentials.py`).
+    """
+    settings = backend_settings()
+    if settings is None or settings.read_role is None:
+        return None
+    return _sts_issuer(settings)
+
+
+@functools.cache
+def _sts_issuer(settings: s3.S3Settings) -> ReadCredentialIssuer:
+    from open_geo_service.storage.s3_credentials import StsIssuer
+
+    return StsIssuer(settings)
 
 
 def objects() -> ObjectStore:

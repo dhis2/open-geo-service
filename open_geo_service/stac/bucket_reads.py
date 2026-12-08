@@ -5,6 +5,10 @@ published dataset anyone may read (`storage/bucket_policy.py`). With `storage.pu
 clients read the bucket's `catalog/` from, the API also points them there for those datasets. A
 file's address is `public_url` followed by its key in `catalog/`, so a document read from there
 resolves its relative links in the bucket too.
+
+Readers of a dataset that needs sign-in read it from the bucket with a credential GeoService
+issues them, where the backend has an issuer (`storage/read_credentials.py`, CLIM-2167): its
+collection links to the credential and names each file's address in the bucket (`with_credentials`).
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from open_geo_service.auth.tokens import ANONYMOUS, auth_required_for_read
 from open_geo_service.features import tiles
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
+from open_geo_service.shared.urls import path_segment
 from open_geo_service.stac import portolan
 from open_geo_service.storage import layout
 
@@ -90,6 +95,55 @@ def in_bucket(document: dict[str, Any], dataset_id: str, artifact: ArtifactRecor
     if isinstance(document.get("assets"), dict):
         located_document["assets"] = {name: located(asset) for name, asset in document["assets"].items()}
     return located_document
+
+
+ALTERNATE_ASSETS_EXTENSION = "https://stac-extensions.github.io/alternate-assets/v1.2.0/schema.json"
+
+
+def with_credentials(document: dict[str, Any], dataset_id: str, artifact: ArtifactRecord, base: str) -> dict[str, Any]:
+    """*document*, which needs sign-in, with where its readers get a credential for the bucket and read its files there.
+
+    A `credentials` link to the credential, a scheme for reading the bucket with it, which the
+    document's own schemes give access to, and each asset's file in the bucket as its alternate.
+    Unchanged when the backend issues no credentials, or the document needs no sign-in.
+    """
+    issuer = storage.read_credential_issuer()
+    schemes = document.get("auth:schemes")
+    if issuer is None or not isinstance(schemes, dict):
+        return document
+    refs = list(schemes)
+    credentials = f"{base}/datasets/{path_segment(dataset_id)}/credentials"
+    scheme = {
+        "type": issuer.scheme,
+        "description": "Read the files from the bucket with the temporary credentials of the `credentials` link.",
+        "auth:refs": refs,
+    }
+    files = data_files(dataset_id, artifact)
+
+    def alternate(asset: dict[str, Any]) -> dict[str, Any]:
+        href = asset.get("href")
+        key = files.get(href.removeprefix(base)) if isinstance(href, str) and href.startswith(f"{base}/") else None
+        if key is None:
+            return asset
+        bucket = {"href": issuer.href(f"{layout.CATALOG}/{key}"), "auth:refs": [issuer.scheme]}
+        return {**asset, "alternate": {**asset.get("alternate", {}), issuer.scheme: bucket}}
+
+    link = {
+        "rel": "credentials",
+        "href": credentials,
+        "type": "application/json",
+        "title": "Temporary credentials to read this dataset from the bucket",
+        "auth:refs": refs,
+    }
+    declared = {
+        **document,
+        "auth:schemes": {**schemes, issuer.scheme: scheme},
+        "links": [*document.get("links", []), link],
+    }
+    if isinstance(document.get("assets"), dict):
+        declared["assets"] = {name: alternate(asset) for name, asset in document["assets"].items()}
+        declared["stac_extensions"] = sorted({*document.get("stac_extensions", []), ALTERNATE_ASSETS_EXTENSION})
+    return declared
 
 
 def style_key(kind: layout.Kind, dataset_id: str) -> str:

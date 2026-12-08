@@ -3919,6 +3919,82 @@
     "title": "RunLinks",
     "type": "object"
    },
+   "S3ReadCredentials": {
+    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.",
+    "properties": {
+     "access_key_id": {
+      "title": "Access Key Id",
+      "type": "string"
+     },
+     "bucket": {
+      "title": "Bucket",
+      "type": "string"
+     },
+     "endpoint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The S3 endpoint of a bucket outside AWS; none on AWS.",
+      "title": "Endpoint"
+     },
+     "expiration": {
+      "format": "date-time",
+      "title": "Expiration",
+      "type": "string"
+     },
+     "prefix": {
+      "description": "The key of the dataset's folder in the bucket, ending in '/'.",
+      "title": "Prefix",
+      "type": "string"
+     },
+     "region": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Region"
+     },
+     "secret_access_key": {
+      "title": "Secret Access Key",
+      "type": "string"
+     },
+     "session_token": {
+      "title": "Session Token",
+      "type": "string"
+     },
+     "type": {
+      "const": "s3",
+      "default": "s3",
+      "title": "Type",
+      "type": "string"
+     },
+     "url": {
+      "description": "The folder's address over HTTP, for a client that signs its own requests.",
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "bucket",
+     "prefix",
+     "url",
+     "access_key_id",
+     "secret_access_key",
+     "session_token",
+     "expiration"
+    ],
+    "title": "S3ReadCredentials",
+    "type": "object"
+   },
    "ScheduleLinks": {
     "description": "Where to follow a schedule: itself, its dataset and the sync job its last check found.",
     "properties": {
@@ -5436,6 +5512,49 @@
      "Datasets"
     ],
     "x-closed-on-reader": true
+   }
+  },
+  "/datasets/{dataset_id}/credentials": {
+   "get": {
+    "description": "Temporary credentials that read the dataset's folder straight from the bucket, for 15 minutes.\n\nFor a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,\n\"Private data\"); the bucket then refuses anything outside the folder, and any write. A\nrestricted dataset's collection links here, and its assets name their files in the bucket.\n404 on an instance that issues none (`storage.read_role`): read the dataset through GeoService\nthere. 503 when the provider does not issue one.",
+    "operationId": "get_dataset_credentials_datasets__dataset_id__credentials_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "dataset_id",
+      "required": true,
+      "schema": {
+       "title": "Dataset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/S3ReadCredentials"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Dataset Credentials",
+    "tags": [
+     "Datasets"
+    ]
    }
   },
   "/datasets/{dataset_id}/thumbnail.png": {

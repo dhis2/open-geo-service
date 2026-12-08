@@ -335,8 +335,11 @@ def _localizer(key: str, base: str, files: dict[str, str], written: set[str]) ->
 
 
 def _served_by_the_instance_only(route: str) -> bool:
-    """The routes a written document may name with the configured address: the instance itself, as a provider."""
-    return route in ("", "/")
+    """The routes a written document may name with the configured address.
+
+    The instance itself, as a provider, and a dataset's bucket credentials (`bucket_reads.with_credentials`).
+    """
+    return route in ("", "/") or (route.startswith("/datasets/") and route.endswith("/credentials"))
 
 
 def _localized_json(

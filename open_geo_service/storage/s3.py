@@ -17,6 +17,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import botocore.config
 import icechunk
 import obstore
 import obstore.exceptions
@@ -42,6 +43,7 @@ _KEYS = {
     "retries",
     "public_reads",
     "public_url",
+    "read_role",
 }
 
 
@@ -52,7 +54,9 @@ class S3Settings:
     Without `access_key_id` and `secret_access_key`, each client finds credentials the usual AWS
     way: the `AWS_*` environment variables or the machine's role. With `public_reads`, the writer
     keeps the bucket policy open to reads of what is published (`bucket_policy.py`), and with
-    `public_url`, where clients read `catalog/` from, the API points them there.
+    `public_url`, where clients read `catalog/` from, the API points them there. With `read_role`,
+    the role the writer assumes to issue a reader temporary credentials for one dataset's folder
+    (`s3_credentials.py`), readers of restricted datasets read them from the bucket too.
     """
 
     bucket: str
@@ -66,6 +70,7 @@ class S3Settings:
     retries: int = 3
     public_reads: bool = False
     public_url: str | None = None
+    read_role: str | None = None
 
     @classmethod
     def from_config(cls, block: Mapping[str, Any]) -> S3Settings:
@@ -93,6 +98,10 @@ class S3Settings:
         if public_url is not None and public_reads is not True:
             # Clients sent to the bucket would be refused every read.
             raise ValueError("storage.public_url in GEOSERVICE_CONFIG needs public_reads: true")
+        read_role = block.get("read_role") or None
+        if read_role is not None and endpoint is None and not block.get("region"):
+            # A browser reads an AWS bucket at its regional address, and signs for the region.
+            raise ValueError("storage.read_role in GEOSERVICE_CONFIG needs region on AWS")
         return cls(
             bucket=bucket,
             prefix=str(block.get("prefix") or "").strip("/"),
@@ -105,6 +114,7 @@ class S3Settings:
             retries=int(block.get("retries", cls.retries)),
             public_reads=public_reads,
             public_url=str(public_url).rstrip("/") if public_url else None,
+            read_role=str(read_role) if read_role else None,
         )
 
     @property
@@ -114,6 +124,27 @@ class S3Settings:
     def under_prefix(self, key: str) -> str:
         """*key* below the configured prefix: where it is in the bucket."""
         return f"{self.prefix}/{key}" if self.prefix else key
+
+    @property
+    def bucket_url(self) -> str:
+        """The bucket's address over HTTP: by path at the endpoint, as the clients here reach it; else AWS's."""
+        if self.endpoint is not None:
+            return f"{self.endpoint}/{self.bucket}"
+        return (
+            f"https://{self.bucket}.s3.{self.region}.amazonaws.com"
+            if self.region
+            else f"https://{self.bucket}.s3.amazonaws.com"
+        )
+
+    def boto_config(self) -> botocore.config.Config:
+        """The timeouts and retries of a boto3 client, the same as the other clients'."""
+        return botocore.config.Config(
+            connect_timeout=self.connect_timeout_seconds,
+            read_timeout=self.timeout_seconds,
+            retries={"total_max_attempts": self.retries + 1, "mode": "standard"},
+            # An endpoint of our own serves buckets under its path, as RustFS and most servers do.
+            s3={"addressing_style": "path" if self.endpoint else "auto"},
+        )
 
 
 class S3Objects:

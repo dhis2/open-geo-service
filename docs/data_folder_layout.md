@@ -104,6 +104,8 @@ storage:
   public_reads: false           # true: anyone reads what is published from the bucket
   # public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
                                 # optional, with public_reads: where clients read catalog/ from
+  # read_role: arn:aws:iam::123456789012:role/geoservice-read
+                                # optional: readers of what needs sign-in read it from the bucket
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores
@@ -141,6 +143,27 @@ read from there stay in the bucket. A feature collection's style in the catalog 
 there too. The API sends clients to the bucket for a dataset only once the catalog's documents
 for it are there. After the bucket refuses the policy, the API and the styles point at GeoService
 until a write is in force again.
+
+With `read_role`, readers of a dataset that needs sign-in read it straight from the bucket too,
+restricted datasets included. GeoService decides who may read when a reader asks for a credential
+(`GET /datasets/{id}/credentials`), with the check every read of the dataset gets; the bucket
+enforces it on every read. The credential reads the dataset's folder, `catalog/{kind}/{id}/`, and
+nothing else, and expires after 15 minutes. The writer gets it by assuming the role with STS and
+narrowing the session to that folder, which AWS, MinIO and RustFS support alike. Such a dataset's
+collection links to the credential (`rel: credentials`) and names each file's address in the
+bucket as the asset's `alternate.s3`, behind an `s3` scheme of the STAC Authentication extension.
+The Python client and the map viewer read from there, and fetch new credentials before theirs
+expire; other clients can read the dataset through GeoService as before.
+
+Two costs come with it. Revoking a reader takes effect when their credential expires, up to 15
+minutes later. And a reader's credential reads the whole folder, so a raster's unpublished commits
+on its write branch too, as `/icechunk` does not.
+
+Another provider is one more issuer (`storage/read_credentials.py`): a credential that reads one
+folder and nothing else, expires within minutes, and is issued only after GeoService's check; the
+scheme type clients read with; and the address of a file under it. Google Cloud Storage (a
+downscoped token), Azure (a SAS for the folder) and a CDN's signed cookies fit that shape. Where
+no issuer is configured, readers of a restricted dataset read it through GeoService.
 
 One writer per bucket holds across machines: the writer also holds a lease object,
 `writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per

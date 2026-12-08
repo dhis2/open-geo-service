@@ -666,8 +666,8 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
   `tmp/`. Network file storage such as EFS is not suitable.
 - **It serves the reads as well.** `catalog/` holds datasets that are not published, so the
   bucket stays private and every read goes through GeoService, which reads from the bucket,
-  unless public reads are on (below). Readers on other machines have no records to
-  serve from yet. Size the machine and its outgoing traffic for the readers.
+  unless public reads or reader credentials are on (below). Readers on other machines have no
+  records to serve from yet. Size the machine and its outgoing traffic for the readers.
 - **Time to stop.** A stopping writer releases the lease only after its open requests have
   finished, which can take longer than the 10 s Docker waits by default (30 s on Kubernetes)
   before it kills the process. Set `stop_grace_period: 60s` on the service in the compose
@@ -711,6 +711,56 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
   readable by naming that branch.
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
   Cloud Storage's S3 interface have none: keep `public_reads` off there.
+
+**Reads of what needs sign-in.** With `read_role` in the `storage` block, readers of a dataset
+that needs sign-in, a restricted dataset or any on an instance that requires sign-in for reads,
+read it from the bucket with temporary credentials GeoService issues them for its folder
+([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)). The Python client and the map viewer
+do so by themselves.
+
+- On AWS, create a role for the readers, which the writer assumes and narrows to one dataset's
+  folder for each credential. Its permissions are the most any credential gets: reading
+  `catalog/` under the prefix.
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      { "Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::<bucket>/<prefix>/catalog/*" },
+      {
+        "Effect": "Allow",
+        "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::<bucket>",
+        "Condition": { "StringLike": { "s3:prefix": "<prefix>/catalog/*" } }
+      }
+    ]
+  }
+  ```
+
+  Its trust policy lets the writer's IAM user or role assume it, and the writer's own policy
+  allows `sts:AssumeRole` on it:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      { "Effect": "Allow", "Principal": { "AWS": "<the writer's user or role ARN>" }, "Action": "sts:AssumeRole" }
+    ]
+  }
+  ```
+
+  Set `read_role` to the role's ARN, and `region`, as a browser signs for it.
+- MinIO and RustFS issue the same credentials from the bucket's endpoint, for any `read_role`;
+  the writer's own permissions are their ceiling there.
+- A credential lasts 15 minutes, so a reader removed from a dataset can read it until theirs
+  expires. A raster's folder includes its store's write branch, so a reader can also read its
+  unpublished commits.
+- The map viewer signs each read of the bucket, which the CORS rule below allows.
+- GDAL, QGIS and other clients take the credential as the `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` settings, with `AWS_REGION`, and read the
+  file's `alternate.s3` address in the collection (`/vsis3/` in GDAL). Fetch new ones from
+  `GET /datasets/{id}/credentials` when they expire, or read through GeoService, which needs
+  none.
 
 **Browser clients.** A web page reads the bucket only if the bucket's CORS allows the page's
 origin: the map viewer at the instance's own address, DHIS2's Maps app at the DHIS2 instance's,
@@ -840,4 +890,5 @@ GEOSERVICE_TEST_S3_ENDPOINT=          # empty for AWS S3
 GEOSERVICE_TEST_S3_REGION=
 GEOSERVICE_TEST_S3_ACCESS_KEY_ID=
 GEOSERVICE_TEST_S3_SECRET_ACCESS_KEY=
+GEOSERVICE_TEST_S3_READ_ROLE=         # optional: a role for reader credentials, as above
 ```

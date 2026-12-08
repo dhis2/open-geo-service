@@ -14,6 +14,8 @@ export type StacAsset = {
     type?: string
     roles?: string[]
     'classification:classes'?: ClassEntry[]
+    /** The same file elsewhere, by where: `s3` in the bucket, for a reader with credentials for it. */
+    alternate?: Record<string, { href: string }>
 }
 
 export type Dimension = {

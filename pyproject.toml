@@ -272,7 +272,7 @@ dev = [
     "rashid==0.5.2",
     "pytest-xdist>=3.8.0",
     "ruff>=0.16.6",
-    "boto3-stubs[s3]>=1.40",
+    "boto3-stubs[s3,sts]>=1.40",
     "types-jsonschema>=4.23",
     "types-shapely>=2.1,<3",
     "watchfiles>=1.2.0",
@@ -295,12 +295,13 @@ protected_modules = [
     "open_geo_service.storage.icechunk",
     "open_geo_service.storage.local",
     "open_geo_service.storage.s3",
+    "open_geo_service.storage.s3_credentials",
     "open_geo_service.storage.s3_lease",
 ]
 allowed_importers = ["open_geo_service.storage"]
 ignore_imports = [
     # Reads its upstream source, dynamical.org's Icechunk repository, not the data folder.
     "open_geo_service.plugins.rasters.chirps3 -> icechunk",
-    # Opens a published dataset on the reader's machine, over HTTP.
+    # Opens a published dataset on the reader's machine, over HTTP or from the bucket.
     "open_geo_service.client -> icechunk",
 ]

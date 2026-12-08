@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
+import boto3
 import botocore.exceptions
 import httpx
 import numpy as np
@@ -32,6 +34,7 @@ from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
+from open_geo_service.client import open_dataset
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.features import services as feature_services
 from open_geo_service.features import templates as feature_templates
@@ -56,7 +59,9 @@ from open_geo_service.storage import bucket_policy, layout, writer_lease
 from open_geo_service.storage.s3 import S3Objects, S3Settings
 from open_geo_service.tables import store as table_store
 from tests.test_authentication import (
+    CLIENT_SECRET,
     OPERATOR_SECRET,
+    OTHER_SECRET,
     _bearer,  # pyright: ignore[reportPrivateUsage]
     _turn_on,  # pyright: ignore[reportPrivateUsage]
 )
@@ -785,6 +790,90 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     refusals[:] = [denied, denied]
     with pytest.raises(bucket_policy.PublicReadsNotClosed):
         restart_writer()
+
+
+def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credentials_geoservice_issues(
+    s3_backend: dict[str, Any], data: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    if request.config.getoption("--s3-hosted"):
+        role = os.environ.get("GEOSERVICE_TEST_S3_READ_ROLE")
+        if not role:
+            pytest.skip("GEOSERVICE_TEST_S3_READ_ROLE names no role for the hosted bucket")
+    else:
+        role = "arn:aws:iam::000000000000:role/geoservice-read"  # RustFS takes any
+    notebook, other = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET)
+    _turn_on(monkeypatch)
+    client = TestClient(service)
+    assert (
+        client.put(
+            "/datasets/rain/access", json={"mode": "restricted", "readers": ["token:notebook"]}, headers=OPERATOR
+        ).status_code
+        == 200
+    )
+    # Read through GeoService on an instance that issues no credentials.
+    assert client.get("/datasets/rain/credentials", headers=notebook).status_code == 404
+    collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+    assert "s3" not in collection["auth:schemes"] and "alternate" not in collection["assets"]["icechunk"]
+
+    s3_backend["read_role"] = role
+    settings = S3Settings.from_config(s3_backend)
+    catalog_files.write_catalog()  # as a writer restarted with the setting does
+    collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+    (link,) = [link for link in collection["links"] if link["rel"] == "credentials"]
+    assert link["href"] == f"{PUBLIC}/datasets/rain/credentials" and link["auth:refs"] == ["basic", "bearer"]
+    assert collection["auth:schemes"]["s3"]["auth:refs"] == ["basic", "bearer"]
+    in_bucket = f"s3://{settings.bucket}/{settings.under_prefix('catalog/rasters/rain/rain.icechunk/')}"
+    assert collection["assets"]["icechunk"]["alternate"] == {"s3": {"href": in_bucket, "auth:refs": ["s3"]}}
+    # Not for a dataset anyone may read, which is read as it was.
+    assert "credentials" not in [
+        link["rel"] for link in client.get("/stac/vectors/districts/collection.json").json()["links"]
+    ]
+    # Kept in the written catalog, on the instance.
+    written = json.loads(storage.read(data / "catalog/rasters/rain/collection.json"))
+    assert f"{PUBLIC}/datasets/rain/credentials" in [link["href"] for link in written["links"]]
+
+    # Only for the dataset's readers.
+    assert client.get("/datasets/rain/credentials").status_code == 401
+    assert client.get("/datasets/rain/credentials", headers=other).status_code == 403
+    answer = client.get("/datasets/rain/credentials", headers=notebook)
+    assert answer.headers["cache-control"] == "no-store"
+    issued = answer.json()
+    assert issued["prefix"] == settings.under_prefix("catalog/rasters/rain/")
+
+    # The Python client opens it from the bucket: GeoService serves none of its files.
+    def through_the_app(
+        url: str, *, headers: dict[str, str] | None = None, timeout: float | None = None
+    ) -> httpx.Response:
+        answer = client.get(url, headers=headers)
+        return httpx.Response(answer.status_code, content=answer.content, request=httpx.Request("GET", url))
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("read through GeoService")
+
+    monkeypatch.setattr("open_geo_service.client.httpx.get", through_the_app)
+    monkeypatch.setattr(ingestion_services, "serve_icechunk_file", refuse)
+    opened = open_dataset("rain", base_url=PUBLIC, token=CLIENT_SECRET)
+    assert opened["precip"].values.tolist() == np.ones((2, 2, 2)).tolist()
+
+    # The credential reads the dataset's folder and nothing else, and writes nothing.
+    bucket = boto3.client(
+        "s3",
+        endpoint_url=settings.endpoint,
+        region_name=settings.region,
+        aws_access_key_id=issued["access_key_id"],
+        aws_secret_access_key=issued["secret_access_key"],
+        aws_session_token=issued["session_token"],
+    )
+    assert bucket.get_object(Bucket=settings.bucket, Key=f"{issued['prefix']}rain.icechunk/repo")["Body"].read()
+    elsewhere = settings.under_prefix(
+        f"catalog/vectors/districts/{storage.files(data / 'catalog/vectors/districts', '.parquet')[0].name}"
+    )
+    for refused in (
+        lambda: bucket.get_object(Bucket=settings.bucket, Key=elsewhere),
+        lambda: bucket.put_object(Bucket=settings.bucket, Key=f"{issued['prefix']}written", Body=b"x"),
+    ):
+        with pytest.raises(botocore.exceptions.ClientError, match="AccessDenied"):
+            refused()
 
 
 def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> None:

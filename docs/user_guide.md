@@ -93,6 +93,15 @@ ds = service.open_dataset(datasets[0]["id"])  # open whichever dataset is publis
 print(ds)
 ```
 
+A dataset that needs sign-in opens with a token: an API token's secret or an OpenID Connect
+access token. Where the instance issues credentials for its bucket, the client reads the data
+from there rather than through the instance:
+
+```python
+service = GeoService("https://geoservice.example.org", token=os.environ["GEOSERVICE_TOKEN"])
+ds = service.open_dataset("rasters/household_survey")
+```
+
 The `base_url` defaults to the `GEOSERVICE_BASE_URL` environment variable (falling back to `http://127.0.0.1:9000`), so module-level functions work without any argument when the env var is set:
 
 ```python

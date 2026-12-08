@@ -292,6 +292,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dataset Credentials
+         * @description Temporary credentials that read the dataset's folder straight from the bucket, for 15 minutes.
+         *
+         *     For a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,
+         *     "Private data"); the bucket then refuses anything outside the folder, and any write. A
+         *     restricted dataset's collection links here, and its assets name their files in the bucket.
+         *     404 on an instance that issues none (`storage.read_role`): read the dataset through GeoService
+         *     there. 503 when the provider does not issue one.
+         */
+        get: operations["get_dataset_credentials_datasets__dataset_id__credentials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/thumbnail.png": {
         parameters: {
             query?: never;
@@ -3525,6 +3551,48 @@ export interface components {
             self: string;
         };
         /**
+         * S3ReadCredentials
+         * @description Credentials that read one dataset's folder in an S3 bucket until they expire.
+         */
+        S3ReadCredentials: {
+            /** Access Key Id */
+            access_key_id: string;
+            /** Bucket */
+            bucket: string;
+            /**
+             * Endpoint
+             * @description The S3 endpoint of a bucket outside AWS; none on AWS.
+             */
+            endpoint?: string | null;
+            /**
+             * Expiration
+             * Format: date-time
+             */
+            expiration: string;
+            /**
+             * Prefix
+             * @description The key of the dataset's folder in the bucket, ending in '/'.
+             */
+            prefix: string;
+            /** Region */
+            region?: string | null;
+            /** Secret Access Key */
+            secret_access_key: string;
+            /** Session Token */
+            session_token: string;
+            /**
+             * Type
+             * @default s3
+             * @constant
+             */
+            type: "s3";
+            /**
+             * Url
+             * @description The folder's address over HTTP, for a client that signs its own requests.
+             */
+            url: string;
+        };
+        /**
          * ScheduleLinks
          * @description Where to follow a schedule: itself, its dataset and the sync job its last check found.
          */
@@ -4395,6 +4463,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetAccess"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dataset_credentials_datasets__dataset_id__credentials_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3ReadCredentials"];
                 };
             };
             /** @description Validation Error */
