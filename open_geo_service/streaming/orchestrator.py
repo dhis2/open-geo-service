@@ -29,7 +29,7 @@ import numpy as np
 import xarray as xr
 import zarr
 
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template, drop_unserializable_attrs
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
@@ -39,6 +39,7 @@ from open_geo_service.shared.raster_contract import (
     spatial_coords_match,
 )
 from open_geo_service.shared.time import utc_now
+from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import (
     GridSpec,
     IngestionPlugin,

@@ -18,8 +18,8 @@ from open_geo_service.auth.tokens import ANONYMOUS, auth_required_for_read
 from open_geo_service.features import tiles
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
-from open_geo_service.shared import layout
 from open_geo_service.stac import portolan
+from open_geo_service.storage import layout
 
 # The datasets the bucket lets anyone read and holds the written documents of, by the writer's
 # last catalog write; none after the bucket refused the policy. Of those, the ones whose style is

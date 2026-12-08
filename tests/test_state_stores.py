@@ -1,23 +1,17 @@
-"""The state database's stores keep the semantics of the JSON files they replace (CLIM-927).
-
-Each store runs on both its JSON file and its SQLite table where the two share their functions;
-the stores whose file code is part of its caller run on SQLite alone.
-"""
+"""The state database's stores (CLIM-927): what each keeps, and what a failed write leaves."""
 
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from open_geo_service import config, writer_lease
-from open_geo_service.exports import reservations, reservations_sqlite
-from open_geo_service.ingestions import access_sqlite, records_sqlite
-from open_geo_service.ingestions import collection_markers_sqlite as markers
+from open_geo_service import config
+from open_geo_service.exports import reservations
+from open_geo_service.ingestions import access, records
 from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
@@ -29,43 +23,27 @@ from open_geo_service.ingestions.schemas import (
     CoverageTemporal,
     PublicationStatus,
 )
-from open_geo_service.notifications import state_sqlite as notifications
-from open_geo_service.openeo import workflows_sqlite
+from open_geo_service.jobs import store as job_store
+from open_geo_service.jobs.models import JobRecord, JobStatus
+from open_geo_service.notifications import state as notifications
+from open_geo_service.openeo import workflows
 from open_geo_service.pipelines import store as pipelines
-from open_geo_service.pipelines import store_sqlite as pipelines_sqlite
 from open_geo_service.pipelines.schemas import PipelineSpec
 from open_geo_service.scheduler import results
 from open_geo_service.scheduler import store as schedules
-from open_geo_service.scheduler import store_sqlite as schedules_sqlite
 from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult
 from open_geo_service.scheduler.store import StoredSchedule
-from open_geo_service.state import db, migrate
+from open_geo_service.shared.time import utc_now
+from open_geo_service.state import db
+from open_geo_service.storage import collection_markers as markers
+from open_geo_service.storage import writer_lease
 
 
 @pytest.fixture
-def data_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An instance with no database yet: the first store call sets it up, through the writer lease."""
     monkeypatch.setattr(config, "get_data_root", lambda: tmp_path)
     return tmp_path
-
-
-@pytest.fixture(params=["json", "sqlite"])
-def stores(request: pytest.FixtureRequest, data_root: Path) -> SimpleNamespace:
-    if request.param == "json":
-        return SimpleNamespace(
-            sqlite=False, pipelines=pipelines, schedules=schedules, results=results.SharedResultsStore(),
-            reservations=reservations,
-        )  # fmt: skip
-    migrate.prepare(data_root)
-    return SimpleNamespace(
-        sqlite=True, pipelines=pipelines_sqlite, schedules=schedules_sqlite,
-        results=schedules_sqlite.SharedResultsStore(), reservations=reservations_sqlite,
-    )  # fmt: skip
-
-
-@pytest.fixture
-def database(data_root: Path) -> Path:
-    migrate.prepare(data_root)
-    return data_root
 
 
 def _spec(pipeline_id: str) -> PipelineSpec:
@@ -79,49 +57,49 @@ def _spec(pipeline_id: str) -> PipelineSpec:
     )
 
 
-def test_pipeline_stores_keep_the_same_semantics(stores: SimpleNamespace):
+def test_pipelines_refuse_a_taken_or_unknown_id(database: Path):
     """Create refuses a taken id, update applies a mutation and stamps it, and both refuse an unknown id."""
-    store = stores.pipelines
+    assert not db.database_path(database).exists()
     for pipeline_id in ("rain", "heat"):
-        store.create_record(_spec(pipeline_id))
+        pipelines.create_record(_spec(pipeline_id))
+    assert db.database_path(database).exists(), "set up by the first write"
     with pytest.raises(ValueError, match="already exists"):
-        store.create_record(_spec("rain"))
+        pipelines.create_record(_spec("rain"))
 
     def rename(record: Any) -> str:
         record.spec = record.spec.model_copy(update={"name": "Rainfall"})
         return "renamed"
 
-    before = store.get_record("rain")
-    record, result = store.update_record("rain", rename)
-    assert result == "renamed" and record.updated_at > before.updated_at
-    assert store.get_record("rain").spec.name == "Rainfall"
+    before = pipelines.get_record("rain")
+    assert before is not None
+    record, result = pipelines.update_record("rain", rename)
+    assert result == "renamed" and (record.updated_at or "") > (before.updated_at or "")
+    assert (renamed := pipelines.get_record("rain")) is not None and renamed.spec.name == "Rainfall"
     with pytest.raises(LookupError):
-        store.update_record("missing", rename)
-    assert [record.spec.id for record in store.list_records()] == ["heat", "rain"]
-    store.save_record(record.model_copy(update={"revision": 7}))
-    assert store.get_record("rain").revision == 7
-    assert store.delete_record("rain") and not store.delete_record("rain")
-    assert store.get_record("rain") is None
+        pipelines.update_record("missing", rename)
+    assert [record.spec.id for record in pipelines.list_records()] == ["heat", "rain"]
+    pipelines.save_record(record.model_copy(update={"revision": 7}))
+    assert (saved := pipelines.get_record("rain")) is not None and saved.revision == 7
+    assert pipelines.delete_record("rain") and not pipelines.delete_record("rain")
+    assert pipelines.get_record("rain") is None
 
 
-def test_schedule_stores_keep_the_same_semantics(
-    stores: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+def test_schedules_and_their_shared_results(database: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Create refuses a taken dataset, an update or pause a missing one; results and the beat are kept."""
-    store, shared = stores.schedules, stores.results
-    assert store.store_stamp() is None
-    created = store.save_schedule(StoredSchedule(dataset_id="chirps", cron="0 6 * * *"), create=True)
+    shared = results.SharedResultsStore()
+    assert schedules.store_stamp() is None
+    created = schedules.save_schedule(StoredSchedule(dataset_id="chirps", cron="0 6 * * *"), create=True)
     with pytest.raises(ValueError, match="already exists"):
-        store.save_schedule(StoredSchedule(dataset_id="chirps", cron="0 7 * * *"), create=True)
+        schedules.save_schedule(StoredSchedule(dataset_id="chirps", cron="0 7 * * *"), create=True)
     with pytest.raises(ValueError, match="No stored schedule"):
-        store.save_schedule(StoredSchedule(dataset_id="era5", cron="0 7 * * *"), create=False)
-    stamp = store.store_stamp()
-    updated = store.save_schedule(StoredSchedule(dataset_id="chirps", cron="0 7 * * *"), create=False)
-    assert updated.created_at == created.created_at and store.store_stamp() != stamp
-    assert not store.set_enabled("chirps", False).enabled
+        schedules.save_schedule(StoredSchedule(dataset_id="era5", cron="0 7 * * *"), create=False)
+    stamp = schedules.store_stamp()
+    updated = schedules.save_schedule(StoredSchedule(dataset_id="chirps", cron="0 7 * * *"), create=False)
+    assert updated.created_at == created.created_at and schedules.store_stamp() != stamp
+    assert not schedules.set_enabled("chirps", False).enabled
     with pytest.raises(ValueError, match="No stored schedule"):
-        store.set_enabled("era5", True)
-    assert [schedule.cron for schedule in store.list_schedules()] == ["0 7 * * *"]
+        schedules.set_enabled("era5", True)
+    assert [schedule.cron for schedule in schedules.list_schedules()] == ["0 7 * * *"]
 
     for dataset_id in ("chirps", "era5"):
         shared.record(
@@ -135,43 +113,42 @@ def test_schedule_stores_keep_the_same_semantics(
     shared.beat("Africa/Freetown")
     kept = shared.read()
     assert kept.clock is not None and kept.clock.timezone == "Africa/Freetown"
-    # The file keeps a result of a schedule that is gone until `keep_only`; the table drops it.
-    expected = ["dataset-sync:chirps"] if stores.sqlite else ["dataset-sync:chirps", "dataset-sync:era5"]
-    assert sorted(kept.results) == expected
-    shared.keep_only({"dataset-sync:chirps"})
-    assert sorted(shared.read().results) == ["dataset-sync:chirps"]
+    assert sorted(kept.results) == ["dataset-sync:chirps"], "a result of a schedule that is gone is dropped"
     shared.stop_beating()
     assert shared.read().clock is None
 
-    stamp = store.store_stamp()
-    assert store.delete_schedule("chirps") and not store.delete_schedule("chirps")
-    assert store.get_schedule("chirps") is None and store.store_stamp() != stamp
-    if stores.sqlite:
-        assert shared.read().results == {}  # deleted with its schedule
+    stamp = schedules.store_stamp()
+    assert schedules.delete_schedule("chirps") and not schedules.delete_schedule("chirps")
+    assert schedules.get_schedule("chirps") is None and schedules.store_stamp() != stamp
+    assert shared.read().results == {}, "deleted with its schedule"
 
     # The results are advisory: a store that cannot be opened, as one not set up, reports none.
     monkeypatch.setattr(config, "get_data_root", lambda: tmp_path / "elsewhere")
+    monkeypatch.setattr(config, "is_reader", lambda: True)
     assert shared.read() == results.SharedResults()
 
 
-def test_reservation_stores_keep_the_same_semantics(stores: SimpleNamespace):
-    store = stores.reservations
-    arguments: dict[str, Any] = dict(export_id="rain", source_job_id="source", dry_run=False, fingerprint="a")
-    with store.submission_lock():
-        store.reserve_delivery("first", delivery_job_id="job-1", **arguments)
-        with pytest.raises(ValueError, match="already exists"):
-            store.reserve_delivery("first", delivery_job_id="job-2", **arguments)
-    assert store.find_delivery("first") == {"delivery_job_id": "job-1", **arguments}
-    assert store.find_delivery("second") is None
+def test_a_delivery_is_reserved_once(database: Path):
+    arguments: dict[str, Any] = dict(export_id="rain", source_job_id="source", dry_run=False)
+
+    def job(job_id: str) -> JobRecord:
+        return JobRecord(job_id=job_id, process_id="export:rain", status=JobStatus.ACCEPTED, created_at=utc_now())
+
+    reservations.create_delivery_job(job("job-1"), "first", **arguments)
+    with pytest.raises(ValueError, match="already exists"):
+        reservations.create_delivery_job(job("job-2"), "first", **arguments)
+    assert reservations.find_delivery("first") == {"delivery_job_id": "job-1", **arguments}
+    assert [record.job_id for record in job_store.list_job_records()] == ["job-1"], "neither row, or both"
+    assert reservations.find_delivery("second") is None
 
 
 def test_process_graphs_keep_their_order_and_owner(database: Path):
     def store(records: list[dict[str, object]]) -> None:
         records.extend([{"id": "b", "owner": "ana"}, {"id": "a", "owner": None}])
 
-    workflows_sqlite.mutate_records(store)
-    workflows_sqlite.mutate_records(lambda records: records.__setitem__(0, {**records[0], "summary": "edited"}))
-    assert workflows_sqlite.load_records() == [
+    workflows._mutate_records(store)
+    workflows._mutate_records(lambda records: records.__setitem__(0, {**records[0], "summary": "edited"}))
+    assert workflows._load_records() == [
         {"id": "b", "owner": "ana", "summary": "edited"},
         {"id": "a", "owner": None},
     ]
@@ -181,22 +158,23 @@ def test_process_graphs_keep_their_order_and_owner(database: Path):
         raise RuntimeError("refused")
 
     with pytest.raises(RuntimeError):
-        workflows_sqlite.mutate_records(fail)
-    assert [record["id"] for record in workflows_sqlite.load_records()] == ["b", "a"]
+        workflows._mutate_records(fail)
+    assert [record["id"] for record in workflows._load_records()] == ["b", "a"]
 
 
 def test_notification_state_is_written_only_when_it_changes(database: Path):
     since = datetime(2026, 1, 1, tzinfo=UTC)
-    assert not notifications.exists() and notifications.read(since).since == since
+    assert not notifications.exists()
     with notifications.editing(since):
-        pass  # a new state is written even unchanged, as the file is
+        pass  # a new state is written even unchanged
     assert notifications.exists()
     with pytest.raises(RuntimeError), notifications.editing(since) as state:
         state.decided.add("lost")
         raise RuntimeError("refused")
     with notifications.editing(since + timedelta(days=1)) as state:
         state.decided.add("kept")
-    assert notifications.read(since).decided == {"kept"} and notifications.read(since).since == since
+    with notifications.editing(since + timedelta(days=2)) as state:
+        assert state.decided == {"kept"} and state.since == since
 
 
 def test_collection_markers_keep_the_latest_time(database: Path):
@@ -233,7 +211,7 @@ def _record(
 def test_records_keep_the_list_a_mutation_leaves(database: Path):
     """Each mutation's list is what the next one reads, in its order: changed, added, moved and removed."""
     a, b, c = (_record(artifact_id, database) for artifact_id in ("a", "b", "c"))
-    records_sqlite.mutate_records(lambda records: records.extend([a, b, c]))
+    records.mutate_records(lambda records: records.extend([a, b, c]))
     published = b.model_copy(update={"publication": ArtifactPublication(status=PublicationStatus.PUBLISHED)})
 
     def publish(records: list[ArtifactRecord]) -> None:
@@ -245,11 +223,11 @@ def test_records_keep_the_list_a_mutation_leaves(database: Path):
 
     expected = [a, b, c]
     for mutation, after in ((publish, [a, published, c]), (move_to_end, [published, c, a])):
-        version = records_sqlite.records_version()
-        records_sqlite.mutate_records(mutation)
+        version = records.records_version()
+        records.mutate_records(mutation)
         mutation(expected)
-        assert expected == after and records_sqlite.load_records() == after
-        assert records_sqlite.records_version() != version
+        assert expected == after and records.load_records() == after
+        assert records.records_version() != version
     # Paths are stored relative to the data root, and the queried columns follow the record.
     assert (
         db.connection().execute("SELECT record FROM records WHERE artifact_id = 'a'").fetchone()[0].count(str(database))
@@ -262,9 +240,9 @@ def test_records_keep_the_list_a_mutation_leaves(database: Path):
     ]
 
     # Writing nothing changes nothing, a failed mutation leaves the records as they were, and an id is stored once.
-    version = records_sqlite.records_version()
-    assert records_sqlite.mutate_records(lambda records: len(records)) == 3
-    assert records_sqlite.records_version() == version
+    version = records.records_version()
+    assert records.mutate_records(lambda records: len(records)) == 3
+    assert records.records_version() == version
 
     def fail(records: list[ArtifactRecord]) -> None:
         records.clear()
@@ -272,31 +250,32 @@ def test_records_keep_the_list_a_mutation_leaves(database: Path):
 
     for mutation, error in ((fail, RuntimeError), (lambda records: records.append(a), ValueError)):
         with pytest.raises(error):
-            records_sqlite.mutate_records(mutation)
-    assert records_sqlite.load_records() == [published, c, a]
+            records.mutate_records(mutation)
+    assert records.load_records() == [published, c, a]
 
 
 def test_access_policies_and_the_records_digest(database: Path, monkeypatch: pytest.MonkeyPatch):
     """A policy written by any process is read, and the digest follows both the records and the policies,
     including a write that passed its last lease check when the digest was asked for."""
+    monkeypatch.setattr(access, "readers_can_sign_in", lambda: True)
     restricted = DatasetAccess(mode="restricted", readers=["token:caps"])
-    digest = records_sqlite.records_digest()
-    assert access_sqlite.restricted_datasets() == {}
-    access_sqlite.store_policy("rain", restricted)
-    assert access_sqlite.restricted_datasets() == {"rain": restricted}
-    assert records_sqlite.records_digest() != digest
+    digest = records.records_digest()
+    assert access.restricted_datasets() == {}
+    access.set_policy("rain", restricted)
+    assert access.restricted_datasets() == {"rain": restricted}
+    assert records.records_digest() != digest
 
     # Another process's write: its own connection, and none of this process's state.
     other = db.connect(db.database_path(database))
     with db.write_transaction(other):
         other.execute("INSERT INTO dataset_access VALUES ('heat', ?)", (restricted.model_dump_json(),))
-        db.bump_version(other, access_sqlite.VERSION_KEY)
+        db.bump_version(other, access.VERSION_KEY)
     other.close()
-    assert sorted(access_sqlite.restricted_datasets()) == ["heat", "rain"]
+    assert sorted(access.restricted_datasets()) == ["heat", "rain"]
 
     for dataset_id in ("heat", "rain"):
-        access_sqlite.store_policy(dataset_id, DatasetAccess(mode="unrestricted"))
-    assert access_sqlite.restricted_datasets() == {} and records_sqlite.records_digest() == digest
+        access.set_policy(dataset_id, DatasetAccess(mode="unrestricted"))
+    assert access.restricted_datasets() == {} and records.records_digest() == digest
 
     checked, commit, checks = threading.Event(), threading.Event(), []
 
@@ -308,14 +287,14 @@ def test_access_policies_and_the_records_digest(database: Path, monkeypatch: pyt
 
     monkeypatch.setattr(writer_lease, "ensure_held", pause_after_the_last_check)
     writer = threading.Thread(
-        target=records_sqlite.mutate_records, args=(lambda records: records.append(_record("a", database)),)
+        target=records.mutate_records, args=(lambda records: records.append(_record("a", database)),)
     )
     writer.start()
     assert checked.wait(10)
     with ThreadPoolExecutor(1) as pool:
-        taken = pool.submit(records_sqlite.records_digest)
+        taken = pool.submit(records.records_digest)
         time.sleep(0.2)
-        assert not taken.done()  # waits for the write, as the records lock made it wait
+        assert not taken.done()  # waits for the write
         commit.set()
         writer.join(10)
-        assert taken.result(10) != digest and taken.result() == records_sqlite.records_digest()
+        assert taken.result(10) != digest and taken.result() == records.records_digest()

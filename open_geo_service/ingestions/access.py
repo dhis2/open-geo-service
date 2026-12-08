@@ -4,8 +4,8 @@ A dataset is unrestricted unless an operator restricts it. A restricted dataset 
 operators and by the principals its policy lists (`token:<id>`, `oidc:<issuer>#<subject>`, as
 `GET /me` names them). Anyone else sees its id and title, in the catalog and the listings, and is
 refused everything else: 401 before signing in, 403 after (`refusal`). The policy belongs to the
-dataset id, so every version, sync and republish of the dataset keeps it. It is stored beside the
-records, in `artifacts/access.json`, and only restricted datasets have an entry.
+dataset id, so every version, sync and republish of the dataset keeps it. It is stored in the state
+database, and only restricted datasets have a row.
 
 Reads are checked against the reader of the work being done (`current_reader`): the caller of the
 request being handled, the owner of a batch job (`reading_as`), or no one, which stands for the
@@ -16,23 +16,28 @@ everything. `docs/authentication.md` ("Private data") explains the whole rule.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
-from pathlib import Path
 from typing import cast
 
 from fastapi import HTTPException, Request
 
-from open_geo_service import storage
+from open_geo_service import config
 from open_geo_service.auth.tokens import ANONYMOUS, Principal, Tier, access_settings
 from open_geo_service.ingestions.access_policy import UNRESTRICTED, DatasetAccess
 from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.publications.services import managed_dataset_id_for
-from open_geo_service.shared.persistence import index_lock
+from open_geo_service.state import db
 
-ACCESS_FILE = "access.json"
+VERSION_KEY = "access_version"
+logger = logging.getLogger(__name__)
+
+
+class RestrictedWithoutAuthentication(RuntimeError):
+    """Datasets are restricted, but no reader can sign in on this server (`readers_can_sign_in`)."""
 
 
 class AccessRefused(ValueError):
@@ -41,38 +46,54 @@ class AccessRefused(ValueError):
 
 # --- the stored policies ----------------------------------------------------------------------
 
-_cache: tuple[tuple[str, int, int, int], dict[str, DatasetAccess]] | None = None
+_cache: tuple[tuple[object, str], dict[str, DatasetAccess]] | None = None
 _cache_lock = threading.Lock()
-_write_count = 0
-
-
-def _path() -> Path:
-    # Beside the records, which tests and instances move together.
-    from open_geo_service.ingestions import services
-
-    return Path(services.ARTIFACTS_DIR) / ACCESS_FILE
 
 
 def restricted_datasets() -> dict[str, DatasetAccess]:
-    """Every restricted dataset's policy, by dataset id; read again only when the file changes.
+    """Every restricted dataset's policy, by dataset id; read again only after a write, by any process.
 
-    Checked on every chunk request, so the file is read once per change, not once per read.
+    Checked on every chunk request, so the rows are read once per change, not once per read.
+    Raises :class:`RestrictedWithoutAuthentication` while datasets are restricted and no reader can
+    sign in (`readers_can_sign_in`).
     """
+    policies = stored_policies()
+    if policies and not readers_can_sign_in():
+        raise RestrictedWithoutAuthentication(
+            f"Datasets {', '.join(policies)} are restricted, but no token or OIDC provider is configured: "
+            "with authentication off anyone would read them, and with it on no one could. Configure a token "
+            "or an OIDC provider (docs/instance_guide.md, Authentication)."
+        )
+    return policies
+
+
+def stored_policies() -> dict[str, DatasetAccess]:
+    """The stored policies, by dataset id, whatever the configuration; `restricted_datasets` checks it."""
     global _cache
-    path = _path()
-    try:
-        stat = path.stat()
-    except FileNotFoundError:
-        return {}
-    key = (str(path), stat.st_mtime_ns, stat.st_size, _write_count)
+    key = (db.database_path(config.get_data_root()), db.version(VERSION_KEY))
     with _cache_lock:
         if _cache is not None and _cache[0] == key:
             return _cache[1]
-    raw = json.loads(path.read_text(encoding="utf-8") or "{}")
-    policies = {dataset_id: DatasetAccess.model_validate(item) for dataset_id, item in raw.items()}
+    rows = db.connection().execute("SELECT dataset_id, policy FROM dataset_access ORDER BY dataset_id")
+    policies = {dataset_id: DatasetAccess.model_validate_json(policy) for dataset_id, policy in rows}
     with _cache_lock:
         _cache = (key, policies)
     return policies
+
+
+def replace_policies(policies: dict[str, DatasetAccess]) -> None:
+    """Make *policies* the stored ones, as `python -m open_geo_service.restrictions restore` does."""
+    with db.store_write() as connection:
+        connection.execute("DELETE FROM dataset_access")
+        connection.executemany(
+            "INSERT INTO dataset_access VALUES (?, ?)",
+            [
+                (dataset_id, json.dumps(access.model_dump()))
+                for dataset_id, access in policies.items()
+                if access.mode == "restricted"
+            ],
+        )
+        db.bump_version(connection, VERSION_KEY)
 
 
 def policy(dataset_id: str) -> DatasetAccess:
@@ -87,27 +108,27 @@ def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
     `bucket_policy.PublicReadsNotClosed`, with the policy stored, when the bucket may still let
     anyone read the dataset.
     """
-    global _write_count
     if access.mode == "restricted" and not readers_can_sign_in():
         raise AccessRefused(
             "A dataset can be restricted only while its readers can sign in; configure a token or an "
             "OIDC provider first (docs/instance_guide.md, Authentication)."
         )
-    path = _path()
-    with index_lock(path):
-        try:
-            current = json.loads(path.read_text(encoding="utf-8") or "{}")
-        except FileNotFoundError:
-            current = {}
+    with db.store_write() as connection:
         if access.mode == "restricted":
-            current[dataset_id] = access.model_dump()
+            connection.execute(
+                "INSERT INTO dataset_access VALUES (?, ?) "
+                "ON CONFLICT (dataset_id) DO UPDATE SET policy = excluded.policy",
+                (dataset_id, json.dumps(access.model_dump())),
+            )
         else:
-            current.pop(dataset_id, None)
-        storage.write_state(path, json.dumps(current, indent=2, sort_keys=True).encode())
-        _write_count += 1
+            connection.execute("DELETE FROM dataset_access WHERE dataset_id = ?", (dataset_id,))
+        db.bump_version(connection, VERSION_KEY)
     from open_geo_service.ingestions import services
     from open_geo_service.stac import catalog_files
+    from open_geo_service.tables.display import redraw_table_thumbnails
 
+    # Before the catalog is written, so it describes the thumbnails a table's readers may see.
+    redraw_table_thumbnails(dataset_id)
     services.rewrite_catalog()
     catalog_files.require_public_reads_closed()
     return policy(dataset_id)
@@ -124,15 +145,15 @@ def readers_can_sign_in() -> bool:
 
 
 def refuse_restrictions_without_authentication() -> None:
-    """Refuse to start an instance that has restricted datasets but no way for their readers to sign in."""
-    restricted = sorted(restricted_datasets())
-    if restricted and not readers_can_sign_in():
-        raise RuntimeError(
-            f"Datasets {', '.join(restricted)} are restricted, but no token or OIDC provider is configured: "
-            "with authentication off anyone would read them, and with it on no one could. Configure a token "
-            "or an OIDC provider (docs/instance_guide.md, Authentication), or lift the restrictions by "
-            f"removing them from {_path()}."
-        )
+    """Refuse to start an instance that has restricted datasets but no way for their readers to sign in.
+
+    A reader started before the writer has set the state database up starts, and
+    `restricted_datasets` refuses its reads instead.
+    """
+    try:
+        restricted_datasets()
+    except db.StateDatabaseUnavailable as exc:
+        logger.warning("Reads answer 503 until the state database is available: %s", exc)
 
 
 # --- who is reading -------------------------------------------------------------------------
@@ -171,6 +192,19 @@ def may_read(dataset_id: str, principal: Principal | None) -> bool:
     if restriction is None or principal is None or principal.tier is Tier.OPERATOR:
         return True
     return principal.id in restriction.readers
+
+
+def readers_may_read(dataset_id: str, other_id: str) -> bool:
+    """Whether every reader of *dataset_id* may also read *other_id*, so what it shows of the other is safe for them.
+
+    True when the other is unrestricted, or both are restricted and the first's readers are among
+    the other's; operators read both either way.
+    """
+    other = restricted_datasets().get(other_id)
+    if other is None:
+        return True
+    own = restricted_datasets().get(dataset_id)
+    return own is not None and set(own.readers) <= set(other.readers)
 
 
 def readable(dataset_id: str) -> bool:

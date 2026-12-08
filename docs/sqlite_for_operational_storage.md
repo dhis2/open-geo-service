@@ -1,14 +1,13 @@
 # SQLite for operational state
 
-**Status:** planned, in CLIM-927 (the database and the move) and CLIM-1329 (dataset records and
-lookups). Until it ships, Open Geo Service keeps this state in the JSON files described in
-[Data folder layout](data_folder_layout.md).
+**Status:** in place (CLIM-927 and CLIM-1329), up to step 3 of the [plan](#plan). Indexed dataset
+lookups (step 4) and the [follow-ups](#follow-ups) remain.
 
-Open Geo Service will keep all its operational state in one SQLite database,
-`<data_dir>/state.sqlite3`, instead of eleven separate files. A write then changes only the rows
-it touches, and writes that today span two files, such as a delivery reservation and its job,
-become one transaction. It ships in one release: on its first start, the new writer imports the
-old files, and the API does not change.
+Open Geo Service keeps all its operational state in one SQLite database,
+`<data_dir>/state.sqlite3`, instead of eleven separate files. A write changes only the rows
+it touches, and writes that spanned two files, such as a delivery reservation and its job,
+are one transaction. It shipped in one release: on its first start, the new writer imports the
+old files, and the API did not change.
 
 ## Why
 
@@ -46,7 +45,8 @@ Out of scope:
 - a database shared across machines (CLIM-1583);
 - keeping the catalog's rebuild state across a restart;
 - job-to-dataset relations;
-- backups beyond a snapshot of the writer's volume, or copying `data_dir` with the writer stopped.
+- backups beyond a snapshot of the writer's volume, SQLite's backup, or copying `data_dir` with
+  every server stopped.
 
 ## Design
 
@@ -74,7 +74,7 @@ timestamps are UTC at a fixed precision, so they sort as text.
 | `notification_state` | one row | | `notifications.json` |
 | `delivery_reservations` | idempotency key | `delivery_job_id`, unique | `exports/delivery_reservations.json` |
 | `gc_pending` | `dataset_id` | | `gc-pending/<id>` |
-| `state_meta` | name | | nothing: the import's receipt (when, and the records digest) |
+| `state_meta` | name | | nothing: the import's receipt (when) |
 
 - Nested state stays inside its record, as today: a job's events and checkpoints, and a
   pipeline's runs, validation and checkpoint. A pipeline keeps only its newest runs.
@@ -86,8 +86,8 @@ timestamps are UTC at a fixed precision, so they sort as text.
 - A schedule's last result is keyed by its dataset and references the schedule, so deleting the
   schedule deletes its result in the same statement (`PRAGMA foreign_keys=ON` on every
   connection). The import leaves out results whose schedule is already gone.
-- A delivery reservation names one job, and no two name the same one. It has no foreign key to
-  `jobs`, as the reservation is written before its job.
+- A delivery reservation names one job, which it references, and no two name the same one. The
+  import leaves out a reservation whose job was never created.
 - `gc_pending` holds the time from which a raster store's unreachable data may be collected. It
   is written after the rollback or replacement that left the data, under the store's write lock,
   as the marker file is today.
@@ -138,8 +138,10 @@ a request is not held behind a job's write.
 The writer's volume is backed up with snapshots (see the
 [instance guide](instance_guide.md)). A block snapshot is safe while the writer runs: it captures
 the database and its `-wal` file at one instant, and SQLite recovers it as after a power cut. A
-file copy of a live database is not, so copy `data_dir` only with the writer stopped, or use
-`sqlite3 .backup`.
+file copy of a live database is not, so use SQLite's backup, or copy `data_dir` with its `-wal`
+file only once every server on it has stopped, the read-only ones too: a committed change can
+stay in the `-wal` file until the last connection closes
+([Data folder layout](data_folder_layout.md#the-state-database)).
 
 ## What must not change
 
@@ -166,10 +168,10 @@ through the routes and services, not through the store functions.
 
 Stop the old server, and copy `data_dir` if you want a way back.
 
-On its first start, the new writer imports all eleven stores in one transaction, before it
-serves requests or recovers jobs. A file that fails validation stops startup and names the file.
+On its first start, the new writer first moves a data folder from before `catalog/` into it
+(`migrate_on_start`), as the import reads the paths that move rewrites. It then imports all eleven stores in one transaction, before it serves requests or recovers jobs. A file that fails validation stops startup and names the file.
 An absent file is an empty store. The same transaction sets `PRAGMA user_version` to 1, and
-stores the digest of `artifacts/records.json` for the bucket lease.
+records when the import ran.
 
 The imported files are then renamed `<name>.imported`, and the writer writes `state.initialized`
 beside the database, as it also does when it creates one for a new instance. That marker says the
@@ -186,7 +188,9 @@ At each start, the writer checks these rows in order:
 | missing, or version 0 | absent | present | imports them. Version 0 is an import that was interrupted and rolled back |
 | missing | absent | absent | creates an empty database |
 
-A reader reads only a database at this release's version, and fails readiness otherwise.
+A reader reads only a database at this release's version, and fails readiness
+(`GET /ready`, `503` with the reason) otherwise, or while it finds restrictions with no token or
+OIDC provider configured. `GET /health` stays a liveness check.
 
 Rolling back depends on whether the new writer has written anything since the move:
 
@@ -207,16 +211,18 @@ With `catalog/` in a bucket, the writer lease hands the next writer a digest of 
 ([One writer per instance](instance_guide.md)). A known mismatch refuses startup, even when
 takeover is asked.
 
-Today the digest is the SHA-256 of `artifacts/records.json`. After the move, it comes from one
-SQLite snapshot, as canonical JSON: the records in `seq` order, then the access policies in
-dataset id order. The policies are included because a writer with different policies would
-publish the catalog without their restriction marks. So a policy change alone changes the
-digest, where today only a record change does.
+The digest comes from one SQLite snapshot, as canonical JSON: the records in `seq` order, then
+the access policies in dataset id order. The policies are included because a writer with
+different policies would publish the catalog without their restriction marks, so a policy change
+alone changes the digest.
 
-If the writer crashes between the import commit and its first lease release, the bucket still
-holds the old digest. So at startup, before reconciliation or cleanup, the writer accepts either
-its own digest or the import digest it stored. A database restored from just after the import is
-still refused once any SQLite writer has released the lease.
+The JSON store's lease named the SHA-256 of `artifacts/records.json`, which no database's digest
+matches. The import does not carry it over: no instance ran on a bucket before the database, so
+the first start on a bucket after the upgrade is a documented step instead (instance guide,
+"Moving an instance to a new release"): delete `writer.json` under the prefix, then start once
+with the takeover setting. `migrate_layout`, and the move at the writer's start, take only the
+data folder's lock, not the bucket's lease: an instance from before `catalog/` was never on a
+bucket.
 
 On `docker stop` or a Kubernetes pod stop (SIGTERM), the writer refuses new writes, waits up to
 5 s for its bucket writes in flight, then releases the lease. If they have not finished, it
@@ -249,22 +255,23 @@ next start still needs the takeover setting until CLIM-2082.
 ## Acceptance
 
 - [ ] A write killed part way leaves the previous state readable, on Windows too.
-- [ ] A job's progress write costs the same with 10 jobs as with 1,000. Listing a few hundred
-  datasets is a query.
-- [ ] A reader reads while the writer writes. On a read-only mount with the writer
+- [ ] A job's progress write costs the same with 10 jobs as with 1,000 (done: 1.05 ms with 10,
+  1,000 and 10,000 jobs, against 11, 49 and 487 ms on JSON). Listing a few hundred datasets is a
+  query (step 4).
+- [x] A reader reads while the writer writes. On a read-only mount with the writer
   stopped, it fails readiness with a clear reason.
-- [ ] An existing instance upgrades without downloading data, and keeps its datasets, ids, URLs,
+- [x] An existing instance upgrades without downloading data, and keeps its datasets, ids, URLs,
   jobs and policies.
-- [ ] An interrupted import is retried at the next start. After the commit, an emptied table
+- [x] An interrupted import is retried at the next start. After the commit, an emptied table
   brings no legacy records back. A missing database with `.imported` files present refuses to
   start.
-- [ ] A policy set before ingestion survives the cutover, a sync and a republish. Readers keep
+- [x] A policy set before ingestion survives the cutover, a sync and a republish. Readers keep
   access, and denied users stay denied.
-- [ ] A crash between the import commit and the first lease release is recovered. A stale
-  database with matching archived JSON is refused before S3 cleanup.
-- [ ] On a bucket, a writer stopped with SIGTERM restarts on its volume without the takeover
-  setting and no bucket write lands after its release, a writer on an empty volume is refused,
-  and a volume snapshot taken during a write restores with the instance guide's steps.
+- [x] On a bucket, a writer stopped with SIGTERM restarts on its volume without the takeover
+  setting and no bucket write lands after its release, and a writer on an empty volume is
+  refused.
+- [ ] On a bucket, a volume snapshot taken during a write restores with the instance guide's
+  steps.
 - [ ] Chunk reads match the CLIM-1748 baseline before its cache is retired.
 
 ## Alternatives considered

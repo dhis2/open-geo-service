@@ -1,9 +1,11 @@
 import atexit
 import ipaddress
+import json
 import os
 import shutil
 import socket
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Callable, Generator
@@ -15,11 +17,11 @@ extent:
   name: Sierra Leone
   bbox: [-13.5, 6.9, -10.1, 10.0]
   country_code: SLE
-data_dir: ./data
+data_dir: {data_dir}
 """
 
-# The suite's own instance, set before anything from open_geo_service is imported. Store
-# paths such as ARTIFACTS_DIR are resolved from the config when their module is imported, so
+# The suite's own instance, set before anything from open_geo_service is imported. Some
+# paths, such as openEO's `_JOBS_DIR`, are resolved from the config when their module is imported, so
 # a config set later, by a fixture, comes too late: they would already name the developer's
 # `data_dir` from `.env`, or the XDG fallback without one. `load_dotenv` does not overwrite a
 # variable that is already set, so `.env` cannot take this back.
@@ -32,10 +34,25 @@ TEST_DATA_ROOT = _TEST_INSTANCE / "data"
 _CALLERS_CONFIG = os.environ.get("GEOSERVICE_CONFIG")
 
 
-def _use_test_instance() -> None:
+def _use_test_instance(data_dir: str = "./data") -> None:
     TEST_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    TEST_CONFIG_FILE.write_text(_TEST_CONFIG, encoding="utf-8")
+    TEST_CONFIG_FILE.write_text(_TEST_CONFIG.format(data_dir=data_dir), encoding="utf-8")
     os.environ["GEOSERVICE_CONFIG"] = str(TEST_CONFIG_FILE)
+
+
+_tests_run = 0
+
+
+def _use_own_data_folder() -> None:
+    """Point the suite's config at a new data folder inside the test instance, for one test.
+
+    Each test then has its own state database: none sees another's records, jobs or schedules,
+    and a thread a test leaves running opens the next test's database rather than writing to its
+    own. A test that sets a config of its own still uses that.
+    """
+    global _tests_run
+    _tests_run += 1
+    _use_test_instance(f"./data/test-{_tests_run}")
 
 
 _use_test_instance()
@@ -45,14 +62,18 @@ from fastapi.testclient import TestClient  # noqa: E402
 from starlette.types import ASGIApp, Receive, Scope, Send  # noqa: E402
 
 from open_geo_service import config as api_config  # noqa: E402
-from open_geo_service import plugin_discovery, writer_lease  # noqa: E402
+from open_geo_service import plugin_discovery  # noqa: E402
 from open_geo_service.features import tiles  # noqa: E402
+from open_geo_service.ingestions import access  # noqa: E402
+from open_geo_service.ingestions import records as record_store  # noqa: E402
 from open_geo_service.ingestions import services as ingestion_services  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo import earthkit_processes, xclim_processes  # noqa: E402
 from open_geo_service.shared import compute, urls  # noqa: E402
 from open_geo_service.stac import catalog_files  # noqa: E402
-from open_geo_service.storage import s3_lease  # noqa: E402
+from open_geo_service.state import db  # noqa: E402
+from open_geo_service.state import migrate as state_migrate  # noqa: E402
+from open_geo_service.storage import s3_lease, writer_lease  # noqa: E402
 
 _connect = socket.socket.connect
 _connect_ex = socket.socket.connect_ex
@@ -165,6 +186,7 @@ def _integration(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 
 @pytest.fixture(autouse=True)
 def _reset_config_cache() -> Generator[None, None, None]:
+    _use_own_data_folder()
     api_config._cache = None
     xclim_processes._cache = None
     earthkit_processes._cache = None
@@ -357,6 +379,53 @@ def restart_writer() -> Generator[Callable[[], None]]:
     yield restart
     reset_job_service()
     reset_openeo_job_service()
+
+
+def store_records(records: list[Any]) -> None:
+    """Make *records* the instance's stored records, replacing any, and rewrite the catalog."""
+    ingestion_services._mutate_records(lambda stored: stored.__setitem__(slice(None), records))
+
+
+def back_to_json_records() -> None:
+    """Make the instance one from before the state database: its records in `records.json`, its
+    restrictions in `access.json`, no database."""
+    root = api_config.get_data_root()
+    index = root / state_migrate.RECORDS
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_text(json.dumps([record_store.encode_record(record) for record in ingestion_services._load_records()]))
+    if policies := access.stored_policies():
+        (index.parent / "access.json").write_text(
+            json.dumps({dataset_id: policy.model_dump(mode="json") for dataset_id, policy in policies.items()})
+        )
+    writer_lease.release_all()
+    db.connection().close()
+    db._local.opened = None
+    for path in [*root.glob(f"{db.DATABASE_NAME}*"), root / state_migrate.MARKER]:
+        path.unlink()
+
+
+CONNECT_WRITER = db._connect_writer
+"""The database's own connection, which never sets the database up; for a test of that."""
+
+
+_setting_up = threading.Lock()
+
+
+def _connect_set_up(path: Path) -> Any:
+    with _setting_up:  # a test's requests may read on several threads at once
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            state_migrate.prepare(path.parent)
+    return CONNECT_WRITER(path)
+
+
+@pytest.fixture(autouse=True)
+def _database_set_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set a test instance's database up on its first read, as the writer's start would have.
+
+    A read never sets it up (`db.connection`); most tests read an instance no writer started.
+    """
+    monkeypatch.setattr(db, "_connect_writer", _connect_set_up)
 
 
 class CatalogWritingClient(TestClient):

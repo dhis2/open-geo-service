@@ -553,7 +553,7 @@ export interface paths {
         };
         /**
          * Health
-         * @description Return health status for container health checks.
+         * @description Say the process answers, for a liveness check; `/ready` says whether it can serve.
          */
         get: operations["health_health_get"];
         put?: never;
@@ -1255,6 +1255,30 @@ export interface paths {
          * @description Return one openEO process description by id.
          */
         get: operations["get_process_spec_processes__process_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ready
+         * @description Say whether this server can serve datasets, for a readiness check and the container's.
+         *
+         *     503 with the reason while it cannot read the state database, as on a reader started before
+         *     the writer has created it, or cannot enforce the stored restrictions, with no token or OIDC
+         *     provider configured.
+         */
+        get: operations["ready_ready_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6449,6 +6473,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    ready_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthStatus"];
+                };
+            };
+            /** @description This server cannot serve datasets yet; the reason. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

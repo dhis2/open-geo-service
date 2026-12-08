@@ -50,6 +50,7 @@ def build_capabilities(base_url: str) -> OpenEOCapabilities:
         OpenEOEndpoint(path="/jobs/{job_id}/logs", methods=["GET"]),
         OpenEOEndpoint(path="/result", methods=["POST"]),
         OpenEOEndpoint(path="/health", methods=["GET"]),
+        OpenEOEndpoint(path="/ready", methods=["GET"]),
     ]
 
     if configured_tokens():

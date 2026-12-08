@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,6 +29,7 @@ from open_geo_service.scheduler.presets import (
 )
 from open_geo_service.scheduler.service import SchedulerService
 from open_geo_service.scheduler.store import ScheduleStoreUnreadable, StoredSchedule
+from open_geo_service.state import db
 
 from .conftest import MountedClientFactory
 
@@ -124,27 +124,13 @@ def test_store_creates_updates_pauses_and_deletes(instance: None) -> None:
     assert store.list_schedules() == []
 
 
-def test_store_refuses_an_unreadable_file(instance: None) -> None:
-    path = store.schedules_path()
-    path.parent.mkdir(parents=True)
-    path.write_text("not json", encoding="utf-8")
-    with pytest.raises(ScheduleStoreUnreadable, match="not valid JSON"):
+def test_store_refuses_an_unreadable_schedule(instance: None) -> None:
+    with db.store_write() as connection:
+        connection.execute("INSERT INTO schedules VALUES ('chirps', 'not json')")
+    with pytest.raises(ScheduleStoreUnreadable, match="schedule for 'chirps' is invalid"):
         store.list_schedules()
-    path.write_text('{"chirps": {"dataset_id": "era5", "cron": "0 6 * * *"}}', encoding="utf-8")
-    with pytest.raises(ScheduleStoreUnreadable, match="names dataset"):
+    with pytest.raises(ScheduleStoreUnreadable, match="schedule for 'chirps' is invalid"):
         store.get_schedule("chirps")
-
-
-def test_store_stamp_detects_equal_size_replacement_with_unchanged_mtime(instance: None) -> None:
-    path = store.schedules_path()
-    path.parent.mkdir(parents=True)
-    path.write_text("a", encoding="utf-8")
-    first = store.store_stamp()
-    mtime_ns = path.stat().st_mtime_ns
-    path.write_text("b", encoding="utf-8")
-    os.utime(path, ns=(mtime_ns, mtime_ns))
-    assert path.stat().st_size == 1 and path.stat().st_mtime_ns == mtime_ns
-    assert store.store_stamp() != first
 
 
 def test_legacy_yaml_is_rejected_at_runtime_with_recreation_instruction(
@@ -695,18 +681,21 @@ def test_a_process_without_the_clock_lists_what_another_process_saved(instance: 
     assert reader.schedule_for("era5") is not None and reader.schedule_for("era5").enabled is False  # type: ignore[union-attr]
 
 
-def test_an_unreadable_store_is_reported_and_writes_answer_503(client: TestClient) -> None:
+def test_an_unreadable_schedule_is_reported_refuses_edits_and_can_be_deleted(client: TestClient) -> None:
     assert client.post("/schedules/sync", json={"dataset_id": "era5", "cron": "0 6 * * *"}).status_code == 201
-    store.schedules_path().write_text("not json", encoding="utf-8")
+    with db.store_write() as connection:
+        connection.execute("UPDATE schedules SET record = 'not json' WHERE dataset_id = 'era5'")
     listed = client.get("/schedules").json()
-    assert listed["reload_error"] and "not valid JSON" in listed["reload_error"]
+    assert listed["reload_error"] and "is invalid" in listed["reload_error"]
     assert [item["dataset_id"] for item in listed["schedules"]] == ["era5"]
+    # Another schedule is stored, as it reads no other row, but the clock cannot apply the set.
     created = client.post("/schedules/sync", json={"dataset_id": "chirps", "cron": "0 6 * * *"})
-    assert created.status_code == 503 and "cannot be read" in created.text
+    assert created.status_code == 409 and created.json()["stored"] is True
     paused = client.post("/schedules/sync/era5/pause", headers={"Accept": "application/json"})
     assert paused.status_code == 503
     assert client.put("/schedules/sync/era5", json={"cron": "0 7 * * *"}).status_code == 503
-    assert client.delete("/schedules/sync/era5").status_code == 503
+    assert client.delete("/schedules/sync/era5").status_code == 204
+    assert client.get("/schedules").json()["reload_error"] is None
 
 
 def test_a_partial_put_keeps_every_setting_it_does_not_name(client: TestClient) -> None:

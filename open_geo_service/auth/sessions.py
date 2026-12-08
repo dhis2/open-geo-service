@@ -19,6 +19,8 @@ from open_geo_service.auth.oidc import Person, principal_for_person
 from open_geo_service.auth.tokens import AccessSettings, NamedToken, Principal, principal_for
 
 COOKIE = "geoservice_session"
+# The bearer token the openEO editor at /openeo/ sends: "the session in my cookie", no secret.
+EDITOR_CREDENTIAL = "session//"
 LIFETIME_SECONDS = 8 * 60 * 60
 
 

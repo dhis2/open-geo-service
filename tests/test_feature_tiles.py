@@ -22,7 +22,8 @@ from open_geo_service.features import templates as feature_templates
 from open_geo_service.features import tiles
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.shared import layout, versions
+from open_geo_service.shared import versions
+from open_geo_service.storage import layout
 
 TEMPLATE = {"id": "districts", "name": "District boundaries", "id_property": "code"}
 
@@ -37,9 +38,6 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Keep collections, records and thumbnails out of the developer's data directory."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
     root = layout.kind_root(layout.Kind.VECTOR)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
     monkeypatch.setattr(api_config, "get_crs", lambda: "EPSG:4326")
     return root

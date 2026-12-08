@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Generator
+from contextlib import closing
 from pathlib import Path
 
 import obstore
@@ -16,8 +19,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.features.services import refresh_feature_collection
+from open_geo_service.ingestions import records as record_store
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.processes import execute_ingestion
 from open_geo_service.jobs import store as job_store
@@ -26,33 +30,43 @@ from open_geo_service.jobs.service import reset_job_service
 from open_geo_service.main import service
 from open_geo_service.openeo.jobs import reset_openeo_job_service
 from open_geo_service.pipelines.store import delete_record as delete_pipeline_record
-from open_geo_service.shared.persistence import index_lock
 from open_geo_service.shared.time import utc_now
 from open_geo_service.stac.catalog_files import write_catalog
-from open_geo_service.storage import s3_lease
+from open_geo_service.state import db
+from open_geo_service.storage import s3_lease, writer_lease
+from open_geo_service.storage.writer_lease import WriterLeaseHeld
 from open_geo_service.tables.store import write_rows
-from open_geo_service.writer_lease import WriterLeaseHeld
+
+from .conftest import CONNECT_WRITER
 
 _HOLD = """
 import sys
-from open_geo_service import writer_lease
-with writer_lease.hold("server"):
+from open_geo_service.storage import writer_lease
+with writer_lease.hold("server", state=sys.argv[1] == "state"):
     print("held", flush=True)
     sys.stdin.read()
 """
 
 
-def start_other_writer() -> subprocess.Popen[str]:
-    """Another process holding the lease of the configured data folder, until it is killed."""
+def start_other_writer(*, state: bool = True) -> subprocess.Popen[str]:
+    """Another process holding the lease of the configured data folder, until it is killed.
+
+    Without *state*, as a writer of a release from before the state database holds it.
+    """
     writer_lease.release_all()  # this process took it if an earlier step wrote a store
-    process = subprocess.Popen([sys.executable, "-c", _HOLD], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    process = subprocess.Popen(
+        [sys.executable, "-c", _HOLD, "state" if state else "no state"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
     assert process.stdout is not None and process.stdout.readline() == "held\n"
     return process
 
 
 _FORK_AFTER_TAKING_THE_LEASE = """
 import os, sys
-from open_geo_service import writer_lease
+from open_geo_service.storage import writer_lease
 writer_lease.ensure_held()
 writer_lease.dataset_lock("districts").acquire()
 child = os.fork()
@@ -102,7 +116,7 @@ def test_a_second_writer_is_refused_until_the_first_exits(other_writer: subproce
 
     # Kept after shutdown, while job workers stopped without waiting may still write.
     takeover = subprocess.run(
-        [sys.executable, "-c", "from open_geo_service import writer_lease; writer_lease.ensure_held()"],
+        [sys.executable, "-c", "from open_geo_service.storage import writer_lease; writer_lease.ensure_held()"],
         capture_output=True,
         text=True,
     )
@@ -142,21 +156,33 @@ def test_only_the_writer_writes_and_a_reader_runs_beside_it(
         with pytest.raises(WriterLeaseHeld, match="This server is a reader"):
             job_store.upsert_job_record(interrupted_job.model_copy(update={"status": JobStatus.FAILED}))
 
-        # Started before the writer has created any index: reads serve none and create none.
-        monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", tmp_path / "records.json")
-        monkeypatch.setattr(job_store, "JOBS_INDEX_PATH", tmp_path / "jobs" / "jobs.json")
-        monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
-        assert client.get("/datasets").status_code == 200
+    # Started before the writer has created the state database: it starts, and is unavailable,
+    # saying why, creating none.
+    monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
+    with TestClient(service) as client:
+        refused = client.get("/datasets")
+        assert refused.status_code == 503 and "the writer creates it" in refused.json()["detail"]
+        assert str(tmp_path) not in refused.text, "an anonymous caller is not told where the data folder is"
+        # Alive, and not ready, which the container's health check reads.
+        assert client.get("/health").status_code == 200
+        assert client.get("/ready").status_code == 503
         # The catalog is the writer's to write; until then there is none, as on a static host.
         assert client.get("/stac/catalog.json").status_code == 404
-        assert job_store.list_job_records() == []
         assert list(tmp_path.iterdir()) == []
+
+    # A script that only reads there is told the same, and takes no lease, which would keep the writer from starting.
+    monkeypatch.setattr(api_config, "is_reader", lambda: False)
+    monkeypatch.setattr(db, "_connect_writer", CONNECT_WRITER)
+    with pytest.raises(db.StateDatabaseUnavailable, match="the writer creates it"):
+        record_store.load_records()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_opening_a_store_drops_only_the_concurrent_commits_warning(tmp_path: Path) -> None:
-    # A fresh process: Icechunk emits each of these warnings once per process.
+    # A fresh process: Icechunk emits each of these warnings once per process. Every store open
+    # goes through the storage package, whose import routes the logs.
     script = (
-        "import open_geo_service.startup, icechunk, sys\n"
+        "import open_geo_service.startup, open_geo_service.storage, icechunk, sys\n"
         "icechunk.Repository.create(icechunk.local_filesystem_storage(sys.argv[1]))\n"
         "icechunk.Repository.open(icechunk.local_filesystem_storage(sys.argv[1]))\n"
     )
@@ -177,14 +203,12 @@ _FEATURE = {
 _WRITE_TO_THE_BUCKET = """
 import json, sys, time
 from pathlib import Path
-from open_geo_service import config, writer_lease
+from open_geo_service import config
+from open_geo_service.storage import writer_lease
 from open_geo_service.storage import s3_lease
-
-from open_geo_service.ingestions import services
 
 config.get_data_root = lambda: Path(sys.argv[1])
 config.get_storage = lambda: json.loads(sys.argv[2])
-services.ARTIFACTS_INDEX_PATH = Path(sys.argv[1]) / "artifacts" / "records.json"
 for name, seconds in json.loads(sys.argv[3]).items():
     setattr(s3_lease, name, seconds)
 started = time.monotonic()
@@ -204,7 +228,6 @@ def test_one_writer_holds_a_bucket_across_machines(
         monkeypatch.setattr(s3_lease, name, seconds)
     here = tmp_path / "here"
     monkeypatch.setattr(api_config, "get_data_root", lambda: here)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", here / "artifacts" / "records.json")
     writer_lease.release_all()
 
     def other_machine(**env: str) -> subprocess.Popen[str]:
@@ -253,8 +276,8 @@ def test_one_writer_holds_a_bucket_across_machines(
 
     # Writes in flight when the writer stops: a bucket write past its lease check, and a record
     # write. A release that cannot wait for the bucket write leaves the lease unreleased; the one
-    # at exit releases it once both have landed, with the digest of the records as they are then.
-    records = ingestion_services.ARTIFACTS_INDEX_PATH
+    # at exit releases it once the bucket write has landed, with the digest of the records as they
+    # are then. The record write, its commit's lease check refused, leaves them as they were.
     settings = storage.backend_settings()
     assert settings is not None
     inside, finish = threading.Event(), threading.Event()
@@ -267,11 +290,18 @@ def test_one_writer_holds_a_bucket_across_machines(
             finish_put.wait()
         return put(store, key, *args, **kwargs)  # pyright: ignore[reportArgumentType, reportCallIssue, reportUnknownVariableType]
 
+    refused: list[WriterLeaseHeld] = []
+
+    def paused_mutation(records: list[ingestion_services.ArtifactRecord]) -> None:
+        inside.set()
+        finish.wait()
+        records.clear()
+
     def write_in_flight() -> None:
-        with index_lock(records):
-            inside.set()
-            finish.wait()
-            records.write_bytes(records.read_bytes() + b"\n")
+        try:
+            record_store.mutate_records(paused_mutation)
+        except WriterLeaseHeld as exc:
+            refused.append(exc)
 
     def lease_left() -> dict[str, object]:
         return json.loads(bytes(obstore.get(storage.s3.store(settings), s3_lease.KEY).bytes()))
@@ -302,17 +332,40 @@ def test_one_writer_holds_a_bucket_across_machines(
             if thread.ident is not None:
                 thread.join()
     assert storage.exists(here / "catalog" / "paused.json")
-    assert lease_left()["released_records"] == ingestion_services.records_digest()
-    with pytest.raises(WriterLeaseHeld, match="releasing the writer lease"), index_lock(records):
+    assert refused and ingestion_services._load_records(), "the record write was rolled back"
+    assert lease_left()["released_records"] == record_store.records_digest()
+    with pytest.raises(WriterLeaseHeld, match="releasing the writer lease"), db.store_write():
         pass
     writer_lease.release_all()
+
+    # An instance from before the database: its lease names the digest of its JSON records, which
+    # no database's digest matches. The upgrade's one-time step: remove the lease, then start once
+    # with the takeover setting, which a catalog without a lease needs (docs/instance_guide.md).
+    with closing(sqlite3.connect(here / db.DATABASE_NAME)) as left:
+        stored = [json.loads(row[0]) for row in left.execute("SELECT record FROM records ORDER BY seq")]
+    upgraded = tmp_path / "upgraded"
+    (upgraded / "artifacts").mkdir(parents=True)
+    (upgraded / "artifacts" / "records.json").write_text(json.dumps(stored, indent=2))
+    file_digest = hashlib.sha256((upgraded / "artifacts" / "records.json").read_bytes()).hexdigest()
+    lease = json.dumps({**lease_left(), "released_records": file_digest}).encode()
+    obstore.put(storage.s3.store(settings), s3_lease.KEY, lease)
+    monkeypatch.setattr(api_config, "get_data_root", lambda: upgraded)
+    with pytest.raises(WriterLeaseHeld, match="records are not those"):
+        writer_lease.ensure_held()
+    obstore.delete(storage.s3.store(settings), s3_lease.KEY)
+    with pytest.raises(WriterLeaseHeld, match="catalog but no writer lease"):
+        writer_lease.ensure_held()
+    with monkeypatch.context() as asking:
+        asking.setenv(writer_lease.TAKE_OVER_ENV, "1")
+        writer_lease.ensure_held()
+    writer_lease.release_all()
+    assert lease_left()["released_records"] == record_store.records_digest()
 
     # A replacement with an empty data_dir is refused at startup, before it rewrites the catalog
     # from no records and so removes the dataset from it; asking for a takeover changes nothing,
     # as its records are known to differ.
     empty = tmp_path / "empty"
     monkeypatch.setattr(api_config, "get_data_root", lambda: empty)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", empty / "artifacts" / "records.json")
     with pytest.raises(WriterLeaseHeld, match="records are not those"), TestClient(service):
         pass
     with monkeypatch.context() as asking:
@@ -323,8 +376,11 @@ def test_one_writer_holds_a_bucket_across_machines(
 
     # A lease never released, as after a crash, is taken over only when asked. The crashed
     # writer started with the records the last one left, as a writer moved between machines does.
-    (tmp_path / "there" / "artifacts").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "there" / "artifacts" / "records.json").write_bytes(records.read_bytes())
+    with (
+        closing(sqlite3.connect(here / db.DATABASE_NAME)) as left,
+        closing(sqlite3.connect(tmp_path / "there" / db.DATABASE_NAME)) as started,
+    ):
+        left.backup(started)
     there = other_machine()
     there.kill()
     there.wait()

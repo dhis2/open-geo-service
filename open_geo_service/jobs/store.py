@@ -1,113 +1,92 @@
-"""JSON-backed persistence for native job records."""
+"""Native job records in the state database, one row each (docs/sqlite_for_operational_storage.md).
+
+A write changes one row in one short transaction, so its cost does not grow with the number of jobs.
+"""
 
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable
-from pathlib import Path
 
-from open_geo_service import config as api_config
 from open_geo_service.jobs.models import JobRecord
-from open_geo_service.shared.persistence import atomic_json, index_lock
+from open_geo_service.state import db
 
-
-def _resolve_jobs_dir() -> Path:
-    return api_config.get_data_root() / "jobs"
-
-
-JOBS_DIR = _resolve_jobs_dir()
-JOBS_INDEX_PATH = JOBS_DIR / "jobs.json"
+# A new job goes last, as it was appended to the file; an upsert keeps a job's place.
+_INSERT = (
+    "INSERT INTO jobs (job_id, seq, status, created_at, record) "
+    "VALUES (?, (SELECT coalesce(max(seq) + 1, 0) FROM jobs), ?, ?, ?)"
+)
 
 
 def list_job_records() -> list[JobRecord]:
-    """Return all persisted job records."""
-    return [JobRecord.model_validate(raw) for raw in _load_records()]
+    """Return all persisted job records, in the order they were created."""
+    rows = db.connection().execute("SELECT record FROM jobs ORDER BY seq")
+    return [_decode(row[0]) for row in rows]
 
 
 def get_job_record(job_id: str) -> JobRecord | None:
     """Return one job record if present."""
-    for raw in _load_records():
-        if raw.get("job_id") == job_id:
-            return JobRecord.model_validate(raw)
-    return None
+    row = db.connection().execute("SELECT record FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+    return None if row is None else _decode(row[0])
 
 
 def create_job_record(record: JobRecord) -> JobRecord:
-    """Persist a newly created job record."""
+    """Persist a newly created job record; raises ValueError when its id is taken."""
+    with db.store_write() as connection:
+        insert_job_record(connection, record)
+    return record
 
-    def _mutation(records: list[dict[str, object]]) -> JobRecord:
-        if any(existing.get("job_id") == record.job_id for existing in records):
-            raise ValueError(f"Job '{record.job_id}' already exists")
-        records.append(record.model_dump(mode="json"))
-        return record
 
-    return _mutate_records(_mutation)
+def insert_job_record(connection: sqlite3.Connection, record: JobRecord) -> None:
+    """Insert a new job in *connection*'s transaction, for a caller that writes rows of its own with it.
+
+    Raises ValueError when its id is taken.
+    """
+    try:
+        connection.execute(_INSERT, _values(record))
+    except sqlite3.IntegrityError as exc:
+        raise ValueError(f"Job '{record.job_id}' already exists") from exc
 
 
 def upsert_job_record(record: JobRecord) -> JobRecord:
     """Persist the full replacement state for one job."""
-
-    def _mutation(records: list[dict[str, object]]) -> JobRecord:
-        payload = record.model_dump(mode="json")
-        for index, existing in enumerate(records):
-            if existing.get("job_id") == record.job_id:
-                records[index] = payload
-                return record
-        records.append(payload)
-        return record
-
-    return _mutate_records(_mutation)
+    with db.store_write() as connection:
+        connection.execute(
+            f"{_INSERT} ON CONFLICT (job_id) DO UPDATE SET "
+            "status = excluded.status, created_at = excluded.created_at, record = excluded.record",
+            _values(record),
+        )
+    return record
 
 
 def mutate_job_record(job_id: str, mutation: Callable[[JobRecord], JobRecord]) -> JobRecord:
-    """Load, mutate, and persist one existing job record."""
+    """Load, mutate, and persist one existing job record; raises KeyError for an unknown id.
 
-    def _apply(records: list[dict[str, object]]) -> JobRecord:
-        for index, existing in enumerate(records):
-            if existing.get("job_id") != job_id:
-                continue
-            current = JobRecord.model_validate(existing)
-            updated = mutation(current)
-            records[index] = updated.model_dump(mode="json")
-            return updated
-        raise KeyError(job_id)
-
-    return _mutate_records(_apply)
-
-
-def _load_records() -> list[dict[str, object]]:
-    # No lock: the index is replaced whole, and taking the lock would create files a reader
-    # may not write.
-    return _read_records_from_disk()
-
-
-def _read_records_from_disk() -> list[dict[str, object]]:
-    """The stored records; none before the first write."""
-    try:
-        with open(JOBS_INDEX_PATH, encoding="utf-8") as handle:
-            payload = json.load(handle)
-    except FileNotFoundError:
-        return []
-    if not isinstance(payload, list):
-        raise ValueError("jobs.json must contain a list")
-    if not all(isinstance(item, dict) for item in payload):
-        raise ValueError("jobs.json must only contain objects")
-    return payload
-
-
-def _mutate_records(mutation: Callable[[list[dict[str, object]]], JobRecord]) -> JobRecord:
-    with index_lock(JOBS_INDEX_PATH):
-        records = _read_records_from_disk()
-        result = mutation(records)
-        _atomic_write_records(records)
-        return result
-
-
-def _atomic_write_records(records: list[dict[str, object]]) -> None:
-    """Replace jobs.json by first flushing a complete temporary copy.
-
-    The in-place rewrite used before could leave a truncated index if the process
-    crashed mid-write. Writing a sibling file and replacing the index atomically
-    keeps delivery checkpoints and idempotency state durable across a crash.
+    *mutation* runs inside the write transaction, so it must not wait on the network or compute.
     """
-    atomic_json(JOBS_INDEX_PATH, records)
+    with db.store_write() as connection:
+        row = connection.execute("SELECT record FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise KeyError(job_id)
+        updated = mutation(_decode(row[0]))
+        _, status, created_at, record = _values(updated)
+        connection.execute(
+            "UPDATE jobs SET status = ?, created_at = ?, record = ? WHERE job_id = ?",
+            (status, created_at, record, job_id),
+        )
+    return updated
+
+
+def _values(record: JobRecord) -> tuple[str, str, str, str]:
+    """The row's columns, from the record as the JSON store writes it."""
+    return (
+        record.job_id,
+        record.status.value,
+        db.utc_text(record.created_at),
+        json.dumps(record.model_dump(mode="json")),
+    )
+
+
+def _decode(text: str) -> JobRecord:
+    return JobRecord.model_validate(json.loads(text))

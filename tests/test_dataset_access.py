@@ -16,6 +16,7 @@ import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  (register
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
+from open_geo_service import restrictions
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
@@ -25,7 +26,7 @@ from open_geo_service.main import service
 from open_geo_service.openeo import execution
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
-from open_geo_service.shared import layout
+from open_geo_service.storage import layout
 from tests.test_authentication import (
     CLIENT_SECRET,
     OPERATOR_SECRET,
@@ -41,6 +42,8 @@ from tests.test_openeo_vector_collections import (
     isolated_store,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     regions,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
+
+from .conftest import store_records
 
 ALICE, BOB, OPERATOR = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET), _bearer(OPERATOR_SECRET)
 JSON = {"Accept": "application/json"}
@@ -58,7 +61,7 @@ def rain(monkeypatch: pytest.MonkeyPatch, regions: ArtifactRecord) -> ArtifactRe
     session.commit("seed")
     repo.create_branch("ingest", repo.lookup_branch("main"))
     record = _raster_record().model_copy(update={"path": str(store), "asset_paths": [str(store)]})
-    ingestion_services._save_records([*ingestion_services._load_records(), record])  # pyright: ignore[reportPrivateUsage]
+    store_records([*ingestion_services._load_records(), record])  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(execution, "_open_artifact", _rain_cube)
     return record
 
@@ -142,8 +145,6 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
     assert client.get("/features/regions", headers=BOB).status_code == 200
 
     # An ingestion or sync job names its dataset, and is shown to who may read it.
-    monkeypatch.setattr(jobs_store, "JOBS_DIR", tmp_path / "jobs")
-    monkeypatch.setattr(jobs_store, "JOBS_INDEX_PATH", tmp_path / "jobs" / "jobs.json")
     job = JobRecord(
         job_id="sync-rain",
         process_id="sync",
@@ -173,7 +174,7 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
 
     # A new version keeps the restriction: it belongs to the dataset id.
     newer = rain.model_copy(update={"artifact_id": "r2", "created_at": rain.created_at.replace(year=2026)})
-    ingestion_services._save_records([*ingestion_services._load_records(), newer])  # pyright: ignore[reportPrivateUsage]
+    store_records([*ingestion_services._load_records(), newer])  # pyright: ignore[reportPrivateUsage]
     assert client.get("/datasets/rain", headers={**BOB, **JSON}).status_code == 403
     assert len(client.get("/datasets/rain", headers={**ALICE, **JSON}).json()["versions"]) == 2
 
@@ -272,22 +273,64 @@ def test_a_table_read_by_load_table_is_held_to_the_tables_policy(rain: ArtifactR
     assert client.get(f"/jobs/{job_id}/results", headers=ALICE).status_code == 403
 
 
-def test_a_restriction_needs_authentication(
-    rain: ArtifactRecord, client: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_a_restriction_needs_authentication_and_is_restored_from_a_copy(
+    rain: ArtifactRecord,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    _configure(monkeypatch, [])
+    refused = client.put("/datasets/regions/access", json={"mode": "restricted", "readers": []})
+    assert refused.status_code == 409
+    assert "only while its readers can sign in" in refused.text
+    _turn_on(monkeypatch)
     _restrict(client, "rain", ["token:notebook"])
     # Off, every caller would be an operator; on through `enabled` alone, no reader could sign in.
     for settings in ({}, {"enabled": True}):
         _configure(monkeypatch, [], **settings)
         with pytest.raises(RuntimeError, match="no token or OIDC provider is configured"), TestClient(service):
             pass
-    _configure(monkeypatch, [])
-    refused = client.put("/datasets/regions/access", json={"mode": "restricted", "readers": []})
-    assert refused.status_code == 409
-    assert "only while its readers can sign in" in refused.text
+    # So is every read, as on a reader that found them only after it started.
+    assert client.get("/datasets").status_code == 503
+    assert client.get("/ready").status_code == 503, "nor is the server ready"
     # A malformed reader is refused before anything is stored.
     _turn_on(monkeypatch)
     bad = client.put("/datasets/rain/access", json={"mode": "restricted", "readers": ["alice"]}, headers=OPERATOR)
     assert bad.status_code == 422
-    assert Path(ingestion_services.ARTIFACTS_DIR, access.ACCESS_FILE).is_file()
+    assert access.policy("rain").readers == ["token:notebook"]
     assert api_config.get_config()["authentication"]["tokens"]
+
+    # A copy kept outside the volume puts back a restriction a snapshot's database lacks.
+    copy = tmp_path / "restrictions.json"
+    copy.write_text("{}")
+    copy.chmod(0o644)
+    assert restrictions.main(["export", str(copy)]) == 0
+    exported = copy.read_bytes()
+    assert copy.stat().st_mode & 0o777 == 0o600, "it names who may read what, so only its owner reads it"
+
+    def disk_full(src: object, dst: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(restrictions.os, "replace", disk_full)
+        assert restrictions.main(["export", str(copy)]) == 1
+    assert copy.read_bytes() == exported, "a failed export keeps the previous copy"
+    assert list(tmp_path.glob(".restrictions.json.*")) == []
+    access.replace_policies({})  # the snapshot, from before the restriction
+    assert access.policy("rain").mode == "unrestricted"
+    assert restrictions.main(["restore", str(copy)]) == 0
+    assert access.policy("rain").readers == ["token:notebook"]
+    copy.write_text('{"rain": {"mode": "restricted", "readers": "alice"}}')
+    assert restrictions.main(["restore", str(copy)]) == 1, "a malformed copy changes nothing"
+    assert access.policy("rain").readers == ["token:notebook"]
+    # An instance whose state cannot be set up yet is named in one line, not a traceback.
+    capsys.readouterr()
+    before = tmp_path / "before-catalog"  # JSON files to import, and its datasets not yet in catalog/
+    monkeypatch.setattr(api_config, "get_data_root", lambda: before)
+    (before / "rasters" / "rain.icechunk").mkdir(parents=True)
+    (before / "artifacts").mkdir()
+    (before / "artifacts" / "records.json").write_text("[]")
+    assert restrictions.main(["export", str(copy)]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "migrate_layout" in err and "Traceback" not in err

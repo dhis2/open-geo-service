@@ -108,12 +108,17 @@ class AccessMiddleware:
             headers = Headers(scope=scope)
             authorization = headers.get("authorization")
             session_id = _session_id(headers)
-            if authorization is None and session_id is not None:
-                session = sessions.resolve(session_id, settings)
-                if session is None:
+            by_session = _names_the_session(authorization)
+            if by_session or (authorization is None and session_id is not None):
+                session = sessions.resolve(session_id, settings) if session_id is not None else None
+                if session is None and session_id is not None:
                     # An expired or unknown cookie is no credential, not a refusal: refusing it
                     # would lock the browser out of every page, the sign-in page included.
                     send = _clearing_cookie(send, session_cookie_path(Request(scope)))
+                if session is None and by_session:
+                    message = "The web sign-in this request relies on has ended. Sign in again."
+                    await _refuse(401, "authentication", "TokenInvalid", message)(scope, receive, send)
+                    return
                 principal = session or ANONYMOUS
                 by_cookie = session is not None
             else:
@@ -206,6 +211,17 @@ def _oidc_credential(authorization: str | None, providers: tuple[OidcProvider, .
         return next((p for p in providers if p.id == provider_id), None), token
     issuer = oidc.unverified_issuer(credential)
     return next((p for p in providers if p.issuer == issuer), None), credential
+
+
+def _names_the_session(authorization: str | None) -> bool:
+    """Whether the header is the openEO editor's `Bearer session//`: the caller's web session, by its cookie.
+
+    The editor served at /openeo/ sends it once its person is signed in to the web interface, so
+    that it counts itself signed in; it carries no secret. Another site cannot send it with the
+    cookie, since CORS does not allow credentials (docs/authentication.md#the-web-interface).
+    """
+    scheme, _, credential = (authorization or "").partition(" ")
+    return scheme.lower() == "bearer" and credential.strip() == sessions.EDITOR_CREDENTIAL
 
 
 def _session_id(headers: Headers) -> str | None:

@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
+from open_geo_service import config as api_config
 from open_geo_service.jobs import store
 from open_geo_service.jobs.models import (
     AUTOMATION_FAILED_EVENT_TYPE,
@@ -107,7 +108,7 @@ _PENDING_STATUSES = frozenset({JobStatus.ACCEPTED, JobStatus.RUNNING, JobStatus.
 
 
 def _lease_path(job_id: str) -> Path:
-    return store.JOBS_DIR / "leases" / job_id
+    return api_config.get_data_root() / "jobs" / "leases" / job_id
 
 
 @contextmanager
@@ -257,6 +258,34 @@ class JobService:
         process name shown in GET /jobs/{id} as ``processID``. With ``outcome_source``, the
         job persists an automation event with its final outcome, success or failure.
         """
+        record = self.callable_job_record(
+            func=func,
+            label=label,
+            request=request,
+            max_attempts=max_attempts,
+            job_href_base=job_href_base,
+            job_id=job_id,
+            outcome_source=outcome_source,
+        )
+        store.create_job_record(record)
+        return self.enqueue(record.job_id)
+
+    def callable_job_record(
+        self,
+        *,
+        func: Any,
+        label: str,
+        request: dict[str, Any],
+        max_attempts: int = 1,
+        job_href_base: str = "/jobs",
+        job_id: str | None = None,
+        outcome_source: str | None = None,
+    ) -> JobRecord:
+        """The record `submit_callable_job` stores, without storing or running it.
+
+        For a caller that stores the job with rows of its own in one transaction
+        (`exports/reservations.py`), then calls `enqueue`.
+        """
         qualname = getattr(func, "__qualname__", "")
         if "<locals>" in qualname:
             raise ValueError(f"submit_callable_job requires a module-level function; got {qualname!r}")
@@ -265,7 +294,7 @@ class JobService:
         # then set the reserved key so it cannot be overridden.
         safe_request = {k: v for k, v in request.items() if k != "__fn_path__"}
         safe_request["__fn_path__"] = fn_path
-        return self._create_and_enqueue(
+        return self._new_record(
             process_id=label,
             request=safe_request,
             max_attempts=max_attempts,
@@ -355,7 +384,12 @@ class JobService:
             except Exception:
                 logger.exception("Failed to consume events for finished job %s", record.job_id)
 
-    def _create_and_enqueue(
+    def enqueue(self, job_id: str) -> JobRecord:
+        """Run a stored job that is not yet queued, as `submit_callable_job` does after storing it."""
+        self._enqueue_job(job_id)
+        return self.get_job_or_404(job_id)
+
+    def _new_record(
         self,
         *,
         process_id: str,
@@ -366,7 +400,7 @@ class JobService:
         outcome_source: str | None = None,
     ) -> JobRecord:
         job_id = job_id or str(uuid4())
-        record = JobRecord(
+        return JobRecord(
             job_id=job_id,
             process_id=process_id,
             status=JobStatus.ACCEPTED,
@@ -377,9 +411,6 @@ class JobService:
             outcome_source=outcome_source,
             links=_job_links(job_id, href_base=job_href_base),
         )
-        store.create_job_record(record)
-        self._enqueue_job(record.job_id)
-        return self.get_job_or_404(record.job_id)
 
     def request_cancellation(self, job_id: str) -> JobRecord:
         """Request cooperative cancellation for a job."""

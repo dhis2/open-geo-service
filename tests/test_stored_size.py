@@ -23,16 +23,13 @@ from open_geo_service.data_manager.services import downloader
 from open_geo_service.features import services as feature_services
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactStatistics
-from open_geo_service.shared import layout
 from open_geo_service.shared.storage_size import stored_bytes
+from open_geo_service.storage import layout
 
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep records, features and thumbnails out of the developer's data."""
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path / "data")
 
 

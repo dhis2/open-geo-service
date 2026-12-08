@@ -1,5 +1,3 @@
-import os
-import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,8 +27,10 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.plugins.rasters.chirps3 import CHIRPS3DailyPlugin
 from open_geo_service.publications.services import managed_dataset_id_for
-from open_geo_service.shared import layout
 from open_geo_service.shared.time import daily_period_ids
+from open_geo_service.storage import collection_markers, layout, retention
+
+from .conftest import store_records
 
 
 class _PeriodsPlugin:
@@ -258,15 +258,12 @@ def _seeded_icechunk_store(path: Path, source: str) -> ArtifactRecord:
 
 
 def test_icechunk_route_loads_records_only_when_they_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     stores = {}
     for name in ("first", "second"):
         artifact = _seeded_icechunk_store(layout.raster_store(name), name)
         artifact.created_at = datetime.fromisoformat(f"2026-01-1{len(stores)}T00:00:00+00:00")
         stores[name] = artifact
-    services._save_records([stores["first"]])
+    store_records([stores["first"]])
     loads = 0
     load_records = services._load_records
 
@@ -278,63 +275,12 @@ def test_icechunk_route_loads_records_only_when_they_change(tmp_path: Path, monk
     monkeypatch.setattr(services, "_load_records", counting_load_records)
 
     served = [_served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo")) for _ in range(3)]
-    services._save_records([stores["first"], stores["second"]])
+    store_records([stores["first"], stores["second"]])
     after_write = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
 
     assert served == [layout.raster_store("first")] * 3
     assert after_write == layout.raster_store("second")
     assert loads == 2
-
-
-def test_icechunk_route_sees_a_record_write_the_modification_time_misses(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
-    artifacts = []
-    for name in ("store", "other"):
-        artifact = _seeded_icechunk_store(layout.raster_store(name), name)
-        artifact.artifact_id = "a"
-        artifacts.append(artifact)
-    services._save_records([artifacts[0]])
-    first = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
-    before = services.ARTIFACTS_INDEX_PATH.stat()
-
-    services._save_records([artifacts[1]])
-    # A coarse clock: the second write gets the first one's modification time, at the same size.
-    os.utime(services.ARTIFACTS_INDEX_PATH, ns=(before.st_atime_ns, before.st_mtime_ns))
-    assert services.ARTIFACTS_INDEX_PATH.stat().st_size == before.st_size
-    second = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
-
-    assert (first, second) == (layout.raster_store("store"), layout.raster_store("other"))
-
-
-def test_a_record_write_never_leaves_readers_a_partial_records_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Chunk requests read records.json without the lock; a write in progress must not show them half a file.
-
-    Seen as 500s on chunk requests while the startup statistics pass rewrote the file in place.
-    """
-    from open_geo_service.shared import persistence
-
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
-    services._save_records([_artifact(artifact_id="first")])
-    seen_mid_write: list[list[str]] = []
-    replace = persistence.os.replace
-
-    def read_then_replace(source: str, target: Path) -> None:
-        seen_mid_write.append([record.artifact_id for record in services._load_records()])
-        replace(source, target)
-
-    monkeypatch.setattr(persistence.os, "replace", read_then_replace)
-    services._store_artifact_record(_artifact(artifact_id="second", end="2026-01-11"))
-
-    assert seen_mid_write == [["first"]]
-    assert [record.artifact_id for record in services._load_records()] == ["first", "second"]
 
 
 def test_a_replace_refused_while_a_reader_holds_the_file_is_retried(
@@ -354,24 +300,6 @@ def test_a_replace_refused_while_a_reader_holds_the_file_is_retried(
     persistence.atomic_text(tmp_path / "index.json", "[]")
 
     assert (tmp_path / "index.json").read_text(encoding="utf-8") == "[]"
-
-
-@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
-def test_a_record_write_keeps_the_records_file_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The replacement is written through an owner-only temporary file; records.json must not become owner-only."""
-    umask = os.umask(0)
-    os.umask(umask)
-    artifacts_dir = tmp_path / "artifacts"
-    index_path = artifacts_dir / "records.json"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", index_path)
-
-    services._save_records([_artifact(artifact_id="first")])
-    assert stat.S_IMODE(index_path.stat().st_mode) == 0o666 & ~umask
-
-    index_path.chmod(0o640)
-    services._save_records([_artifact(artifact_id="second")])
-    assert stat.S_IMODE(index_path.stat().st_mode) == 0o640
 
 
 def _published_icechunk_store(
@@ -447,9 +375,6 @@ def test_managed_dataset_id_is_derived_from_dataset_id(monkeypatch: pytest.Monke
 
 
 def test_mutate_records_persists_mutation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
 
     created = _artifact(artifact_id="mutated")
 
@@ -468,14 +393,11 @@ def test_store_artifact_records_new_coverage_for_repeated_open_ended_request(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     first = _artifact(artifact_id="first", end="2026-01-31")
     first.request_scope.end = None
     updated = _artifact(artifact_id="updated", end="2026-02-28")
     updated.request_scope.end = None
-    services._save_records([first])
+    store_records([first])
 
     stored = services._store_artifact_record(updated)
 
@@ -487,9 +409,6 @@ def test_store_artifact_deduplicates_repeated_incremental_request_with_cumulativ
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     existing = _artifact(artifact_id="existing", end="2026-01-03")
     existing.request_scope = ArtifactRequestScope(
         start="2026-01-03",
@@ -497,7 +416,7 @@ def test_store_artifact_deduplicates_repeated_incremental_request_with_cumulativ
         bbox=(1.0, 2.0, 3.0, 4.0),
     )
     repeated = existing.model_copy(update={"artifact_id": "repeated"}, deep=True)
-    services._save_records([existing])
+    store_records([existing])
 
     stored = services._store_artifact_record(repeated)
 
@@ -519,10 +438,13 @@ def test_find_artifact_by_request_scope_ignores_stale_record(monkeypatch: pytest
         lambda record: record.artifact_id != "stale",
     )
 
+    store_records([stale_artifact, valid_artifact])
+
     result = services._find_artifact_by_request_scope(
         records=[stale_artifact, valid_artifact],
         dataset_id="chirps3_precipitation_daily",
         request_scope=request_scope,
+        present=services._present_copies(valid_artifact),
     )
 
     assert result == valid_artifact
@@ -1224,6 +1146,7 @@ def test_create_artifact_appends_a_contiguous_union_and_preserves_request_proven
         lambda *_args, **_kwargs: ["2026-01-01"],
     )
     monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
+    monkeypatch.setattr(retention, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "_maybe_build_pyramid",
@@ -1303,6 +1226,7 @@ def test_create_artifact_rolls_back_append_when_pyramid_rebuild_fails(
         ),
     )
     monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
+    monkeypatch.setattr(retention, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "run_streaming_ingest_sync",
@@ -1346,7 +1270,7 @@ def test_create_artifact_rolls_back_append_when_pyramid_rebuild_fails(
     # rollback branch no longer pins them.
     assert transaction_repo.calls == ["reset", "delete", "expire", "collect"]
     # The retention window kept the attempt's recent commits, so a later collection is pending.
-    assert services._collection_marker(store_path).exists()
+    assert collection_markers.marked_at(retention.dataset_of(Path(store_path))) is not None
     assert stored_records == []
 
 
@@ -1367,6 +1291,7 @@ def test_create_artifact_preserves_partial_append_when_fetch_fails(
     monkeypatch.setattr(services.downloader, "get_icechunk_path", lambda _: store_path)
     monkeypatch.setattr(services, "read_committed_period_ids_ordered", lambda *args, **kwargs: ["2026-01-01"])
     monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
+    monkeypatch.setattr(retention, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "run_streaming_ingest_sync",

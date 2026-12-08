@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sqlite3
@@ -12,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from open_geo_service.ingestions import records_sqlite
+from open_geo_service import config
+from open_geo_service.ingestions import records
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -25,7 +25,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.notifications import state as notification_state
-from open_geo_service.openeo import jobs as openeo_jobs
+from open_geo_service.openeo import job_store as openeo_job_store
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 from open_geo_service.pipelines.schemas import PipelineRecord, PipelineSpec
 from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult
@@ -62,11 +62,11 @@ def _write(path: Path, content: str) -> None:
 
 def _legacy_instance(root: Path) -> None:
     """A data folder as the JSON stores leave it, written by their own serializers where they have one."""
-    records = [
+    artifacts = [
         _record("b-2", "rain", PublicationStatus.PUBLISHED),
         _record("a-1", "facilities", PublicationStatus.UNPUBLISHED),
     ]
-    _write(root / "artifacts/records.json", json.dumps([records_sqlite.encode_record(record) for record in records]))
+    _write(root / "artifacts/records.json", json.dumps([records.encode_record(record) for record in artifacts]))
     _write(
         root / "artifacts/access.json", json.dumps({"facilities": {"mode": "restricted", "readers": ["token:caps"]}})
     )
@@ -77,7 +77,7 @@ def _legacy_instance(root: Path) -> None:
     _write(root / "jobs/jobs.json", json.dumps([job.model_dump(mode="json") for job in jobs]))
     openeo_job = OpenEOJobRecord(id="batch-1", status=OpenEOJobStatus.QUEUED, created=CREATED, owner="token:caps")
     openeo_job.retry_at = CREATED  # one of the fields HTTP responses leave out
-    _write(root / "openeo_jobs/jobs.json", json.dumps([openeo_jobs._serialize(openeo_job)]))
+    _write(root / "openeo_jobs/jobs.json", json.dumps([openeo_job_store.serialize(openeo_job)]))
     spec = PipelineSpec.model_validate(
         {
             "id": "rain-to-dhis2",
@@ -107,14 +107,10 @@ def _legacy_instance(root: Path) -> None:
     shared = SharedResults(results=results, clock=ClockBeat(pid=1, host="writer"))
     _write(root / "schedule_results.json", shared.model_dump_json())
     _write(root / "notifications.json", notification_state.State(since=CREATED).model_dump_json())
-    reservation = {
-        "delivery_job_id": "job-3",
-        "export_id": "x",
-        "source_job_id": "job-1",
-        "dry_run": False,
-        "fingerprint": "f",
-    }
-    _write(root / "exports/delivery_reservations.json", json.dumps({"key-1": reservation}))
+    reservation = {"delivery_job_id": "job-2", "export_id": "x", "source_job_id": "job-1", "dry_run": False}
+    # Reserved before a crash kept its job from being created.
+    orphan = {**reservation, "delivery_job_id": "job-3"}
+    _write(root / "exports/delivery_reservations.json", json.dumps({"key-1": reservation, "key-2": orphan}))
     _write(root / "gc-pending/rain", CREATED.isoformat())
     _write(root / "gc-pending/facilities", "not a time")
 
@@ -159,10 +155,19 @@ def test_a_new_instance_gets_a_database_and_keeps_needing_it(tmp_path: Path) -> 
         migrate.prepare(tmp_path)
 
 
-def test_an_existing_instance_is_imported_once(tmp_path: Path) -> None:
+def test_an_existing_instance_is_imported_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "get_data_root", lambda: tmp_path)
     _legacy_instance(tmp_path)
-    digest = hashlib.sha256((tmp_path / "artifacts/records.json").read_bytes()).hexdigest()
     stored = json.loads((tmp_path / "artifacts/records.json").read_text(encoding="utf-8"))
+
+    # Not before `migrate_layout` has moved the data folder, whose files the import reads.
+    (tmp_path / "rasters").mkdir()
+    (tmp_path / "rasters" / "rain.icechunk").mkdir()
+    with pytest.raises(migrate.LayoutMigrationPending, match="migrate_layout"):
+        migrate.prepare(tmp_path)
+    assert not db.database_path(tmp_path).exists() and (tmp_path / "artifacts/records.json").exists()
+    (tmp_path / "rasters" / "rain.icechunk").rmdir()
+    (tmp_path / "rasters").rmdir()
 
     assert migrate.prepare(tmp_path) == "imported"
 
@@ -184,13 +189,13 @@ def test_an_existing_instance_is_imported_once(tmp_path: Path) -> None:
     assert _rows(tmp_path, "SELECT dataset_id FROM schedule_results") == [("rain",)]
     assert len(_rows(tmp_path, "SELECT beat FROM schedule_clock")) == 1
     assert len(_rows(tmp_path, "SELECT state FROM notification_state")) == 1
-    assert _rows(tmp_path, "SELECT idempotency_key, delivery_job_id FROM delivery_reservations") == [("key-1", "job-3")]
+    assert _rows(tmp_path, "SELECT idempotency_key, delivery_job_id FROM delivery_reservations") == [("key-1", "job-2")]
     # An unreadable marker is due at once, as the collection sweep reads one today.
     assert _rows(tmp_path, "SELECT * FROM gc_pending ORDER BY dataset_id") == [
         ("facilities", "0001-01-01T00:00:00.000000Z"),
         ("rain", "2026-11-01T06:00:00.000000Z"),
     ]
-    assert _rows(tmp_path, "SELECT value FROM state_meta WHERE key = 'imported_records_digest'") == [(digest,)]
+    assert _rows(tmp_path, "SELECT key FROM state_meta") == [("imported_at",)]
     for source in migrate.LEGACY_SOURCES:
         assert not (tmp_path / source).exists()
         assert (tmp_path / (source + migrate.IMPORTED_SUFFIX)).exists()
@@ -199,6 +204,7 @@ def test_an_existing_instance_is_imported_once(tmp_path: Path) -> None:
     # Deleting a schedule takes its last result with it.
     connection = db.connect(db.database_path(tmp_path))
     with db.write_transaction(connection):
+        connection.execute("DELETE FROM delivery_reservations")  # each names its job
         connection.execute("DELETE FROM jobs")
         connection.execute("DELETE FROM schedules")
     connection.close()

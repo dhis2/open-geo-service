@@ -289,4 +289,30 @@ dev = [
     "types-shapely>=2.1,<3",
     "watchfiles>=1.2.0",
     "testcontainers>=4.8",
+    "import-linter>=2.17",
+]
+
+# The storage package is the one way into the data folder (docs/data_folder_layout.md): only it
+# opens Icechunk repositories and object stores, so a new backend or format changes one place.
+[tool.importlinter]
+root_package = "open_geo_service"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Only the storage package reaches the backends and Icechunk"
+type = "protected"
+protected_modules = [
+    "icechunk",
+    "obstore",
+    "open_geo_service.storage.icechunk",
+    "open_geo_service.storage.local",
+    "open_geo_service.storage.s3",
+    "open_geo_service.storage.s3_lease",
+]
+allowed_importers = ["open_geo_service.storage"]
+ignore_imports = [
+    # Reads its upstream source, dynamical.org's Icechunk repository, not the data folder.
+    "open_geo_service.plugins.rasters.chirps3 -> icechunk",
+    # Opens a published dataset on the reader's machine, over HTTP.
+    "open_geo_service.client -> icechunk",
 ]

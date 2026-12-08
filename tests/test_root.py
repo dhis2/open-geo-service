@@ -45,6 +45,7 @@ def test_root_json_contains_openeo_links(client: TestClient) -> None:
 def test_health_returns_200(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
+    assert client.get("/ready").status_code == 200, "the state database can be read"
 
 
 def test_health_returns_healthy_status(client: TestClient) -> None:
@@ -68,12 +69,16 @@ def test_icechunk_route_exposes_the_range_headers_to_any_origin(
 @pytest.mark.parametrize(
     "request_header", ["Access-Control-Request-Private-Network", "Access-Control-Request-Local-Network-Access"]
 )
-def test_the_openeo_editor_may_reach_a_local_instance(client: TestClient, request_header: str) -> None:
+def test_the_openeo_editor_may_reach_a_local_instance(
+    client: TestClient, request_header: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Chrome renamed the opt-in from Private Network Access to Local Network Access.
 
     Both spellings are answered, because which one a browser sends depends on its version and
-    getting it wrong looks identical to the server being unreachable.
+    getting it wrong looks identical to the server being unreachable. The hosted editor is
+    trusted once added, as the instance serves its own.
     """
+    monkeypatch.setenv("GEOSERVICE_PNA_ORIGINS", "https://editor.openeo.org")
     response = client.options(
         "/collections",
         headers={

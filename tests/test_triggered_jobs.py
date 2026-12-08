@@ -19,7 +19,6 @@ import pytest
 from open_geo_service import config
 from open_geo_service.exports import service as export_service
 from open_geo_service.jobs import service as job_service_module
-from open_geo_service.jobs import store as native_store
 from open_geo_service.openeo import execution
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo.execution import SaveResultEnvelope
@@ -40,8 +39,6 @@ def instance_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterato
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
     monkeypatch.setattr(config, "get_data_root", lambda: tmp_path / "data")
     monkeypatch.setattr(config, "get_data_dir", lambda: tmp_path / "data")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "data" / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "data" / "jobs" / "jobs.json")
     monkeypatch.setattr(
         config,
         "_cache",

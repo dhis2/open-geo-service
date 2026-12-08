@@ -1,4 +1,7 @@
-"""File-based storage for openEO workflows (user-defined processes)."""
+"""openEO workflows (user-defined processes): those people store, in the state database, and those shipped as files.
+
+The stored ones are a handful, written rarely, so a write rewrites the table in one transaction.
+"""
 
 from __future__ import annotations
 
@@ -7,24 +10,16 @@ import json
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from open_geo_service import config as api_config
 from open_geo_service.auth.tokens import Principal, Tier
 from open_geo_service.openeo.schemas import WorkflowListResponse, WorkflowRecord
-from open_geo_service.shared.persistence import atomic_json, index_lock
+from open_geo_service.state import db
 
 _T = TypeVar("_T")
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_workflow_dir() -> Path:
-    return api_config.get_data_root() / "process_graphs"
-
-
-WORKFLOW_DIR = _resolve_workflow_dir()
-WORKFLOW_INDEX_PATH = WORKFLOW_DIR / "process_graphs.json"
 
 
 class WorkflowAccessError(Exception):
@@ -151,19 +146,9 @@ def _is_shipped(process_graph_id: str) -> bool:
 
 
 def _load_records() -> list[dict[str, object]]:
-    """The stored records; none before the first write.
-
-    No lock: the index is replaced whole, and taking the lock would create files a reader
-    may not write.
-    """
-    try:
-        with open(WORKFLOW_INDEX_PATH, encoding="utf-8") as handle:
-            payload = json.load(handle)
-    except FileNotFoundError:
-        return []
-    if not isinstance(payload, list):
-        raise ValueError("process_graphs.json must contain a list")
-    return payload
+    """The stored workflows, in the order they were first stored."""
+    rows = db.connection().execute("SELECT record FROM process_graphs ORDER BY seq")
+    return [cast(dict[str, object], json.loads(row[0])) for row in rows]
 
 
 def _load_builtin_workflows() -> list[dict[str, object]]:
@@ -233,11 +218,17 @@ def _load_entry_point_workflows() -> list[dict[str, object]]:
 
 
 def _mutate_records(mutation: Callable[[list[dict[str, object]]], _T]) -> _T:
-    with index_lock(WORKFLOW_INDEX_PATH):
-        records = _load_records()
+    """Apply *mutation* to the stored list and store the result, in one write transaction."""
+    with db.store_write() as connection:
+        rows = connection.execute("SELECT record FROM process_graphs ORDER BY seq").fetchall()
+        records = [cast(dict[str, object], json.loads(row[0])) for row in rows]
         result = mutation(records)
-        atomic_json(WORKFLOW_INDEX_PATH, records)
-        return result
+        connection.execute("DELETE FROM process_graphs")
+        connection.executemany(
+            "INSERT INTO process_graphs VALUES (?, ?, ?, ?)",
+            [(record["id"], seq, _stored_owner(record), json.dumps(record)) for seq, record in enumerate(records)],
+        )
+    return result
 
 
 # --- freezing a graph against the registry ---------------------------------------------------

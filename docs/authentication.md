@@ -71,7 +71,7 @@ write; it never changes a route's tier. This is the server's role, not an access
 
 Reads stay public by default. A private deployment gates them with `authentication.require_for_read`:
 every public route then needs the authenticated tier, except the few a client needs to find out
-how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/me`,
+how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/ready`, `/me`,
 `/account` and sign-in itself). A browser opening a page of the web interface
 (`/app/...`) without signing in is sent to the sign-in page. The table's tiers do not change, so a reader, which reads
 them, still serves reads to a token.
@@ -164,8 +164,21 @@ Signed out, or signed in below the operator tier, the pages stay readable and th
 say they need an operator's sign-in.
 
 The cookie serves only the Open Geo Service interface on its own origin. A client on another origin, such as a
-browser app or the openEO Web Editor, sends a bearer token. Cross-site cookies, which would need
-`SameSite=None`, wait until a real client needs them.
+browser app, sends a bearer token. Cross-site cookies, which would need `SameSite=None`, wait until a
+real client needs them.
+
+The openEO Web Editor at `/openeo/` is served from the instance's own origin and signs in through
+the session. Someone signed in to the web interface opens the editor signed in: its settings
+script (`/openeo/instance.js`) tells it so, and it sends `Bearer session//`, which carries no
+secret and asks the instance to take the caller from the session cookie. Without a live session
+that header is refused with 401, so sign-out, or the end of the session's 8 hours, ends what the
+editor may do at once, though it shows the person as signed in until the page is reloaded. Its
+writes are held to the instance's own pages, as the cookie's are. Another site cannot send the
+header together with the cookie, because the instance's CORS settings do not allow credentials.
+
+The editor never shows its own sign-in. Someone not signed in opens it as a guest, who can browse
+collections and processes. Its Login leads to the instance's sign-in page, which comes back to the
+editor, and its Logout is the instance's sign-out. With authentication off there is no Logout.
 
 ## People: OIDC
 
@@ -290,7 +303,7 @@ gives them. Anyone else sees only its id and title, in the catalog and in the `r
 So a restricted dataset's id and title are public; choose them accordingly. The policy belongs
 to the dataset id, so every version, sync and republish keeps it, and it can be set before
 anything is ingested under the id, so the first version is never public. It lives beside the
-records, in `artifacts/access.json`. Reads stay gated for the whole instance as before
+records, in the state database (`state.sqlite3`). Reads stay gated for the whole instance as before
 (`require_for_read`); a restriction narrows them further for one dataset.
 
 One check, `refusal` in `ingestions/access.py`, a function of the caller and a dataset id, decides
@@ -329,7 +342,9 @@ callers are marked `Cache-Control: private`, as [Tiers and the route table](#tie
 A restriction would admit everyone while authentication is off, since every caller then has the
 operator tier, and would admit no one with authentication on through `enabled` alone. So setting
 one needs a token or OIDC provider, and an instance with restricted datasets refuses to start
-without one.
+without one. A reader started before the writer has set up the state database starts, and answers
+`503` until it can read the restrictions; if it then finds some with no token or OIDC provider
+configured, it answers `503` to every read that consults them, and `GET /ready` fails.
 
 Browser map readers and object storage come later. Signed links work in QGIS, Python and browser
 readers alike, where a cookie serves only the Open Geo Service web interface: a Zarr store gets one

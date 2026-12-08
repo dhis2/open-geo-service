@@ -42,9 +42,6 @@ def _box(code: str, xmin: float, ymin: float, xmax: float, ymax: float) -> dict[
 def isolated_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     root = tmp_path / "catalog" / "vectors"
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     monkeypatch.setattr(stac_services, "_clear_xstac_collection_cache", lambda: None, raising=False)
     monkeypatch.setattr(feature_templates, "_load_builtin_feature_templates", lambda: [REGIONS_TEMPLATE])
     feature_templates.reset_feature_template_caches()

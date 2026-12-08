@@ -1,25 +1,20 @@
-"""Pipelines persist as one JSON file each under the data directory.
+"""Pipelines in the state database, one row each (docs/sqlite_for_operational_storage.md).
 
-Every change is a read-modify-write under a per-pipeline file lock shared by all API
-workers, so a run hand-off on a job thread and an edit in a request never write over
-each other. Callers pass a mutation, not a record they read earlier.
+Every change is a read-modify-write in one write transaction, so a run hand-off on a job thread
+and an edit in a request never write over each other. Callers pass a mutation, not a record they
+read earlier.
 """
 
 from __future__ import annotations
 
-import logging
-import os
-import tempfile
+import sqlite3
 from collections.abc import Callable
-from pathlib import Path
 from typing import TypeVar
 
-from open_geo_service import config as api_config
 from open_geo_service.pipelines.schemas import EventCheckpoint, PipelineRecord, PipelineSpec, ValidationResult
-from open_geo_service.shared.persistence import index_lock
 from open_geo_service.shared.time import utc_now
+from open_geo_service.state import db
 
-logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 
@@ -27,73 +22,43 @@ class StaleRevision(ValueError):
     """An edit was based on a revision that has since changed."""
 
 
-def pipelines_dir() -> Path:
-    """Where pipeline records live: `<data_dir>/pipelines`."""
-    return api_config.get_data_root() / "pipelines"
-
-
-def _path(pipeline_id: str) -> Path:
-    return pipelines_dir() / f"{pipeline_id}.json"
-
-
 def list_records() -> list[PipelineRecord]:
-    """Every stored pipeline, by id; an unreadable file is skipped rather than failing the list."""
-    directory = pipelines_dir()
-    if not directory.is_dir():
-        return []
-    records: list[PipelineRecord] = []
-    for path in sorted(directory.glob("*.json")):
-        try:
-            records.append(PipelineRecord.model_validate_json(path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            logger.exception("Skipping unreadable pipeline record %s", path.name)
-            continue
-    return records
+    """Every stored pipeline, by id."""
+    rows = db.connection().execute("SELECT record FROM pipelines ORDER BY pipeline_id")
+    return [PipelineRecord.model_validate_json(row[0]) for row in rows]
 
 
 def get_record(pipeline_id: str) -> PipelineRecord | None:
     """One stored pipeline, or None."""
-    try:
-        return PipelineRecord.model_validate_json(_path(pipeline_id).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-
-
-def _write_record(record: PipelineRecord, target: Path) -> None:
-    """Write atomically while the caller holds the record's lock."""
-    with tempfile.NamedTemporaryFile(
-        "w", dir=target.parent, prefix=".pipeline-", encoding="utf-8", delete=False
-    ) as handle:
-        handle.write(record.model_dump_json(indent=2))
-        handle.write("\n")
-    os.replace(handle.name, target)
+    return _read(db.connection(), pipeline_id)
 
 
 def update_record(pipeline_id: str, mutation: Callable[[PipelineRecord], _T]) -> tuple[PipelineRecord, _T]:
-    """Apply ``mutation`` to the current record under its lock and store the result.
+    """Apply ``mutation`` to the current record and store the result, in one write transaction.
 
-    The mutation edits the record in place and may raise to abort without writing. Raises
-    LookupError when the pipeline does not exist.
+    The mutation edits the record in place and may raise to abort without writing; it must not
+    wait on the network. Raises LookupError when the pipeline does not exist.
     """
-    target = _path(pipeline_id)
-    with index_lock(target):
-        record = get_record(pipeline_id)
+    with db.store_write() as connection:
+        record = _read(connection, pipeline_id)
         if record is None:
             raise LookupError(f"Unknown pipeline '{pipeline_id}'")
         result = mutation(record)
         record.updated_at = utc_now().isoformat()
-        _write_record(record, target)
+        connection.execute(
+            "UPDATE pipelines SET record = ? WHERE pipeline_id = ?", (record.model_dump_json(), pipeline_id)
+        )
     return record, result
 
 
 def create_record(spec: PipelineSpec, validation: ValidationResult | None = None) -> PipelineRecord:
     """Store a new pipeline with the validation it was saved on; an existing id is refused."""
-    target = _path(spec.id)
     record = new_record(spec, validation)
-    with index_lock(target):
-        if target.exists():
-            raise ValueError(f"A pipeline with id '{spec.id}' already exists")
-        _write_record(record, target)
+    try:
+        with db.store_write() as connection:
+            connection.execute("INSERT INTO pipelines VALUES (?, ?)", (spec.id, record.model_dump_json()))
+    except sqlite3.IntegrityError as exc:
+        raise ValueError(f"A pipeline with id '{spec.id}' already exists") from exc
     return record
 
 
@@ -110,21 +75,18 @@ def new_record(spec: PipelineSpec, validation: ValidationResult | None = None) -
 
 def save_record(record: PipelineRecord) -> PipelineRecord:
     """Overwrite a record as a whole. Only for tests and migrations; requests use `update_record`."""
-    target = _path(record.spec.id)
-    with index_lock(target):
-        _write_record(record, target)
+    with db.store_write() as connection:
+        connection.execute(
+            "INSERT INTO pipelines VALUES (?, ?) ON CONFLICT (pipeline_id) DO UPDATE SET record = excluded.record",
+            (record.spec.id, record.model_dump_json()),
+        )
     return record
 
 
 def delete_record(pipeline_id: str) -> bool:
     """Remove a stored pipeline; True when something was removed."""
-    target = _path(pipeline_id)
-    with index_lock(target):
-        try:
-            target.unlink()
-        except FileNotFoundError:
-            return False
-    return True
+    with db.store_write() as connection:
+        return connection.execute("DELETE FROM pipelines WHERE pipeline_id = ?", (pipeline_id,)).rowcount > 0
 
 
 def install_validation(record: PipelineRecord, validation: ValidationResult, *, judged_revision: int) -> None:
@@ -182,3 +144,8 @@ def _start_automation(record: PipelineRecord, since: str) -> None:
         skipped_discarded=record.events.skipped_discarded,
         skipped_discarded_through=record.events.skipped_discarded_through,
     )
+
+
+def _read(connection: sqlite3.Connection, pipeline_id: str) -> PipelineRecord | None:
+    row = connection.execute("SELECT record FROM pipelines WHERE pipeline_id = ?", (pipeline_id,)).fetchone()
+    return None if row is None else PipelineRecord.model_validate_json(row[0])

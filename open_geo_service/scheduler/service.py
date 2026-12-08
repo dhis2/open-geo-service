@@ -314,11 +314,6 @@ class SchedulerService:
             already, self._refused = self._refused, set(plan.refused)
             if scheduler is not None:
                 self._report_refusals(plan.refused, already=already)
-                # Only the clock's process writes the shared results; a reader never does.
-                try:
-                    self._results.keep_only({entry.schedule_id for entry in plan.effective})
-                except Exception:
-                    logger.exception("Results of removed schedules could not be pruned")
             logger.info("Schedules reloaded: %d runnable", len(plan.runnable))
 
     def _report_refusals(self, refused: dict[str, CheckResult], *, already: set[str]) -> None:

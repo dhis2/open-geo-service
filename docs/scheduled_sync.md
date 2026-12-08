@@ -16,10 +16,8 @@ scheduler:
 ```
 
 Create and edit schedules from each dataset's **Schedule** tab, or through the
-`/schedules/sync` API. All dataset schedules live together in
-`<data_dir>/schedules.json`, keyed by dataset id. This file can be prepared before
-starting Open Geo Service, though the UI/API is recommended for validation and atomic writes.
-Only one schedule is allowed per dataset. The schedule's `cron` is a standard
+`/schedules/sync` API. The schedules are kept in the state database
+([data folder layout](data_folder_layout.md#the-state-database)), one per dataset. The schedule's `cron` is a standard
 five-field expression interpreted in the configured IANA timezone. UTC is the
 default and is recommended for checks that follow upstream publication times.
 
@@ -72,7 +70,7 @@ boundary.
 Schedules can be added, changed, paused and removed without a restart: on the dataset
 page, whose Sync panel holds the dataset's schedule; on the **Schedules** page, which lists
 everything on the clock and pauses, resumes or deletes any saved entry; and through the
-`/schedules/sync` API. The clock reads only `<data_dir>/schedules.json`:
+`/schedules/sync` API. The clock reads the stored schedules again whenever they change.
 
 On the dataset page, **Sync now** and **Schedule** share one card; Sync now opens by default,
 and an edit link or validation error opens Schedule. Without JavaScript both sections remain
@@ -150,18 +148,18 @@ and submitted native job ID. This status does not mirror the terminal job state;
 `links.last_job`, which leads to `GET /ingestions/jobs/{job_id}`, and poll it.
 
 The process that runs the clock records each check's result, and a heartbeat every 30 seconds,
-in `<data_dir>/schedule_results.json`. Every process on the same data directory reports from
-that file, so a public reader beside a private worker shows the worker's checks,
+in the state database. Every process on the same data directory reports from
+it, so a public reader beside a private worker shows the worker's checks,
 and the clock's own process still shows them after a restart. `enabled` and `running` describe
 the answering process; `clock` says whether a clock runs on the data directory, whether it is
 this process (`here`) and when it last reported (`beat_at`), and is `null` when none has
-reported in the last 90 seconds. Which host and process run it stays in the file. A process
+reported in the last 90 seconds. Which host and process run it stays in the database. A process
 that does not run the clock computes the next check from the cron, in the timezone the clock
 reports, and only while a clock reports, since otherwise nothing fires.
 
 Every due check creates a native job, including checks that finish without finding new periods.
-Native job history is currently retained in `jobs.json`; retention and indexed active-job lookup
-are follow-up work for the persistent job-store implementation.
+Native job history is kept in the state database, one row per job, so a job's progress write
+costs the same however many jobs there are; pruning old jobs is follow-up work.
 
 ## Failure alerts
 
@@ -223,7 +221,7 @@ are absolute when `GEOSERVICE_BASE_URL` is set, and paths otherwise; either way 
 the deployment prefix, the base URL's path or else `ROOT_PATH`.
 
 The outcomes are durable events, persisted with the job or run that reached them, and each alert
-is queued in `<data_dir>/notifications.json` before it is posted. An alert the receiver does not
+is queued in the state database before it is posted. An alert the receiver does not
 answer with 2xx is retried on the 15-minute maintenance interval with a growing delay, for about
 five hours. Each schedule's and pipeline's alerts arrive in order, and one that is refused holds
 up only its own. A failure alert given up on drops the alert that would end it too, so a

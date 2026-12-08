@@ -24,8 +24,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.jobs.models import JobLink, JobRecord
 from open_geo_service.jobs.service import get_job_service
-from open_geo_service.shared import layout
-from open_geo_service.storage import bucket_policy
+from open_geo_service.storage import bucket_policy, layout
 
 ingestions_router = APIRouter()
 datasets_router = APIRouter()

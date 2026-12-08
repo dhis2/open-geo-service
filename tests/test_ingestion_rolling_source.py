@@ -21,6 +21,8 @@ from open_geo_service.shared.provisional import FETCHED_AT
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period, orchestrator
 from open_geo_service.streaming.store import read_fetched_at
 
+from .conftest import store_records
+
 
 class _RollingPlugin(BaseDatasetPlugin):
     def __init__(self) -> None:
@@ -64,8 +66,6 @@ def rolling_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[_Rol
     store_path = tmp_path / "rolling.icechunk"
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: plugin)
     monkeypatch.setattr(services.downloader, "get_icechunk_path", lambda _: store_path)
-    monkeypatch.setattr(services, "ARTIFACTS_DIR", tmp_path / "artifacts")
-    monkeypatch.setattr(services, "ARTIFACTS_INDEX_PATH", tmp_path / "artifacts" / "records.json")
 
     return plugin, dataset, store_path
 
@@ -178,7 +178,7 @@ def test_complete_store_without_record_is_registered_without_source_access(
         overwrite=False,
         publish=False,
     )
-    services.ARTIFACTS_INDEX_PATH.unlink()
+    store_records([])
     plugin.available = []
     plugin.queries.clear()
     plugin.fetched.clear()

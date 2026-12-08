@@ -437,7 +437,7 @@ class FeatureDetail(BaseModel):
         """Canonicalize a declared CRS and reject one no consumer could resolve.
 
         Enforced on the model rather than only in `create_feature_artifact`, so a record loaded
-        from `records.json` or built by a future provider gets the same guarantee: reading
+        from the state database or built by a future provider gets the same guarantee: reading
         `features.crs` never yields blank space, a padded string, or a bare number.
 
         Canonicalized rather than rejected for padding, unlike the column names above: this

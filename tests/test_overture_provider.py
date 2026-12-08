@@ -480,12 +480,8 @@ def test_the_reported_release_becomes_the_collection_version(
     from open_geo_service import config as api_config
     from open_geo_service.features import services as feature_services
     from open_geo_service.features import templates as feature_templates
-    from open_geo_service.ingestions import services as ingestion_services
 
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts / "records.json")
     monkeypatch.setattr(overture, "get_extent", lambda: {"bbox": SIERRA_LEONE, "country_code": "SLE"})
     stub_reader([_row("a", country="SL"), _row("b", country="SL")])
     # `get_feature_template` reads an lru_cache that `list_feature_templates` bypasses, so a
@@ -508,12 +504,8 @@ def test_the_reported_release_becomes_the_collection_version(
 
 def _feature_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
     from open_geo_service import config as api_config
-    from open_geo_service.ingestions import services as ingestion_services
 
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts / "records.json")
 
 
 _DECLARED_VERSION = {

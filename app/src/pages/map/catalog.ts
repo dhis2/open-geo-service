@@ -1,12 +1,13 @@
 import { ApiError } from '../../api/client'
 import { instanceUrl } from '../../app/config'
+import { columnMeanings, isMappable } from './tables'
 
 // The members of a STAC document the map reads. The catalog is published as files, which the
 // OpenAPI document does not describe.
 
 export type StacLink = { rel: string; href?: string; title?: string; type?: string }
 
-export type ClassEntry = { value: number; name?: string; description?: string; color_hint?: string }
+export type ClassEntry = { value: number; title?: string; name?: string; description?: string; color_hint?: string }
 
 export type StacAsset = {
     href: string
@@ -45,18 +46,19 @@ export type Collection = {
     'cube:variables'?: Record<string, { unit?: string }>
     'proj:code'?: string
     'table:row_count'?: number
+    /** What each column of a table or feature collection holds; `ogs:represents` says what it means. */
+    'table:columns'?: { name: string; unit?: string; 'ogs:represents'?: string; 'ogs:key'?: boolean }[]
 }
 
-export type Kind = 'raster' | 'vector'
+export type Kind = 'raster' | 'vector' | 'table'
 
 /** One dataset the map can show: its id, its title in the catalog, its collection's address and its kind. */
 export type CatalogEntry = { id: string; title: string; href: string; kind: Kind }
 
 // The root links one catalog per kind, and a collection's kind is the catalog that lists it.
-// Tables wait for CLIM-2126.
-const CATALOG_KINDS: Record<string, Kind> = { rasters: 'raster', vectors: 'vector' }
+const CATALOG_KINDS: Record<string, Kind> = { rasters: 'raster', vectors: 'vector', tables: 'table' }
 
-async function fetchJson<T>(url: string): Promise<T> {
+export async function fetchJson<T>(url: string): Promise<T> {
     const response = await fetch(url, { headers: { Accept: 'application/json' } })
     if (!response.ok) {
         throw new ApiError(response.status, undefined)
@@ -86,7 +88,8 @@ export function collectionIdFromHref(href: string): string {
 
 /**
  * Every dataset the map can show, from the STAC catalog GeoService writes (CLIM-2129): the one
- * any other client reads, so the map works from a copy of the catalog too.
+ * any other client reads, so the map works from a copy of the catalog too. A table is listed
+ * only when its rows can be drawn: each names a feature of a collection, a period and a value.
  */
 export async function fetchCatalog(): Promise<CatalogEntry[]> {
     const root = new URL(instanceUrl('/stac/catalog.json'), window.location.href).href
@@ -103,7 +106,20 @@ export async function fetchCatalog(): Promise<CatalogEntry[]> {
             })
         }),
     )
-    return catalogs.flat().filter((entry) => entry.id)
+    const entries = catalogs.flat().filter((entry) => entry.id)
+    const drawable = await Promise.all(
+        entries.map(async (entry) => entry.kind !== 'table' || (await isMappableTable(entry.href))),
+    )
+    return entries.filter((_, i) => drawable[i])
+}
+
+async function isMappableTable(href: string): Promise<boolean> {
+    try {
+        return isMappable(columnMeanings(await fetchJson<Collection>(href)))
+    } catch (error) {
+        // A restricted table is listed, as a restricted raster is, and says so when chosen.
+        return error instanceof ApiError && (error.status === 401 || error.status === 403)
+    }
 }
 
 /** A collection with its assets' and links' hrefs made absolute, against the URL it was read from. */

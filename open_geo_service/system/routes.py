@@ -1,14 +1,14 @@
 """Root API endpoints."""
 
 import sys
-import urllib.parse
 from importlib.metadata import version as _pkg_version
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from starlette.responses import RedirectResponse
 
 from open_geo_service import config as api_config
+from open_geo_service.ingestions import access
 from open_geo_service.openeo.schemas import OpenEOCapabilities
 from open_geo_service.shared.urls import absolute_base, mount_prefix
 
@@ -49,17 +49,21 @@ def maps(request: Request) -> RedirectResponse:
     return RedirectResponse(f"{mount_prefix(request)}{APP_PATH}/map{query}", status_code=307)
 
 
-@router.get("/openeo", response_class=HTMLResponse, include_in_schema=False)
-def openeo_editor(request: Request) -> RedirectResponse:
-    """Redirect to the openEO Web Editor pre-connected to this backend."""
-    base = absolute_base(request)
-    params = urllib.parse.urlencode({"server": base, "server-title": api_config.get_name()})
-    return RedirectResponse(f"https://editor.openeo.org/?{params}", status_code=302)
-
-
 @router.get("/health")
 def health() -> HealthStatus:
-    """Return health status for container health checks."""
+    """Say the process answers, for a liveness check; `/ready` says whether it can serve."""
+    return HealthStatus(status=Status.HEALTHY)
+
+
+@router.get("/ready", responses={503: {"description": "This server cannot serve datasets yet; the reason."}})
+def ready() -> HealthStatus:
+    """Say whether this server can serve datasets, for a readiness check and the container's.
+
+    503 with the reason while it cannot read the state database, as on a reader started before
+    the writer has created it, or cannot enforce the stored restrictions, with no token or OIDC
+    provider configured.
+    """
+    access.restricted_datasets()
     return HealthStatus(status=Status.HEALTHY)
 
 

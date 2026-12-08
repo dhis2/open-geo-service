@@ -20,9 +20,12 @@ from open_geo_service import config as api_config
 from open_geo_service import storage
 from open_geo_service.features import store as feature_store
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.shared import layout, versions
+from open_geo_service.shared import versions
+from open_geo_service.storage import layout
 from open_geo_service.storage import local as storage_local
 from open_geo_service.tables import store
+
+from .conftest import store_records
 
 FIRST = datetime(2026, 3, 1, tzinfo=UTC)
 LATER = datetime(2026, 4, 1, tzinfo=UTC)
@@ -53,9 +56,6 @@ def _parquet(path: Path) -> pq.ParquetFile:
 def stores(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str) -> Path:
     """Temporary feature, table and record stores, with a registered 'districts' collection."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    artifacts_dir = tmp_path / "artifacts"
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_DIR", artifacts_dir)
-    monkeypatch.setattr(ingestion_services, "ARTIFACTS_INDEX_PATH", artifacts_dir / "records.json")
     _register_districts(_box("D1", 30, -2), _box("D2", 31, -1))
     return layout.kind_root(layout.Kind.TABLE)
 
@@ -97,9 +97,7 @@ def test_written_rows_are_listed_as_a_table_dataset_and_served_as_json_and_csv(c
     # As a table written before the id rule changed: its record keeps a schema id the rule refuses.
     assert record.table_schema is not None
     old_rule = record.model_copy(update={"table_schema": {**record.table_schema, "id": "monthly.v1"}})
-    ingestion_services._save_records(
-        [old_rule if r.artifact_id == record.artifact_id else r for r in ingestion_services._load_records()]
-    )
+    store_records([old_rule if r.artifact_id == record.artifact_id else r for r in ingestion_services._load_records()])
 
     listed = {item["dataset_id"]: item for item in client.get("/datasets").json()["items"]}
     table = listed["precip_districts"]
@@ -108,7 +106,8 @@ def test_written_rows_are_listed_as_a_table_dataset_and_served_as_json_and_csv(c
     # Named as raster datasets name their periods; the rows themselves keep the date.
     assert table["extent"]["temporal"] == {"start": "2026-01", "end": "2026-01"}
     assert table["extent"]["spatial"] == {"xmin": 30.0, "ymin": -2.0, "xmax": 32.0, "ymax": 0.0}
-    assert {"rel": "rows", "href": "/tables/precip_districts/rows", "title": "Table rows"} in table["links"]
+    assert {"rel": "rows", "href": "/tables/precip_districts/rows", "title": "Rows (JSON)"} in table["links"]
+    assert {"rel": "rows", "href": "/tables/precip_districts/rows?format=csv", "title": "Rows (CSV)"} in table["links"]
 
     rows = client.get("/tables/precip_districts/rows").json()["items"]
     assert [
@@ -249,7 +248,9 @@ def test_a_reader_during_a_write_sees_the_files_before_it(
     assert seen == [[10.0]]
     # Nothing is left behind in the staging folder, nor hidden beside the dataset's files.
     assert list(layout.staging_dir().iterdir()) == []
-    assert all(path.suffix == ".parquet" for path in (stores / "precip_districts").iterdir())
+    assert all(
+        path.suffix == ".parquet" or path.name == "thumbnail.png" for path in (stores / "precip_districts").iterdir()
+    )
     # The new record names the new file only.
     assert store.read_rows(updated).column("value").to_pylist() == [11.0]
     assert updated.asset_paths != record.asset_paths
@@ -318,6 +319,7 @@ def test_a_first_write_that_fails_to_publish_leaves_no_record_and_no_file(
     assert [row["value"] for row in client.get("/tables/precip_districts/rows").json()["items"]] == [1.0]
 
 
+@pytest.mark.local_storage_only  # fails the local disk's rename; on S3 a put that fails leaves nothing
 def test_a_failed_write_leaves_no_file(monkeypatch: pytest.MonkeyPatch, stores: Path) -> None:
     def fail(*_args: Any, **_kwargs: Any) -> None:
         raise OSError("disk full")
@@ -333,7 +335,7 @@ def test_a_write_waits_for_another_write_to_the_same_dataset() -> None:
     keeps other processes out (`test_writer_lease.py`), so the lock is in-process (CLIM-1985)."""
     import threading
 
-    from open_geo_service import writer_lease
+    from open_geo_service.storage import writer_lease
 
     with writer_lease.dataset_lock("precip_districts"):
         writer = threading.Thread(target=_write, args=([_row("D1", 1.0)],))
@@ -342,7 +344,7 @@ def test_a_write_waits_for_another_write_to_the_same_dataset() -> None:
         assert writer.is_alive()
     writer.join(timeout=10)
     assert len(store.read_rows(ingestion_services.published_table_artifacts_by_dataset()["precip_districts"])) == 1
-    assert not (Path(ingestion_services.ARTIFACTS_DIR) / "locks").exists()
+    assert not (api_config.get_data_root() / "artifacts" / "locks").exists()
 
 
 @pytest.mark.parametrize(

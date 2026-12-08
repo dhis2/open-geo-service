@@ -10,12 +10,12 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from open_geo_service import config as api_config
-from open_geo_service import reader, storage, writer_lease
+from open_geo_service import reader, storage
 from open_geo_service.auth import account
 from open_geo_service.auth import routes as auth_routes
 from open_geo_service.auth.middleware import AccessMiddleware
@@ -26,8 +26,10 @@ from open_geo_service.exports import routes as exports_routes
 from open_geo_service.extents import routes as extent_routes
 from open_geo_service.features import routes as feature_routes
 from open_geo_service.ingestions import routes as ingestion_routes
+from open_geo_service.ingestions.access import RestrictedWithoutAuthentication
 from open_geo_service.jobs.service import get_job_service
 from open_geo_service.mcp_server.endpoint import McpEndpoint
+from open_geo_service.openeo import editor_page
 from open_geo_service.openeo import routes as openeo_routes
 from open_geo_service.openeo.jobs import get_openeo_job_service
 from open_geo_service.pipelines import routes as pipeline_routes
@@ -35,6 +37,8 @@ from open_geo_service.scheduler import routes as scheduler_routes
 from open_geo_service.scheduler.service import get_scheduler_service
 from open_geo_service.shared import upstream_errors, urls
 from open_geo_service.stac import routes as stac_routes
+from open_geo_service.state.db import StateDatabaseUnavailable
+from open_geo_service.storage import writer_lease
 from open_geo_service.system import app as app_files
 from open_geo_service.system import routes as system_routes
 from open_geo_service.tables import routes as table_routes
@@ -45,10 +49,10 @@ logger = logging.getLogger(__name__)
 def _pna_trusted_origins() -> set[str]:
     """Return origins allowed to make Private Network Access requests.
 
-    Defaults to the openEO editor. Override with the GEOSERVICE_PNA_ORIGINS environment variable
-    (comma-separated).
+    None by default, as the instance serves its own openEO editor. Set the GEOSERVICE_PNA_ORIGINS
+    environment variable (comma-separated), for instance to add the hosted openEO editor.
     """
-    raw = os.getenv("GEOSERVICE_PNA_ORIGINS", "https://editor.openeo.org")
+    raw = os.getenv("GEOSERVICE_PNA_ORIGINS", "")
     return {o.strip() for o in raw.split(",") if o.strip()}
 
 
@@ -59,7 +63,7 @@ _MAINTENANCE_INTERVAL_S = 15 * 60
 
 async def _collect_pending_garbage_periodically() -> None:
     """Run due store collections in a worker thread, for as long as the service runs."""
-    from open_geo_service.ingestions.services import collect_pending_garbage_everywhere
+    from open_geo_service.storage.retention import collect_pending_garbage_everywhere
 
     while True:
         await asyncio.sleep(_MAINTENANCE_INTERVAL_S)
@@ -151,8 +155,9 @@ async def _measure_missing_statistics(stop: threading.Event) -> None:
 async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
     """Take the writer lease, or refuse every write on a reader, then run the services.
 
-    Taken first, so a refused second writer starts nothing. A lease in a bucket is released once
-    the services have stopped; job workers are stopped without waiting, and one still running is
+    The writer first moves a data folder from before ``catalog/`` into it, under the lease too.
+    The lease is taken first, so a refused second writer starts nothing. A lease in a bucket is
+    released once the services have stopped; job workers are stopped without waiting, and one still running is
     refused its next write. The lock in the data folder is kept until the process exits. A
     reader may run beside the writer on the same data folder, and never becomes the writer.
     """
@@ -160,6 +165,9 @@ async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
     if api_config.is_reader():
         writer_lease.refuse_writes()
     else:
+        from open_geo_service.migrate_layout import migrate_on_start
+
+        migrate_on_start()
         writer_lease.ensure_held("server")
     try:
         async with _services():
@@ -192,8 +200,11 @@ async def _services() -> AsyncGenerator[None]:
 
     webhook.webhook_url()  # a malformed notifications block refuses startup
     api_config.get_snapshot_retention()  # so does a malformed retention, which would stop cleanup
-    # After plugins load, so a recipe is checked against the workflows it will run.
-    derivations.validate_recipes()
+    # After plugins load, so a recipe is checked against the workflows it will run. By the writer,
+    # which runs them: a reader may start before the writer has set up the database holding the
+    # stored workflows.
+    if not api_config.is_reader():
+        derivations.validate_recipes()
     # A malformed table schema or template refuses startup, naming its file, as a raster template
     # does through the recipes above; read on first use instead, it would fail every listing.
     from open_geo_service.tables.schemas import DEFAULT_SCHEMA, get_schema
@@ -206,25 +217,23 @@ async def _services() -> AsyncGenerator[None]:
     notification_replay: asyncio.Task[None] | None = None
     derived_refresh: asyncio.Task[None] | None = None
     catalog_retry: asyncio.Task[None] | None = None
-    from open_geo_service.migrate_layout import pending_migration
+    if api_config.is_reader():
+        from open_geo_service.migrate_layout import pending_migration
 
-    if (reason := pending_migration()) is not None:
-        message = (
-            f"The data folder needs `python -m open_geo_service.migrate_layout`: {reason}. Records still "
-            "name the old paths, while ingests and syncs write to catalog/. Stop every server on it and run it."
-        )
-        if not api_config.is_reader():
-            raise RuntimeError(message)
-        logger.warning(message)
+        if (reason := pending_migration()) is not None:
+            # The writer moves it when it starts (`migrate_on_start`).
+            logger.warning(
+                "The data folder is not in catalog/ yet; no store is served until the writer moves it: %s", reason
+            )
     if not api_config.is_reader():
         # A reader shares its data directory with a writing one, so it leaves
         # the stores alone.
         from open_geo_service.ingestions.services import (
             clean_up_interrupted_ingests,
-            collect_pending_garbage_everywhere,
             reconcile_published_branches,
             remove_files_no_record_names,
         )
+        from open_geo_service.storage.retention import collect_pending_garbage_everywhere
 
         try:
             clean_up_interrupted_ingests()
@@ -341,6 +350,15 @@ async def _services() -> AsyncGenerator[None]:
         openeo_service.shutdown()
 
 
+async def _state_unavailable(_request: Request, exc: Exception) -> Response:
+    """503 with the reason: the state database is not set up yet, or datasets are restricted with auth off.
+
+    The database's reason without its path, which would show anonymous callers where the data folder is.
+    """
+    reason = exc.reason if isinstance(exc, StateDatabaseUnavailable) else str(exc)
+    return JSONResponse(status_code=503, content={"detail": reason})
+
+
 def create_service() -> FastAPI:
     """Create and configure the Open Geo Service FastAPI application.
 
@@ -355,6 +373,8 @@ def create_service() -> FastAPI:
     # instead of on the first request that builds a link.
     _service = FastAPI(lifespan=_lifespan, root_path=urls.configured_root_path())
     urls.configured_base()
+    _service.add_exception_handler(StateDatabaseUnavailable, _state_unavailable)
+    _service.add_exception_handler(RestrictedWithoutAuthentication, _state_unavailable)
     _service.add_middleware(urls.RelativeSlashRedirects)
     upstream_errors.install_handlers(_service)
 
@@ -383,7 +403,7 @@ def create_service() -> FastAPI:
     ) -> Response:
         """Handle private/local network preflights.
 
-        Browsers gate a public-origin page (editor.openeo.org) fetching a
+        Browsers gate a public-origin page (the hosted openEO editor) fetching a
         localhost resource, and the server has to opt in. Chrome has shipped two spellings of
         that opt-in as the spec evolved — the older Private Network Access
         (``Access-Control-Request/Allow-Private-Network``) and the newer Local Network Access
@@ -405,7 +425,7 @@ def create_service() -> FastAPI:
             and origin is not None
         )
 
-        # Short-circuit PNA preflight for trusted origins (the openEO editor).
+        # Short-circuit PNA preflight for trusted origins (none by default).
         if is_pna_preflight and origin in _pna_trusted_origins():
             response = Response(status_code=200)
             response.headers["Access-Control-Allow-Origin"] = str(origin)
@@ -432,6 +452,7 @@ def create_service() -> FastAPI:
     _service.include_router(app_files.router)
     _service.include_router(auth_routes.router, tags=["System"])
     _service.include_router(account.router)
+    _service.include_router(editor_page.router)
     _service.include_router(openeo_routes.capabilities_router, tags=["openEO"])
     _service.include_router(stac_routes.router, prefix="/stac", tags=["STAC"])
     _service.include_router(

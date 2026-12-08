@@ -23,7 +23,6 @@ from open_geo_service.exports.dhis2_renderer import Dhis2ExportPlugin
 from open_geo_service.exports.report import ExportOutcome
 from open_geo_service.exports.service import check_execution_declarations, resolve_named_export
 from open_geo_service.jobs import service as job_service_module
-from open_geo_service.jobs import store as native_store
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.openeo import execution
 from open_geo_service.openeo import jobs as openeo_jobs
@@ -99,8 +98,6 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[openeo
     """An instance with one bound named export and a mocked dataset source."""
     monkeypatch.setattr(openeo_jobs, "_JOBS_DIR", tmp_path / "openeo_jobs")
     monkeypatch.setattr(config, "get_data_root", lambda: tmp_path / "data")
-    monkeypatch.setattr(native_store, "JOBS_DIR", tmp_path / "data" / "jobs")
-    monkeypatch.setattr(native_store, "JOBS_INDEX_PATH", tmp_path / "data" / "jobs" / "jobs.json")
     monkeypatch.setattr(workflow_store, "_load_records", lambda: [])
     monkeypatch.setattr(
         config,
