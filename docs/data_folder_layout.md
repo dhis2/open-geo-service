@@ -154,7 +154,8 @@ collection links to the credential (`rel: credentials`) and names each file's ad
 bucket as the asset's `alternate.s3`, behind an `s3` scheme of the STAC Authentication extension.
 The Python client opens rasters from there, and the map viewer reads a raster's chunks, a feature
 collection's tiles and a table's Parquet file from there, naming its periods from the
-`ogs:period_type` of its period column as the rows route does. Both fetch new credentials before
+`ogs:period_type` of its period column as the rows route does (it reads every table so, a public
+one from the bucket through `public_url`). Both fetch new credentials before
 theirs expire; other clients can read the dataset through GeoService as before.
 
 Two costs come with it. Revoking a reader takes effect when their credential expires, up to 15

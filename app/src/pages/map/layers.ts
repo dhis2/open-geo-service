@@ -402,6 +402,31 @@ const NO_VALUE_COLOUR = 'rgba(0, 0, 0, 0)'
  * other choice its rows hold (the value column, a class). Every row is read once, and the
  * features drawn once; the controls only recolour them.
  */
+/**
+ * A table's Parquet file, read where its collection names it: from the bucket with credentials
+ * GeoService issues, for a table that needs sign-in where it does; else the bucket while anyone
+ * may read it there, or GeoService. From GeoService when the bucket's copy refuses, as a feature
+ * collection's style is (`featureStyle`).
+ */
+async function tableFile(collection: Collection, datasetId: string): Promise<ArrayBuffer> {
+    const data = collection.assets?.data
+    if (!data?.href) {
+        throw new Error('This table has no data file.')
+    }
+    const signed = bucketFile(collection, data)
+    if (signed) {
+        return signed()
+    }
+    let response = await fetch(data.href)
+    if (!response.ok && new URL(data.href).origin !== window.location.origin) {
+        response = await fetch(instanceUrl(`/tables/${encodeURIComponent(datasetId)}/data.parquet`))
+    }
+    if (!response.ok) {
+        throw new ApiError(response.status, undefined)
+    }
+    return response.arrayBuffer()
+}
+
 async function showTable(
     map: MapLibreMap,
     collection: Collection,
@@ -410,14 +435,12 @@ async function showTable(
     superseded: () => boolean,
 ): Promise<Shown | null> {
     const meanings = columnMeanings(collection)
-    // A table that needs sign-in is read from the bucket with credentials GeoService issues, where it does.
-    const inBucket = collection.assets?.data ? bucketFile(collection, collection.assets.data) : null
     let all: Row[]
     try {
-        all = inBucket
-            ? // Loaded only for such a table: the Parquet reader and its codecs, which nothing else needs.
-              await (await import('./parquet')).parquetRows(await inBucket(), collection)
-            : (await fetchJson<{ items: Row[] }>(instanceUrl(`/tables/${encodeURIComponent(datasetId)}/rows`))).items
+        const file = await tableFile(collection, datasetId)
+        // Loaded only when a table is shown: the Parquet reader and its codecs, which nothing else needs.
+        const { parquetRows } = await import('./parquet')
+        all = await parquetRows(file, collection)
     } catch (error) {
         throw new Error(`Failed to load the table's rows: ${(error as Error).message}`, { cause: error })
     }

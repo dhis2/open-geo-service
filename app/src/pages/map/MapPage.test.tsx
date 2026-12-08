@@ -16,6 +16,9 @@ const drawn = vi.hoisted(() => ({
     paint: [] as [string, string, unknown][],
 }))
 
+// The Parquet reader is tested on its own: here it gives the rows a test sets for the file.
+const tableRows = vi.hoisted(() => ({ read: async (_file: ArrayBuffer): Promise<unknown[]> => [] }))
+vi.mock('./parquet', () => ({ parquetRows: (file: ArrayBuffer) => tableRows.read(file) }))
 vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: 'worker.js' }))
 vi.mock('pmtiles', () => ({
     Protocol: class {
@@ -150,6 +153,7 @@ const catalog = {
         providers: [{ name: 'Test GeoService', roles: ['producer'] }],
         renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
         links: [{ rel: 'derived_from', href: '../../rasters/landcover/collection.json' }],
+        assets: { data: { href: './rows.parquet', type: 'application/vnd.apache.parquet' } },
         'table:columns': [
             { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
             { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
@@ -364,9 +368,11 @@ test("colours a table's features by their value, and recolours them for the clas
         { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 12, share: 80 },
         { area: 'districts', district: 'D1', month: '2024-02-01', period: '2024-02', class: 10, share: 30 },
     ]
+    tableRows.read = async (file) => (new Uint8Array(file).length === 3 ? rows : [])
     renderApp('/map?dataset=cover_by_district', {
         ...catalog,
-        'GET /tables/cover_by_district/rows': { dataset_id: 'cover_by_district', items: rows },
+        // Its file, where the collection names it; the rows are what the Parquet reader gives (`parquet.test.ts`).
+        'GET /stac/tables/cover_by_district/rows.parquet': new Response(new Uint8Array([1, 2, 3])),
         'GET /stac/rasters/landcover/collection.json': {
             'cube:dimensions': {},
             'cube:variables': { lc: {} },
