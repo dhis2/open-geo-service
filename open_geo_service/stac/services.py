@@ -558,7 +558,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
         {*collection_payload.get("stac_extensions", []), PROCESSING_EXTENSION}
     )
     collection_payload["providers"] = _published_providers(
-        source_dataset, request, [_processor_provider(artifact, request)]
+        source_dataset, request, _processor_provider(artifact, request)
     )
     _remove_helper_variables(collection_payload)
     _add_band_statistics(collection_payload, artifact)
@@ -714,7 +714,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, request
 
     payload = collection.to_dict(include_self_link=True, transform_hrefs=False)
     payload["stac_version"] = STAC_VERSION
-    payload["providers"] = _published_providers(source_dataset, request, [_processor_provider(artifact, request)])
+    payload["providers"] = _published_providers(source_dataset, request, _processor_provider(artifact, request))
     return payload
 
 
@@ -818,7 +818,7 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, request: 
 
     payload = collection.to_dict(include_self_link=True, transform_hrefs=False)
     payload["stac_version"] = STAC_VERSION
-    payload["providers"] = _published_providers(sources.template(), request, [_processor_provider(artifact, request)])
+    payload["providers"] = _published_providers(sources.template(), request, _processor_provider(artifact, request))
     return payload
 
 
@@ -866,16 +866,18 @@ def _start_of_day(day: date | None) -> datetime | None:
 
 
 def _published_providers(
-    source_dataset: dict[str, Any], request: Request, processors: list[dict[str, Any]] | None = None
+    source_dataset: dict[str, Any], request: Request, processor: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
-    """The template's providers, then any processor, then this instance as the one `host`, last.
+    """The template's providers, then this instance as the one `host`, last.
 
     The template names who made the data, so a provider it declares without roles is the
     `producer`. Only this instance hosts the copy being served, so a `host` role declared in a
     template is dropped rather than published as a second host; a provider that was only a host
-    (an upstream mirror) stays listed without roles, since it need not have made the data. The
-    host's `url` is the instance itself, where its operator is reached. Raster and feature
-    collections share this, so both carry a producer and exactly one host, as STAC checkers expect.
+    (an upstream mirror) stays listed without roles, since it need not have made the data. When
+    this instance also processed the data, it is one provider with both roles rather than two
+    entries of the same name, and the processor's `processing:*` fields sit on that entry. The
+    host's `url` is the instance itself, where its operator is reached. Every collection kind and
+    its README share this, so each carries a producer and exactly one host, as STAC checkers expect.
     """
     from open_geo_service import config as api_config
 
@@ -888,8 +890,10 @@ def _published_providers(
             entry["roles"] = roles
         providers.append(entry)
 
-    providers.extend(processors or [])
-    providers.append({"name": api_config.get_name(), "roles": ["host"], "url": absolute_url(request, "/")})
+    if processor is not None:
+        providers.append({**processor, "roles": [*processor["roles"], "host"]})
+    else:
+        providers.append({"name": api_config.get_name(), "roles": ["host"], "url": absolute_url(request, "/")})
     return providers
 
 
