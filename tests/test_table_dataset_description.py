@@ -53,7 +53,7 @@ def templates(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _computed(*inputs: str, dataset_id: str = "precip_districts") -> Any:
+def _computed(*inputs: str, dataset_id: str = "precip_districts", publish: bool = True) -> Any:
     """A table written by a job that read *inputs*, two months of values for both districts."""
     provenance = ArtifactProvenance(
         producer_job_id="job-1",
@@ -76,6 +76,7 @@ def _computed(*inputs: str, dataset_id: str = "precip_districts") -> Any:
         period_type="monthly",
         written_at=datetime(2026, 3, 1, tzinfo=UTC),
         provenance=provenance,
+        publish=publish,
     )
 
 
@@ -463,17 +464,22 @@ def test_restricting_a_collection_takes_down_the_thumbnails_of_tables_over_it(
     from tests.test_authentication import OPERATOR_SECRET, _bearer, _turn_on  # pyright: ignore[reportPrivateUsage]
 
     _computed("precip", "districts")
+    # A draft's thumbnail is served too, so it goes and returns with the published table's.
+    _computed("precip", "districts", dataset_id="precip_draft", publish=False)
     _turn_on(monkeypatch)
     operator = _bearer(OPERATOR_SECRET)
+
+    def thumbnail(dataset_id: str = "precip_districts") -> int:
+        return client.get(f"/datasets/{dataset_id}/thumbnail.png", headers=operator).status_code
 
     def policy(dataset_id: str, *readers: str, mode: str = "restricted") -> int:
         body = {"mode": mode, "readers": list(readers)} if mode == "restricted" else {"mode": mode}
         assert client.put(f"/datasets/{dataset_id}/access", json=body, headers=operator).status_code == 200
-        return client.get("/datasets/precip_districts/thumbnail.png", headers=operator).status_code
+        return thumbnail()
 
-    assert client.get("/datasets/precip_districts/thumbnail.png", headers=operator).status_code == 200
-    assert policy("districts") == 404
-    assert policy("districts", mode="unrestricted") == 200
+    assert (thumbnail(), thumbnail("precip_draft")) == (200, 200)
+    assert (policy("districts"), thumbnail("precip_draft")) == (404, 404)
+    assert (policy("districts", mode="unrestricted"), thumbnail("precip_draft")) == (200, 200)
     # The table's readers among the collection's: every one of them may see its features.
     assert policy("districts", "token:staff", "token:programme") == 404
     assert policy("precip_districts", "token:programme") == 200

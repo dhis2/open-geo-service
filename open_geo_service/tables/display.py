@@ -171,7 +171,8 @@ def redraw_table_thumbnails(changed: str) -> None:
     """Draw again the thumbnails a change to *changed*'s access affects: its own, and the tables' over it.
 
     A table over a collection its readers may no longer read loses its thumbnail, even when it
-    cannot be drawn at all, and one over a collection they may read again gets it back. Each
+    cannot be drawn at all, and one over a collection they may read again gets it back. Drafts
+    too, since a write draws every table's thumbnail and the route serves the latest record. Each
     under its table's lock, as a write draws it.
     """
     from open_geo_service import writer_lease
@@ -179,12 +180,12 @@ def redraw_table_thumbnails(changed: str) -> None:
 
     affected = [
         dataset_id
-        for dataset_id, record in ingestion_services.published_table_artifacts_by_dataset().items()
+        for dataset_id, record in ingestion_services.latest_table_artifacts_by_dataset().items()
         if dataset_id == changed or _may_report_on(record, changed)
     ]
     for dataset_id in affected:
         with writer_lease.dataset_lock(dataset_id):
-            record = ingestion_services.published_table_artifacts_by_dataset().get(dataset_id)
+            record = ingestion_services.latest_table_artifacts_by_dataset().get(dataset_id)
             if record is not None:
                 write_table_thumbnail(record, keep_on_error=False)
 
