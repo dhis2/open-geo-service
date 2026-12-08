@@ -1,0 +1,118 @@
+.note {
+    margin: 0 0 var(--spacers-dp12);
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+/* Two columns, as the old form had; one on a narrow screen. */
+.grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacers-dp12) var(--spacers-dp16);
+    margin-bottom: var(--spacers-dp12);
+}
+.wide {
+    grid-column: 1 / -1;
+}
+/* Numbered steps, apart by a rule rather than boxed, under a bold heading. */
+.step {
+    min-width: 0;
+    margin: var(--spacers-dp16) 0 0;
+    padding: var(--spacers-dp16) 0 0;
+    border: 0;
+    border-top: 1px solid var(--colors-grey300);
+}
+.step legend {
+    display: flex;
+    align-items: center;
+    gap: var(--spacers-dp8);
+    float: left;
+    width: 100%;
+    margin-bottom: var(--spacers-dp12);
+    padding: 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+.step legend + * {
+    clear: both;
+}
+.step legend span {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--colors-blue100);
+    color: var(--colors-blue800);
+    font-size: 12px;
+}
+.settingsSection h3 {
+    margin: var(--spacers-dp12) 0 var(--spacers-dp4);
+    font-size: 14px;
+    font-weight: 700;
+}
+.rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacers-dp8);
+}
+.row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacers-dp8) var(--spacers-dp12);
+    padding: var(--spacers-dp8);
+    background: var(--colors-grey050);
+    border: 1px solid var(--colors-grey200);
+    border-radius: 4px;
+}
+.formActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp12);
+}
+.lookup {
+    position: relative;
+}
+.lookupResults {
+    position: absolute;
+    z-index: 10;
+    left: 0;
+    right: 0;
+    max-height: 260px;
+    margin: 2px 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    background: var(--colors-white);
+    border: 1px solid var(--colors-grey400);
+    border-radius: 3px;
+    box-shadow: 0 2px 6px rgba(33, 41, 52, 0.15);
+}
+.lookupResults li {
+    display: flex;
+    flex-direction: column;
+    padding: var(--spacers-dp4) var(--spacers-dp8);
+    cursor: pointer;
+}
+.lookupResults li small {
+    color: var(--colors-grey700);
+}
+.lookupResults li:hover,
+.lookupActive {
+    background: var(--colors-blue050);
+}
+.lookupStatus {
+    color: var(--colors-grey700);
+    cursor: default;
+}
+.lookupError {
+    color: var(--colors-red700);
+    cursor: default;
+}
+/* One column on a narrow screen; last, so it overrides the grids above. */
+@media (max-width: 720px) {
+    .grid,
+    .row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

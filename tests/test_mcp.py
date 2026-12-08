@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from open_geo_service import config as api_config
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.mcp_server import tools
 from open_geo_service.openeo import execution
 from open_geo_service.stac import catalog_files
@@ -34,11 +34,13 @@ _HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "ap
 
 # What the STAC builder would derive from the synthetic store, which it cannot open.
 _RAIN_COLLECTION = {
+    "type": "Collection",
+    "stac_version": "1.1.0",
     "id": "rasters/rain",
     "title": "Rain",
     "description": "Synthetic rain.",
     "extent": {"spatial": {"bbox": [[0.0, 0.0, 4.0, 4.0]]}},
-    "assets": {"zarr": {"href": "http://testserver/zarr/rain"}},
+    "assets": {"icechunk": {"href": "http://testserver/icechunk/rain/"}},
     "renders": {"default": {"ogs:variable": "tp"}},
     "cube:variables": {"tp": {"unit": "mm/d"}},
     "cube:dimensions": {
@@ -89,7 +91,7 @@ def rain(monkeypatch: pytest.MonkeyPatch, regions: ArtifactRecord) -> None:  # n
 @pytest.fixture
 def mcp(mcp_enabled: None) -> TestClient:
     # No lifespan: the endpoint needs nothing from it.
-    return TestClient(app)
+    return TestClient(service)
 
 
 Rpc = Callable[..., dict[str, Any]]
@@ -127,7 +129,7 @@ def _initialize(client: TestClient) -> dict[str, Any]:
 
 
 def test_mcp_is_off_unless_the_instance_enables_it() -> None:
-    client = TestClient(app)
+    client = TestClient(service)
     response = client.post("/mcp", headers=_HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
 
     assert response.status_code == 404
@@ -150,13 +152,13 @@ def test_an_enabled_instance_answers_as_an_mcp_server(mcp: TestClient) -> None:
 
 
 @pytest.fixture
-def read_only_mcp() -> Iterator[None]:
-    yield from _with_config(mcp=True, read_only=True)
+def reader_mcp() -> Iterator[None]:
+    yield from _with_config(mcp=True, role="reader")
 
 
-def test_a_read_only_instance_still_serves_mcp(read_only_mcp: None, rain: None) -> None:
-    """MCP sends reads as POSTs; the tools' own calls are what the read-only rule governs."""
-    client = TestClient(app)
+def test_a_reader_still_serves_mcp(reader_mcp: None, rain: None) -> None:
+    """MCP sends reads as POSTs; the tools' own calls are what a reader's refusals govern."""
+    client = TestClient(service)
     areas = _call(client, "list_areas", collection_id="regions")
 
     assert [area["id"] for area in areas["areas"]] == ["EAST", "WEST"]
@@ -184,7 +186,7 @@ def test_list_datasets_reports_rasters_and_area_collections(mcp: TestClient, rai
     assert datasets["rain"]["time_step"] == "P1M"
     assert datasets["rain"]["time_start"] == "2025-01-01T00:00:00Z"
     assert datasets["rain"]["dataset_url"] == "http://testserver/datasets/rain"
-    assert datasets["rain"]["map_url"] == "http://testserver/map?dataset=rain"
+    assert datasets["rain"]["map_url"] == "http://testserver/app/map?dataset=rain"
     assert datasets["rain"]["stac_url"] == "http://testserver/stac/rasters/rain/collection.json"
     assert datasets["regions"]["stac_url"] == "http://testserver/stac/vectors/regions/collection.json"
     assert datasets["regions"]["kind"] == "areas"
@@ -321,10 +323,10 @@ def test_links_carry_the_mount_prefix(
 
     result = timeseries()
     assert result["dataset_url"] == "http://testserver/ocs/datasets/rain"
-    assert result["map_url"] == "http://testserver/ocs/map?dataset=rain"
+    assert result["map_url"] == "http://testserver/ocs/app/map?dataset=rain"
     assert [row["value"] for row in result["rows"]] == [1.0, 1.0]
 
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://geo.example.org/ocs")
     proxied = timeseries()
-    assert proxied["map_url"] == "https://geo.example.org/ocs/map?dataset=rain"
+    assert proxied["map_url"] == "https://geo.example.org/ocs/app/map?dataset=rain"
     assert [row["value"] for row in proxied["rows"]] == [1.0, 1.0]

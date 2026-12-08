@@ -330,17 +330,3 @@ def test_raster_collections_load_as_before(rain_and_regions: None) -> None:
 
     assert isinstance(cube, xr.DataArray)
     assert cube.sizes["t"] == 1
-
-
-# --- the map viewer ---------------------------------------------------------------------------
-
-
-def test_the_map_viewer_lists_vector_collections_beside_the_rasters(client: TestClient) -> None:
-    """/collections holds vectors too; the viewer groups them and draws them (CLIM-1234)."""
-    page = client.get("/map").text
-
-    assert "function isVectorCollection(col)" in page
-    assert 'dim?.type === "geometry"' in page
-    assert "const rasters = all.filter((col) => !isVectorCollection(col));" in page
-    assert "const features = all.filter(isVectorCollection);" in page
-    assert "raster datasets only" not in page

@@ -2,7 +2,7 @@
 
 This guide shows how to discover and access data from a running Open Geo Service instance. It assumes the API is running locally at `http://127.0.0.1:9000` and that at least one dataset has been ingested and published.
 
-For configuring a new instance for your country, see the [instance guide](instance_guide.md). To browse datasets visually instead of through code, use the built-in [map viewer](web_interface.md#the-map-viewer-map). For the full ingestion and sync API reference, see [managed_data_api_guide.md](managed_data_api_guide.md).
+For configuring a new instance for your country, see the [instance guide](instance_guide.md). To browse datasets visually instead of through code, use the built-in [map viewer](app.md#the-map-viewer-appmap). For the full ingestion and sync API reference, see [managed_data_api_guide.md](managed_data_api_guide.md).
 
 ## Discovering datasets
 
@@ -20,28 +20,22 @@ curl -s http://127.0.0.1:9000/stac/rasters/catalog.json | jq
 curl -s http://127.0.0.1:9000/stac/rasters/{dataset_id}/collection.json | jq
 ```
 
-A raster collection's `assets.icechunk` links the dataset's Icechunk store, relative to the
-collection, for Icechunk readers. Its `assets.zarr` serves the same data as plain Zarr, with
-everything needed to open it:
+A raster collection's `assets.icechunk` links the dataset's Icechunk repository, relative to the
+collection, with everything needed to open it:
 
 ```json
 {
   "assets": {
-    "zarr": {
-      "href": "http://127.0.0.1:9000/zarr/chirps3_precipitation_daily",
-      "xarray:open_kwargs": { "consolidated": true }
+    "icechunk": {
+      "href": "./chirps3_precipitation_daily.icechunk/",
+      "type": "application/vnd.zarr+icechunk",
+      "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false }
     }
   }
 }
 ```
 
-The `zarr` asset is in the `/stac` collection only when the instance has a public address
-(`GEOSERVICE_BASE_URL`), as the catalog is written as files ([Data folder layout](data_folder_layout.md#the-catalog)).
-Without one, the openEO collection has it, built for the request:
-
-```bash
-curl -s http://127.0.0.1:9000/collections/{dataset_id} | jq .assets.zarr
-```
+The Python client below opens it; so do the Icechunk libraries in Python and JavaScript.
 
 ## The Python client
 
@@ -87,7 +81,7 @@ data_value_set = service.execute(
 
 ## Opening a dataset with xarray
 
-`open_dataset` reads the Zarr asset advertised in the dataset's STAC collection and returns a lazy `xarray.Dataset` (requires the `xarray` extra):
+`open_dataset` opens the Icechunk repository advertised in the dataset's STAC collection and returns a lazy `xarray.Dataset` (requires the `xarray` extra):
 
 ```python
 from open_geo_service import GeoService

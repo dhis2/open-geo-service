@@ -683,8 +683,9 @@ def _published_artifact() -> Any:
         variable="precip",
         period_type="daily",
         format=ArtifactFormat.ICECHUNK,
-        path="/tmp/thumb_dataset.icechunk",
-        asset_paths=["/tmp/thumb_dataset.icechunk"],
+        # In the data folder, so the written catalog holds its asset.
+        path=str(layout.raster_store("thumb_dataset")),
+        asset_paths=[str(layout.raster_store("thumb_dataset"))],
         variables=["precip"],
         request_scope=ArtifactRequestScope(start="2026-01-01", end="2026-01-03"),
         coverage=ArtifactCoverage(
@@ -722,10 +723,9 @@ def _published(monkeypatch: pytest.MonkeyPatch) -> None:
             "extent": {"spatial": {"bbox": [[0, 0, 0, 0]]}, "temporal": {"interval": [[None, None]]}},
             "cube:dimensions": {"time": {"type": "temporal", "extent": ["2026-01-01", "2026-01-03"]}},
             "cube:variables": {"precip": {"type": "data", "dimensions": ["time", "y", "x"]}},
-            "assets": {"zarr": {}},
+            "assets": {"icechunk": {}},
         },
     )
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
 
 
 def _write_a_thumbnail() -> Path:
@@ -755,11 +755,10 @@ def test_the_collection_omits_the_thumbnail_when_there_is_none(
 ) -> None:
     """Advertising an asset a client then 404s on is worse than advertising none, and absence
     is normal: thumbnails are not backfilled, so a store never rewritten never gains one."""
-    monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://testserver")  # so the Zarr asset is written
     payload = client.get("/stac/rasters/thumb_dataset/collection.json").json()
 
     assert "thumbnail" not in payload["assets"]
-    assert "zarr" in payload["assets"]
+    assert "icechunk" in payload["assets"]
 
 
 def test_the_route_serves_the_thumbnail(client: TestClient, _published: None) -> None:

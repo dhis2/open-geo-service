@@ -13,16 +13,16 @@ STAC_VERSION = "1.1.0"
 
 
 def _readable_endpoints(endpoints: list[OpenEOEndpoint]) -> list[OpenEOEndpoint]:
-    """Drop methods and paths that read-only mode refuses, keeping the rest intact.
+    """Drop methods and paths that a reader refuses, keeping the rest intact.
 
-    Derived from the read-only policy itself rather than a second hand-maintained list, so
+    Derived from the reader's rule itself rather than a second hand-maintained list, so
     the advertised surface cannot drift from the enforced one.
     """
-    from open_geo_service.read_only import is_blocked
+    from open_geo_service.reader import refuses
 
     filtered: list[OpenEOEndpoint] = []
     for endpoint in endpoints:
-        allowed = [method for method in endpoint.methods if not is_blocked(method, endpoint.path)]
+        allowed = [method for method in endpoint.methods if not refuses(method, endpoint.path)]
         if allowed:
             filtered.append(OpenEOEndpoint(path=endpoint.path, methods=allowed))
     return filtered
@@ -55,11 +55,11 @@ def build_capabilities(base_url: str) -> OpenEOCapabilities:
     if configured_tokens():
         endpoints.insert(1, OpenEOEndpoint(path="/credentials/basic", methods=["GET"]))
 
-    # A read-only instance must not advertise what it will refuse: openEO clients build
-    # their capability set from this list, so leaving the write endpoints in would have
-    # them offer batch jobs and UDP storage that then 403. The spec permits a backend to
+    # A reader must not advertise what it will refuse: openEO clients build their capability
+    # set from this list, so leaving the write endpoints in would have them offer batch jobs
+    # and UDP storage that then fail. The spec permits a backend to
     # declare only the endpoints it supports.
-    if api_config.is_read_only():
+    if api_config.is_reader():
         endpoints = _readable_endpoints(endpoints)
 
     links = [

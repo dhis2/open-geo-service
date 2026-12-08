@@ -30,8 +30,6 @@ from open_geo_service.openeo import execution as openeo_execution
 from open_geo_service.shared import layout
 from open_geo_service.stac import services as stac_services
 
-BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-
 DISTRICTS_TEMPLATE: dict[str, object] = {
     "id": "districts",
     "name": "District boundaries",
@@ -902,11 +900,13 @@ def test_openeo_refuses_to_open_a_feature_collection_as_a_datacube() -> None:
     assert "raster datacube" in excinfo.value.detail
 
 
-def test_zarr_route_does_not_serve_a_feature_collection(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_icechunk_route_does_not_serve_a_feature_collection(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The raster gate is what the store routes read, so a feature collection is simply not there."""
     monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
 
-    assert client.get("/zarr/districts/zarr.json").status_code == 404
+    assert client.get("/icechunk/districts/repo").status_code == 404
 
 
 @pytest.mark.parametrize("plan_only", [True, False])
@@ -1060,48 +1060,8 @@ def test_stac_collection_builder_still_serves_a_raster(client: TestClient, monke
         },
     )
     monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
     response = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json")
 
     assert response.status_code == 200
     assert response.json()["id"] == "rasters/chirps3_precipitation_daily"
-
-
-# --- the server-rendered pages ------------------------------------------------------------
-
-
-def test_the_rendered_pages_show_absences_rather_than_python_nulls(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A feature collection has no variable, period type or temporal extent to show.
-
-    Checked on the dataset list and a dataset's own page, which are where a collection appears
-    now that the root is an overview and the `/manage` console is gone.
-    """
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
-
-    for path in ("/datasets", "/datasets/districts"):
-        body = client.get(path, headers={"Accept": BROWSER_ACCEPT}).text
-
-        assert "District boundaries" in body, path
-        assert "None" not in body, path
-
-
-def test_a_feature_collection_is_not_offered_a_sync(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`_refuse_non_raster_sync` always 409s a feature collection, so the control is not drawn."""
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_feature_artifact()]))
-
-    body = client.get("/datasets/districts", headers={"Accept": BROWSER_ACCEPT}).text
-
-    assert 'id="sync-form"' not in body
-    assert "Start sync" not in body
-
-
-def test_a_raster_is_still_offered_a_sync(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(services, "list_artifacts", lambda: SimpleNamespace(items=[_raster_artifact()]))
-
-    body = client.get("/datasets/chirps3_precipitation_daily", headers={"Accept": BROWSER_ACCEPT}).text
-
-    assert "Start sync" in body

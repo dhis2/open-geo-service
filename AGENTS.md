@@ -9,10 +9,10 @@ The Open Geo Service is a FastAPI-based REST API that downloads, processes, and 
 Key concepts:
 
 - **Data sources** — upstream datasets this instance can fetch, each described by a **dataset template**: a YAML entry in `plugins/rasters/` (variable, period type, download plugin), `plugins/vectors/` (feature provider and its params) or `plugins/tables/` (table schema and row plugin). These are blueprints; the data sources are listed at `GET /data-sources` and on the Data sources page.
-- **Artifacts / managed datasets** — ingested instances of a template for a specific spatial extent and time range. Exposed under `/datasets` and `/zarr/{dataset_id}`.
+- **Artifacts / managed datasets** — ingested instances of a template for a specific spatial extent and time range. Exposed under `/datasets` and `/icechunk/{dataset_id}/`.
 - **Extent** — a single named spatial bounding box configured at instance setup time (`id`, `bbox`, optional `country_code`). Exposed at `GET /extent`.
 - **Data folder** — datasets in `<data_dir>/catalog/<kind>/<id>/`, GeoService's own state beside `catalog/`; every path is built in `shared/layout.py` (`docs/data_folder_layout.md`).
-- **GeoZarr stores** — datasets are stored as chunked Zarr v3 archives with GeoZarr spatial attributes. Flat stores for small extents; multiscale pyramids for large ones. Served chunk-by-chunk over HTTP with no specialised server middleware.
+- **GeoZarr stores** — datasets are stored as chunked Zarr v3 archives with GeoZarr spatial attributes. Flat stores for small extents; multiscale pyramids for large ones. Each is an Icechunk repository, served as files over HTTP with no specialised server middleware.
 - **Feature collections** — vector datasets (org unit polygons, facility points) stored as GeoParquet under `<data_dir>/catalog/vectors/<id>/`, tracked by the same `ArtifactRecord` as rasters and discriminated by `itemType: "feature"`. A record is what makes a collection exist: the listing reads records, never the filesystem, so the store directory is not an inbox.
 
 ## Repository layout
@@ -35,6 +35,7 @@ open_geo_service/plugins/rasters/   # built-in raster dataset templates (chirps3
 open_geo_service/plugins/vectors/   # built-in vector dataset templates and providers
 open_geo_service/plugins/tables/   # table plugins (CSV); table templates go here too
 open_geo_service/plugins/tables/schemas/   # built-in table schemas (aggregation.yaml)
+app/                 # the web interface: a React app on the public API (docs/app_development.md)
 tests/
 docs/
 ```
@@ -49,12 +50,17 @@ make test     # pytest on PYTEST_WORKERS workers (default 2); S3 tests run again
 make test-serial  # pytest in one process, to diagnose a failure
 make test-integration  # fetch from every built-in data source; needs their keys
 make test-s3-hosted  # the S3 tests against a hosted bucket named in .env (instance guide, "On an S3 bucket")
+make build-app  # build the web interface (app/) into the package; needs Node.js 22
+make dev-app    # the web app with live reload, against the instance `make run` starts
+make lint-app   # TypeScript, ESLint and Prettier on app/ (after make build-app)
+make test-app   # Vitest on app/
+make app-api-types  # after an API change: app/openapi.json and the web app's types
 make start    # docker compose up --build
 ```
 
 The `.env` file is required for `make run`. Copy `.env.example` if it exists.
 
-Before handing work back, fix and format only the files you changed (`uv run ruff check --fix <files>`, `uv run ruff format <files>`), then run `make lint` and `make test`. Do not run `make fix`: it rewrites the whole tree, including a developer's uncommitted work. All of `make lint` must pass, not only ruff and mypy: pyright runs in strict mode and rejects code mypy accepts, such as a parameter reassigned after its `None` check.
+Before handing work back, fix and format only the files you changed (`uv run ruff check --fix <files>`, `uv run ruff format <files>`), then run `make lint` and `make test` (and `make lint-app` and `make test-app` when `app/` changed). Do not run `make fix`: it rewrites the whole tree, including a developer's uncommitted work. All of `make lint` must pass, not only ruff and mypy: pyright runs in strict mode and rejects code mypy accepts, such as a parameter reassigned after its `None` check.
 
 ## Working rules
 

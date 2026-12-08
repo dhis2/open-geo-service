@@ -239,10 +239,8 @@ def test_sync_and_batch_external_export(
     assert _result_assets(record) == assets
 
 
-def test_sync_named_dhis2_in_read_only_mode(
-    definition: dict[str, Any], monkeypatch: pytest.MonkeyPatch, client: TestClient
-):
-    config.get_config()["read_only"] = True
+def test_sync_named_dhis2_on_a_reader(definition: dict[str, Any], monkeypatch: pytest.MonkeyPatch, client: TestClient):
+    config.get_config()["role"] = "reader"
     envelope = SaveResultEnvelope(_frame(), "DHIS2JSON", {"export": "rainfall"})
     monkeypatch.setattr("open_geo_service.openeo.execution.run_process_graph", lambda *args, **_: envelope)
     response = client.post("/result", json={"process_graph": {}})

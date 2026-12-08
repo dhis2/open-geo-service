@@ -14,11 +14,10 @@ app needs it, a trusted DHIS2 route. Authorization, ownership and audit stay ins
 once, in one middleware, over one table of routes.
 
 Authentication stays optional. It is on when at least one token or OIDC provider is configured,
-and off otherwise:
+or with `authentication.enabled: true`, and off otherwise:
 
 - **Off:** no credential is checked and tiers are not enforced. Every request runs as `anonymous`,
-  which only labels records. Read-only mode still applies. This is today's behaviour, and right
-  for a laptop.
+  which only labels records. This is right for a laptop.
 - **On:** a request without a valid credential is `anonymous` and gets the public tier only.
 
 ## Who calls Open Geo Service
@@ -45,7 +44,7 @@ Every method and path belongs to exactly one tier, listed in one table in the co
 | --- | --- |
 | public | STAC, Zarr and Icechunk reads, PMTiles, thumbnails, `GET /datasets`, data sources, features, processes, workflows (`GET /process_graphs`), openEO capabilities, `/credentials/*`, the HTML pages, the API reference |
 | authenticated | `POST /result`, batch jobs (`POST /jobs`, starting, listing and deleting them), storing and deleting workflows (`PUT` and `DELETE /process_graphs`) |
-| operator | ingestion, sync, feature refresh, schedules, pipelines, export delivery, every `/manage` route |
+| operator | ingestion, sync, feature refresh, schedules, pipelines, export delivery |
 
 Built-in and plugin workflows stay visible to everyone. A workflow stored through the API belongs
 to its owner and is listed only to its owner and to operators. A stored workflow cannot take the id
@@ -61,20 +60,26 @@ new plugin route or form endpoint, gets the operator tier, and a test over every
 application serves fails until it is listed. The test covers routes left out of the OpenAPI
 document, such as the pipeline form's lookups. A path no route serves is answered `404`.
 
-Read-only mode is a separate check over the same table. It refuses every route above public,
-except `POST /result`, which it lets through because computing a result changes nothing. It never
-changes a route's tier. With authentication on, `POST /result` still needs the authenticated
-tier. Only with authentication off is it open to anyone, as public read-only instances serve the
-openEO Web Editor today.
+The tiers are the only access policy. A public instance turns authentication on and hands out no
+operator credential, with `enabled: true` when it hands out none at all. `POST /result` keeps the
+authenticated tier there too: it is the costliest route, and no limit bounds it yet (CLIM-863,
+CLIM-864), so the openEO Web Editor signs in with a token to compute.
+
+A reader server (`role: reader`) serves a data folder another process writes. After the tier
+check it answers every route above public with `503`, except `POST /result`, since it cannot
+write; it never changes a route's tier. This is the server's role, not an access policy.
 
 Reads stay public by default. A private deployment gates them with `authentication.require_for_read`:
 every public route then needs the authenticated tier, except the few a client needs to find out
-how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/me` and
-sign-in itself). `GET /` is both: openEO capabilities stay public, and the landing page, which
-lists the catalogue, is gated. The table's tiers do not change, so read-only mode, which reads
-them, still serves reads to a token. Responses are marked `Cache-Control: private`, added in front
-of any caching a route sets itself, so a browser still keeps what the route allows and a caching
-proxy in front does not serve one caller's answer to another.
+how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/me`,
+`/account` and sign-in itself). A browser opening a page of the web interface
+(`/app/...`) without signing in is sent to the sign-in page. The table's tiers do not change, so a reader, which reads
+them, still serves reads to a token.
+
+Responses to a signed-in caller, and every response while reads are gated, are marked
+`Cache-Control: private`, added in front of any caching a route sets itself. A browser still keeps
+what the route allows, and a caching proxy in front does not serve one caller's answer, such as
+their own stored workflows, to another.
 
 Whether reads are gated or not, a signed-out browser asking for a page it cannot open is sent to
 sign in and brought back, rather than shown the JSON refusal a client gets.
@@ -94,8 +99,8 @@ the Zarr, PMTiles and GeoParquet assets.
 ## Where it is enforced
 
 One ASGI middleware decides every request before the application reads the request body. It
-finds the credential, resolves the principal, applies read-only mode, and compares the
-principal's tier with the route's. A missing or invalid credential gets `401` with
+finds the credential, resolves the principal, compares the principal's tier with the route's,
+and on a reader refuses what only the writer does. A missing or invalid credential gets `401` with
 `WWW-Authenticate: Bearer`, and a principal without the tier gets `403`. An OIDC token whose
 provider cannot be reached to check it gets `503`, so a client keeps the token and retries. Routes never check
 credentials themselves.
@@ -141,8 +146,8 @@ Named tokens are permanent. They remain the credential for machine clients after
 
 ## The web interface
 
-The pages post plain HTML forms, which cannot send a bearer header, so the web interface has a
-sign-in page. It takes a token once and sets a session cookie marked `HttpOnly`, `Secure` and
+A browser cannot add a bearer header to the pages it opens, so the web interface has a sign-in
+page. It takes a token once and sets a session cookie marked `HttpOnly`, `Secure` and
 `SameSite=Lax` that holds a random session id, never the secret. Sessions are kept in memory, so a
 restart signs everyone out; a session also ends after 8 hours, at sign-out, or when its token is
 removed or given a new secret. An expired or unknown cookie counts as no credential and is
@@ -261,7 +266,9 @@ running a stored process graph by id; another principal's records are answered `
 did not exist. A job's result files follow the same rule: they are the owner's, not anyone's
 with the link. Pipeline runs and derived datasets, which no client starts, can run every stored
 process graph. Records from before owners were recorded, or stored while authentication was
-off, have none, and only operators reach them. `GET /me` reports the caller.
+off, have none, and only operators reach them. `GET /me` reports the caller, and `GET /account`
+what the caller may do: their tier, and whether actions are closed to them and why (this server is a
+reader, or they are not signed in).
 
 Pipeline runs, delivery records and dataset updates are reached only with the operator tier, so
 ownership does not limit them. A run records who started it, as `started_by`: the caller of a run
@@ -291,7 +298,7 @@ every read, so a proxy's check endpoint or a bucket credential issuer (CLIM-2054
 It is asked of the reader of the work being done:
 
 - a request is read as its caller: every route that names a dataset in its path (`/datasets`,
-  `/zarr`, `/icechunk`, `/features`, `/tables`, openEO `/collections`), the dataset's folder under
+  `/icechunk`, `/features`, `/tables`, openEO `/collections`), the dataset's folder under
   `/stac`, `load_collection` and `load_features`, and MCP, whose tools call those routes. The openEO
   `/collections` listing leaves out what the caller may not read, since an openEO collection has no
   id-and-title form. An ingestion or sync job's details (`/ingestions/jobs/{id}`) are checked
@@ -317,11 +324,12 @@ The written catalog stays one set of files for every reader, and lists every pub
 A restricted one is marked with the STAC Authentication extension: its `child` link and its
 collection's links and assets carry `auth:refs`, and its README entry says it is restricted. Its
 folder, `catalog/{kind}/{id}/`, is served through the check only. Answers to signed-in
-callers are marked `Cache-Control: private` while any dataset is restricted.
+callers are marked `Cache-Control: private`, as [Tiers and the route table](#tiers-and-the-route-table) says.
 
 A restriction would admit everyone while authentication is off, since every caller then has the
-operator tier. So setting one is refused then, and an instance with restricted datasets refuses to
-start without authentication.
+operator tier, and would admit no one with authentication on through `enabled` alone. So setting
+one needs a token or OIDC provider, and an instance with restricted datasets refuses to start
+without one.
 
 Browser map readers and object storage come later. Signed links work in QGIS, Python and browser
 readers alike, where a cookie serves only the Open Geo Service web interface: a Zarr store gets one

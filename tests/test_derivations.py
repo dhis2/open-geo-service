@@ -239,7 +239,7 @@ def test_a_derived_dataset_is_refreshed_once_per_latest_update_of_its_input(
     )
     derivations.reconcile()
     assert len(fake.jobs) == 4  # so is a changed workflow
-    monkeypatch.setattr(derivations.api_config, "is_read_only", lambda: True)
+    monkeypatch.setattr(derivations.api_config, "is_reader", lambda: True)
     updated(4)
     assert len(fake.jobs) == 4
 

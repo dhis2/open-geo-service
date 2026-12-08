@@ -31,7 +31,7 @@ def lease_export_input(export_id: str, job_id: str) -> Generator[VerifiedExport]
     """Check job status, integrity, mapping, renderer, and target under a lease.
 
     This is not authorization or delivery. The future operator endpoint must apply
-    access/read-only policy before invoking it and hold the lease through sending.
+    the route table and a reader's refusal before invoking it and hold the lease through sending.
     """
     with result_lease(job_id):
         yield _verify(export_id, job_id)

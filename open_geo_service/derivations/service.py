@@ -270,7 +270,7 @@ def _refresh_locked(recipe: Recipe) -> OpenEOJobRecord | None:
 
 
 def _reconcile(only: set[str] | None = None) -> None:
-    if api_config.is_read_only():
+    if api_config.is_reader():
         return
     found = [recipe for recipe in list_recipes() if recipe.input is not None]
     if only is not None:

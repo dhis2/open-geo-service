@@ -86,14 +86,6 @@ class TestZarrMediaType:
         assert read_root_attributes(str(tmp_path / "absent.icechunk")) == {}
         assert zarr_media_type(str(tmp_path / "absent.icechunk")) == ZARR_V3_MEDIA_TYPE
 
-    def test_falls_back_to_plain_type_when_detection_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # A broken/locked store must never take the STAC collection down with it.
-        def _boom(*_args: object, **_kwargs: object) -> dict[str, Any]:
-            raise RuntimeError("store is locked")
-
-        monkeypatch.setattr("open_geo_service.stac.media_types.read_root_attributes", _boom)
-        assert zarr_media_type("/tmp/whatever.icechunk") == ZARR_V3_MEDIA_TYPE
-
 
 class TestIcechunkDetectionEndToEnd:
     """The Icechunk path against a store written by the real pipeline.

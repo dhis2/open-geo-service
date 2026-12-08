@@ -6,25 +6,20 @@ import asyncio
 import hashlib
 import json
 import logging
-import mimetypes
 import os
 import threading
-from collections.abc import AsyncIterator, Callable, Coroutine, Generator, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException
-from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from starlette.responses import Response
-from zarr.abc.store import ByteRequest, RangeByteRequest
-from zarr.core.buffer import default_buffer_prototype
-from zarr.core.sync import sync as zarr_sync
 
 from open_geo_service import config as api_config
 from open_geo_service import storage, writer_lease
@@ -34,7 +29,7 @@ from open_geo_service.data_registry.services import datasets as registry_dataset
 from open_geo_service.extents.services import get_extent
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
-from open_geo_service.ingestions.artifact_paths import decode_record_paths, encode_record_paths
+from open_geo_service.ingestions.records_sqlite import decode_record, encode_record
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -111,7 +106,6 @@ from open_geo_service.streaming.store import (
 
 logger = logging.getLogger(__name__)
 MutationResult = TypeVar("MutationResult")
-StoreResult = TypeVar("StoreResult")
 
 
 class StoreWriteLock:
@@ -141,27 +135,10 @@ class StoreWriteLock:
 _store_locks: dict[str, StoreWriteLock] = {}
 _store_locks_mutex = threading.Lock()
 
-# Consolidated zarr metadata cache: (store_path, snapshot_id) → metadata dict.
-# Building consolidated metadata requires reading every zarr.json from the store;
-# the result is stable for the lifetime of a snapshot, so we cache it keyed to
-# the Icechunk branch tip.  Capped at 512 entries; the oldest half is evicted when
-# the limit is hit (one entry per ingest per dataset, so 512 entries ≈ 85 ingests
-# across 6 datasets before any eviction occurs).
-_consolidated_metadata_cache: dict[str, dict[str, object]] = {}
-_MAX_CONSOLIDATED_CACHE_ENTRIES = 512
-
 # Published raster artifacts for the store routes; see `_latest_published_raster_artifacts_cached`.
 _store_artifacts_cache: tuple[tuple[str, int, int, int], dict[str, "ArtifactRecord"]] | None = None
 # Record writes made by this process, so the cache never misses one of them.
 _records_write_count = 0
-
-# Icechunk repositories the store routes keep open, and the read-only session last opened on
-# each, by store path; see `_open_icechunk_store_or_404`. Dropped whenever the records change.
-_open_repositories: dict[str, Any] = {}
-_open_sessions: dict[str, _IcechunkSession] = {}
-# Chunk requests run in worker threads, and a map view sends many at once: one opens a store's
-# repository or session, and the others wait for it rather than opening their own.
-_open_stores_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -195,27 +172,6 @@ def _acquire_store_lock(store_path: Path) -> StoreWriteLock:
         if key not in _store_locks:
             _store_locks[key] = StoreWriteLock()
         return _store_locks[key]
-
-
-class _IcechunkReadableStore(Protocol):
-    def list_dir(self, prefix: str) -> AsyncIterator[str]: ...
-    def getsize(self, key: str) -> Coroutine[Any, Any, int]: ...
-    def get(self, key: str, prototype: Any, byte_range: ByteRequest | None = None) -> Coroutine[Any, Any, Any]: ...
-
-
-class _IcechunkSession:
-    """Thin holder for a readonly Icechunk session and its branch-tip snapshot id."""
-
-    __slots__ = ("store", "snapshot_id", "store_path")
-
-    def __init__(self, store: _IcechunkReadableStore, snapshot_id: str, store_path: str) -> None:
-        self.store = store
-        self.snapshot_id = snapshot_id
-        self.store_path = store_path
-
-    @property
-    def cache_key(self) -> str:
-        return f"{self.store_path}:{self.snapshot_id}"
 
 
 def _resolve_artifacts_dir() -> Path:
@@ -2473,19 +2429,6 @@ def _refuse_non_raster_sync(artifact: ArtifactRecord) -> None:
     )
 
 
-def get_dataset_zarr_store_file_or_404(
-    dataset_id: str, relative_path: str, range_header: str | None = None
-) -> Response | dict[str, object]:
-    """Serve a file, metadata document, or directory listing within a dataset Zarr store."""
-    artifact = _readable_store(dataset_id)
-    if artifact is None:
-        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    session = _open_icechunk_store_or_404(artifact)
-    return _get_icechunk_store_path_or_404(
-        dataset_id=dataset_id, session=session, relative_path=relative_path, range_header=range_header
-    )
-
-
 def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
     """Serve a raw Icechunk store file for native SDK access via icechunk.http_storage()."""
     artifact = _get_latest_published_icechunk_artifact(dataset_id)
@@ -2501,8 +2444,8 @@ def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
         raise HTTPException(status_code=404, detail=f"Icechunk store file not found: {file_path}")
     top = full_path.relative_to(store_root).parts[0]
     if top == "repo":
-        # Every reader starts at `repo`, which names the branches; refused, as `/zarr` refuses it,
-        # for a store whose `main` is not yet the published version (`read_snapshot`).
+        # Every reader starts at `repo`, which names the branches; refused for a store whose `main`
+        # is not yet the published version (`read_snapshot`).
         import icechunk
 
         try:
@@ -2536,10 +2479,6 @@ def _latest_published_raster_artifacts_cached() -> dict[str, ArtifactRecord]:
             return _store_artifacts_cache[1]
         artifacts = latest_published_raster_artifacts_by_dataset()
     _store_artifacts_cache = (key, artifacts)
-    # A dataset deleted and ingested again has a new store at the same path; reopen everything.
-    with _open_stores_lock:
-        _open_repositories.clear()
-        _open_sessions.clear()
     return artifacts
 
 
@@ -2559,335 +2498,9 @@ def _get_latest_published_icechunk_artifact(dataset_id: str) -> ArtifactRecord:
     return artifact
 
 
-def _open_icechunk_store_or_404(artifact: ArtifactRecord) -> _IcechunkSession:
-    """Return a read-only session on the version readers see: the tip of `main` once published.
-
-    The repository stays open between requests, so its snapshot and manifests stay in its cache,
-    and the session is reopened only when the branch has moved. A chunk request then costs one
-    read of the branch ref besides the chunk itself (CLIM-1580). Each open repository keeps its
-    own caches until the records change and everything is reopened.
-
-    A store without its branches is a 404; any other failure to read them is a 500.
-    """
-    if artifact.format != ArtifactFormat.ICECHUNK:
-        raise HTTPException(status_code=409, detail="Artifact is not an Icechunk-backed Zarr store")
-    store_path = artifact.path or (artifact.asset_paths[0] if artifact.asset_paths else None)
-    if store_path is None:
-        raise HTTPException(status_code=409, detail="Artifact has no resolvable store path")
-
-    import icechunk
-
-    repo = _open_repositories.get(store_path)
-    if repo is None:
-        with _open_stores_lock:
-            repo = _open_repositories.get(store_path)
-            if repo is None:
-                path = Path(store_path).resolve()
-                if not storage.repository_exists(path):
-                    raise HTTPException(status_code=404, detail="Icechunk store path does not exist on disk")
-                repo = storage.open_repository(path)
-                _open_repositories[store_path] = repo
-    try:
-        snapshot_id = read_snapshot(repo)
-    except icechunk.IcechunkError as exc:
-        # Drop the repository, so a transient failure is not kept for the next request.
-        with _open_stores_lock:
-            if _open_repositories.get(store_path) is repo:
-                del _open_repositories[store_path]
-        if isinstance(exc, icechunk.RefNotFoundError):
-            raise HTTPException(status_code=404, detail="Icechunk store has no readable branch") from exc
-        raise _store_read_failed(store_path, exc) from exc
-    session = _open_sessions.get(store_path)
-    if session is None or session.snapshot_id != snapshot_id:
-        with _open_stores_lock:
-            session = _open_sessions.get(store_path)
-            if session is None or session.snapshot_id != snapshot_id:
-                store = cast(_IcechunkReadableStore, repo.readonly_session(snapshot_id=snapshot_id).store)
-                session = _IcechunkSession(store=store, snapshot_id=snapshot_id, store_path=store_path)
-                _open_sessions[store_path] = session
-    return session
-
-
-def _run_async(coroutine: Coroutine[Any, Any, StoreResult]) -> StoreResult:
-    """Run an async Icechunk store call from sync route and service code.
-
-    On zarr's long-lived I/O loop: a new event loop per call cost more than the read itself.
-    """
-    return zarr_sync(coroutine)
-
-
-def _store_read_failed(where: str, exc: Exception) -> HTTPException:
-    """A 500 for a store that exists but cannot be read, logged with its cause.
-
-    Raised as an HTTPException rather than left to escape: an unhandled error is answered above
-    the CORS middleware, so the browser would see a CORS failure instead of the 500.
-    """
-    logger.error("Icechunk read failed at %s: %s", where, exc)
-    return HTTPException(status_code=500, detail="Icechunk store could not be read")
-
-
-def _icechunk_list_dir(store: _IcechunkReadableStore, prefix: str) -> list[str]:
-    async def collect() -> list[str]:
-        items: list[str] = []
-        async for item in store.list_dir(prefix):
-            items.append(item)
-        return items
-
-    return _run_async(collect())
-
-
-def _icechunk_get(store: _IcechunkReadableStore, key: str, byte_range: ByteRequest | None = None) -> bytes | None:
-    """The bytes at *key*, or *byte_range* of them; None for anything Icechunk cannot address.
-
-    A browser probing an unknown store asks for keys that are not Zarr keys at all, and Icechunk
-    rejects those as ``KeyError`` (``NodeNotFoundError`` is one) or as ``InvalidInputError:
-    invalid zarr key format`` for paths outside the Zarr namespace entirely (``repo``,
-    ``refs/branch.main/ref.json`` — the layout probes zarr-viewer uses to decide whether a URL
-    is an Icechunk repository).
-
-    Both mean "not here", so both must answer None. Letting the second escape turned a probe
-    into a 500, and because an unhandled 500 is raised above the CORS middleware it reached the
-    browser with no ``Access-Control-Allow-Origin`` — reported as a CORS failure, which is not
-    where anyone would look for a missing-key bug.
-
-    Any other Icechunk error, such as a ``StorageError`` for a chunk file that is gone, is a 500:
-    answering it as missing would show a fill value where the data is broken.
-    """
-    from icechunk import IcechunkError, InvalidInputError
-
-    try:
-        buffer: Any = _run_async(store.get(key, prototype=default_buffer_prototype(), byte_range=byte_range))
-    except (KeyError, InvalidInputError):
-        return None
-    except IcechunkError as exc:
-        raise _store_read_failed(key, exc) from exc
-    if buffer is None:
-        return None
-    if hasattr(buffer, "to_bytes"):
-        return cast(bytes, buffer.to_bytes())
-    return cast(bytes, buffer)
-
-
-def _icechunk_getsize(store: _IcechunkReadableStore, key: str) -> int | None:
-    """The size of the value at *key*, from the manifest; None where `_icechunk_get` gives None.
-
-    Icechunk reports an unwritten chunk as size 0 rather than missing; a written value never is,
-    so 0 is None too, and a range request on the chunk is a 404 (fill value), not a 416.
-    """
-    from icechunk import IcechunkError, InvalidInputError
-
-    try:
-        size = _run_async(store.getsize(key))
-    except (KeyError, FileNotFoundError, InvalidInputError):
-        return None
-    except IcechunkError as exc:
-        raise _store_read_failed(key, exc) from exc
-    return size or None
-
-
-def _build_icechunk_consolidated_metadata(session: _IcechunkSession) -> dict[str, object]:
-    """Recursively build zarr v3 consolidated metadata for all groups and arrays in the store.
-
-    Icechunk explicitly blocks ``zarr.consolidate_metadata()`` because its transactional
-    snapshot system makes a static .zmetadata incompatible with multi-writer safety.
-    We generate equivalent consolidated metadata dynamically at serve time so that HTTP
-    clients can open the store with a single request (``consolidated=True``) without
-    needing server-side directory enumeration.
-
-    Results are cached per (store_path, snapshot_id) so repeated requests within the
-    lifetime of a snapshot — which is the common case between ingests — read once and
-    serve many times.
-    """
-    cached = _consolidated_metadata_cache.get(session.cache_key)
-    if cached is not None:
-        return cached
-
-    if len(_consolidated_metadata_cache) >= _MAX_CONSOLIDATED_CACHE_ENTRIES:
-        evict_count = _MAX_CONSOLIDATED_CACHE_ENTRIES // 2
-        for key in list(_consolidated_metadata_cache)[:evict_count]:
-            # pop(..., None) rather than del: this can run in a worker thread, so a
-            # concurrent request may have already evicted the same key.
-            _consolidated_metadata_cache.pop(key, None)
-
-    node_metadata: dict[str, object] = {}
-
-    def traverse(prefix: str) -> None:
-        try:
-            children = _icechunk_list_dir(session.store, prefix)
-        except Exception:
-            logger.warning("Failed to list Icechunk store prefix '%s' for consolidated metadata", prefix, exc_info=True)
-            return
-        for child in sorted(children):
-            path = f"{prefix}/{child}" if prefix else child
-            meta_bytes = _icechunk_get(session.store, f"{path}/zarr.json")
-            if meta_bytes is not None:
-                meta: dict[str, object] = json.loads(meta_bytes.decode("utf-8"))
-                node_metadata[path] = meta
-                if meta.get("node_type") == "group":
-                    traverse(path)
-
-    traverse("")
-    result: dict[str, object] = {"kind": "inline", "must_understand": False, "metadata": node_metadata}
-    _consolidated_metadata_cache[session.cache_key] = result
-    return result
-
-
-def _consolidated_metadata_for_group(session: _IcechunkSession, group_path: str) -> dict[str, object]:
-    """Consolidated metadata for the group at *group_path*, keyed relative to that group.
-
-    Cut from the store-wide metadata rather than traversed again, so a level group costs no
-    extra store reads and shares the root's per-snapshot cache.
-    """
-    consolidated = _build_icechunk_consolidated_metadata(session)
-    if not group_path:
-        return consolidated
-    prefix = f"{group_path}/"
-    nodes = cast(dict[str, object], consolidated["metadata"])
-    subtree = {path.removeprefix(prefix): meta for path, meta in nodes.items() if path.startswith(prefix)}
-    return {**consolidated, "metadata": subtree}
-
-
-def _normalize_zarr_relative_path(relative_path: str) -> str:
-    """Normalize a requested Zarr key path and reject unsafe segments."""
-    if "\\" in relative_path:
-        raise HTTPException(status_code=400, detail="Zarr path must use '/' separators")
-    target = relative_path.strip("/")
-    if target == "":
-        return ""
-    segments = target.split("/")
-    if any(segment in {"", ".", ".."} for segment in segments):
-        raise HTTPException(status_code=400, detail="Zarr path contains invalid segments")
-    return target
-
-
-def _requested_byte_range(range_header: str | None, total: int) -> tuple[int, int] | None:
-    """The inclusive (start, end) a ``Range`` header asks of *total* bytes; None for all of them.
-
-    Raises ValueError for a range that cannot be satisfied.
-    """
-    if not range_header or not range_header.startswith("bytes="):
-        return None
-    spec = range_header[len("bytes=") :].strip()
-    if spec.startswith("-"):
-        start, end = max(0, total - int(spec[1:])), total - 1
-    elif spec.endswith("-"):
-        start, end = int(spec[:-1]), total - 1
-    else:
-        first, _, last = spec.partition("-")
-        start, end = int(first), int(last)
-    if start > end or start >= total or end >= total:
-        raise ValueError("unsatisfiable range")
-    return start, end
-
-
-def _range_not_satisfiable(total: int) -> Response:
-    return Response(status_code=416, headers={"Content-Range": f"bytes */{total}"})
-
-
-def _partial_content(part: bytes, start: int, end: int, total: int, media_type: str) -> Response:
-    return Response(
-        content=part,
-        status_code=206,
-        media_type=media_type,
-        headers={
-            "Content-Range": f"bytes {start}-{end}/{total}",
-            "Content-Length": str(len(part)),
-            "Accept-Ranges": "bytes",
-        },
-    )
-
-
-def _serve_bytes_ranged(content: bytes, media_type: str, range_header: str | None) -> Response:
-    """Serve bytes with HTTP range request support (RFC 7233).
-
-    Zarrita's sharding_indexed codec requires range requests to read the shard index
-    suffix and individual inner chunks without downloading the full shard file.
-    """
-    total = len(content)
-    try:
-        requested = _requested_byte_range(range_header, total)
-    except ValueError:
-        return _range_not_satisfiable(total)
-    if requested is None:
-        return Response(
-            content=content, media_type=media_type, headers={"Accept-Ranges": "bytes", "Content-Length": str(total)}
-        )
-    start, end = requested
-    return _partial_content(content[start : end + 1], start, end, total, media_type)
-
-
-def _serve_icechunk_range_or_none(
-    store: _IcechunkReadableStore, key: str, media_type: str, range_header: str | None
-) -> Response | None:
-    """Answer a range request by reading only that range of *key*; None when there is no range.
-
-    The size comes from the manifest, so the read is the requested bytes and nothing more.
-    """
-    if not range_header or not range_header.startswith("bytes="):
-        return None
-    total = _icechunk_getsize(store, key)
-    if total is None:
-        raise HTTPException(status_code=404, detail=f"Zarr path '{key}' not found")
-    try:
-        requested = _requested_byte_range(range_header, total)
-    except ValueError:
-        return _range_not_satisfiable(total)
-    if requested is None:
-        return None
-    start, end = requested
-    part = _icechunk_get(store, key, RangeByteRequest(start, end + 1))
-    if part is None:
-        raise HTTPException(status_code=404, detail=f"Zarr path '{key}' not found")
-    return _partial_content(part, start, end, total, media_type)
-
-
-def _get_icechunk_store_path_or_404(
-    dataset_id: str, session: _IcechunkSession, relative_path: str, range_header: str | None = None
-) -> Response | dict[str, object]:
-    store = session.store
-    target = _normalize_zarr_relative_path(relative_path)
-    if target == "":
-        # The store root. A Zarr library never asks for it — it treats the URL as a base and
-        # appends keys — but a person pasting the URL does, and FastAPI's redirect sends the
-        # slashless form here too, so 404 made the root of every store look like a dead store.
-        # Serve the group metadata it stands for, which is also what the appended request gets.
-        target = "zarr.json"
-
-    media_type = mimetypes.guess_type(target)[0] or "application/octet-stream"
-    if not target.endswith("zarr.json"):
-        ranged = _serve_icechunk_range_or_none(store, target, media_type, range_header)
-        if ranged is not None:
-            return ranged
-
-    # One store read per request: an absent key reads as None, without asking first whether it exists.
-    payload = _icechunk_get(store, target)
-    if payload is None:
-        raise HTTPException(status_code=404, detail=f"Zarr path '{relative_path}' not found")
-    if target.endswith("zarr.json"):
-        meta = json.loads(payload.decode("utf-8"))
-        # Inject consolidated metadata into every group's zarr.json so xarray can
-        # enumerate variables when accessing the store over HTTP, without needing
-        # directory listing or a separate consolidation step.  Result is cached
-        # per snapshot so repeated requests within a snapshot lifetime are free.
-        # Every group, not just the root: a pyramid level (`/zarr/{id}/0`) is the URL
-        # an analysis client opens for full-resolution data, and without its own
-        # subtree it opens as an empty dataset.
-        if meta.get("node_type") == "group":
-            group_path = target.removesuffix("zarr.json").rstrip("/")
-            meta["consolidated_metadata"] = _consolidated_metadata_for_group(session, group_path)
-        return JSONResponse(content=meta)
-    return _serve_bytes_ranged(payload, media_type, None)
-
-
-def _decode_record(item: dict[str, object]) -> ArtifactRecord:
-    """Rebuild a record from its stored form, applying schema and path migrations."""
-    return ArtifactRecord.model_validate(decode_record_paths(_upgrade_legacy_record(item)))
-
-
 def _encode_records(records: list[ArtifactRecord]) -> str:
     """Serialize records for disk, with store paths in their data-root-relative form."""
-    payload = [encode_record_paths(record.model_dump(mode="json")) for record in records]
-    return f"{json.dumps(payload, indent=2)}\n"
+    return f"{json.dumps([encode_record(record) for record in records], indent=2)}\n"
 
 
 def records_digest() -> str:
@@ -2911,7 +2524,7 @@ def _load_records() -> list[ArtifactRecord]:
     records: list[ArtifactRecord] = []
     for item in json.loads(raw or "[]"):
         try:
-            records.append(_decode_record(item))
+            records.append(decode_record(item))
         except ValidationError as exc:
             # One unreadable record fails every listing, so say which one.
             named = item.get("artifact_id")
@@ -3602,7 +3215,7 @@ def _dataset_links(
     """Build the access links for a dataset, each keyed on the artifact its route resolves.
 
     Two different artifacts answer here, which is why `published` is separate from `latest`.
-    Every published-data route — `/zarr`, `/stac`, `/features` — resolves the latest
+    Every published-data route — `/stac`, `/features`, `/tables` — resolves the latest
     *published* artifact, so an ingest with `publish: false` over an already-published dataset
     leaves those routes serving the earlier record. Keying the links on `latest` instead made
     `/datasets` withhold links to collections STAC was still advertising: the newest artifact was
@@ -3611,10 +3224,11 @@ def _dataset_links(
     `download` stays on `latest`, because `download_artifact_file` resolves the latest artifact
     regardless of publication. The rule is the same throughout: a link says what its own route
     will do.
+
+    A raster has no link to its Icechunk repository: the STAC collection's `icechunk` asset names
+    it, with the arguments that open it, and the repository's folder is no page to follow.
     """
     links = [DatasetAccessLink(href=f"/datasets/{_segment(dataset_id)}", rel="self", title="Dataset detail")]
-    if published is not None and published.format in LOADABLE_RASTER_FORMATS:
-        links.append(DatasetAccessLink(href=f"/zarr/{_segment(dataset_id)}", rel="zarr", title="Zarr store"))
     # Where the catalog writes the collection of every published dataset, in the bucket when anyone
     # may read it there. It is missing while the writer has not yet written it, or when the
     # collection could not be described (logged).
@@ -3682,42 +3296,3 @@ def _as_optional_text(value: object) -> str | None:
         return None
     stripped = value.strip()
     return stripped or None
-
-
-def _upgrade_legacy_record(item: dict[str, object]) -> dict[str, object]:
-    """Backfill newer schema fields for records created before migrations existed."""
-    if "request_scope" not in item:
-        coverage = item.get("coverage")
-        if isinstance(coverage, dict):
-            spatial = coverage.get("spatial")
-            temporal = coverage.get("temporal")
-            bbox: tuple[float, float, float, float] | None = None
-            if isinstance(spatial, dict):
-                xmin = spatial.get("xmin")
-                ymin = spatial.get("ymin")
-                xmax = spatial.get("xmax")
-                ymax = spatial.get("ymax")
-                if (
-                    isinstance(xmin, int | float)
-                    and isinstance(ymin, int | float)
-                    and isinstance(xmax, int | float)
-                    and isinstance(ymax, int | float)
-                ):
-                    bbox = (float(xmin), float(ymin), float(xmax), float(ymax))
-
-            start = ""
-            end: str | None = None
-            if isinstance(temporal, dict):
-                raw_start = temporal.get("start")
-                raw_end = temporal.get("end")
-                if isinstance(raw_start, str):
-                    start = raw_start
-                if isinstance(raw_end, str):
-                    end = raw_end
-
-            item["request_scope"] = {
-                "start": start,
-                "end": end,
-                "bbox": bbox,
-            }
-    return item

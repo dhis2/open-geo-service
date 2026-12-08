@@ -21,6 +21,7 @@ from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.jobs import store as jobs_store
 from open_geo_service.jobs.models import JobRecord, JobStatus
+from open_geo_service.main import service
 from open_geo_service.openeo import execution
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
@@ -110,7 +111,6 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
 
     reads = [
         "/datasets/rain",
-        "/zarr/rain/zarr.json",
         "/icechunk/rain/repo",
         "/stac/rasters/rain/collection.json",
         "/collections/rain",
@@ -125,7 +125,7 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
         computed = client.post("/result", json={"process": {"process_graph": _zonal_mean("rain")}}, headers=caller)
         assert computed.status_code == 200, computed.text
     # A response for one reader stays out of shared caches.
-    assert "private" in client.get("/zarr/rain/zarr.json", headers=ALICE).headers["cache-control"]
+    assert "private" in client.get("/icechunk/rain/repo", headers=ALICE).headers["cache-control"]
 
     signed_out: dict[str, str] = {}
     for caller, status in ((BOB, 403), (signed_out, 401)):
@@ -276,12 +276,15 @@ def test_a_restriction_needs_authentication(
     rain: ArtifactRecord, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _restrict(client, "rain", ["token:notebook"])
-    _configure(monkeypatch, [])  # authentication off: every caller would be an operator
-    with pytest.raises(RuntimeError, match="authentication is off"):
-        access.refuse_restrictions_without_authentication()
+    # Off, every caller would be an operator; on through `enabled` alone, no reader could sign in.
+    for settings in ({}, {"enabled": True}):
+        _configure(monkeypatch, [], **settings)
+        with pytest.raises(RuntimeError, match="no token or OIDC provider is configured"), TestClient(service):
+            pass
+    _configure(monkeypatch, [])
     refused = client.put("/datasets/regions/access", json={"mode": "restricted", "readers": []})
     assert refused.status_code == 409
-    assert "only while authentication is on" in refused.text
+    assert "only while its readers can sign in" in refused.text
     # A malformed reader is refused before anything is stored.
     _turn_on(monkeypatch)
     bad = client.put("/datasets/rain/access", json={"mode": "restricted", "readers": ["alice"]}, headers=OPERATOR)

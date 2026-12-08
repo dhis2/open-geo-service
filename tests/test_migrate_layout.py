@@ -295,7 +295,6 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     ], "nothing but the data and its thumbnail: no lock, marker or staging file"
     assert sorted(p.name for p in (old_data / "gc-pending").iterdir()) == ["rain"], "a marker of a deleted store goes"
 
-    assert client.get("/zarr/rain/zarr.json").status_code == 200
     assert client.get("/icechunk/rain/repo").status_code == 200
     assert client.get("/features/districts/data.parquet").status_code == 200
     assert client.get("/tables/rain_districts/rows").json()["items"][0]["value"] == 1.0

@@ -55,7 +55,7 @@ def refresh_feature_collection(
     Pass ``Prefer: respond-async`` to queue it as a background job and get 202 with
     ``Location: /ingestions/jobs/{id}``, as for ``POST /ingestions``. Refused with 404 for an
     unknown template and 400 for one naming no provider this instance has, before anything is
-    queued; refused on a read-only instance like every other write.
+    queued; refused on a reader like every other write.
     """
     services.refreshable_feature_template_or_error(collection_id)
     if _prefers_async(prefer):

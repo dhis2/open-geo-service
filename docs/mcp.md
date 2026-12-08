@@ -14,7 +14,7 @@ Add to `geoservice.yaml`:
 mcp: true
 ```
 
-Restart the instance after changing it. It works on [read-only instances](instance_guide.md#read-only-instances): every tool only reads.
+Restart the instance after changing it. It works on a [reader](instance_guide.md#a-reader-beside-the-writer): every tool only reads.
 
 ## Connect an assistant
 

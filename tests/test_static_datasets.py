@@ -144,6 +144,8 @@ def _store(dataset_id: str) -> xr.Dataset:
 
 def test_a_static_dataset_is_ingested_without_a_time_axis(client: TestClient, static_sources: str) -> None:
     dataset_id = f"{static_sources}_elevation"
+    ingest_form = client.get(f"/data-sources/{dataset_id}").json()["ingest"]
+    assert ingest_form["direction"] == "static" and ingest_form["start_required"] is False
 
     response = _ingest(client, dataset_id)
 
@@ -189,15 +191,6 @@ def test_a_plugin_that_returns_a_time_axis_is_refused(client: TestClient, static
         _ingest(client, dataset_id)
 
     assert not downloader.get_icechunk_path({"id": dataset_id}).exists()
-
-
-def test_the_ingest_form_asks_for_no_dates(client: TestClient, static_sources: str) -> None:
-    dataset_id = f"{static_sources}_elevation"
-
-    page = client.get(f"/data-sources/{dataset_id}?f=html").text
-    assert "this dataset has no time axis" in page and 'id="start"' not in page
-    started = client.post("/manage/ingest", data={"dataset_id": dataset_id}, headers={"Accept": "text/event-stream"})
-    assert "Start period is required" not in started.text
 
 
 def test_an_overwrite_whose_rebuild_fails_keeps_the_stored_data(

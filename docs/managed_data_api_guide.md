@@ -10,8 +10,7 @@ The current public story is:
 - discover vector feature collections with `/features`
 - read the rows of table datasets with `/tables/{dataset_id}/rows`
 - discover published datasets, rasters, vector datasets and tables, with `/stac/catalog.json`
-- access raw Zarr data with `/zarr/{dataset_id}` (vanilla zarr clients, web maps)
-- access the native Icechunk store with `/icechunk/{dataset_id}` (Icechunk SDK)
+- read a raster's Icechunk repository with `/icechunk/{dataset_id}/` (the Icechunk libraries, the Python client, the map viewer)
 - preview a dataset with `/datasets/{dataset_id}/thumbnail.png` (also a STAC collection asset)
 
 Internal artifacts still exist as a storage and provenance model, but they are not part of the public API contract.
@@ -41,8 +40,6 @@ Operational note:
 - `GET /stac/{kind}/catalog.json`
 - `GET /stac/{kind}/{dataset_id}/collection.json`
 - `GET /stac/README.md`, `GET /stac/AGENTS.md`, and the same beside each sub-catalog and collection
-- `GET /zarr/{dataset_id}`
-- `GET /zarr/{dataset_id}/{relative_path}`
 - `GET /icechunk/{dataset_id}/{path}`
 - `GET /sync/{dataset_id}/plan`
 - `POST /sync/{dataset_id}`
@@ -151,12 +148,7 @@ Example response:
         "title": "Dataset detail"
       },
       {
-        "href": "/zarr/chirps3_precipitation_daily",
-        "rel": "zarr",
-        "title": "Zarr store"
-      },
-      {
-        "href": "/stac/chirps3_precipitation_daily/collection.json",
+        "href": "/stac/rasters/chirps3_precipitation_daily/collection.json",
         "rel": "stac",
         "title": "STAC collection"
       }
@@ -195,26 +187,23 @@ What this means:
 - items are ordered from most recent ingestion to oldest
 ## 4. Ingestion failure behavior
 
-Ingestion should fail gracefully with a structured API error, not a raw 500 stack trace.
+An ingestion that cannot run answers with a message that says why, not a bare `500 Internal Server Error`:
 
-Current behavior:
+- invalid or missing spatial or config inputs return `400`
+- a failure at the data provider returns `502`
 
-- invalid or missing spatial/config inputs return `400`
-- dataset/provider execution failures return `502`
+A `502` covers two cases:
 
-Example cases:
-
-- a provider requires a country code and the resolved extent config does not provide one
-- a dataset requires a bbox and no bbox can be resolved
-- the upstream provider fails at download time
-
-Example error response:
+- **The instance lacks access.** The plugin says what is missing: an API key, a licence to accept or an application to approve. Its message is the detail.
+- **The provider refused or failed the request.** The detail names the provider's host and its HTTP status, with the provider's own explanation when it gives one. It never includes the request URL, which may carry credentials. The full error stays in the server log.
 
 ```json
 {
-  "detail": "Upstream dataset download failed: provider timeout"
+  "detail": "The data provider ewds.climate.copernicus.eu answered 403 Forbidden: required licences not accepted"
 }
 ```
+
+An async ingestion (`Prefer: respond-async`) and a scheduled sync record the same message in the job's `error.message`. Any other failure is a `500`, with the traceback in the server log.
 
 ## 5. Discover managed datasets
 
@@ -265,9 +254,9 @@ Example response:
           "title": "Dataset detail"
         },
         {
-          "href": "/zarr/chirps3_precipitation_daily",
-          "rel": "zarr",
-          "title": "Zarr store"
+          "href": "/stac/rasters/chirps3_precipitation_daily/collection.json",
+          "rel": "stac",
+          "title": "STAC collection"
         }
       ],
       "publication": {
@@ -324,64 +313,43 @@ What this adds beyond the list response:
 
 The detailed dataset response is where version history belongs. The ingestion response stays as a summary.
 
-## 7. Access raw Zarr data
+## 7. Open a raster with the Python client
 
-`/zarr/{dataset_id}` bridges the Icechunk store into standard zarr HTTP semantics. It works with any vanilla zarr client including xarray.
-
-Examples:
-
-```bash
-curl -s http://127.0.0.1:9000/zarr/chirps3_precipitation_daily/zarr.json | jq
-```
-
-`/zarr/{dataset_id}` is the store prefix; the root metadata is at `/zarr/{dataset_id}/zarr.json`.
-
-With xarray:
+`GeoService.open_dataset` opens a published raster as a lazy `xarray.Dataset` (it needs the
+`xarray` extra):
 
 ```python
-import xarray as xr
+from open_geo_service import GeoService
 
-url = "http://127.0.0.1:9000/zarr/chirps3_precipitation_daily"
-ds = xr.open_zarr(url, zarr_format=3, consolidated=True)
+ds = GeoService("http://127.0.0.1:9000").open_dataset("chirps3_precipitation_daily")
 ```
 
 A dataset whose grid exceeds 1024 x 1024 cells is stored as a pyramid, and its root has no data
-variables: opening it as above returns only the time coordinate. Its data is in level `0`, at
-full resolution, which opens either way:
+variables. Its data is in level `0`, at full resolution, which the STAC asset's
+`xarray:open_kwargs` name (`"group": "0"`) and `open_dataset` opens.
 
-```python
-ds = xr.open_zarr(url, group="0", zarr_format=3, consolidated=True)
-ds = xr.open_zarr(f"{url}/0", zarr_format=3, consolidated=True)
-```
+## 8. Access the Icechunk repository
 
-The STAC collection's `zarr` asset says which applies: a pyramided store's `xarray:open_kwargs`
-include `"group": "0"`, so `xr.open_zarr(asset["href"], **asset["xarray:open_kwargs"])` works
-for both.
-
-## 8. Access the Icechunk store natively
-
-`/icechunk/{dataset_id}/{path}` serves raw Icechunk store files for native SDK access. Use this when you need versioning or want to avoid the zarr proxy layer.
+`/icechunk/{dataset_id}/{path}` serves the files of a raster's Icechunk repository, which the
+Icechunk libraries in Python and JavaScript read:
 
 ```python
 import icechunk, xarray as xr
 
-repo = icechunk.Repository.open(icechunk.http_storage("http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily"))
+repo = icechunk.Repository.open(icechunk.http_storage("http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/"))
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
 
+For a pyramid, add `group="0"`, as the STAC asset's `xarray:open_kwargs` say.
+
 `main` holds the published version, which is what GeoService serves; the `ingest` branch can hold a sync in progress.
 
-GDAL opens it through its `repo` file: `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/repo"`.
+From GDAL 3.14, GDAL opens it through its `repo` file: `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/repo"`.
 
-Both endpoints are advertised as `assets` in the STAC collection:
+The repository is the `icechunk` asset of the STAC collection:
 
 ```json
 "assets": {
-  "zarr": {
-    "href": "https://host/zarr/chirps3_precipitation_daily",
-    "type": "application/vnd.zarr; version=3",
-    "xarray:open_kwargs": { "consolidated": true }
-  },
   "icechunk": {
     "href": "https://host/icechunk/chirps3_precipitation_daily/",
     "type": "application/vnd.zarr+icechunk",
@@ -454,9 +422,9 @@ dataset id alone.
 `/stac` serves the catalog the instance writes into its data folder (see
 [Data folder layout](data_folder_layout.md#the-catalog)), so its links are relative and resolve
 against the document's own URL: a collection's `data` asset is the file beside its
-`collection.json`, served under `/stac` too. The `zarr` and `style` assets are there only when
-`GEOSERVICE_BASE_URL` is set; without it, take the Zarr URL from `/datasets/{dataset_id}` or
-openEO's `/collections/{dataset_id}`, as the Python client does, and the style from the route below.
+`collection.json`, served under `/stac` too, and a raster's `icechunk` asset is its repository
+beside it. The `style` asset is there only when `GEOSERVICE_BASE_URL` is set; without it, take
+the style from the route below.
 
 What this means:
 
@@ -475,9 +443,9 @@ declare:
 | --- | --- | --- |
 | Extensions | `datacube`, `zarr`, `projection` | `table`, `projection` |
 | Describes the data with | `cube:dimensions`, `cube:variables` | `table:row_count`, `table:primary_geometry`, `table:columns` |
-| Data asset | `zarr` (plus `icechunk`) | `data`, `application/vnd.apache.parquet` |
+| Data asset | `icechunk`, `application/vnd.zarr+icechunk` | `data`, `application/vnd.apache.parquet` |
 
-A feature collection emits no `cube:` fields and no Zarr asset, and a raster emits no `table:`
+A feature collection emits no `cube:` fields and no Icechunk asset, and a raster emits no `table:`
 fields. Both carry the same envelope: licence, `rel: license` link when the licence is a URL
 rather than an SPDX identifier, `providers` for attribution, and the self/root/parent links.
 
@@ -965,7 +933,7 @@ Expected:
 ```bash
 curl -s "http://127.0.0.1:9000/datasets/chirps3_precipitation_daily" | jq
 curl -s "http://127.0.0.1:9000/stac/chirps3_precipitation_daily/collection.json" | jq
-curl -s "http://127.0.0.1:9000/zarr/chirps3_precipitation_daily" | jq
+curl -s "http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/repo" -o /dev/null -w "%{http_code}\n"
 ```
 
 ### 4. Dry-run a CHIRPS3 append sync
@@ -998,7 +966,7 @@ record from the store without querying or fetching historical source data. Recov
 validates and normalizes the store and honors the request's publication setting.
 
 Writers commit to the `ingest` branch; readers open `main`, which publishing moves. Every reader
-opens it: `/zarr`, `/icechunk`, openEO, STAC, and tools outside GeoService. `main` is the branch
+opens it: `/icechunk`, openEO, STAC, and tools outside GeoService. `main` is the branch
 Icechunk readers open by default, so GDAL (`ICECHUNK:<path>`), the Icechunk libraries and QGIS
 get the published version without being told a branch. Until a dataset is first published, `main`
 is the repository's initial, empty snapshot, and GeoService's own pages read `ingest` for it.
@@ -1235,6 +1203,6 @@ The public contract is now:
 - discover the configured extent with `/extent`
 - discover managed datasets with `/datasets`
 - discover published Zarr-backed datasets with `/stac/catalog.json`
-- access raw native data with `/zarr/{dataset_id}`
+- read a raster's Icechunk repository with `/icechunk/{dataset_id}/`
 
 Artifacts remain internal because Open Geo Service still needs storage and provenance records behind ingestion and publication, but those internals are no longer exposed as first-class public resources.

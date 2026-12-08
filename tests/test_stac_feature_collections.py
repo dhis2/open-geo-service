@@ -25,6 +25,7 @@ from open_geo_service.ingestions.schemas import (
     CoverageTemporal,
     PublicationStatus,
 )
+from open_geo_service.shared import layout
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import services as stac_services
@@ -578,7 +579,7 @@ def test_the_catalog_guide_opens_a_raster_with_its_assets_open_kwargs(client: Te
     """A multiscale store's root has no data variables; the asset's kwargs name the level to open."""
     agents = client.get("/stac/AGENTS.md").text
 
-    assert 'xr.open_zarr(asset["href"], **asset["xarray:open_kwargs"])' in agents
+    assert '.readonly_session("main").store, **asset["xarray:open_kwargs"])' in agents
 
 
 # --- the GeoParquet asset --------------------------------------------------------------------
@@ -713,7 +714,8 @@ def test_the_raster_gate_is_unchanged_by_the_wider_stac_gate(
 def test_a_raster_collection_still_builds_with_its_datacube_fields(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    raster = _raster()
+    # In the data folder, so the written catalog holds its asset.
+    raster = _raster().model_copy(update={"path": str(layout.raster_store("chirps3_precipitation_daily"))})
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[raster]))
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
     monkeypatch.setattr(
@@ -725,12 +727,10 @@ def test_a_raster_collection_still_builds_with_its_datacube_fields(
             "extent": {"spatial": {"bbox": [[0, 0, 0, 0]]}, "temporal": {"interval": [[None, None]]}},
             "cube:dimensions": {"time": {"type": "temporal", "extent": ["2026-01-01", "2026-01-10"]}},
             "cube:variables": {"precip": {"type": "data", "dimensions": ["time", "y", "x"]}},
-            "assets": {"zarr": {}},
+            "assets": {"icechunk": {}},
         },
     )
     _declare_template(monkeypatch, {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_zarr_asset_metadata", lambda _: {})
-    monkeypatch.setattr(stac_services, "_zarr_open_kwargs", lambda _: {})
 
     doc = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
 
@@ -738,7 +738,7 @@ def test_a_raster_collection_still_builds_with_its_datacube_fields(
     assert ZARR_EXTENSION in doc["stac_extensions"]
     assert TABLE_EXTENSION not in doc["stac_extensions"]
     assert "cube:dimensions" in doc
-    assert "zarr" in doc["assets"]
+    assert "icechunk" in doc["assets"]
 
 
 # --- the parquet media type, settled once -------------------------------------------------------
@@ -882,7 +882,6 @@ def test_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
     assert list(ingestion_services.stac_eligible_artifacts_by_dataset()) == ["chirps3_precipitation_daily"]
     links = {link["rel"] for link in client.get("/datasets/chirps3_precipitation_daily").json()["links"]}
     assert "stac" in links
-    assert "zarr" in links, "the zarr route resolves the latest published artifact too"
 
 
 def test_dataset_links_stay_absent_when_nothing_is_published(

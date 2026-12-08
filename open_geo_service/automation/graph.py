@@ -8,20 +8,20 @@ Assembled from what OGS already records, so it needs no configuration of its own
 - a pipeline runs when its input dataset updates (or by hand) and delivers to a destination.
 
 The graph is configuration, not history: what is set up to run, with the latest run of each
-step as its status. ``GET /automation/graph`` returns it as JSON; the Pipelines pages draw each
-pipeline's part of it as SVG (``pipeline_focus``).
+step as its status. ``GET /automation/graph`` returns it as JSON; the web app draws each
+pipeline's part of it (``app/src/pages/pipelines/graph.ts``).
 """
 
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal
 
-from markupsafe import Markup, escape
 from pydantic import BaseModel, Field
+
+from open_geo_service.system.app import APP_PATH
 
 _log = logging.getLogger(__name__)
 
@@ -47,7 +47,7 @@ class GraphNode(BaseModel):
     ref: str | None = Field(default=None, description="The id the node stands for (dataset id, workflow id).")
     meta: list[str] = Field(default_factory=list, description="Short facts: coverage, schedule, workflow.")
     status: NodeStatus | None = None
-    href: str | None = Field(default=None, description="Path of the node's own page, relative to the mount.")
+    href: str | None = Field(default=None, description="Path of the node's page in the web app, relative to the mount.")
 
 
 class GraphEdge(BaseModel):
@@ -136,7 +136,7 @@ def _dataset_node(dataset_id: str, datasets: Mapping[str, Any]) -> GraphNode:
         label=getattr(record, "dataset_name", None) or dataset_id,
         ref=dataset_id,
         meta=[coverage] if coverage else [],
-        href=f"/datasets/{dataset_id}" if record is not None else None,
+        href=f"{APP_PATH}/datasets/{dataset_id}" if record is not None else None,
     )
 
 
@@ -173,7 +173,7 @@ def _schedule_label(schedule: Any) -> str:
     if not getattr(schedule, "enabled", True):
         return "sync paused"
     tz = schedule.timezone
-    values = form_values(schedule.cron, None)
+    values = form_values(schedule.cron)
     clock = values.get("check_time")
     frequency = values.get("frequency")
     if frequency == "daily":
@@ -216,7 +216,7 @@ def _source_node(record: Any, dataset_id: str) -> GraphNode:
         id=f"source:{source_id or label}",
         kind="source",
         label=str(label),
-        href=f"/data-sources/{source_id}" if source_id else None,
+        href=f"{APP_PATH}/data-sources/{source_id}" if source_id else None,
     )
 
 
@@ -280,7 +280,7 @@ def _features_node(collection_id: str, feature_names: Mapping[str, str]) -> Grap
         kind="features",
         label=feature_names.get(collection_id, collection_id),
         ref=collection_id,
-        href=f"/features/{collection_id}",
+        href=f"{APP_PATH}/datasets/{collection_id}",
     )
 
 
@@ -337,7 +337,7 @@ def assemble_graph(
                 ref=recipe.workflow,
                 meta=[recipe.workflow],
                 status=_job_status(refresh_jobs.get(recipe.output)),
-                href=f"/workflows/{recipe.workflow}",
+                href=f"{APP_PATH}/workflows/{recipe.workflow}",
             )
         )
         b.edge(b.node(_dataset_node(recipe.input, datasets)), workflow_node, "updates", "on update", "update")
@@ -359,7 +359,7 @@ def assemble_graph(
                 ref=spec.workflow.id,
                 meta=[spec.workflow.id, "On update" if spec.delivery.policy == "on_update" else "By hand"],
                 status=_pipeline_status(record),
-                href=f"/workflows/{spec.workflow.id}",
+                href=f"{APP_PATH}/workflows/{spec.workflow.id}",
             )
         )
         dataset_ids, collection_ids = _pipeline_inputs(record)
@@ -560,292 +560,3 @@ def _read_pipelines() -> list[Any]:
     except Exception:
         _log.exception("Pipelines could not be read for the automation graph")
         return []
-
-
-def pipeline_focus(graph: AutomationGraph, pipeline_id: str) -> AutomationGraph:
-    """The end-to-end lineage that feeds one pipeline's destination.
-
-    The enclosing diagram is the pipeline. Each executable box inside it is a workflow,
-    including an upstream workflow activated by a dataset update. Update and schedule semantics
-    stay on the connecting arrows rather than becoming component names.
-    """
-    node_id = f"workflow:pipeline:{pipeline_id}"
-    kinds = {node.id: node.kind for node in graph.nodes}
-    if kinds.get(node_id) != "workflow":
-        return AutomationGraph()
-
-    up: dict[str, list[str]] = defaultdict(list)
-    down: dict[str, list[str]] = defaultdict(list)
-    for edge in graph.edges:
-        up[edge.target].append(edge.source)
-        down[edge.source].append(edge.target)
-
-    def reach(links: Mapping[str, list[str]]) -> set[str]:
-        seen, queue = {node_id}, [node_id]
-        while queue:
-            for nxt in links.get(queue.pop(), []):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    queue.append(nxt)
-        return seen
-
-    keep = reach(up) | reach(down)
-    return AutomationGraph(
-        nodes=[node for node in graph.nodes if node.id in keep],
-        edges=[edge for edge in graph.edges if edge.source in keep and edge.target in keep],
-    )
-
-
-# --- layout --------------------------------------------------------------------------------
-
-_BASE_LAYER: dict[str, int] = {
-    "source": 0,
-    "dataset": 1,
-    "features": 1,
-    "workflow": 2,
-    "destination": 2,
-}
-
-
-def layout(graph: AutomationGraph) -> dict[str, tuple[int, int]]:
-    """Place each node in a layer (column) and a row within it.
-
-    A node's layer is one past its furthest predecessor, so a chain through a derived dataset
-    reads left to right; destinations go to the last layer. Rows are ordered by the mean row of
-    the steps that drive each node (its inputs when nothing drives it), which keeps most edges
-    short and uncrossed.
-    """
-    preds: dict[str, list[str]] = defaultdict(list)
-    drivers: dict[str, list[str]] = defaultdict(list)
-    for edge in graph.edges:
-        preds[edge.target].append(edge.source)
-        if edge.kind != "input":
-            drivers[edge.target].append(edge.source)
-    kinds = {node.id: node.kind for node in graph.nodes}
-    layer: dict[str, int] = {node.id: _BASE_LAYER[node.kind] for node in graph.nodes}
-    for _ in range(len(graph.nodes)):  # longest path, bounded in case of a cycle
-        changed = False
-        for node in graph.nodes:
-            wanted = max([_BASE_LAYER[node.kind], *(layer[p] + 1 for p in preds[node.id] if p in layer)])
-            if wanted != layer[node.id]:
-                layer[node.id], changed = wanted, True
-        if not changed:
-            break
-    # Destinations share one column, past every other step, so each delivery reads as an end.
-    last = max((layer[n] for n, kind in kinds.items() if kind != "destination"), default=0) + 1
-    for node_id, kind in kinds.items():
-        if kind == "destination":
-            layer[node_id] = last
-
-    # A focused pipeline can begin with an unscheduled or derived dataset, so no source node
-    # occupies layer zero. Remove empty leading (or intermediate) layers instead of rendering
-    # unexplained whitespace where a Data source would otherwise appear.
-    occupied = {old: new for new, old in enumerate(sorted(set(layer.values())))}
-    layer = {node_id: occupied[index] for node_id, index in layer.items()}
-
-    columns: dict[int, list[str]] = defaultdict(list)
-    for node in graph.nodes:
-        columns[layer[node.id]].append(node.id)
-    row: dict[str, float] = {}
-    for index in sorted(columns):
-        ids = columns[index]
-        first_seen = {node_id: position for position, node_id in enumerate(ids)}
-        for position, node_id in enumerate(ids):
-            # Order by what drives a step, not by what it reads: a recipe sits beside the
-            # dataset whose update runs it, not halfway towards a normal it also reads.
-            parents = [row[p] for p in (drivers[node_id] or preds[node_id]) if p in row]
-            row[node_id] = sum(parents) / len(parents) if parents else float(position)
-        ids.sort(key=lambda n: (row[n], first_seen[n]))
-        # Keep each node level with what drives it where the column allows, leaving a gap
-        # rather than packing the column to the top and bending every edge.
-        next_free = 0
-        for node_id in ids:
-            row[node_id] = float(max(next_free, round(row[node_id])))
-            next_free = int(row[node_id]) + 1
-    return {node_id: (layer[node_id], int(row[node_id])) for node_id in layer}
-
-
-# --- rendering -----------------------------------------------------------------------------
-
-_NODE_W, _NODE_H = 224, 70
-_COL_GAP, _ROW_GAP, _HEAD = 96, 16, 30
-_KIND_LABELS = {
-    "source": "Data source",
-    "dataset": "Dataset",
-    "features": "Feature collection",
-    "workflow": "Workflow",
-    "destination": "Destination",
-}
-
-
-def _column_title(kinds: list[str], index: int) -> str:
-    """The heading over a column, singular when the column holds one box."""
-    one = len(kinds) == 1
-    if all(k == "source" for k in kinds):
-        return "Data source" if one else "Data sources"
-    if all(k == "destination" for k in kinds):
-        return "Destination" if one else "Destinations"
-    if all(k == "workflow" for k in kinds):
-        return "Workflow" if one else "Workflows"
-    if all(k in ("dataset", "features") for k in kinds):
-        if index <= 1:
-            if one:
-                return "Dataset" if kinds[0] == "dataset" else "Input"
-            return "Datasets and inputs"
-        return "Derived dataset" if one else "Derived datasets"
-    return ""
-
-
-def _clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-# Symbols for what starts a step, drawn 10 units square with the origin at the top left.
-_FIRES_ICONS = {
-    "schedule": '<circle cx="5" cy="5" r="4.2"/><path d="M5 2.6 V5 L6.8 6.2"/>',
-    "update": '<path class="ag-icon-solid" d="M6.2 0.4 L1.6 5.6 H4.6 L3.6 9.6 L8.4 4.2 H5.4 Z"/>',
-    "manual": '<path d="M3.4 9.4 V3.2 a1 1 0 0 1 2 0 V6 M5.4 5.4 a1 1 0 0 1 2 0 V6.6 M7.4 6 a1 1 0 0 1 2 0 '
-    'V7.6 C9.4 9 8.4 9.8 7 9.8 H5.2 L2 7.2 a0.9 0.9 0 0 1 1.4 -1"/>',
-}
-_ICON_SIZE = 14
-_FIRES_TITLES = {
-    "schedule": "Runs on its sync schedule",
-    "update": "Runs when the dataset updates",
-    "manual": "Runs when someone starts it",
-}
-
-
-def render_legend() -> Markup:
-    """The diagram's key: the three kinds of arrow, and the symbols for what starts a step."""
-    lines = (
-        ("origin", "comes from"),
-        ("updates", "updates"),
-        ("input", "read as an input"),
-        ("delivers", "delivers"),
-    )
-    icons = (("schedule", "sync schedule"), ("update", "runs on update"), ("manual", "runs by hand"))
-    parts = [f'<span><i class="ag-key ag-key-{kind}"></i>{escape(text)}</span>' for kind, text in lines]
-    parts += [
-        f'<span><svg class="ag-key-icon" width="14" height="14" viewBox="-0.5 -0.5 11 11" aria-hidden="true">'
-        f'<g class="ag-icon">{_FIRES_ICONS[kind]}</g></svg>{escape(text)}</span>'
-        for kind, text in icons
-    ]
-    return Markup('<div class="automation-legend" aria-label="Legend">{}</div>').format(Markup("".join(parts)))
-
-
-def _edge_label(edge: GraphEdge, mid_x: float, y: float) -> str:
-    """An arrow's label, centred on the arrow, under the symbol for what fires it."""
-    label = edge.label or ""
-    icon = _FIRES_ICONS.get(edge.fires or "")
-    data = f'data-source="{escape(edge.source)}" data-target="{escape(edge.target)}"'
-    parts = [f'<g class="ag-edge-text" {data}>']
-    if icon:
-        # The 10-unit symbol drawn at 14px, its foot just clear of the label.
-        left, top = mid_x - _ICON_SIZE / 2, y - 11 - _ICON_SIZE
-        parts.append(
-            f'<g class="ag-icon" transform="translate({left:.1f},{top:.1f}) scale({_ICON_SIZE / 10:g})">'
-            f"<title>{escape(_FIRES_TITLES[edge.fires or ''])}</title>{icon}</g>"
-        )
-    parts.append(f'<text x="{mid_x:.1f}" y="{y:.1f}" text-anchor="middle">{escape(label)}</text></g>')
-    return "".join(parts)
-
-
-def render_svg(
-    graph: AutomationGraph,
-    mount: str = "",
-    *,
-    current: str | None = None,
-    current_href: str | None = None,
-    key: str = "",
-) -> Markup:
-    """Draw the graph as an inline SVG, laid out in columns, each node linking to its page.
-
-    ``current`` marks the step whose page the diagram sits on. A link from it to that same page
-    would go nowhere, so ``current_href`` gives it somewhere useful instead, such as the
-    workflow a pipeline runs. ``key`` keeps the ids inside the SVG unique when a page draws more
-    than one diagram.
-    """
-    suffix = f"-{key}" if key else ""
-    if not graph.nodes:
-        return Markup("")
-    places = layout(graph)
-    layers = max(layer for layer, _ in places.values()) + 1
-    rows = max(row for _, row in places.values()) + 1
-    width = layers * _NODE_W + (layers - 1) * _COL_GAP
-    height = _HEAD + rows * _NODE_H + (rows - 1) * _ROW_GAP
-
-    def box(node_id: str) -> tuple[float, float]:
-        layer, row = places[node_id]
-        return layer * (_NODE_W + _COL_GAP), _HEAD + row * (_NODE_H + _ROW_GAP)
-
-    parts: list[str] = [
-        f'<svg class="automation-graph" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-        f'role="group" aria-labelledby="automation-graph-title{suffix}">',
-        f'<title id="automation-graph-title{suffix}">How data moves through this pipeline</title>',
-        "<defs>",
-        *(
-            f'<marker id="ag-arrow-{kind}{suffix}" viewBox="0 0 10 10" refX="9" refY="5" '
-            'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
-            f'<path class="ag-arrow ag-arrow-{kind}" d="M0,0 L10,5 L0,10 z"/></marker>'
-            for kind in ("origin", "updates", "input", "delivers", "lit")
-        ),
-        "</defs>",
-    ]
-    by_layer: dict[int, list[str]] = defaultdict(list)
-    kinds = {node.id: node.kind for node in graph.nodes}
-    for node_id, (layer, _) in places.items():
-        by_layer[layer].append(kinds[node_id])
-    for layer in range(layers):
-        title = _column_title(by_layer[layer], layer)
-        if title:
-            column_x = layer * (_NODE_W + _COL_GAP)
-            parts.append(f'<text class="ag-column" x="{column_x}" y="14">{escape(title.upper())}</text>')
-
-    for edge in graph.edges:
-        if edge.source not in places or edge.target not in places:
-            continue
-        sx, sy = box(edge.source)
-        tx, ty = box(edge.target)
-        x1, y1 = sx + _NODE_W, sy + _NODE_H / 2
-        x2, y2 = tx - 2, ty + _NODE_H / 2
-        dx = max(24.0, (x2 - x1) / 2)
-        parts.append(
-            f'<path class="ag-edge ag-edge-{edge.kind}" data-source="{escape(edge.source)}" '
-            f'data-target="{escape(edge.target)}" marker-end="url(#ag-arrow-{edge.kind}{suffix})" '
-            f'd="M{x1:.1f},{y1:.1f} C{x1 + dx:.1f},{y1:.1f} {x2 - dx:.1f},{y2:.1f} {x2:.1f},{y2:.1f}"/>'
-        )
-        if edge.label:
-            # At the curve's midpoint, so two arrows leaving one box keep their labels apart, with a
-            # symbol for what starts the step: a clock, an update or a person.
-            parts.append(_edge_label(edge, (x1 + x2) / 2, (y1 + y2) / 2 - 5))
-
-    for node in graph.nodes:
-        x, y = box(node.id)
-        lines = [
-            f'<text class="ag-label" x="{x + 10}" y="{y + 21}">{escape(_clip(node.label, 29))}</text>',
-        ]
-        detail = node.meta[0] if node.meta else (node.ref if node.ref and node.ref != node.label else "")
-        if detail:
-            lines.append(f'<text class="ag-meta" x="{x + 10}" y="{y + 39}">{escape(_clip(detail, 36))}</text>')
-        if node.status is not None:
-            label = _clip(node.status.label, 30)
-            chip_w = 18 + 6.2 * len(label)
-            lines.append(
-                f'<g class="ag-status ag-{node.status.state}"><rect x="{x + 10}" y="{y + 47}" rx="9" '
-                f'width="{chip_w:.0f}" height="17"/><text x="{x + 19}" y="{y + 59}">{escape(label)}</text></g>'
-            )
-        tooltip = " · ".join(
-            [f"{_KIND_LABELS[node.kind]}: {node.label}", *node.meta, *([node.status.label] if node.status else [])]
-        )
-        shape = (
-            f'<g class="ag-node ag-node-{node.kind}{" ag-current" if node.id == current else ""}" '
-            f'data-id="{escape(node.id)}">'
-            f"<title>{escape(tooltip)}</title>"
-            f'<rect x="{x}" y="{y}" width="{_NODE_W}" height="{_NODE_H}" rx="4"/>' + "".join(lines) + "</g>"
-        )
-        href = current_href if node.id == current and current_href else node.href
-        if href:
-            shape = f'<a href="{escape(mount + href)}">{shape}</a>'
-        parts.append(shape)
-    parts.append("</svg>")
-    return Markup("".join(parts))

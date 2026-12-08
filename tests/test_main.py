@@ -132,9 +132,9 @@ async def test_a_failed_warm_up_is_logged_and_left_to_first_use(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("read_only", [False, True])
+@pytest.mark.parametrize("reader", [False, True])
 async def test_lifespan_runs_pending_store_collections_at_startup_and_periodically(
-    monkeypatch: pytest.MonkeyPatch, read_only: bool
+    monkeypatch: pytest.MonkeyPatch, reader: bool
 ) -> None:
     """What guarantees a failed attempt's data is freed even if the store is never synced again.
 
@@ -164,7 +164,7 @@ async def test_lifespan_runs_pending_store_collections_at_startup_and_periodical
     monkeypatch.setattr(services, "collect_pending_garbage_everywhere", sweep)
     backfills: list[Callable[[], bool]] = []
     monkeypatch.setattr(services, "measure_missing_statistics", lambda should_stop: backfills.append(should_stop) or 0)
-    monkeypatch.setattr(main.api_config, "is_read_only", lambda: read_only)
+    monkeypatch.setattr(main.api_config, "is_reader", lambda: reader)
     monkeypatch.setattr(main, "_MAINTENANCE_INTERVAL_S", 0.01)
 
     class _Quiet:
@@ -180,20 +180,20 @@ async def test_lifespan_runs_pending_store_collections_at_startup_and_periodical
 
     try:
         async with main._lifespan(FastAPI()):
-            if read_only:
+            if reader:
                 await asyncio.sleep(0.1)
             else:
                 assert await asyncio.to_thread(periodic_started.wait, 5), "the interval sweep never started"
         # Stopping cancels the loop but cannot interrupt the sweep already in its thread.
         release.set()
-        if not read_only:
+        if not reader:
             assert await asyncio.to_thread(periodic_finished.wait, 5)
         in_flight_done = len(sweeps)
         await asyncio.sleep(0.1)  # ten intervals: a loop still running would sweep again
     finally:
         release.set()
 
-    if read_only:
+    if reader:
         assert sweeps == []  # may share its data directory with a writing instance
         assert backfills == []
     else:
@@ -217,7 +217,7 @@ async def test_a_start_that_takes_over_the_writer_lease_keeps_files_no_record_na
     monkeypatch.setattr(services, "remove_files_no_record_names", lambda: removals.append(1) or 0)
     monkeypatch.setattr(services, "collect_pending_garbage_everywhere", lambda: 0)
     monkeypatch.setattr(services, "measure_missing_statistics", lambda should_stop: 0)
-    monkeypatch.setattr(main.api_config, "is_read_only", lambda: False)
+    monkeypatch.setattr(main.api_config, "is_reader", lambda: False)
     if take_over:
         monkeypatch.setenv(writer_lease.TAKE_OVER_ENV, "1")
     else:

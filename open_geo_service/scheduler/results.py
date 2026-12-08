@@ -1,7 +1,7 @@
 """Sync check results and the clock's heartbeat, shared through ``<data_dir>/schedule_results.json``.
 
 Only the process that runs the clock checks schedules, but every process sharing the data
-directory reports their status: a public read-only container beside a private worker, or the
+directory reports their status: a public reader beside a private worker, or the
 clock's own process after a restart. Results kept in that process's memory left the others
 showing no runs at all (CLIM-1490), so the clock records each result here and every process
 reads it back. The clock also records a heartbeat, which tells the others that a clock is

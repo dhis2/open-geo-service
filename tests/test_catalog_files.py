@@ -18,6 +18,7 @@ from collections.abc import Callable, Generator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 import botocore.exceptions
 import httpx
@@ -47,7 +48,7 @@ from open_geo_service.ingestions.schemas import (
     CoverageTemporal,
     PublicationStatus,
 )
-from open_geo_service.main import app
+from open_geo_service.main import service
 from open_geo_service.shared import layout, versions
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import services as stac_services
@@ -142,10 +143,11 @@ def write_one_of_each(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     feature_services.refresh_feature_collection(
         template=DISTRICTS, features={"type": "FeatureCollection", "features": [_box("D1")]}
     )
-    # As a job writes it, so its licence and producers are its sources'.
+    # As a job writes it, so its licence and producers are its sources'. With a blank name, which
+    # a table write accepts: the catalog titles it by its id rather than refusing every document.
     table_store.write_rows(
         dataset_id="rain_districts",
-        dataset_name="Rain by district",
+        dataset_name="  ",
         collection_id="districts",
         rows=[{"feature_id": "D1", "period_start": "2026-01-01", "value": 1.0, "reducer": "mean"}],
         provenance=ArtifactProvenance(
@@ -170,7 +172,7 @@ def _rashid(catalog: Path) -> list[dict[str, Any]]:
     """The findings of `rashid check` on *catalog*, reading the data beside the documents."""
     rashid = Path(sys.executable).with_name("rashid")
     result = subprocess.run(
-        # Only the files in the folder: the Zarr asset names an address that does not exist here.
+        # Only the files in the folder, not the addresses the documents name.
         [str(rashid), "check", "--json", "--schema", "--data-scope", "local", str(catalog)],
         capture_output=True,
         text=True,
@@ -200,6 +202,7 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     errors = [finding for finding in _rashid(catalog) if finding["severity"] == "error"]
 
     assert errors == []
+    assert _documents(catalog)["tables/rain_districts/collection.json"]["title"] == "rain_districts"
     assert set(_documents(catalog)["vectors/districts/collection.json"]["assets"]) == {
         "data",
         "tiles",
@@ -208,8 +211,8 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     }
     for key, document in _documents(catalog).items():
         for href in _hrefs(document):
-            # Inside the folder, a source elsewhere, or the Zarr route the configured address generates.
-            assert not href.startswith(PUBLIC) or href.startswith(f"{PUBLIC}/zarr/"), (key, href)
+            # Inside the folder, or a source elsewhere.
+            assert not href.startswith(PUBLIC), (key, href)
             if "://" not in href:
                 assert (catalog / key).parent.joinpath(href).resolve().exists(), (key, href)
     # The style beside the tiles names them by absolute URL, as MapLibre resolves it against the page.
@@ -221,8 +224,8 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     tiles_name = source["url"].removeprefix(f"pmtiles://{PUBLIC}/stac/vectors/districts/")
     assert tiles_name.endswith(".pmtiles") and (districts / tiles_name).is_file(), source["url"]
     for path in catalog.rglob("*.md"):
-        # The Zarr route, and this instance named as a provider, as in the JSON.
-        assert PUBLIC not in path.read_text().replace(f"{PUBLIC}/zarr/", "").replace(f"({PUBLIC}/)", ""), path
+        # Only this instance named as a provider, as in the JSON.
+        assert PUBLIC not in path.read_text().replace(f"({PUBLIC}/)", ""), path
     # A table's example reads the file beside it, and says what its path is relative to.
     agents = (catalog / "tables" / "rain_districts" / "AGENTS.md").read_text()
     assert 'pd.read_parquet("./' in agents and catalog_files.RELATIVE_PATHS_NOTE in agents
@@ -264,7 +267,7 @@ def test_a_failed_rewrite_is_retried_and_the_files_it_links_are_kept_until_then(
     data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(versions, "SUPERSEDED_FILE_GRACE_SECONDS", 0)
-    client = TestClient(app)  # not the fixture that writes the catalog before each request
+    client = TestClient(service)  # not the fixture that writes the catalog before each request
     collection = data / "catalog" / "tables" / "rain_districts" / "collection.json"
 
     def linked_file() -> str:
@@ -334,30 +337,31 @@ def test_an_older_rewrite_finishing_last_does_not_clear_a_newer_failure(
     assert catalog_files.catalog_behind(), "the newer rewrite failed, so the catalog is behind"
 
 
-def test_the_zarr_asset_and_the_style_follow_the_configured_address(
+def test_the_style_follows_the_configured_address(
     data: Path, monkeypatch: pytest.MonkeyPatch, restart_writer: Callable[[], None]
 ) -> None:
     collection = data / "catalog" / "rasters" / "rain" / "collection.json"
     style = data / "catalog" / "vectors" / "districts" / "styles" / "default.json"
-    assert json.loads(collection.read_text())["assets"]["zarr"]["href"] == f"{PUBLIC}/zarr/rain"
+
+    def tiles_url() -> str:
+        (source,) = json.loads(style.read_text())["sources"].values()
+        return str(source["url"])
+
+    assert tiles_url().startswith(f"pmtiles://{PUBLIC}/stac/vectors/districts/")
 
     # A restart with another address rewrites every document.
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://moved.example.org")
     restart_writer()
-    assert json.loads(collection.read_text())["assets"]["zarr"]["href"] == "https://moved.example.org/zarr/rain"
-    (source,) = json.loads(style.read_text())["sources"].values()
-    assert source["url"].startswith("pmtiles://https://moved.example.org/stac/vectors/districts/")
+    assert tiles_url().startswith("pmtiles://https://moved.example.org/stac/vectors/districts/")
 
     # An origin-only address behind a proxy prefix composes as a request-built URL does.
     monkeypatch.setenv("ROOT_PATH", "/geoservice")
     catalog_files.write_catalog()
-    assert (
-        json.loads(collection.read_text())["assets"]["zarr"]["href"] == "https://moved.example.org/geoservice/zarr/rain"
-    )
+    assert tiles_url().startswith("pmtiles://https://moved.example.org/geoservice/stac/vectors/districts/")
     monkeypatch.delenv("ROOT_PATH")
 
-    # Without one, nothing absolute on the instance is written: no Zarr asset, no host address,
-    # and no render drawing the Zarr asset. The rewrite reads the records once, not per document.
+    # Without one, nothing absolute on the instance is written: no host address.
+    # The rewrite reads the records once, not per document.
     monkeypatch.delenv("GEOSERVICE_BASE_URL")
     reads: list[None] = []
     read = ingestion_services._latest_published_artifacts_by_dataset
@@ -370,14 +374,13 @@ def test_the_zarr_asset_and_the_style_follow_the_configured_address(
     assert not style.exists()
     assert "style" not in json.loads((style.parent.parent / "collection.json").read_text())["assets"]
     written = json.loads(collection.read_text())
-    assert "zarr" not in written["assets"] and written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
-    for render in written.get("renders", {}).values():
-        assert set(render["assets"]) <= set(written["assets"]), render
-    assert "renders" in written or stac_services.RENDER_EXTENSION not in written["stac_extensions"]
+    assert written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
+    # The colour scale stays, drawing the Icechunk asset the map viewer reads.
+    assert written["renders"]["default"]["assets"] == ["icechunk"]
+    assert stac_services.RENDER_EXTENSION in written["stac_extensions"]
     assert [provider.get("url") for provider in written["providers"] if "host" in provider["roles"]] == [None]
     # The raster's AGENTS.md opens the store beside it, run in its folder as it says.
     agents = (collection.parent / "AGENTS.md").read_text()
-    assert "/zarr/" not in agents
     example = agents.split("```python\n")[1].split("```")[0]
     monkeypatch.chdir(collection.parent)
     namespace: dict[str, Any] = {}
@@ -393,7 +396,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
         features={"type": "FeatureCollection", "features": [_box("R1")]},
         publish=False,
     )
-    client = TestClient(app)  # not the fixture that writes the catalog before each request
+    client = TestClient(service)  # not the fixture that writes the catalog before each request
 
     served = client.get("/stac/vectors/districts/collection.json")
     assert served.content == storage.read(data / "catalog" / "vectors" / "districts" / "collection.json")
@@ -437,7 +440,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     assert client.get("/features/districts/data.parquet").status_code == 200
     assert not (data / "tmp").exists()
 
-    # Not served before it is published, as `/zarr` and `/icechunk` serve no unpublished store.
+    # Not served before it is published, as `/icechunk` serves no unpublished store.
     unpublished = storage.files(data / "catalog" / "vectors" / "regions", ".parquet")[0]
     assert client.get(f"/stac/vectors/regions/{unpublished.name}").status_code == 404
     assert client.get("/stac/vectors/regions/collection.json").status_code == 404
@@ -563,13 +566,15 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         return answers(f"{catalog}/{key.removeprefix('catalog/')}", status)
 
     def stac_link(dataset_id: str) -> str:
-        links = TestClient(app).get(f"/datasets/{dataset_id}").json()["links"]
+        links = TestClient(service).get(f"/datasets/{dataset_id}").json()["links"]
         return next(link["href"] for link in links if link["rel"] == "stac")
 
     def children() -> dict[str, str]:
         """The `child` links of the vector sub-catalog read from the bucket, by the collection they name."""
-        links = read(f"{catalog}/vectors/catalog.json").json()["links"]
-        return {link["href"].split("/")[-2]: link["href"] for link in links if link["rel"] == "child"}
+        links = [link for link in read(f"{catalog}/vectors/catalog.json").json()["links"] if link["rel"] == "child"]
+        named = {link["href"].split("/")[-2]: link["href"] for link in links}
+        assert len(named) == len(links), "one link to each collection"
+        return named
 
     def parquet(dataset_id: str) -> str:
         folder = f"catalog/vectors/{dataset_id}"
@@ -609,44 +614,48 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     # The API sends clients there, and a style read from there names its tiles there too.
     assert stac_link("districts") == f"{catalog}/vectors/districts/collection.json"
     assert answers(stac_link("districts"), 200)
-    assets = TestClient(app).get("/collections/districts").json()["assets"]
+    assets = TestClient(service).get("/collections/districts").json()["assets"]
     for name in ("data", "tiles", "style"):
         assert assets[name]["href"].startswith(f"{catalog}/vectors/districts/"), name
         assert answers(assets[name]["href"], 200), name
     (source,) = read(assets["style"]["href"]).json()["sources"].values()
     assert source["url"] == f"pmtiles://{assets['tiles']['href']}"
-    icechunk = TestClient(app).get("/collections/rain").json()["assets"]["icechunk"]["href"]
+    icechunk = TestClient(service).get("/collections/rain").json()["assets"]["icechunk"]["href"]
     assert icechunk.startswith(f"{catalog}/rasters/rain/") and answers(f"{icechunk}repo", 200)
+    # The map viewer reads a collection at its `stac` link, so its relative files from the bucket too.
+    collection = read(stac_link("rain")).json()
+    icechunk = urljoin(stac_link("rain"), collection["assets"]["icechunk"]["href"])
+    assert icechunk == f"{catalog}/rasters/rain/rain.icechunk/" and answers(f"{icechunk}repo", 200)
 
     # Not before the catalog's documents for a dataset are in the bucket, nor for one left out of it.
     def data_href(dataset_id: str) -> str:
-        return TestClient(app).get(f"/collections/{dataset_id}").json()["assets"]["data"]["href"]
+        return TestClient(service).get(f"/collections/{dataset_id}").json()["assets"]["data"]["href"]
 
     def fail(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("refused")
 
     lakes = {**DISTRICTS, "id": "lakes", "name": "Lakes"}
     with monkeypatch.context() as patched:
-        patched.setattr(catalog_files.portolan, "apply", fail)
+        patched.setattr(catalog_files.portolan, "write", fail)
         feature_services.refresh_feature_collection(
             template=lakes, features={"type": "FeatureCollection", "features": [_box("L1")]}
         )
     assert data_href("lakes") == f"{PUBLIC}/features/lakes/data.parquet"
     # Nor to its style before that is written: a new collection's first write comes before its tiles.
-    apply = catalog_files.portolan.apply
+    write = catalog_files.portolan.write
 
-    def without_its_style(operations: list[Any], sink: Any) -> None:
-        if any(getattr(operation, "key", "") == "vectors/rivers/styles/default.json" for operation in operations):
+    def without_its_style(documents: dict[str, Any], prior_keys: Any, sink: Any) -> None:
+        if "vectors/rivers/styles/default.json" in documents:
             fail()
-        apply(operations, sink)
+        write(documents, prior_keys, sink)
 
     with monkeypatch.context() as patched:
-        patched.setattr(catalog_files.portolan, "apply", without_its_style)
+        patched.setattr(catalog_files.portolan, "write", without_its_style)
         feature_services.refresh_feature_collection(
             template={**DISTRICTS, "id": "rivers", "name": "Rivers"},
             features={"type": "FeatureCollection", "features": [_box("V1")]},
         )
-    assets = TestClient(app).get("/collections/rivers").json()["assets"]
+    assets = TestClient(service).get("/collections/rivers").json()["assets"]
     assert assets["data"]["href"].startswith(f"{catalog}/vectors/rivers/")
     assert assets["style"]["href"] == f"{PUBLIC}/features/rivers/styles/default.json"
     with monkeypatch.context() as patched:
@@ -658,7 +667,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
 
     # Nor while it is restricted, to operators or to named readers.
     _turn_on(monkeypatch)
-    client = TestClient(app)
+    client = TestClient(service)
     for body in ({"mode": "restricted", "readers": []}, {"mode": "restricted", "readers": ["token:notebook"]}):
         assert client.put("/datasets/regions/access", json=body, headers=OPERATOR).status_code == 200
         assert anonymous(parquet("regions"), 403)
@@ -670,6 +679,9 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         assert f"({on_geoservice})" in read(f"{catalog}/vectors/README.md").text
         data_href = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
         assert data_href == f"{PUBLIC}/features/regions/data.parquet"
+        # A `stac` link on GeoService, not absolute: the viewer reads it from its own `/stac`.
+        links = client.get("/datasets/regions", headers=OPERATOR).json()["links"]
+        assert next(link["href"] for link in links if link["rel"] == "stac") == "/stac/vectors/regions/collection.json"
     # Nor at all once it is left out of the catalog, as a collection that cannot be described is.
     readme = catalog_files.documents.collection_readme
 
@@ -780,12 +792,12 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
 def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> None:
     from .test_client import _service_on_app  # pyright: ignore[reportPrivateUsage]
 
-    service = _service_on_app(TestClient(app))
+    client = _service_on_app(TestClient(service))
 
-    assert [link["id"] for link in service.datasets()] == [
+    assert [link["id"] for link in client.datasets()] == [
         "rasters/rain",
-        "vectors/districts",
         "tables/rain_districts",
+        "vectors/districts",
     ]
 
 

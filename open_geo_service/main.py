@@ -6,6 +6,7 @@ import os
 import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,7 +15,8 @@ from starlette.routing import Route
 
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from open_geo_service import config as api_config
-from open_geo_service import storage, writer_lease
+from open_geo_service import reader, storage, writer_lease
+from open_geo_service.auth import account
 from open_geo_service.auth import routes as auth_routes
 from open_geo_service.auth.middleware import AccessMiddleware
 from open_geo_service.auth.tokens import access_settings
@@ -31,54 +33,23 @@ from open_geo_service.openeo.jobs import get_openeo_job_service
 from open_geo_service.pipelines import routes as pipeline_routes
 from open_geo_service.scheduler import routes as scheduler_routes
 from open_geo_service.scheduler.service import get_scheduler_service
-from open_geo_service.shared import urls
+from open_geo_service.shared import upstream_errors, urls
 from open_geo_service.stac import routes as stac_routes
+from open_geo_service.system import app as app_files
 from open_geo_service.system import routes as system_routes
 from open_geo_service.tables import routes as table_routes
 
 logger = logging.getLogger(__name__)
 
-# Hosted browser tools that read a Zarr store directly over HTTP. They are the reason a local
-# instance needs any cross-origin story at all: each is a public page fetching a store that may
-# be on localhost, which browsers gate behind the private/local network rules handled below.
-DEFAULT_ZARR_BROWSER_ORIGINS = (
-    "https://inspect.geozarr.org",
-    # source-cooperative/zarr-viewer, the reference viewer for GeoZarr stores (CLIM-852).
-    # Omitting it is a dead end an operator cannot diagnose: the viewer reports "your connection
-    # looks slow or unstable" for what is actually a blocked cross-origin request.
-    "https://source-cooperative.github.io",
-)
-
-
-def _zarr_browser_access_origins() -> set[str]:
-    """Return allowlisted remote origins permitted to inspect local Zarr endpoints."""
-    raw = os.getenv("GEOSERVICE_ZARR_BROWSER_ORIGINS", ",".join(DEFAULT_ZARR_BROWSER_ORIGINS))
-    return {origin.strip() for origin in raw.split(",") if origin.strip()}
-
 
 def _pna_trusted_origins() -> set[str]:
     """Return origins allowed to make Private Network Access requests.
 
-    Defaults to the openEO editor and the Zarr inspector.  Override with the
-    GEOSERVICE_PNA_ORIGINS environment variable (comma-separated).
+    Defaults to the openEO editor. Override with the GEOSERVICE_PNA_ORIGINS environment variable
+    (comma-separated).
     """
-    default = "https://editor.openeo.org," + os.getenv(
-        "GEOSERVICE_ZARR_BROWSER_ORIGINS", ",".join(DEFAULT_ZARR_BROWSER_ORIGINS)
-    )
-    raw = os.getenv("GEOSERVICE_PNA_ORIGINS", default)
+    raw = os.getenv("GEOSERVICE_PNA_ORIGINS", "https://editor.openeo.org")
     return {o.strip() for o in raw.split(",") if o.strip()}
-
-
-def _append_vary_value(response: Response, value: str) -> None:
-    """Append one token to the Vary header without clobbering existing values."""
-    existing = response.headers.get("Vary")
-    if existing is None:
-        response.headers["Vary"] = value
-        return
-
-    values = [item.strip() for item in existing.split(",") if item.strip()]
-    if value not in values:
-        response.headers["Vary"] = ", ".join([*values, value])
 
 
 # How often a writable instance runs the store collections rollbacks left pending. They come
@@ -87,7 +58,7 @@ _MAINTENANCE_INTERVAL_S = 15 * 60
 
 
 async def _collect_pending_garbage_periodically() -> None:
-    """Run due store collections in a worker thread, for as long as the app runs."""
+    """Run due store collections in a worker thread, for as long as the service runs."""
     from open_geo_service.ingestions.services import collect_pending_garbage_everywhere
 
     while True:
@@ -99,7 +70,7 @@ async def _collect_pending_garbage_periodically() -> None:
 
 
 async def _recover_pipeline_runs_periodically() -> None:
-    """Retry what pipeline runs left open (bounded per run), for as long as the app runs."""
+    """Retry what pipeline runs left open (bounded per run), for as long as the service runs."""
     from open_geo_service.pipelines.runner import recover_runs
 
     while True:
@@ -123,7 +94,7 @@ async def _replay_notifications_periodically() -> None:
 
 
 async def _refresh_derived_datasets_periodically() -> None:
-    """Refresh derived datasets whose input updated while no process could, for as long as the app runs."""
+    """Refresh derived datasets whose input updated while no process could, for as long as the service runs."""
     from open_geo_service.derivations.service import reconcile
 
     while True:
@@ -139,7 +110,7 @@ _CATALOG_RETRY_INTERVAL_S = 60
 
 
 async def _retry_catalog_periodically() -> None:
-    """Rewrite the STAC catalog after a failed rewrite, for as long as the app runs, scheduler or not."""
+    """Rewrite the STAC catalog after a failed rewrite, for as long as the service runs, scheduler or not."""
     from open_geo_service.stac.catalog_files import retry_catalog_if_behind
 
     while True:
@@ -177,16 +148,16 @@ async def _measure_missing_statistics(stop: threading.Event) -> None:
 
 
 @asynccontextmanager
-async def _lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-    """Take the writer lease, or refuse every write if read-only, then run the services.
+async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
+    """Take the writer lease, or refuse every write on a reader, then run the services.
 
     Taken first, so a refused second writer starts nothing. A lease in a bucket is released once
     the services have stopped; job workers are stopped without waiting, and one still running is
     refused its next write. The lock in the data folder is kept until the process exits. A
-    read-only process may run beside the writer on the same data folder, and never becomes the writer.
+    reader may run beside the writer on the same data folder, and never becomes the writer.
     """
     storage.backend_settings()  # a malformed `storage` block stops startup, not the first request
-    if api_config.is_read_only():
+    if api_config.is_reader():
         writer_lease.refuse_writes()
     else:
         writer_lease.ensure_held("server")
@@ -242,11 +213,11 @@ async def _services() -> AsyncGenerator[None]:
             f"The data folder needs `python -m open_geo_service.migrate_layout`: {reason}. Records still "
             "name the old paths, while ingests and syncs write to catalog/. Stop every server on it and run it."
         )
-        if not api_config.is_read_only():
+        if not api_config.is_reader():
             raise RuntimeError(message)
         logger.warning(message)
-    if not api_config.is_read_only():
-        # A read-only instance may share its data directory with a writing one, so it leaves
+    if not api_config.is_reader():
+        # A reader shares its data directory with a writing one, so it leaves
         # the stores alone.
         from open_geo_service.ingestions.services import (
             clean_up_interrupted_ingests,
@@ -291,7 +262,7 @@ async def _services() -> AsyncGenerator[None]:
         catalog_retry = asyncio.create_task(_retry_catalog_periodically())
     job_service = get_job_service()
     # Recovery requeues and takes over jobs, which only the writer runs.
-    if not api_config.is_read_only():
+    if not api_config.is_reader():
         job_service.recover_pending_jobs()
     openeo_service = get_openeo_job_service()
     from open_geo_service.jobs import dispatch
@@ -312,7 +283,7 @@ async def _services() -> AsyncGenerator[None]:
         derivations.on_job_finished(record)
 
     openeo_service.set_finished_listener(_job_finished)
-    if not api_config.is_read_only():
+    if not api_config.is_reader():
         openeo_service.recover_pending_jobs()
         try:
             # A job whose last attempt failed after its commit still owes that publication's event.
@@ -334,11 +305,9 @@ async def _services() -> AsyncGenerator[None]:
     scheduler_service = get_scheduler_service()
     scheduler_service.start()
     process_registry = asyncio.create_task(_warm_process_registry())
-    # Writes records, so not on a read-only instance, which may share a writer's data directory.
+    # Writes records, so not on a reader, which shares a writer's data directory.
     statistics_stop = threading.Event()
-    statistics = (
-        None if api_config.is_read_only() else asyncio.create_task(_measure_missing_statistics(statistics_stop))
-    )
+    statistics = None if api_config.is_reader() else asyncio.create_task(_measure_missing_statistics(statistics_stop))
     try:
         yield
     finally:
@@ -372,48 +341,49 @@ async def _services() -> AsyncGenerator[None]:
         openeo_service.shutdown()
 
 
-def create_app() -> FastAPI:
+def create_service() -> FastAPI:
     """Create and configure the Open Geo Service FastAPI application.
 
     This is the public entry point for embedding the API in a larger application:
 
-        from open_geo_service.main import create_app
-        app = create_app()
+        from open_geo_service.main import create_service
+        service = create_service()
     """
     # `root_path` from the environment here rather than only in `cli.py`, so a deployment
     # prefix applies under `make run` and bare uvicorn as well as the `geoservice` entry
     # point. Reading the base URL once at boot surfaces an unusable value in the startup log,
     # instead of on the first request that builds a link.
-    _app = FastAPI(lifespan=_lifespan, root_path=urls.configured_root_path())
+    _service = FastAPI(lifespan=_lifespan, root_path=urls.configured_root_path())
     urls.configured_base()
-    _app.add_middleware(urls.RelativeSlashRedirects)
+    _service.add_middleware(urls.RelativeSlashRedirects)
+    upstream_errors.install_handlers(_service)
 
     # Registered *before* CORS so it ends up innermost: Starlette applies the most recently
     # added middleware outermost, so CORS wraps this and a 401 or 403 still carries the headers
     # a browser needs in order to read it, rather than surfacing as an opaque network error.
-    _app.add_middleware(AccessMiddleware)
+    _service.add_middleware(AccessMiddleware)
 
-    _app.add_middleware(
+    _service.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
-        # What a browser reading a file by range (a PMTiles archive, a GeoParquet footer, a Zarr
-        # chunk) needs to see from another origin. Without these a cross-origin script gets the
-        # body but not `Content-Range` or `ETag`, so it cannot place the bytes or tell a changed
-        # file from the one it started reading.
+        # What a browser reading a file by range (a PMTiles archive, a GeoParquet footer, an
+        # Icechunk chunk) needs to see from another origin. Without these a cross-origin script
+        # gets the body but not `Content-Range` or `ETag`, so it cannot place the bytes or tell a
+        # changed file from the one it started reading.
         expose_headers=["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
     )
 
-    @_app.middleware("http")
+    @_service.middleware("http")
     async def add_browser_access_headers(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        """Handle private/local network preflights and Zarr browser CORS headers.
+        """Handle private/local network preflights.
 
-        Browsers gate a public-origin page (editor.openeo.org, a hosted Zarr viewer) fetching a
+        Browsers gate a public-origin page (editor.openeo.org) fetching a
         localhost resource, and the server has to opt in. Chrome has shipped two spellings of
         that opt-in as the spec evolved — the older Private Network Access
         (``Access-Control-Request/Allow-Private-Network``) and the newer Local Network Access
@@ -435,7 +405,7 @@ def create_app() -> FastAPI:
             and origin is not None
         )
 
-        # Short-circuit PNA preflight for trusted origins (openEO editor, Zarr inspectors).
+        # Short-circuit PNA preflight for trusted origins (the openEO editor).
         if is_pna_preflight and origin in _pna_trusted_origins():
             response = Response(status_code=200)
             response.headers["Access-Control-Allow-Origin"] = str(origin)
@@ -452,55 +422,53 @@ def create_app() -> FastAPI:
 
         response = await call_next(request)
 
-        # Extra CORS + PNA headers for Zarr inspector origins on /zarr paths.
-        allowed_zarr_origin = origin if origin in _zarr_browser_access_origins() else None
-        path = urls.route_path(request)
-        if allowed_zarr_origin and (path == "/zarr" or path.startswith("/zarr/")):
-            response.headers["Access-Control-Allow-Origin"] = allowed_zarr_origin
-            _append_vary_value(response, "Origin")
-            response.headers.setdefault("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-            response.headers.setdefault(
-                "Access-Control-Allow-Headers",
-                request.headers.get("access-control-request-headers", "*"),
-            )
-            response.headers["Access-Control-Allow-Private-Network"] = "true"
-            response.headers["Access-Control-Allow-Local-Network-Access"] = "true"
-
         return response
 
     # Every route that names a dataset in its path refuses one the caller may not read (CLIM-1482).
     from open_geo_service.ingestions import access as dataset_access
 
     check = [Depends(dataset_access.readable_path_dataset)]
-    _app.include_router(system_routes.router, tags=["System"])
-    _app.include_router(auth_routes.router, tags=["System"])
-    _app.include_router(openeo_routes.capabilities_router, tags=["openEO"])
-    _app.include_router(stac_routes.router, prefix="/stac", tags=["STAC"])
-    _app.include_router(openeo_routes.collections_router, prefix="/collections", tags=["openEO"], dependencies=check)
-    _app.include_router(openeo_routes.jobs_router, prefix="/jobs", tags=["openEO"])
-    _app.include_router(openeo_routes.udp_router, prefix="/process_graphs", tags=["openEO"])
-    _app.include_router(openeo_routes.result_router, prefix="/result", tags=["openEO"])
-    _app.include_router(extent_routes.router, prefix="/extent", tags=["Extent"])
-    _app.include_router(feature_routes.router, prefix="/features", tags=["Features"], dependencies=check)
-    _app.include_router(table_routes.router, prefix="/tables", tags=["Tables"], dependencies=check)
-    _app.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
-    _app.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
-    _app.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])
-    _app.include_router(ingestion_routes.zarr_router, prefix="/zarr", tags=["Zarr"], dependencies=check)
-    _app.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"], dependencies=check)
-    _app.include_router(ingestion_routes.sync_router, prefix="/sync", tags=["Sync"])
-    _app.include_router(scheduler_routes.router, prefix="/schedules", tags=["Schedules"])
-    _app.include_router(openeo_routes.processes_router, prefix="/processes", tags=["openEO"])
-    _app.include_router(exports_routes.router, prefix="/exports", tags=["Exports"])
-    _app.include_router(pipeline_routes.router, prefix="/pipelines", tags=["Pipelines"])
-    _app.include_router(automation_routes.router, prefix="/automation", tags=["Automation"])
+    _service.include_router(system_routes.router, tags=["System"])
+    _service.include_router(app_files.router)
+    _service.include_router(auth_routes.router, tags=["System"])
+    _service.include_router(account.router)
+    _service.include_router(openeo_routes.capabilities_router, tags=["openEO"])
+    _service.include_router(stac_routes.router, prefix="/stac", tags=["STAC"])
+    _service.include_router(
+        openeo_routes.collections_router, prefix="/collections", tags=["openEO"], dependencies=check
+    )
+    _service.include_router(openeo_routes.jobs_router, prefix="/jobs", tags=["openEO"])
+    _service.include_router(openeo_routes.udp_router, prefix="/process_graphs", tags=["openEO"])
+    _service.include_router(openeo_routes.result_router, prefix="/result", tags=["openEO"])
+    _service.include_router(extent_routes.router, prefix="/extent", tags=["Extent"])
+    _service.include_router(feature_routes.router, prefix="/features", tags=["Features"], dependencies=check)
+    _service.include_router(table_routes.router, prefix="/tables", tags=["Tables"], dependencies=check)
+    _service.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
+    _service.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
+    _service.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])
+    _service.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"], dependencies=check)
+    _service.include_router(ingestion_routes.sync_router, prefix="/sync", tags=["Sync"])
+    _service.include_router(scheduler_routes.router, prefix="/schedules", tags=["Schedules"])
+    _service.include_router(openeo_routes.processes_router, prefix="/processes", tags=["openEO"])
+    _service.include_router(exports_routes.router, prefix="/exports", tags=["Exports"])
+    _service.include_router(pipeline_routes.router, prefix="/pipelines", tags=["Pipelines"])
+    _service.include_router(automation_routes.router, prefix="/automation", tags=["Automation"])
     # MCP streamable HTTP (CLIM-851): POST carries requests, GET and DELETE are part of the
     # transport. Answers 404 unless `mcp: true` in the instance config.
-    _app.router.routes.append(
+    _service.router.routes.append(
         Route("/mcp", endpoint=McpEndpoint(), methods=["GET", "POST", "DELETE"], include_in_schema=False)
     )
 
-    return _app
+    generate_openapi = _service.openapi
+
+    def openapi() -> dict[str, Any]:
+        """FastAPI's document, with the operations a reader refuses marked once."""
+        if _service.openapi_schema is None:
+            _service.openapi_schema = reader.mark_closed_operations(generate_openapi())
+        return _service.openapi_schema
+
+    _service.openapi = openapi  # type: ignore[method-assign]
+    return _service
 
 
-app = create_app()
+service = create_service()

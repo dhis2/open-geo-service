@@ -5,7 +5,7 @@ A route the application serves that the table does not list gets the operator ti
 application, which answers 404. HEAD is decided as GET.
 
 With `authentication.require_for_read`, every public route outside `UNGATED` needs the authenticated
-tier. The table's tiers stay as listed, since read-only mode reads them.
+tier. The table's tiers stay as listed, since a reader's refusals (`reader.py`) read them.
 """
 
 from __future__ import annotations
@@ -19,9 +19,10 @@ from open_geo_service.auth.tokens import Tier
 ROUTE_TABLE: dict[Tier, frozenset[str]] = {
     Tier.PUBLIC: frozenset(
         {
-            # HTML pages and the API reference
+            # The web app, the old map address that redirects to it, and the API reference
             "GET /",
-            "GET /api",
+            "GET /app",
+            "GET /app/{file_path:path}",
             "GET /automation",
             "GET /automation/graph",
             "GET /docs",
@@ -30,14 +31,13 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /openapi.json",
             "GET /openeo",
             "GET /redoc",
-            "GET /workflows",
-            "GET /workflows/{workflow_id}",
             # Instance and openEO discovery
             "GET /.well-known/openeo",
             "GET /credentials/basic",
             "GET /credentials/oidc",
             "GET /file_formats",
             "GET /health",
+            "GET /account",
             "GET /info",
             "GET /me",
             "GET /service_types",
@@ -65,7 +65,6 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /stac/{path:path}",
             "GET /tables/{dataset_id}/data.parquet",
             "GET /tables/{dataset_id}/rows",
-            "GET /zarr/{dataset_id}/{relative_path:path}",
             "GET /processes",
             "GET /processes/{process_id}",
             "GET /process_graphs",
@@ -75,14 +74,13 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /ingestions/{ingestion_id}",
             "GET /ingestions/jobs/{job_id}",
             "GET /pipelines",
-            "GET /pipelines/new",
+            "GET /pipelines/workflows",
+            "GET /pipelines/destinations",
             "GET /pipelines/{pipeline_id}",
-            "GET /pipelines/{pipeline_id}/edit",
             "GET /pipelines/{pipeline_id}/runs",
             "GET /pipelines/{pipeline_id}/runs/{run_id}",
             "GET /schedules",
             "GET /schedules/sync/{dataset_id}",
-            "GET /schedules/sync/{dataset_id}/delete",
             "GET /sync/{dataset_id}/plan",
             # MCP sends every message, a read as much as anything else, as a POST. Its tools
             # reach the rest of the API in-process, through the access middleware, so a tool can
@@ -117,26 +115,18 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "DELETE /ingestions/jobs/{job_id}",
             "POST /sync/{dataset_id}",
             "POST /features/{collection_id}/refresh",
-            "POST /manage/features/refresh",
-            "POST /manage/ingest",
-            "POST /manage/sync",
             "GET /datasets/{dataset_id}/access",
             "PUT /datasets/{dataset_id}/access",
             "POST /exports/{export_id}",
             "GET /exports/{export_id}/jobs/{delivery_job_id}",
             "POST /schedules/sync",
             "PUT /schedules/sync/{dataset_id}",
-            "POST /schedules/sync/{dataset_id}",
             "DELETE /schedules/sync/{dataset_id}",
-            "POST /schedules/sync/{dataset_id}/delete",
             "POST /schedules/sync/{dataset_id}/pause",
             "POST /schedules/sync/{dataset_id}/resume",
             "POST /pipelines",
-            "POST /pipelines/new",
             "PUT /pipelines/{pipeline_id}",
             "DELETE /pipelines/{pipeline_id}",
-            "POST /pipelines/{pipeline_id}/edit",
-            "POST /pipelines/{pipeline_id}/delete",
             "POST /pipelines/{pipeline_id}/validate",
             "POST /pipelines/{pipeline_id}/dry-run",
             "POST /pipelines/{pipeline_id}/mode/{mode}",
@@ -159,7 +149,7 @@ UNGATED: frozenset[str] = frozenset(
         # lists the catalogue, so `gated` decides it by what the request asks for.
         "GET /",
         "GET /.well-known/openeo",
-        "GET /api",
+        "GET /account",
         "GET /credentials/basic",
         "GET /credentials/oidc",
         "GET /docs",
@@ -195,11 +185,11 @@ _UNGATED = [(route.split(" ", 1)[0], compile_path(route.split(" ", 1)[1])[0]) fo
 def listed_tier(method: str, path: str) -> Tier | None:
     """The tier the table gives a method and a path as the app's routes see it; None when unlisted.
 
-    Where two templates match, as `/pipelines/new` and `/pipelines/{pipeline_id}` do, the higher
+    Where two templates match, as `/pipelines/workflows` and `/pipelines/{pipeline_id}` do, the higher
     tier wins.
     """
     method = "GET" if method.upper() == "HEAD" else method.upper()
-    # The path as requested first: `/zarr/{id}/` is a route of its own, a store's root with an
+    # The path as requested first: `/icechunk/{id}/` is a route of its own, a store's root with an
     # empty file path, which the path without its slash does not match.
     for candidate in dict.fromkeys((path, path.rstrip("/") or "/")):
         tiers = [tier for verb, pattern, tier in _ENTRIES if verb == method and pattern.match(candidate)]

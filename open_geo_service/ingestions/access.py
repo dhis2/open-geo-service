@@ -16,54 +16,23 @@ everything. `docs/authentication.md` ("Private data") explains the whole rule.
 from __future__ import annotations
 
 import json
-import re
 import threading
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from open_geo_service import storage
-from open_geo_service.auth.tokens import ANONYMOUS, Principal, Tier, authentication_on
+from open_geo_service.auth.tokens import ANONYMOUS, Principal, Tier, access_settings
+from open_geo_service.ingestions.access_policy import UNRESTRICTED, DatasetAccess
 from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared.persistence import index_lock
 
 ACCESS_FILE = "access.json"
-
-# A principal id as `GET /me` gives it: a named token or a person at an OIDC issuer.
-_PRINCIPAL_ID = re.compile(r"^(token:[A-Za-z0-9][A-Za-z0-9_-]*|oidc:[^#\s]+#[^\s]+)$")
-
-
-class DatasetAccess(BaseModel):
-    """A dataset's access policy, as `PUT /datasets/{dataset_id}/access` takes and returns it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    mode: Literal["unrestricted", "restricted"] = Field(
-        description=(
-            "`unrestricted` follows the instance's read policy; `restricted` admits only operators and `readers`."
-        )
-    )
-    readers: list[str] = Field(
-        default_factory=list,
-        description="Principal ids, as `GET /me` names them, who may read a restricted dataset. Empty: operators only.",
-    )
-
-    @field_validator("readers")
-    @classmethod
-    def _principal_ids(cls, readers: list[str]) -> list[str]:
-        for reader in readers:
-            if not _PRINCIPAL_ID.match(reader):
-                raise ValueError(f"'{reader}' is not a principal id such as token:<id> or oidc:<issuer>#<subject>")
-        return sorted(set(readers))
-
-
-UNRESTRICTED = DatasetAccess(mode="unrestricted")
 
 
 class AccessRefused(ValueError):
@@ -114,15 +83,14 @@ def policy(dataset_id: str) -> DatasetAccess:
 def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
     """Store the dataset's policy and rewrite the catalog, which marks a restricted dataset as needing sign-in.
 
-    Raises AccessRefused when restricting a dataset while authentication is off: every caller then
-    runs with the operator tier, so the restriction would admit everyone. Raises
+    Raises AccessRefused when restricting a dataset while no one can sign in (`readers_can_sign_in`). Raises
     `bucket_policy.PublicReadsNotClosed`, with the policy stored, when the bucket may still let
     anyone read the dataset.
     """
     global _write_count
-    if access.mode == "restricted" and not authentication_on():
+    if access.mode == "restricted" and not readers_can_sign_in():
         raise AccessRefused(
-            "A dataset can be restricted only while authentication is on; configure a token or an "
+            "A dataset can be restricted only while its readers can sign in; configure a token or an "
             "OIDC provider first (docs/instance_guide.md, Authentication)."
         )
     path = _path()
@@ -145,18 +113,25 @@ def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
     return policy(dataset_id)
 
 
-def refuse_restrictions_without_authentication() -> None:
-    """Refuse to start an instance that has restricted datasets but no authentication.
+def readers_can_sign_in() -> bool:
+    """Whether a restriction can hold: a token or OIDC provider is configured.
 
-    With authentication off every caller runs with the operator tier, which reads every dataset,
-    so a restriction set earlier would quietly stop holding.
+    Without one, authentication is either off, where every caller runs with the operator tier and
+    reads every dataset, or on through `enabled` alone, where no reader could sign in and the STAC
+    catalog has no scheme to declare for the dataset.
     """
+    return access_settings().can_sign_in
+
+
+def refuse_restrictions_without_authentication() -> None:
+    """Refuse to start an instance that has restricted datasets but no way for their readers to sign in."""
     restricted = sorted(restricted_datasets())
-    if restricted and not authentication_on():
+    if restricted and not readers_can_sign_in():
         raise RuntimeError(
-            f"Datasets {', '.join(restricted)} are restricted, but authentication is off, which would "
-            "let anyone read them. Configure a token or an OIDC provider (docs/instance_guide.md, "
-            f"Authentication), or lift the restrictions by removing them from {_path()}."
+            f"Datasets {', '.join(restricted)} are restricted, but no token or OIDC provider is configured: "
+            "with authentication off anyone would read them, and with it on no one could. Configure a token "
+            "or an OIDC provider (docs/instance_guide.md, Authentication), or lift the restrictions by "
+            f"removing them from {_path()}."
         )
 
 

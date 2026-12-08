@@ -265,22 +265,42 @@ def get_snapshot_retention() -> datetime.timedelta:
     return datetime.timedelta(days=raw)
 
 
-def is_read_only() -> bool:
-    """Return True when the instance refuses state-changing requests.
+def is_reader() -> bool:
+    """Return True when this server is a reader: it serves a data folder that another process writes.
 
-    Set ``read_only: true`` in geoservice.yaml to serve a public instance that can
-    be browsed but not modified — no ingestion, no batch jobs, no stored process graphs,
-    no admin UI. Defaults to False so local and single-user deployments are unaffected.
+    Set ``role: reader`` in geoservice.yaml to run a server beside the instance's one writer, on
+    the same data folder. A reader never takes the writer lease and runs no scheduler, job recovery
+    or statistics pass, and it answers every request that would write with 503 (`reader.py`). The
+    default, ``role: writer``, takes the lease at startup.
 
-    Read-only applies to HTTP and in-process background triggers. Ingestion on a read-only
-    instance is an operator task performed on the host, which is what lets this switch be
-    absolute: there is no exemption, token or trusted header that could be misconfigured
-    into a bypass.
+    The role says what the process does, not who may call it: that is the route table's tiers
+    (`auth/route_table.py`). The ``read_only`` setting this replaces is refused rather than
+    ignored, since a server that ignored it would open every route it used to close.
     """
-    raw = get_config().get("read_only", False)
+    config = get_config()
+    if "read_only" in config:
+        raise ValueError(
+            "read_only in GEOSERVICE_CONFIG was removed. For a server beside the writer, set role: reader. "
+            "To refuse changes to callers without an operator credential, turn on authentication "
+            "(authentication.enabled: true). See docs/instance_guide.md#a-reader-beside-the-writer."
+        )
+    raw: object = config.get("role", "writer")
+    if raw not in ("writer", "reader"):
+        raise ValueError(f"role in GEOSERVICE_CONFIG must be writer or reader, got {raw!r}")
+    return raw == "reader"
+
+
+def is_app_enabled() -> bool:
+    """Return True when the instance serves its web app under `/app/` (CLIM-2139).
+
+    Set ``app: false`` in geoservice.yaml for an instance used only through its API: the app's
+    addresses and the sign-in page answer 404, and `/` answers a browser with the openEO
+    capabilities. On by default. The config is read once per process, so a change takes a restart.
+    """
+    raw = get_config().get("app", True)
     if not isinstance(raw, bool):
         raise ValueError(
-            f"read_only in GEOSERVICE_CONFIG must be true or false, got {type(raw).__name__}. "
+            f"app in GEOSERVICE_CONFIG must be true or false, got {type(raw).__name__}. "
             "Quoted values like 'false' are strings, not booleans."
         )
     return raw

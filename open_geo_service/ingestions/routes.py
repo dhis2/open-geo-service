@@ -2,14 +2,15 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import FileResponse
 from starlette.responses import Response
 
 from open_geo_service import storage
 from open_geo_service.extents.services import get_extent_or_404
 from open_geo_service.ingestions import access, services
-from open_geo_service.ingestions.access import DatasetAccess
+from open_geo_service.ingestions.access_policy import DatasetAccess
+from open_geo_service.ingestions.ingest_range import ensure_start_given
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, submit_sync_job
 from open_geo_service.ingestions.schemas import (
     CreateIngestionRequest,
@@ -24,12 +25,10 @@ from open_geo_service.ingestions.schemas import (
 from open_geo_service.jobs.models import JobLink, JobRecord
 from open_geo_service.jobs.service import get_job_service
 from open_geo_service.shared import layout
-from open_geo_service.shared.urls import mount_prefix
 from open_geo_service.storage import bucket_policy
 
 ingestions_router = APIRouter()
 datasets_router = APIRouter()
-zarr_router = APIRouter()
 icechunk_router = APIRouter()
 sync_router = APIRouter()
 
@@ -98,7 +97,7 @@ def create_ingestion(
         # through the job record, so a non-ingestable template would be accepted with 202 and
         # then fail — logging a traceback for what is a client mistake, and hiding the reason
         # from the response that was supposed to carry it (CLIM-912).
-        _ingestable_template_or_404(request.dataset_id)
+        ensure_start_given(_ingestable_template_or_404(request.dataset_id), request.start)
         get_extent_or_404()
 
         from open_geo_service.ingestions.processes import execute_ingestion
@@ -116,6 +115,7 @@ def create_ingestion(
     from open_geo_service.ingestions.processes import ingest_dataset, record_inline_update
 
     dataset = _ingestable_template_or_404(request.dataset_id)
+    ensure_start_given(dataset, request.start)
     get_extent_or_404()  # refuse before any work, as the async branch does
     artifact, events = ingest_dataset(
         dataset=dataset,
@@ -150,55 +150,18 @@ def get_ingestion(ingestion_id: str) -> IngestionResponse:
 
 # GET and HEAD alike: a STAC collection links to these, and a link checker sends HEAD. HEAD is
 # kept out of the OpenAPI schema so each operation is listed once.
-@datasets_router.get(
-    "",
-    response_model=DatasetListResponse,
-    responses={200: {"content": {"text/html": {"schema": {"type": "string"}}}}},
-)
+@datasets_router.get("", response_model=DatasetListResponse)
 @datasets_router.head("", response_model=DatasetListResponse, include_in_schema=False)
-def list_datasets(request: Request, response: Response) -> DatasetListResponse | HTMLResponse:
-    """List managed datasets.
-
-    JSON by default, as it has always been. A browser gets the page the rail links to, on the
-    same terms as a single dataset: only a client ranking `text/html` above JSON, with `?f=html`
-    and `?f=json` deciding outright.
-    """
-    from open_geo_service.shared.negotiation import prefers_html
-    from open_geo_service.system.templates import render_datasets_page
-
-    response.headers["Vary"] = "Accept"
-    if prefers_html(request):
-        page = HTMLResponse(render_datasets_page(mount_prefix(request)))
-        page.headers["Vary"] = "Accept"
-        return page
+def list_datasets() -> DatasetListResponse:
+    """List managed datasets."""
     return services.list_datasets()
 
 
-@datasets_router.get(
-    "/{dataset_id}",
-    response_model=DatasetDetailRecord,
-    responses={200: {"content": {"text/html": {"schema": {"type": "string"}}}}},
-)
+@datasets_router.get("/{dataset_id}", response_model=DatasetDetailRecord)
 @datasets_router.head("/{dataset_id}", response_model=DatasetDetailRecord, include_in_schema=False)
-def get_dataset(dataset_id: str, request: Request, response: Response) -> DatasetDetailRecord | HTMLResponse:
-    """Get managed dataset metadata and available versions.
-
-    JSON by default. A browser, which ranks `text/html` first, gets the dataset page the landing
-    page links to; `?f=html` and `?f=json` choose explicitly.
-    """
-    record = services.get_dataset_or_404(dataset_id)
-    from open_geo_service.shared.negotiation import prefers_html
-    from open_geo_service.system.templates import render_dataset_page
-
-    # Two representations share this URL, so a cache keyed on the URL alone would serve one
-    # client the other's. Set on both arms: the JSON arm is a model FastAPI serialises, so the
-    # header goes on the shared `response` rather than on a response object of our own.
-    response.headers["Vary"] = "Accept"
-    if prefers_html(request):
-        page = HTMLResponse(render_dataset_page(record, mount_prefix(request)))
-        page.headers["Vary"] = "Accept"
-        return page
-    return record
+def get_dataset(dataset_id: str) -> DatasetDetailRecord:
+    """Get managed dataset metadata and available versions."""
+    return services.get_dataset_or_404(dataset_id)
 
 
 @datasets_router.get("/{dataset_id}/access", response_model=DatasetAccess)
@@ -244,16 +207,6 @@ def get_dataset_thumbnail(dataset_id: str) -> Response:
     if path is None:
         raise HTTPException(status_code=404, detail=f"No thumbnail for dataset '{dataset_id}'")
     return storage.file_response(path, media_type="image/png")
-
-
-@zarr_router.get("/{dataset_id}/{relative_path:path}", response_model=None)
-@zarr_router.head("/{dataset_id}/{relative_path:path}", response_model=None, include_in_schema=False)
-def get_canonical_zarr_store_file(
-    request: Request, dataset_id: str, relative_path: str
-) -> FileResponse | Response | dict[str, object]:
-    """Serve canonical Zarr store content for a managed dataset."""
-    range_header = request.headers.get("range")
-    return services.get_dataset_zarr_store_file_or_404(dataset_id, relative_path, range_header=range_header)
 
 
 @icechunk_router.get("/{dataset_id}/{file_path:path}", response_model=None)

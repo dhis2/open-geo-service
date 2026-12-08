@@ -1,6 +1,6 @@
 """Operator delivery routes for named exports.
 
-These routes are deliberately closed in read-only mode (see ``read_only.py``):
+These routes need the operator tier, and a reader closes them (see ``reader.py``):
 delivery exposes server-held credentials to an operation with external effects.
 """
 

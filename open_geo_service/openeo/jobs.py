@@ -61,6 +61,7 @@ from open_geo_service.openeo.schemas import (
     OpenEOLogEntry,
     OpenEOLogLevel,
 )
+from open_geo_service.openeo.store_sqlite import serialize as _serialize
 from open_geo_service.shared import layout
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cancellation import (
@@ -87,7 +88,6 @@ from open_geo_service.shared.vectors import (
     feature_id_field,
     vector_dim,
 )
-from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
 from open_geo_service.streaming.store import COMPLETE_VERSION
 
 _T = TypeVar("_T")
@@ -119,8 +119,8 @@ def _jobs_index() -> Path:
 def _load_raw_records() -> list[dict[str, object]]:
     """The stored records; none before the first write.
 
-    No lock: the index is replaced whole, and taking the lock would create files a read-only
-    server may not write.
+    No lock: the index is replaced whole, and taking the lock would create files a reader
+    may not write.
     """
     try:
         with open(_jobs_index(), encoding="utf-8") as fh:
@@ -198,26 +198,6 @@ def store_delete_job(job_id: str) -> bool:
         return False
 
     return _mutate_store(_mutation)
-
-
-def _serialize(record: OpenEOJobRecord) -> dict[str, object]:
-    # model_dump() respects Field(exclude=True) on error_message and cancel_requested,
-    # which is correct for HTTP responses but wrong for disk persistence.
-    # Explicitly re-add those fields so they survive a server restart.
-    data: dict[str, object] = record.model_dump(mode="json", exclude_none=False)
-    data["error_message"] = record.error_message
-    data["cancel_requested"] = record.cancel_requested
-    data["owner"] = record.owner
-    data["trigger_id"] = record.trigger_id
-    data["source_event_id"] = record.source_event_id
-    data["attempt"] = record.attempt
-    data["max_attempts"] = record.max_attempts
-    data["retry_at"] = record.retry_at.isoformat() if record.retry_at is not None else None
-    data["publishing"] = record.publishing
-    data["publication"] = record.publication.model_dump(mode="json") if record.publication is not None else None
-    data["events"] = [event.model_dump(mode="json", by_alias=True) for event in record.events]
-    data["inputs"] = record.inputs
-    return data
 
 
 # ---------------------------------------------------------------------------
@@ -1383,7 +1363,7 @@ class OpenEOJobService:
                 _write_managed_zarr(result, options, job_id=job_id, provenance=provenance)
                 # Managed datasets are not served as job-local files; advertise the
                 # managed dataset via a marker that _result_assets expands into
-                # /datasets, /zarr (and /stac when published) result links.
+                # /datasets, /icechunk (and /stac when published) result links.
                 return f"managed://{options['dataset_id']}"
             if fmt in _TABULAR_EXPORT_FORMATS:
                 return _write_dataset_tabular_export(result, results_dir, fmt, options)
@@ -2323,43 +2303,35 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 "title": "Managed dataset",
                 "roles": ["metadata"],
             },
-            "zarr": {
-                "href": f"/zarr/{dataset_id}",
-                "type": ZARR_V3_MEDIA_TYPE,
-                "title": "Zarr store",
+            "icechunk": {
+                "href": f"/icechunk/{dataset_id}/",
+                "type": "application/vnd.zarr+icechunk",
+                "title": "Icechunk repository",
                 "roles": ["data"],
-                "xarray:open_kwargs": {"consolidated": True},
+                "xarray:open_kwargs": {"zarr_format": 3, "consolidated": False},
             },
         }
         # Advertise the STAC collection only when the dataset is actually published.
         # The raster gate rather than the STAC one, even though the asset points at STAC:
-        # the record is dereferenced as a Zarr store just below, to keep the media type in
-        # step with the collection's own asset.
-        try:
-            from open_geo_service.ingestions import services as _ingestion_services
-            from open_geo_service.stac.services import collection_path
+        # the record is dereferenced as a store just below, to name the group the collection's
+        # own asset names.
+        from open_geo_service.ingestions import services as _ingestion_services
+        from open_geo_service.stac.services import collection_path, data_group
 
+        try:
             artifact = _ingestion_services.latest_published_raster_artifacts_by_dataset().get(dataset_id)
-            if artifact is not None:
-                assets["stac"] = {
-                    "href": collection_path(layout.Kind.RASTER, dataset_id),
-                    "type": "application/json",
-                    "title": "STAC collection",
-                    "roles": ["metadata"],
-                }
-                # Keep the claim in step with the STAC collection's zarr asset, so a client
-                # sees the same media type and open arguments from either surface. Uncached,
-                # unlike the STAC side — a job-result read is rare enough not to warrant one.
-                store_path = artifact.path or (artifact.asset_paths[0] if artifact.asset_paths else None)
-                if store_path:
-                    media_type = zarr_media_type(store_path)
-                    assets["zarr"]["type"] = media_type
-                    assets["zarr"]["xarray:open_kwargs"] = {
-                        **assets["zarr"]["xarray:open_kwargs"],
-                        **data_group_open_kwargs(media_type),
-                    }
         except Exception:
             logger.debug("Could not resolve STAC publication for managed dataset '%s'", dataset_id, exc_info=True)
+            artifact = None
+        if artifact is not None:
+            assets["stac"] = {
+                "href": collection_path(layout.Kind.RASTER, dataset_id),
+                "type": "application/json",
+                "title": "STAC collection",
+                "roles": ["metadata"],
+            }
+            # A 503 rather than arguments that open a pyramid's empty root.
+            assets["icechunk"]["xarray:open_kwargs"].update(data_group(artifact))
         return assets
     if output_path.endswith(".zarr"):
         return {
@@ -2786,7 +2758,7 @@ def _write_dhis2_json(df: Any, results_dir: Any, options: dict[str, Any]) -> str
 def _write_png(ds: Any, results_dir: Any) -> str | None:
     """Render an xr.Dataset as a styled PNG using the collection's render settings.
 
-    Applies the same colormap, rescale range and NaN transparency as the /map viewer,
+    Applies the same colormap, rescale range and NaN transparency as the map viewer,
     through the shared renderer in ``shared/thumbnails.py``. Squeezes to a 2-D slice by
     taking the first step of each leading dimension: this is a *result* the caller asked
     for, so it shows the front of the cube they computed, where a catalogue thumbnail of a
