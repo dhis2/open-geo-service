@@ -135,10 +135,9 @@ def collection_readme(kind: layout.Kind, dataset_id: str, request: Request) -> s
     if isinstance(attribution, str) and attribution.strip():
         lines += ["", f"Attribution: {attribution.strip()}"]
     lines += ["", "## Provenance", ""]
-    # The providers the STAC document publishes, a workflow's processor before this instance as
-    # the one host, so the two documents agree.
-    processors = [services._processor_provider(artifact, request)] if artifact.provenance is not None else []
-    for provider in services._published_providers(template, request, processors):
+    # The providers the STAC document publishes, this instance last as processor and host, so the
+    # two documents agree.
+    for provider in services._published_providers(template, request, services._processor_provider(artifact, request)):
         name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
         roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
         lines.append(f"- {name}{roles}")
@@ -281,7 +280,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
             text = licence.name or licence.identifier or "Not declared"
             lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
     lines += ["", "## Provenance", ""]
-    for provider in services._published_providers(template, request, [services._processor_provider(artifact, request)]):
+    for provider in services._published_providers(template, request, services._processor_provider(artifact, request)):
         name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
         roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
         lines.append(f"- {name}{roles}")

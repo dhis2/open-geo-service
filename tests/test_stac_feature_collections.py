@@ -286,8 +286,7 @@ def test_a_declared_licence_and_attribution_reach_the_collection(
     assert doc["description"] == "District boundaries from the national hierarchy."
     assert doc["providers"] == [
         {"name": "Ministry of Health", "url": "https://moh.example", "roles": ["producer", "licensor"]},
-        _processor(districts),
-        HOST,
+        _instance(districts),
     ]
 
 
@@ -322,19 +321,16 @@ def test_an_undeclared_licence_is_not_invented(
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
     assert doc["license"] == "other"
-    assert doc["providers"] == [_processor(districts), HOST]
+    assert doc["providers"] == [_instance(districts)]
     assert not [link for link in doc["links"] if link["rel"] == "license"]
 
 
-HOST = {"name": "Open Geo Service", "roles": ["host"], "url": "http://testserver/"}
-
-
-def _processor(artifact: ArtifactRecord) -> dict[str, object]:
-    """This instance as the processor: it clipped the source to its extent."""
+def _instance(artifact: ArtifactRecord) -> dict[str, object]:
+    """This instance as the processor, since it clipped the source to its extent, and the host."""
     stamped = artifact.created_at.isoformat().replace("+00:00", "Z")
     return {
         "name": "Open Geo Service",
-        "roles": ["processor"],
+        "roles": ["processor", "host"],
         "url": "http://testserver/",
         "processing:datetime": stamped,
     }
@@ -348,7 +344,7 @@ def test_this_instance_is_the_one_host_listed_last(
 
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
-    assert doc["providers"] == [{"name": "Upstream", "roles": ["producer"]}, _processor(districts), HOST]
+    assert doc["providers"] == [{"name": "Upstream", "roles": ["producer"]}, _instance(districts)]
 
 
 def test_a_mirrored_collection_links_its_source_and_when_it_was_refreshed(
@@ -457,8 +453,8 @@ def test_the_readme_lists_the_same_providers_as_the_stac_with_one_host(
     readme = client.get("/stac/vectors/districts/README.md").text
 
     assert "- Upstream (producer)\n" in readme
-    assert readme.count("(host)") == 1
-    assert "- [Open Geo Service](http://testserver/) (host)" in readme
+    assert readme.count("host)") == 1
+    assert "- [Open Geo Service](http://testserver/) (processor, host)" in readme
 
 
 def test_the_agents_query_quotes_column_names_and_names_the_stored_crs(

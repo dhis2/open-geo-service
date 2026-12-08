@@ -963,10 +963,10 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     jsonschema.validate(collection, schema)
     [processor] = [provider for provider in collection["providers"] if "processor" in provider["roles"]]
     assert processor["processing:software"] == {"open-geo-service": __version__}
-    # As a STAC checker reads it: this instance is the one host, last; every link on this host,
+    # As a STAC checker reads it: this instance is the one host, last, and the processor; every link on this host,
     # the relative README and AGENTS among them, answers HEAD; `proj:code` is declared at v2.0.0;
     # and the Portolan profile is declared.
-    assert [provider["roles"] for provider in collection["providers"]][-2:] == [["processor"], ["host"]]
+    assert [provider["roles"] for provider in collection["providers"]][-1:] == [["processor", "host"]]
     collection_url = f"http://testserver/stac/rasters/{_DATASET}/collection.json"
     for link in collection["links"]:
         href = urljoin(collection_url, link["href"])
@@ -979,7 +979,7 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     # Portolan mirror, which records when it was last updated.
     assert collection["updated"].endswith("Z")
     readme = client.get(f"/stac/rasters/{_DATASET}/README.md").text
-    assert "(processor)" in readme and "(host)" in readme
+    assert "(processor, host)" in readme
     agents = client.get(f"/stac/rasters/{_DATASET}/AGENTS.md").text
     # Without a configured public address, the store beside the file.
     assert f'local_filesystem_storage("./{_DATASET}.icechunk/")' in agents

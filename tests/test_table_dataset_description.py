@@ -184,8 +184,7 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert [(provider["name"], provider.get("roles")) for provider in collection["providers"]] == [
         ("UCSB Climate Hazards Center", ["producer"]),
         ("Overture Maps", ["producer", "licensor"]),
-        ("Open Geo Service", ["processor"]),
-        ("Open Geo Service", ["host"]),
+        ("Open Geo Service", ["processor", "host"]),
     ]
 
     # Over https, as an instance is served: Portolan refuses an http asset href without an https alternate.
