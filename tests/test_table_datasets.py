@@ -442,16 +442,37 @@ def _cube(values: list[float], reducer: str | None = "mean") -> Any:
 _MAPPING = {"dataset_id": "precip_districts", "collection_id": "districts", "name": "Precipitation", "unit": "mm"}
 
 
-def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> None:
+def test_the_destination_renders_rows_and_delivers_them_through_the_writer(client: TestClient) -> None:
+    from open_geo_service.exports.delivery import JobDeliveryContext
     from open_geo_service.exports.table import plugin
+    from open_geo_service.openeo.job_store import store_create_job
+    from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 
     rendered = plugin.render(_cube([1.5, math.nan]), plugin.validate_mapping(dict(_MAPPING)))
     assert rendered.record_count == 2 and rendered.periods == ("2026-01-01",)
     metadata = pq.ParquetFile(io.BytesIO(rendered.content)).metadata
     assert {metadata.row_group(0).column(i).compression for i in range(metadata.num_columns)} == {"ZSTD"}
 
-    report = plugin.send(rendered.content, "tables")
+    process = {
+        "process_graph": {
+            "load": {"process_id": "load_collection", "arguments": {"id": "precip"}},
+            "reduce": {"process_id": "aggregate_spatial", "arguments": {"data": {"from_node": "load"}}},
+            "save": {"process_id": "save_result", "arguments": {"data": {"from_node": "reduce"}}, "result": True},
+        }
+    }
+    store_create_job(OpenEOJobRecord(id="job-1", status=OpenEOJobStatus.FINISHED, created=FIRST, process=process))
+    report = plugin.send(rendered.content, "tables", context=JobDeliveryContext(source_job_id="job-1"))
     assert report.outcome == "success" and report.imported == 2
+    # The table's STAC collection says how the job computed its rows.
+    [processor] = [
+        provider
+        for provider in client.get("/stac/tables/precip_districts/collection.json").json()["providers"]
+        if "processor" in provider["roles"]
+    ]
+    assert processor["processing:expression"] == {"format": "openeo", "expression": process}
+    assert processor["processing:lineage"] == (
+        "Computed with openEO, running load_collection, aggregate_spatial and save_result."
+    )
     record = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert record.dataset_name == "Precipitation"
     rows = store.read_rows(record).to_pylist()
@@ -468,8 +489,6 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> 
     # Sent again by a recovered delivery. An earlier attempt that committed the rows and stopped
     # before its update was kept owes its periods: a record names the file it wrote. One that
     # stopped before committing owes nothing, though the table has been written since.
-    from open_geo_service.exports.delivery import JobDeliveryContext
-
     period = store.period_label(date(2026, 1, 1), again.period_type)
     committed = again.asset_paths[0]
     uncommitted = str(Path(committed).with_name("never-registered.parquet"))

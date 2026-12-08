@@ -99,6 +99,19 @@ def received(service: Any) -> list[JobEvent]:
     return events
 
 
+# The graph is not run: `run_process_graph` is replaced. It is what the job record keeps.
+_PROCESS = {
+    "process_graph": {
+        "load": {"process_id": "load_collection", "arguments": {"id": "chirps3_precipitation_daily"}},
+        "save": {
+            "process_id": "save_result",
+            "arguments": {"data": {"from_node": "load"}, "format": "ZARR"},
+            "result": True,
+        },
+    }
+}
+
+
 def _job(
     job_id: str,
     value: float,
@@ -130,7 +143,7 @@ def _job(
             id=job_id,
             status=OpenEOJobStatus.QUEUED,
             created=utc_now(),
-            process={"process_graph": {}},
+            process=_PROCESS,
             max_attempts=max_attempts,
         )
     )
@@ -963,6 +976,17 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     jsonschema.validate(collection, schema)
     [processor] = [provider for provider in collection["providers"] if "processor" in provider["roles"]]
     assert processor["processing:software"] == {"open-geo-service": __version__}
+    # Kept on the record, so the steps stay published once the job is deleted.
+    assert client.delete("/jobs/job-1").status_code == 204
+    [processor] = [
+        provider
+        for provider in client.get(f"/stac/rasters/{_DATASET}/collection.json").json()["providers"]
+        if "processor" in provider["roles"]
+    ]
+    assert processor["processing:expression"] == {"format": "openeo", "expression": _PROCESS}
+    assert processor["processing:lineage"] == (
+        f"Computed with openEO from {source} and districts, running load_collection and save_result."
+    )
     # As a STAC checker reads it: this instance is the one host, last; every link on this host,
     # the relative README and AGENTS among them, answers HEAD; `proj:code` is declared at v2.0.0;
     # and the Portolan profile is declared.
