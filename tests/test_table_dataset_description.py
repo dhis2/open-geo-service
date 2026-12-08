@@ -458,30 +458,41 @@ def test_the_thumbnail_shows_the_period_the_map_viewer_opens_on_even_without_val
 def test_restricting_a_collection_takes_down_the_thumbnails_of_tables_over_it(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A thumbnail drawn while the collection was readable goes when it is restricted, and returns when it is not."""
+    """A thumbnail drawn while every reader of the table may read the collection goes when one may not, and returns."""
+    from open_geo_service.tables import display
     from tests.test_authentication import OPERATOR_SECRET, _bearer, _turn_on  # pyright: ignore[reportPrivateUsage]
 
     _computed("precip", "districts")
     _turn_on(monkeypatch)
     operator = _bearer(OPERATOR_SECRET)
 
-    def policy(mode: str) -> int:
-        body = {"mode": mode, "readers": []} if mode == "restricted" else {"mode": mode}
-        assert client.put("/datasets/districts/access", json=body, headers=operator).status_code == 200
+    def policy(dataset_id: str, *readers: str, mode: str = "restricted") -> int:
+        body = {"mode": mode, "readers": list(readers)} if mode == "restricted" else {"mode": mode}
+        assert client.put(f"/datasets/{dataset_id}/access", json=body, headers=operator).status_code == 200
         return client.get("/datasets/precip_districts/thumbnail.png", headers=operator).status_code
 
     assert client.get("/datasets/precip_districts/thumbnail.png", headers=operator).status_code == 200
-    assert policy("restricted") == 404
-    assert policy("unrestricted") == 200
+    assert policy("districts") == 404
+    assert policy("districts", mode="unrestricted") == 200
+    # The table's readers among the collection's: every one of them may see its features.
+    assert policy("districts", "token:staff", "token:programme") == 404
+    assert policy("precip_districts", "token:programme") == 200
+    assert policy("precip_districts", "token:programme", "token:other") == 404
+    # Another dataset's access draws no table's thumbnail again.
+    drawn: list[str] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(display, "write_table_thumbnail", lambda record, **_: drawn.append(record.dataset_id))
+        policy("precip", "token:programme")
+    assert drawn == []
     # One that cannot be drawn when the collection is restricted goes too, rather than stay as it was.
-    from open_geo_service.tables import display
+    assert policy("precip_districts", "token:programme") == 200
 
     def broken(record: Any) -> Any:
         raise RuntimeError("cannot read the rows")
 
     with monkeypatch.context() as patch:
         patch.setattr(display, "_drawn_values", broken)
-        assert policy("restricted") == 404
+        assert policy("districts") == 404
 
 
 def test_the_thumbnail_shows_the_rows_a_reader_gets(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -25,8 +25,8 @@ export type Meanings = {
 /** One choice a reader has: a column, and its values in the order the rows hold them. */
 export type Choice = { column: string; values: Cell[] }
 
-/** Picks one row per feature: the period, collection and value column chosen, and a value of each choice. */
-export type Selection = { period?: Cell; collection: Cell; value: string; choices: Record<string, Cell> }
+/** Picks one row per feature: the period and value column chosen, and a value of each choice. */
+export type Selection = { period?: Cell; value: string; choices: Record<string, Cell> }
 
 // Key columns that place a row rather than tell its values apart: one feature of one collection
 // in one period. Every other key column with more than one value is a choice, such as a class.
@@ -83,24 +83,28 @@ export function choicesOf(rows: Row[], meanings: Meanings): Choice[] {
         .filter((choice) => choice.values.length > 1)
 }
 
-/** The collections a table's rows report on, in order of first appearance. */
-export function collectionsOf(rows: Row[], meanings: Meanings): Cell[] {
-    return [...new Set(rows.map((row) => row[meanings.collection_id ?? ''] ?? null))].filter((id) => id !== null)
+/**
+ * The collection a table reports on, the first its rows name, and the rows about it. A template
+ * names one collection; rows naming another are left from before it changed, and are not drawn.
+ */
+export function onFirstCollection(rows: Row[], meanings: Meanings): { collection: Cell; rows: Row[] } {
+    const column = meanings.collection_id ?? ''
+    const collection = rows.find((row) => row[column] != null)?.[column] ?? null
+    return { collection, rows: rows.filter((row) => row[column] === collection) }
 }
 
-function selected(row: Row, meanings: Meanings, selection: Selection): boolean {
+function selected(row: Row, selection: Selection): boolean {
     return (
-        row[meanings.collection_id ?? ''] === selection.collection &&
         row[selection.value] != null &&
         Object.entries(selection.choices).every(([column, value]) => (row[column] ?? null) === value)
     )
 }
 
-/** The values of the period, collection and choices selected, by feature id. */
+/** The values of the period and choices selected, by feature id. */
 export function valuesByFeature(rows: Row[], meanings: Meanings, selection: Selection): Map<string, number> {
     const values = new Map<string, number>()
     for (const row of rows) {
-        if (row[meanings.period_start ?? ''] === selection.period && selected(row, meanings, selection)) {
+        if (row[meanings.period_start ?? ''] === selection.period && selected(row, selection)) {
             values.set(String(row[meanings.feature_id ?? '']), Number(row[selection.value]))
         }
     }
@@ -108,14 +112,14 @@ export function valuesByFeature(rows: Row[], meanings: Meanings, selection: Sele
 }
 
 /**
- * The lowest and highest value over every period of the collection and choices selected, so a
+ * The lowest and highest value over every period of the choices selected, so a
  * colour means the same value while the reader moves through the periods. Null without values.
  */
-export function valueRange(rows: Row[], meanings: Meanings, selection: Selection): [number, number] | null {
+export function valueRange(rows: Row[], selection: Selection): [number, number] | null {
     let lo = Infinity
     let hi = -Infinity
     for (const row of rows) {
-        if (selected(row, meanings, selection)) {
+        if (selected(row, selection)) {
             const value = Number(row[selection.value])
             lo = Math.min(lo, value)
             hi = Math.max(hi, value)

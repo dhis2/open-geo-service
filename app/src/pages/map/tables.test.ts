@@ -6,6 +6,7 @@ import {
     colorExpression,
     columnMeanings,
     isMappable,
+    onFirstCollection,
     periodsOf,
     valueRange,
     valuesByFeature,
@@ -62,12 +63,15 @@ test('finds the columns by what they represent, and the choices among the other 
     expect(isMappable(columnMeanings(national))).toBe(false)
 })
 
-test('colours the features of one period, collection and class, on a scale over every period', () => {
+test('colours the features of one period and class of the first collection, on a scale over every period', () => {
     const meanings = columnMeanings(collection)
-    const selection = { collection: 'districts', value: 'share', choices: { landcover: 'forest' } }
-    const values = valuesByFeature(rows, meanings, { ...selection, period: '2026-01-01' })
+    // A row of another collection, left from before the template named this one, is not drawn.
+    const drawn = onFirstCollection(rows, meanings)
+    expect(drawn.collection).toBe('districts')
+    const selection = { value: 'share', choices: { landcover: 'forest' } }
+    const values = valuesByFeature(drawn.rows, meanings, { ...selection, period: '2026-01-01' })
     expect([...values]).toEqual([['D1', 0.5]])
-    expect(valueRange(rows, meanings, selection)).toEqual([0.5, 0.6])
+    expect(valueRange(drawn.rows, selection)).toEqual([0.5, 0.6])
     expect(colorExpression('code', values, (v) => `c${v}`, 'none')).toEqual([
         'match',
         ['to-string', ['get', 'code']],

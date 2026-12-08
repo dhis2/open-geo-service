@@ -128,7 +128,7 @@ def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
     from open_geo_service.tables.display import redraw_table_thumbnails
 
     # Before the catalog is written, so it describes the thumbnails a table's readers may see.
-    redraw_table_thumbnails()
+    redraw_table_thumbnails(dataset_id)
     services.rewrite_catalog()
     catalog_files.require_public_reads_closed()
     return policy(dataset_id)
@@ -192,6 +192,19 @@ def may_read(dataset_id: str, principal: Principal | None) -> bool:
     if restriction is None or principal is None or principal.tier is Tier.OPERATOR:
         return True
     return principal.id in restriction.readers
+
+
+def readers_may_read(dataset_id: str, other_id: str) -> bool:
+    """Whether every reader of *dataset_id* may also read *other_id*, so what it shows of the other is safe for them.
+
+    True when the other is unrestricted, or both are restricted and the first's readers are among
+    the other's; operators read both either way.
+    """
+    other = restricted_datasets().get(other_id)
+    if other is None:
+        return True
+    own = restricted_datasets().get(dataset_id)
+    return own is not None and set(own.readers) <= set(other.readers)
 
 
 def readable(dataset_id: str) -> bool:

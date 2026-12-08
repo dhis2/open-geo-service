@@ -21,7 +21,7 @@ import {
     choicesOf,
     classNames,
     colorExpression,
-    collectionsOf,
+    onFirstCollection,
     columnMeanings,
     periodsOf,
     type Row,
@@ -147,13 +147,11 @@ export type Shown = {
     legend?: LegendStyle
     dimensions: DimensionState[]
     status: string
-    /** The status says why the dataset is not drawn, while its controls stay to choose another collection. */
-    failed?: boolean
     /**
      * Moves the dataset to the steps chosen: a raster's selector, or a table's colours. A table
      * gives back what its new values change in the panel.
      */
-    select?: (states: DimensionState[]) => void | Promise<Pick<Shown, 'units' | 'legend' | 'status'> | null>
+    select?: (states: DimensionState[]) => void | Pick<Shown, 'units' | 'legend' | 'status'>
 }
 
 /** Whether a read was refused: the catalogs list a restricted dataset to everyone, but only its readers may open it. */
@@ -393,8 +391,8 @@ const NO_VALUE_COLOUR = 'rgba(0, 0, 0, 0)'
 /**
  * A table dataset over the feature collection its rows report on (CLIM-2126): each feature
  * coloured by its value for one period, with a slider over the periods and a dropdown for each
- * other choice its rows hold (the collection, the value column, a class). Every row is read once;
- * the controls only recolour the tiles, except a change of collection, which draws that one.
+ * other choice its rows hold (the value column, a class). Every row is read once, and the
+ * features drawn once; the controls only recolour them.
  */
 async function showTable(
     map: MapLibreMap,
@@ -404,9 +402,9 @@ async function showTable(
     superseded: () => boolean,
 ): Promise<Shown | null> {
     const meanings = columnMeanings(collection)
-    let rows: Row[]
+    let all: Row[]
     try {
-        rows = (await fetchJson<{ items: Row[] }>(instanceUrl(`/tables/${encodeURIComponent(datasetId)}/rows`))).items
+        all = (await fetchJson<{ items: Row[] }>(instanceUrl(`/tables/${encodeURIComponent(datasetId)}/rows`))).items
     } catch (error) {
         throw new Error(`Failed to load the table's rows: ${(error as Error).message}`, { cause: error })
     }
@@ -414,8 +412,8 @@ async function showTable(
     if (superseded()) {
         return null
     }
+    const { collection: reportsOn, rows } = onFirstCollection(all, meanings)
     const periods = periodsOf(rows, meanings)
-    const collections = collectionsOf(rows, meanings)
     const values = meanings.values
     const choices = choicesOf(rows, meanings)
     const base = {
@@ -424,7 +422,7 @@ async function showTable(
         description: collection.description ?? '',
         licence: licenceOf(collection),
     }
-    if (!periods.length || !collections.length) {
+    if (!periods.length || reportsOn === null) {
         return { ...base, units: '', dimensions: [], status: 'This table has no rows to draw yet.' }
     }
     const dropdown = (key: string, label: string, steps: (string | number)[]): DimensionState => ({
@@ -444,7 +442,6 @@ async function showTable(
             count: periods.length,
             index: periods.length - 1,
         },
-        ...(collections.length > 1 ? [dropdown('collection', 'Feature collection', collections.map(String))] : []),
         ...(values.length > 1 ? [dropdown('value', 'Value', values)] : []),
         // A class code reads as its name, from the categorical raster the table was computed from.
         ...choices.map((choice) =>
@@ -459,7 +456,6 @@ async function showTable(
         const at = (key: string) => states.find((state) => state.key === key)?.index ?? 0
         return {
             period: periods[at('period')]?.start ?? null,
-            collection: collections[at('collection')] ?? null,
             value: values[at('value')] ?? '',
             choices: Object.fromEntries(
                 choices.map((choice) => [choice.column, choice.values[at(`choice:${choice.column}`)] ?? null]),
@@ -470,7 +466,7 @@ async function showTable(
     const colours = Object.values(collection.renders?.default?.colormap ?? {})
     const paint = (selection: Selection, idProperty: string): Pick<Shown, 'units' | 'legend'> => {
         const byFeature = valuesByFeature(rows, meanings, selection)
-        const range = valueRange(rows, meanings, selection) ?? [0, 1]
+        const range = valueRange(rows, selection) ?? [0, 1]
         const units = valueUnit(collection, rows, meanings, selection.value)
         const scale = valueScale(colours, range)
         const colour = (value: number) => scale(value).hex()
@@ -498,50 +494,13 @@ async function showTable(
         return { units, legend: { colormap: scale.colors(32), clim: range, classes: [], classColours: [], units } }
     }
 
+    const idProperty = await showTableFeatures(map, catalog, String(reportsOn), superseded)
+    if (!idProperty) {
+        return null
+    }
     const prompt = 'Click a feature to see its value.'
-    // The collection drawn, and the tile property its features are identified by; none while the
-    // one chosen cannot be drawn, so choosing any collection again draws it.
-    let drawn: { collection: Selection['collection']; idProperty: string } | null = null
-    let generation = 0
-    const select = async (states: DimensionState[]) => {
-        const selection = selectionOf(states)
-        // Only the latest selection is drawn: returning to the collection drawn drops one still loading.
-        const mine = ++generation
-        const stale = () => superseded() || mine !== generation
-        if (selection.collection !== drawn?.collection) {
-            let idProperty: string | null
-            try {
-                idProperty = await showTableFeatures(map, catalog, String(selection.collection), stale)
-            } catch (error) {
-                // A later selection has the panel now; its message is not replaced by this failure.
-                if (stale()) {
-                    return null
-                }
-                // The map shows what the controls say: nothing of the collection that failed.
-                clearFeatures(map)
-                drawn = null
-                throw error
-            }
-            if (!idProperty) {
-                return null
-            }
-            drawn = { collection: selection.collection, idProperty }
-        }
-        return { ...paint(selection, drawn.idProperty), status: prompt }
-    }
-    try {
-        const first = await select(dimensions)
-        if (!first) {
-            return null
-        }
-        return { ...base, ...first, dimensions, select }
-    } catch (error) {
-        // With another collection to choose, the table stays open with its controls.
-        if (collections.length < 2 || superseded()) {
-            throw error
-        }
-        return { ...base, units: '', dimensions, status: (error as Error).message, failed: true, select }
-    }
+    const select = (states: DimensionState[]) => ({ ...paint(selectionOf(states), idProperty), status: prompt })
+    return { ...base, ...select(dimensions), dimensions, select }
 }
 
 /**

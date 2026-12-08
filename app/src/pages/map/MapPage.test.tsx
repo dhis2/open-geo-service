@@ -406,67 +406,12 @@ test("colours a table's features by their value, and recolours them for the clas
         'Cropland',
         'Tree cover',
     ])
+    // An open popup names a value of the choice before, so another choice closes it.
+    document.body.insertAdjacentHTML('beforeend', '<div class="feature-popup">D1: 20 %</div>')
     fireEvent.change(classes, { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: '0' } })
     // One value is a range of one: drawn in the scale's first colour.
     await waitFor(() => expect(screen.getAllByText('80')).toHaveLength(2))
+    expect(document.querySelector('.feature-popup')).toBeNull()
     expect(fills().at(-1)?.[2]).toEqual(['match', ['to-string', ['get', 'code']], 'D1', '#ffffff', 'rgba(0, 0, 0, 0)'])
-})
-
-test('a table over two collections stays open when one cannot be drawn, and draws the other', async () => {
-    const rows = [
-        // The first collection is not published, so it cannot be drawn.
-        { area: 'chiefdoms', district: 'C1', month: '2024-01-01', period: '2024-01', class: 10, share: 5 },
-        { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 10, share: 20 },
-        { area: 'districts', district: 'D1', month: '2024-02-01', period: '2024-02', class: 10, share: 30 },
-        { area: 'regions', district: 'R1', month: '2024-01-01', period: '2024-01', class: 10, share: 40 },
-    ]
-    let failRegions = (_: Response) => {}
-    const requests = renderApp('/map?dataset=cover_by_district', {
-        ...catalog,
-        'GET /stac/vectors/catalog.json': {
-            id: 'vectors',
-            links: [
-                { rel: 'child', href: './districts/collection.json', title: 'Districts' },
-                { rel: 'child', href: './regions/collection.json', title: 'Regions' },
-            ],
-        },
-        'GET /stac/vectors/regions/collection.json': () => new Promise<Response>((resolve) => (failRegions = resolve)),
-        'GET /tables/cover_by_district/rows': { dataset_id: 'cover_by_district', items: rows },
-        'GET /stac/vectors/districts/collection.json': {
-            id: 'vectors/districts',
-            assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
-            'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
-        },
-        'GET /stac/vectors/districts/style.json': {
-            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
-            layers: [{ id: 'features-fill' }],
-        },
-    })
-    const unpublished = 'The feature collection "chiefdoms" this table reports on is not published.'
-    expect(await screen.findByText(unpublished)).toBeTruthy()
-    const collection = screen.getByLabelText('Feature collection')
-    fireEvent.change(collection, { target: { value: '1' } })
-    expect(await screen.findByText('Click a feature to see its value.')).toBeTruthy()
-    expect(drawn.layers.map((layer) => layer.id)).toEqual(['features-fill'])
-
-    // A popup names a value of the period before, so another period closes it.
-    document.body.insertAdjacentHTML('beforeend', '<div class="feature-popup">D1: 30 %</div>')
-    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '0' } })
-    await waitFor(() => expect(document.querySelector('.feature-popup')).toBeNull())
-
-    // Back to the collection drawn while another still loads: that one's failure, when it comes, changes nothing.
-    fireEvent.change(collection, { target: { value: '2' } })
-    await waitFor(() => expect(requests.some((r) => r.call === 'GET /stac/vectors/regions/collection.json')).toBe(true))
-    fireEvent.change(collection, { target: { value: '1' } })
-    await new Promise((resolve) => setTimeout(resolve, 250)) // past the controls' pause
-    failRegions(new Response(null, { status: 500 }))
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(screen.getByText('Click a feature to see its value.')).toBeTruthy()
-    expect(drawn.layers.map((layer) => layer.id)).toEqual(['features-fill'])
-
-    // Back to the one that cannot be drawn: the map shows nothing of the other, as the controls say.
-    fireEvent.change(collection, { target: { value: '0' } })
-    expect(await screen.findByText(unpublished)).toBeTruthy()
-    expect(drawn.layers).toEqual([])
 })

@@ -126,7 +126,7 @@ function useShownDataset(map: MapLibreMap | null, entry: CatalogEntry | undefine
         showDataset(map, entry, catalog, () => superseded).then(
             (view) => {
                 if (!superseded && view) {
-                    setShown({ href, view, status: { text: view.status, error: view.failed } })
+                    setShown({ href, view, status: { text: view.status } })
                 }
             },
             (error: Error) => {
@@ -156,21 +156,20 @@ function useShownDataset(map: MapLibreMap | null, entry: CatalogEntry | undefine
         const dimensions = view.dimensions.map((state) => (state.key === key ? { ...state, index } : state))
         setShown({ ...current, view: { ...view, dimensions } })
         clearTimeout(debounce.current)
-        // A table gives back the legend and units of its new values; kept only while it is still shown.
-        const update = (change: (latest: NonNullable<typeof shown>) => NonNullable<typeof shown>) =>
-            setShown((latest) => (latest?.href === current.href ? change(latest) : latest))
         debounce.current = setTimeout(() => {
-            Promise.resolve(view.select?.(dimensions)).then(
-                // A table drawn again says so, in place of an error a choice before gave.
-                (changed) =>
-                    changed &&
-                    update((latest) => ({
-                        ...latest,
-                        view: latest.view && { ...latest.view, ...changed, failed: false },
-                        status: { text: changed.status },
-                    })),
-                (error: Error) => update((latest) => ({ ...latest, status: { text: error.message, error: true } })),
-            )
+            // A table gives back the legend and units of its new values; kept only while it is still shown.
+            const changed = view.select?.(dimensions)
+            if (changed) {
+                setShown((latest) =>
+                    latest?.href === current.href
+                        ? {
+                              ...latest,
+                              view: latest.view && { ...latest.view, ...changed },
+                              status: { text: changed.status },
+                          }
+                        : latest,
+                )
+            }
         }, 150)
     }
     return { view, status: current?.status ?? { text: 'Loading...' }, select }

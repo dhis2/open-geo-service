@@ -130,6 +130,9 @@ def write_table_thumbnail(record: ArtifactRecord, *, keep_on_error: bool = True)
 
     A table with nothing its readers may see drawn (no values, or a collection they may not read)
     loses its thumbnail, since the old one shows what it no longer holds or may no longer show.
+    The image exists only while it is safe for every reader of the table, rather than being checked
+    when it is served, so it stays safe wherever it is read: the thumbnail route, or a bucket
+    serving the catalog's files directly.
     **Never raises**; an error keeps the old thumbnail, as for a raster or a feature collection,
     unless *keep_on_error* is false.
     """
@@ -164,8 +167,8 @@ def restore_thumbnail(dataset_id: str, saved: bytes | None) -> None:
         publish_thumbnail(layout.Kind.TABLE, dataset_id, lambda pending: pending.write_bytes(saved))
 
 
-def redraw_table_thumbnails() -> None:
-    """Draw each published table's thumbnail again, after a dataset's access changed.
+def redraw_table_thumbnails(changed: str) -> None:
+    """Draw again the thumbnails a change to *changed*'s access affects: its own, and the tables' over it.
 
     A table over a collection its readers may no longer read loses its thumbnail, even when it
     cannot be drawn at all, and one over a collection they may read again gets it back. Each
@@ -173,8 +176,15 @@ def redraw_table_thumbnails() -> None:
     """
     from open_geo_service import writer_lease
     from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.tables.store import schema_of, summarize
 
-    for dataset_id in ingestion_services.published_table_artifacts_by_dataset():
+    affected = [
+        dataset_id
+        for dataset_id, record in ingestion_services.published_table_artifacts_by_dataset().items()
+        if dataset_id == changed
+        or (schema_of(record).reports_on_features and changed in summarize(record).collection_ids)
+    ]
+    for dataset_id in affected:
         with writer_lease.dataset_lock(dataset_id):
             record = ingestion_services.published_table_artifacts_by_dataset().get(dataset_id)
             if record is not None:
@@ -199,7 +209,7 @@ def _render(
 
     # The thumbnail is served to the table's readers, so it never draws geometry they may not read,
     # and one drawn before the collection was restricted goes (`redraw_table_thumbnails`).
-    if collection in access.restricted_datasets() and access.policy(collection) != access.policy(record.dataset_id):
+    if not access.readers_may_read(record.dataset_id, collection):
         logger.info("Table '%s' reports on restricted '%s'; no thumbnail", record.dataset_id, collection)
         return None
     features = ingestion_services.stac_eligible_artifacts_by_dataset().get(collection)

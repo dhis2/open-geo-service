@@ -666,10 +666,12 @@ and its collection says how: `renders.default` gives its colours (the render ext
 as a raster's are, with no `rescale`, since the range depends on the period and choices a reader
 picks), and a `thumbnail` asset its latest period drawn in them, written with each change of its
 rows. Its colours are those of the one published, continuous raster it was computed from whose
-unit is the table's, so a table looks like its source; else viridis. A table over a feature
-collection restricted to other readers has no thumbnail, since it would show them the collection's
-geometry; changing a dataset's access draws the tables' thumbnails again. A table with no values
-has no thumbnail either, and one whose write fails keeps the thumbnail of the rows it serves.
+unit is the table's, so a table looks like its source; else viridis. The thumbnail draws the first
+collection the rows name, and exists only while every reader of the table may read that
+collection (it is unrestricted, or the table's readers are among its readers), since it shows the
+collection's geometry; changing the access of the table or the collection draws it again. A table
+with no values has no thumbnail either, and one whose write fails keeps the thumbnail of the rows
+it serves.
 
 ### Table schemas
 
