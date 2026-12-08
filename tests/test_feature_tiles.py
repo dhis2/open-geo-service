@@ -22,7 +22,8 @@ from open_geo_service.features import templates as feature_templates
 from open_geo_service.features import tiles
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.shared import layout, versions
+from open_geo_service.shared import versions
+from open_geo_service.storage import layout
 
 TEMPLATE = {"id": "districts", "name": "District boundaries", "id_property": "code"}
 

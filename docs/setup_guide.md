@@ -15,6 +15,7 @@ from the web interface.
 - Python 3.12 or higher
 - [uv](https://docs.astral.sh/uv/) for dependency management
 - Git
+- [Node.js](https://nodejs.org/) 22 or higher, to build the web interface and the openEO editor
 - Make (`make` — available by default on macOS and most Linux distributions; on Windows use [WSL](https://learn.microsoft.com/en-us/windows/wsl/) or run the commands in the Makefile directly)
 
 ## Step 1: Clone and install
@@ -30,7 +31,19 @@ cd open-geo-service
 make sync
 ```
 
-## Step 2: Configure the spatial extent
+## Step 2: Build the web interface and the openEO editor
+
+```bash
+make build-app
+make build-openeo-editor
+```
+
+The clone holds their sources, not their builds, so without this step `/app/` and `/openeo/`
+answer 503. Each build downloads its packages from npm and takes a few minutes; run them again
+after pulling changes to `app/` or `openeo-editor/`. The Docker image and the published package
+include both builds.
+
+## Step 3: Configure the spatial extent
 
 The repo includes `geoservice.yaml.example` with Sierra Leone as a starting point.
 Copy it to `geoservice.yaml` (which is gitignored, so your local extent stays out of
@@ -56,7 +69,7 @@ data_dir: ./data
 box, [bboxfinder.com](http://bboxfinder.com) is a useful tool. For the full list of
 configuration fields, see the [instance guide](instance_guide.md#step-4-configure-the-instance).
 
-## Step 3: Configure environment variables
+## Step 4: Configure environment variables
 
 ```bash
 cp .env.example .env
@@ -66,7 +79,7 @@ cp .env.example .env
 are enough to run the API and ingest CHIRPS3 and WorldPop data. For ERA5-Land downloads,
 see [ERA5-Land datasets](era5_land_datasets.md).
 
-## Step 4: Start the service
+## Step 5: Start the service
 
 ```bash
 make run
@@ -76,7 +89,7 @@ The service starts on `http://127.0.0.1:9000`. Open it in a browser — the over
 the instance holds and links to the data sources you can ingest, the datasets you hold, and
 the map viewer.
 
-## Step 5: Ingest and view data
+## Step 6: Ingest and view data
 
 Open **Data sources** from the navigation and ingest your first dataset from its page.
 CHIRPS3 (daily precipitation) requires no API key and is a good one to start with — open

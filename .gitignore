@@ -21,3 +21,6 @@ skills-lock.json
 # The web app's build (`make build-app`) and its installed packages.
 /open_geo_service/app/
 /app/node_modules/
+
+# The openEO Web Editor's build (`make build-openeo-editor`).
+/open_geo_service/openeo/editor/

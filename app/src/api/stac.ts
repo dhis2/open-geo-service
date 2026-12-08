@@ -18,7 +18,13 @@ export type StacProvider = {
     'processing:expression'?: { format: string; expression: unknown }
 }
 
-export type StacCollection = { assets?: Record<string, StacAsset>; links?: StacLink[]; providers?: StacProvider[] }
+export type StacCollection = {
+    assets?: Record<string, StacAsset>
+    links?: StacLink[]
+    providers?: StacProvider[]
+    renders?: Record<string, unknown>
+    'table:row_count'?: number
+}
 
 /** A STAC document by its address on the instance (`/stac/catalog.json`), and that address. */
 async function stacDocument<T>(path: string): Promise<{ url: string; document: T }> {
@@ -46,6 +52,11 @@ function collectionQuery(path: string | undefined) {
         enabled: path !== undefined,
         queryFn: () => stacDocument<StacCollection>(path ?? ''),
     }
+}
+
+/** A published dataset's STAC collection (`path`, the dataset's `stac` link). */
+export function useStacCollection(path: string | undefined) {
+    return useQuery({ ...collectionQuery(path), select: ({ document }) => document })
 }
 
 /**

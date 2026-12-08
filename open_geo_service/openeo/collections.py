@@ -10,10 +10,10 @@ from fastapi import HTTPException, Request
 
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
-from open_geo_service.shared import layout
 from open_geo_service.shared.urls import absolute_base, absolute_url
 from open_geo_service.stac import bucket_reads
 from open_geo_service.stac import services as stac_services
+from open_geo_service.storage import layout
 
 logger = logging.getLogger(__name__)
 

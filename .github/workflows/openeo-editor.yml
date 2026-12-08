@@ -1,0 +1,50 @@
+name: openEO editor
+
+# The editor's build is not kept in git; the Docker image and the release make it. This checks
+# that it still builds, and still opens signed in to the instance, when what it is built from changes.
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - openeo-editor/**
+      - open_geo_service/openeo/editor_page.py
+      - open_geo_service/static/geoservice_logo.svg
+      - Dockerfile
+      - .github/workflows/openeo-editor.yml
+  pull_request:
+    branches: [main]
+    paths: *inputs
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: make build-openeo-editor
+      - name: The build loads the instance's settings and GeoService's look, and carries its licence
+        run: |
+          out=open_geo_service/openeo/editor
+          grep -q '<script src="./instance.js"></script>' "$out/index.html"
+          grep -q 'href="./geoservice.css"' "$out/index.html"
+          test -f "$out/LICENSE" && test -f "$out/logo.svg"
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "latest"
+          enable-cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: uv sync --all-extras
+      - name: The editor opens signed in to the instance, and as a guest signed out
+        env:
+          GEOSERVICE_SMOKE_TOKEN: openeo-editor-smoke-test-0123456789
+        run: |
+          { sed "s|^data_dir: .*|data_dir: $RUNNER_TEMP/data|" geoservice.yaml.example
+            printf 'authentication:\n  tokens:\n    - id: smoke\n      token_env: GEOSERVICE_SMOKE_TOKEN\n      tier: operator\n'
+          } > "$RUNNER_TEMP/geoservice.yaml"
+          GEOSERVICE_CONFIG="$RUNNER_TEMP/geoservice.yaml" uv run uvicorn open_geo_service.main:service --port 8000 &
+          curl --silent --retry 30 --retry-delay 1 --retry-all-errors --output /dev/null http://127.0.0.1:8000/health
+          node openeo-editor/smoke-test.mjs http://127.0.0.1:8000 smoke "$GEOSERVICE_SMOKE_TOKEN"

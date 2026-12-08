@@ -27,17 +27,18 @@ from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from open_geo_service import config as api_config  # noqa: E402
-from open_geo_service import migrate_layout, storage, writer_lease  # noqa: E402
+from open_geo_service import migrate_layout, storage  # noqa: E402
 from open_geo_service.auth.tokens import Principal, Tier  # noqa: E402
 from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset  # noqa: E402
 from open_geo_service.data_manager.services import downloader  # noqa: E402
-from open_geo_service.ingestions import access, collection_markers, services, sync_engine  # noqa: E402
+from open_geo_service.ingestions import access, services, sync_engine  # noqa: E402
 from open_geo_service.ingestions import records as record_store  # noqa: E402
 from open_geo_service.ingestions.access_policy import DatasetAccess  # noqa: E402
 from open_geo_service.ingestions.schemas import PublicationStatus  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.publications.services import managed_dataset_id_for  # noqa: E402
 from open_geo_service.state import migrate  # noqa: E402
+from open_geo_service.storage import collection_markers, retention, writer_lease  # noqa: E402
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period  # noqa: E402
 from open_geo_service.streaming.store import published_snapshot  # noqa: E402
 
@@ -168,7 +169,7 @@ def test_an_overwrite_moves_readers_to_the_new_version_in_one_step(
     assert _branches(store["path"]) == {"main", "ingest"}
     # Nothing beside the store but the note that unreachable data is due for collection.
     assert _beside(store["path"]) == ["tg.icechunk"]
-    assert collection_markers.marked_at(services._dataset_of(Path(store["path"]))) is not None
+    assert collection_markers.marked_at(retention.dataset_of(Path(store["path"]))) is not None
 
     # The replaced version is kept for the retention period, so the dataset can be rolled back.
     services.publish_artifact_record(replaced.artifact_id, snapshot_id=before)
@@ -226,7 +227,7 @@ def test_retention_zero_keeps_only_the_current_version(store: dict[str, Any], mo
             with pytest.raises(ValueError, match="snapshot_retention_days"):
                 api_config.get_snapshot_retention()
 
-    monkeypatch.setattr(services, "_GC_RETENTION", timedelta(0))
+    monkeypatch.setattr(retention, "GC_RETENTION", timedelta(0))
     monkeypatch.setattr(api_config, "get_snapshot_retention", lambda: timedelta(0))
     _ingest(store, overwrite=False, publish=True)
     before = _published(store["path"])
@@ -237,7 +238,7 @@ def test_retention_zero_keeps_only_the_current_version(store: dict[str, Any], mo
         services.publish_artifact_record(replaced.artifact_id, snapshot_id=before)
     assert refused.value.status_code == 404
     # Freed by the pending collection, and the recorded size follows.
-    assert services.collect_pending_garbage(store["path"])
+    assert retention.collect_pending_garbage(store["path"])
     (collected,) = services.list_artifacts().items
     assert collected.size_bytes is not None and replaced.size_bytes is not None
     assert collected.size_bytes < replaced.size_bytes
@@ -470,7 +471,7 @@ def test_a_failed_overwrite_leaves_readers_on_the_version_they_had(
     assert _read(store["path"]) == (3, 1.0)
     assert _published(store["path"]) == published
     assert _branches(store["path"]) == {"main", "ingest"}
-    lock = services._acquire_store_lock(store["path"])
+    lock = retention.store_lock(store["path"])
     assert lock.acquire(blocking=False), "the next ingest is not refused"
     lock.release()
 
@@ -512,7 +513,7 @@ def test_cleanup_removes_a_branch_left_undeleted_but_keeps_the_one_a_failed_roll
         _ingest(store, overwrite=True)
     assert _read(store["path"]) == (3, 2.0)
     monkeypatch.setattr(icechunk.Repository, "delete_branch", delete_branch)
-    assert services.clean_up_interrupted_ingest(store["path"])
+    assert retention.clean_up_interrupted_ingest(store["path"])
     assert _branches(store["path"]) == {"main", "ingest"}
 
     # A rollback that cannot reset the write branch leaves the version before it on a branch the operator
@@ -532,7 +533,7 @@ def test_cleanup_removes_a_branch_left_undeleted_but_keeps_the_one_a_failed_roll
     (kept,) = _branches(store["path"]) - {"main", "ingest"}
     assert kept.startswith("ogs-restore-") and kept in str(failed.value)
     assert _read(store["path"]) == (3, 3.0), "the write branch stayed on the attempt"
-    services.clean_up_interrupted_ingest(store["path"])
+    retention.clean_up_interrupted_ingest(store["path"])
     services.clean_up_interrupted_ingests()
     repo = storage.open_repository(store["path"])
     reset(repo, "ingest", repo.lookup_branch(kept))
@@ -618,7 +619,7 @@ def test_a_killed_overwrite_leaves_the_store_readable(
 
     # The next writer's startup cleans up, also for a store that is never ingested again, and
     # moves the collection to start then, after everything the killed process wrote.
-    dataset_id = services._dataset_of(Path(store["path"]))
+    dataset_id = retention.dataset_of(Path(store["path"]))
     collection_markers.mark(dataset_id, datetime(2000, 1, 1, tzinfo=UTC))
     assert services.clean_up_interrupted_ingests() == 1
     assert _branches(store["path"]) == {"main", "ingest"}

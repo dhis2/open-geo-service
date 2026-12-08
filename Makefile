@@ -22,6 +22,7 @@ lint: ## Check linting, formatting, and types (no autofix)
 	uv run ruff format --check .
 	uv run mypy open_geo_service/
 	uv run pyright
+	uv run lint-imports
 
 fix: ## Autofix ruff lint and format issues
 	uv run ruff check --fix .
@@ -56,6 +57,9 @@ lint-app: ## TypeScript, ESLint and Prettier on the web app (after make build-ap
 
 test-app: ## Vitest on the web app (after make build-app)
 	cd app && npm test
+
+build-openeo-editor: ## Build the openEO Web Editor served at /openeo/ into the package (needs Node.js 22)
+	node openeo-editor/build.mjs
 
 # Compose bind-mounts this into the container; a missing file would make Docker
 # create a directory at the mount point, so fail early with guidance instead.

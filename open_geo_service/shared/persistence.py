@@ -12,7 +12,7 @@ from typing import Any
 
 import portalocker
 
-from open_geo_service import writer_lease
+from open_geo_service.storage import replace_file, writer_lease
 
 # Read once at import: os.umask can only be read by setting it, which is not thread-safe later.
 _UMASK = os.umask(0)
@@ -150,21 +150,3 @@ def _file_mode(path: Path) -> int:
         return stat.S_IMODE(path.stat().st_mode)
     except FileNotFoundError:
         return 0o666 & ~_UMASK
-
-
-def replace_file(source: str | Path, target: Path, attempts: int = 20) -> None:
-    """`os.replace`, retried briefly while Windows refuses to replace a file a reader has open.
-
-    Readers of some indexes, such as the artifact records, do not take the lock, so they never wait
-    on a writer. On Windows a replace can then land while one of them holds the file and fail with
-    `PermissionError`; the read takes milliseconds, so the replace succeeds a moment later.
-    Elsewhere it never fails this way.
-    """
-    for attempt in range(attempts):
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError:
-            if attempt == attempts - 1:
-                raise
-            time.sleep(0.01)

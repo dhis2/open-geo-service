@@ -18,8 +18,9 @@ from typing import Any
 from uuid import uuid4
 
 from open_geo_service import storage
-from open_geo_service.shared import geoparquet, layout
+from open_geo_service.shared import geoparquet
 from open_geo_service.shared.crs import canonical_crs_code
+from open_geo_service.storage import layout
 from open_geo_service.storage.headers import PMTILES_MEDIA_TYPE as PMTILES_MEDIA_TYPE
 from open_geo_service.storage.headers import STYLE_MEDIA_TYPE as STYLE_MEDIA_TYPE
 

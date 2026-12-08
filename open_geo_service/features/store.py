@@ -1,6 +1,6 @@
 """The feature collection store: where a collection is written, and how it is read back.
 
-One file per collection version, in the collection's folder (`shared.layout`), written as GeoParquet
+One file per collection version, in the collection's folder (`storage.layout`), written as GeoParquet
 and read back through `read_feature_collection`. `ingestions.services.create_feature_artifact`
 turns a written file into a registered collection; nothing here writes a record, and nothing
 here discovers a file on disk. That split is deliberate: a record is what makes a collection
@@ -16,13 +16,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.features import tiles
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.shared import geoparquet, layout
+from open_geo_service.shared import geoparquet
 from open_geo_service.shared.crs import canonical_crs_code, transform_bbox
 from open_geo_service.shared.urls import require_segment_safe_id
 from open_geo_service.shared.versions import remove_unneeded
+from open_geo_service.storage import layout, writer_lease
 
 if TYPE_CHECKING:
     import geopandas as gpd

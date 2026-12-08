@@ -8,7 +8,7 @@ type Routes = Record<string, unknown | ((request: Request) => unknown)>
 
 /**
  * Renders the app at `path` against a stubbed API: `routes` maps "GET /datasets" to the JSON it
- * answers, or to a function of the request. Any other request answers 404. Returns the
+ * answers, or to a function of the request, which may answer later. Any other request answers 404. Returns the
  * requests made, as "METHOD /path?query" strings, with their bodies.
  */
 export function renderApp(path: string, routes: Routes) {
@@ -25,7 +25,7 @@ export function renderApp(path: string, routes: Routes) {
             if (answer === undefined) {
                 return new Response(JSON.stringify({ detail: `No stub for ${call}` }), { status: 404 })
             }
-            const value = typeof answer === 'function' ? answer(request) : answer
+            const value: unknown = await (typeof answer === 'function' ? answer(request) : answer)
             if (value instanceof Response) {
                 return value
             }
