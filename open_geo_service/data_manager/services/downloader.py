@@ -850,7 +850,6 @@ def merge_into_icechunk_store(
     store_path: Path,
     x_dim: str = "x",
     y_dim: str = "y",
-    t_dim: str = "t",
     *,
     crs: str | None = None,
     pyramid_method: str = "mean",
@@ -875,8 +874,8 @@ def merge_into_icechunk_store(
 
     from open_geo_service.streaming.store import assert_appendable_axes, committed_data_group, write_periods
 
-    prepared = prepare_for_publication(ds, fallback_crs=crs, time_dim="t", x_dim=x_dim, y_dim=y_dim)
-    t_dim = "t"
+    t_dim = "t"  # the published time axis, whatever *ds* names it
+    prepared = prepare_for_publication(ds, fallback_crs=crs, time_dim=t_dim, x_dim=x_dim, y_dim=y_dim)
     # As `write_to_icechunk_store` describes the CRS, since an append rewrites `spatial_ref`.
     ds = prepared.dataset.assign_attrs(store_crs_attrs(prepared.crs)).sortby(t_dim)
     ds = ds.proj.assign_crs(spatial_ref=prepared.crs)

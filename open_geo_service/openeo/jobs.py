@@ -1808,13 +1808,11 @@ def _write_managed_zarr(
             )
         try:
             if changes is not None:
-                assert t_dim is not None  # checked by _plan_merge
                 snapshot_id = downloader.merge_into_icechunk_store(
                     _strip_non_serializable_attrs(ds),
                     store_path,
                     x_dim,
                     y_dim,
-                    t_dim,
                     crs=crs,
                     pyramid_method=downloader.resampling_method_from_template(template),
                     commit_message=commit_message,
