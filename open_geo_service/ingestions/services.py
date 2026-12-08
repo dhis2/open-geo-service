@@ -272,6 +272,23 @@ def published_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     }
 
 
+def latest_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
+    """Return the latest record for each dataset id, published or not, as the thumbnail route serves it."""
+    return {
+        dataset_id: max(artifacts, key=lambda artifact: artifact.created_at)
+        for dataset_id, artifacts in group_datasets().items()
+    }
+
+
+def latest_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
+    """Return the latest table record for each dataset id, published or not (`latest_artifacts_by_dataset`)."""
+    return {
+        dataset_id: artifact
+        for dataset_id, artifact in latest_artifacts_by_dataset().items()
+        if artifact.format == ArtifactFormat.PARQUET
+    }
+
+
 def list_ingestions() -> IngestionListResponse:
     """Return ingestion run records for operational/admin use."""
     readable = access.readable_records(_materialized_records(_load_records()))
@@ -347,12 +364,11 @@ def get_dataset_or_404(dataset_id: str) -> DatasetDetailRecord:
 
 
 def get_latest_artifact_for_dataset_or_404(dataset_id: str) -> ArtifactRecord:
-    """Return the latest artifact backing a managed dataset."""
-    grouped = group_datasets()
-    artifacts = grouped.get(dataset_id)
-    if artifacts is None:
+    """Return the latest artifact backing a managed dataset (`latest_artifacts_by_dataset`)."""
+    artifact = latest_artifacts_by_dataset().get(dataset_id)
+    if artifact is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    return max(artifacts, key=lambda artifact: artifact.created_at)
+    return artifact
 
 
 def ensure_ingestable(dataset: dict[str, Any], *, check_plugin: bool = True) -> None:
@@ -2919,7 +2935,9 @@ def _dataset_links(
             )
         )
     if published is not None and published.format == ArtifactFormat.PARQUET:
-        links.append(DatasetAccessLink(href=f"/tables/{_segment(dataset_id)}/rows", rel="rows", title="Table rows"))
+        rows = f"/tables/{_segment(dataset_id)}/rows"
+        links.append(DatasetAccessLink(href=f"{rows}?format=csv", rel="rows", title="Rows (CSV)"))
+        links.append(DatasetAccessLink(href=rows, rel="rows", title="Rows (JSON)"))
     return links
 
 

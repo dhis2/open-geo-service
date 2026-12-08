@@ -51,6 +51,7 @@ from open_geo_service.shared import versions
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION
 from open_geo_service.shared.urls import require_segment_safe_id
 from open_geo_service.storage import layout, writer_lease
+from open_geo_service.tables.merge import merge_rows, row_order
 from open_geo_service.tables.schemas import (
     COMPUTED_AT,
     DEFAULT_SCHEMA,
@@ -137,6 +138,7 @@ def write_rows(
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
     from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.tables.display import restore_thumbnail, saved_thumbnail, write_table_thumbnail
 
     # Checked under the lock, so two first writes cannot give one dataset two schemas, period types or units.
     with _dataset_lock(dataset_id):
@@ -156,7 +158,10 @@ def write_rows(
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
-        merged = _merged(stored, table, declared, collection_id, period_type, complete_periods)
+        merge = merge_rows(
+            stored, table, declared, collection_id, _starts_of(stored, declared, period_type, complete_periods)
+        )
+        merged = merge.table.replace_schema_metadata(_metadata(declared, period_type))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
         same_rows = existing is not None and stored is not None and merged.equals(stored)
         if (
@@ -174,12 +179,12 @@ def write_rows(
         # The same rows under a new name or schema description: the record still names what computed them.
         kept = existing.provenance if existing else None
         provenance = kept if same_rows else (provenance or kept)
-        # Compared only for a caller that asked: it reads the whole table twice over.
-        changed = _changed_periods(stored, merged, declared, period_type) if on_write_planned else None
         written = _write_file(_dataset_root(dataset_id), merged)
+        thumbnail_drawn = False
+        previous_thumbnail: bytes | None = None
         try:
             if on_write_planned is not None:
-                on_write_planned(changed, written)
+                on_write_planned(merge.changed, written)
             unit_column = declared.represented_by("unit")
             units = table.column(unit_column).drop_null().unique().to_pylist() if unit_column else []
             record = ArtifactRecord(
@@ -201,6 +206,13 @@ def write_rows(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
             )
+            # Before the record, under the lock: registering rewrites the catalog, which then
+            # describes this thumbnail, and two writes of the table draw in the order they store.
+            # Never raises: a table that cannot be drawn is still written. Put back below if the
+            # record is not stored, so the thumbnail always shows the rows a reader gets.
+            previous_thumbnail = saved_thumbnail(dataset_id)
+            thumbnail_drawn = True
+            write_table_thumbnail(record)
             registered = ingestion_services.register_artifact_record(record, publish=False)
             if publish and existing is None:
                 try:
@@ -214,9 +226,11 @@ def write_rows(
         except BaseException:
             # No record names the file, so no reader sees it; remove it rather than leave it.
             storage.remove(written)
+            if thumbnail_drawn:
+                restore_thumbnail(dataset_id, previous_thumbnail)
             raise
         versions.remove_unneeded(storage.files(_dataset_root(dataset_id), ".parquet"), registered)
-        return registered
+    return registered
 
 
 def require_writer(dataset_id: str, pipeline_id: str | None, existing: ArtifactRecord | None = None) -> None:
@@ -390,7 +404,7 @@ def read_rows(
     end: date | None = None,
     equals: Mapping[str, str] | None = None,
 ) -> pa.Table:
-    """Return a table dataset's rows, filtered, in the order the file keeps them (`_order`).
+    """Return a table dataset's rows, filtered, in the order the file keeps them (`row_order`).
 
     *collection_id*, *feature_id*, *start* and *end* filter on the columns representing them;
     *start* and *end* bound the period, inclusive. *equals* keeps rows whose named columns hold
@@ -414,7 +428,7 @@ def read_rows(
     flt = None
     for condition in conditions:
         flt = condition if flt is None else flt & condition
-    return _dataset(record, declared).to_table(filter=flt).sort_by(_order(declared))
+    return _dataset(record, declared).to_table(filter=flt).sort_by(row_order(declared))
 
 
 def _column_representing(declared: TableSchema, meaning: str) -> str:
@@ -470,18 +484,15 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
 
 
-def _order(declared: TableSchema) -> list[tuple[str, str]]:
-    """How rows are stored and returned: by collection, feature and period, as the schema has them.
-
-    A reader of the file then finds a feature's periods together. A schema with none of those
-    columns orders by its key.
-    """
-    located = [
-        column
-        for meaning in ("collection_id", "feature_id", "period_start")
-        if (column := declared.represented_by(meaning))
-    ]
-    return [(name, "ascending") for name in located or declared.key]
+def _starts_of(
+    stored: pa.Table | None, declared: TableSchema, period_type: str | None, periods: Collection[str]
+) -> list[date]:
+    """The first days of the stored periods labelled one of *periods*, such as `2026-01`."""
+    period_column = declared.represented_by("period_start")
+    if stored is None or not periods or period_column is None:
+        return []
+    starts = stored.column(period_column).unique().to_pylist()
+    return [start for start in starts if period_label(start, period_type) in periods]
 
 
 def _read_file(record: ArtifactRecord | None, declared: TableSchema) -> pa.Table | None:
@@ -495,61 +506,6 @@ def _dataset(record: ArtifactRecord, declared: TableSchema) -> pds.Dataset:
     """The files the record names, read by key."""
     keys = [storage.key(path) for path in record.asset_paths]
     return pds.dataset(keys, schema=declared.arrow, format="parquet", filesystem=storage.parquet_filesystem())
-
-
-def _merged(
-    existing: pa.Table | None,
-    new: pa.Table,
-    declared: TableSchema,
-    collection_id: str | None,
-    period_type: str | None,
-    complete_periods: Collection[str] = (),
-) -> pa.Table:
-    """The dataset's rows with *new* merged in: one row per key, the written one where they meet.
-
-    A stored row a later computation wrote, by `computed_at`, is left alone, so a result
-    delivered late never replaces a newer one. A row with no `computed_at`, from a data source or
-    written before the column existed, is never later, so it neither blocks nor is protected.
-    A written row equal to the stored one in its values keeps the stored row and its `written_at`,
-    taking only the written `computed_at`, so sending the same values again changes nothing.
-
-    With a column representing `collection_version`, when every written row names one version of
-    the collection, the collection's rows of any other version are dropped, so values for two
-    boundary versions never mix. A stored row of one of *complete_periods* that *new* lacks is
-    dropped.
-    """
-    stored = existing.to_pylist() if existing is not None else []
-    period_column = declared.represented_by("period_start")
-    if complete_periods and period_column:
-        written = {tuple(row[name] for name in declared.key) for row in new.to_pylist()}
-        stored = [
-            row
-            for row in stored
-            if period_label(row[period_column], period_type) not in complete_periods
-            or tuple(row[name] for name in declared.key) in written
-        ]
-    version_column, collection_column = (
-        declared.represented_by("collection_version"),
-        declared.represented_by("collection_id"),
-    )
-    if version_column and collection_column:
-        versions = set(new.column(version_column).to_pylist())
-        if len(versions) == 1 and (version := next(iter(versions))) is not None:
-            stored = [
-                row for row in stored if row[collection_column] != collection_id or row[version_column] == version
-            ]
-    rows = {tuple(row[name] for name in declared.key): row for row in stored}
-    compared = [name for name in declared.names if name not in (WRITTEN_AT, COMPUTED_AT)]
-    for row in new.to_pylist():
-        key = tuple(row[name] for name in declared.key)
-        current = rows.get(key)
-        if current is None or any(current[name] != row[name] for name in compared):
-            if current is None or not _computed_later(current, row):
-                rows[key] = row
-        elif not _computed_later(current, row):
-            rows[key] = {**current, COMPUTED_AT: row[COMPUTED_AT]}
-    table = pa.Table.from_pylist(list(rows.values()), schema=declared.arrow).sort_by(_order(declared))
-    return table.replace_schema_metadata(_metadata(declared, period_type))
 
 
 def period_ranges(starts: Iterable[date], period_type: str | None) -> list[tuple[str, str]]:
@@ -566,42 +522,6 @@ def period_ranges(starts: Iterable[date], period_type: str | None) -> list[tuple
         else:
             ranges.append((start, start))
     return [(period_label(first, period_type), period_label(final, period_type)) for first, final in ranges]
-
-
-def _changed_periods(
-    before: pa.Table | None, after: pa.Table, declared: TableSchema, period_type: str | None
-) -> list[date] | None:
-    """The first days of the periods whose values differ between *before* and *after*, by key; None when none do.
-
-    Only the values count: a row that took a later `computed_at` or kept its `written_at` is unchanged.
-    """
-    compared = [name for name in declared.names if name not in (WRITTEN_AT, COMPUTED_AT)]
-
-    def by_key(table: pa.Table | None) -> dict[tuple[Any, ...], dict[str, Any]]:
-        rows = table.to_pylist() if table is not None else []
-        return {tuple(row[name] for name in declared.key): row for row in rows}
-
-    old, new = by_key(before), by_key(after)
-    differing = [
-        old.get(key) or new[key]
-        for key in old.keys() | new.keys()
-        if key not in old or key not in new or any(old[key][name] != new[key][name] for name in compared)
-    ]
-    if not differing:
-        return None
-    period_column = declared.represented_by("period_start")
-    if period_column is None:
-        return []
-    return sorted({row[period_column] for row in differing})
-
-
-def _computed_later(stored: Mapping[str, Any], written: Mapping[str, Any]) -> bool:
-    """Whether *stored* came from a later computation than *written*; a row with no `computed_at` is never later."""
-    return (
-        stored[COMPUTED_AT] is not None
-        and written[COMPUTED_AT] is not None
-        and stored[COMPUTED_AT] > written[COMPUTED_AT]
-    )
 
 
 def _write_file(folder: Path, table: pa.Table) -> Path:
@@ -706,7 +626,7 @@ def _coverage(table: pa.Table, declared: TableSchema, period_type: str | None) -
         collections = registered_collections()
         boxes = [
             (record.coverage.spatial_wgs84 or record.coverage.spatial)
-            for collection_id in sorted(set(table.column(collection_column).to_pylist()))
+            for collection_id in sorted(table.column(collection_column).unique().to_pylist())
             if (record := collections.get(collection_id)) is not None
         ]
         spatial = CoverageSpatial(
