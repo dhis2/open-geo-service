@@ -247,6 +247,11 @@ The move downloads no dataset again, and existing API routes are unchanged. The 
 move. Start the writer before any reader: a reader serves only what the writer has moved, and
 answers `503` until the database exists.
 
+With `catalog/` in a bucket, the first start after the move to the state database takes one step
+by hand: delete `writer.json` under the bucket's prefix, then start the writer once with
+`GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease names a digest of the JSON records, which the
+database's never matches, and a catalog with no lease needs the setting. Later starts need neither.
+
 It refuses to start, says why, and changes nothing, when:
 
 - **A dataset's id breaks the id rule** (lowercase letters, digits, `_` and `-`, starting with a

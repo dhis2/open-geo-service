@@ -74,7 +74,7 @@ timestamps are UTC at a fixed precision, so they sort as text.
 | `notification_state` | one row | | `notifications.json` |
 | `delivery_reservations` | idempotency key | `delivery_job_id`, unique | `exports/delivery_reservations.json` |
 | `gc_pending` | `dataset_id` | | `gc-pending/<id>` |
-| `state_meta` | name | | nothing: the import's receipt (when, and the records digest) |
+| `state_meta` | name | | nothing: the import's receipt (when) |
 
 - Nested state stays inside its record, as today: a job's events and checkpoints, and a
   pipeline's runs, validation and checkpoint. A pipeline keeps only its newest runs.
@@ -171,7 +171,7 @@ Stop the old server, and copy `data_dir` if you want a way back.
 On its first start, the new writer first moves a data folder from before `catalog/` into it
 (`migrate_on_start`), as the import reads the paths that move rewrites. It then imports all eleven stores in one transaction, before it serves requests or recovers jobs. A file that fails validation stops startup and names the file.
 An absent file is an empty store. The same transaction sets `PRAGMA user_version` to 1, and
-stores the digest of `artifacts/records.json` for the bucket lease.
+records when the import ran.
 
 The imported files are then renamed `<name>.imported`, and the writer writes `state.initialized`
 beside the database, as it also does when it creates one for a new instance. That marker says the
@@ -211,20 +211,18 @@ With `catalog/` in a bucket, the writer lease hands the next writer a digest of 
 ([One writer per instance](instance_guide.md)). A known mismatch refuses startup, even when
 takeover is asked.
 
-Today the digest is the SHA-256 of `artifacts/records.json`. After the move, it comes from one
-SQLite snapshot, as canonical JSON: the records in `seq` order, then the access policies in
-dataset id order. The policies are included because a writer with different policies would
-publish the catalog without their restriction marks. So a policy change alone changes the
-digest, where today only a record change does.
+The digest comes from one SQLite snapshot, as canonical JSON: the records in `seq` order, then
+the access policies in dataset id order. The policies are included because a writer with
+different policies would publish the catalog without their restriction marks, so a policy change
+alone changes the digest.
 
-If the writer crashes between the import commit and its first lease release, the bucket still
-holds the old digest. So at startup, before reconciliation or cleanup, the writer accepts either
-its own digest or the import digest it stored. A database restored from just after the import is
-still refused once any SQLite writer has released the lease. A previous release with no records
-file released the lease with the digest `none`; a writer with no records and no policies accepts
-it too. `migrate_layout`, which runs before the database exists (at the writer's start, or by
-hand), takes and releases the lease with the digest of `artifacts/records.json` as it leaves it,
-which the import then stores.
+The JSON store's lease named the SHA-256 of `artifacts/records.json`, which no database's digest
+matches. The import does not carry it over: no instance ran on a bucket before the database, so
+the first start on a bucket after the upgrade is a documented step instead (instance guide,
+"Moving an instance to a new release"): delete `writer.json` under the prefix, then start once
+with the takeover setting. `migrate_layout`, and the move at the writer's start, take only the
+data folder's lock, not the bucket's lease: an instance from before `catalog/` was never on a
+bucket.
 
 On `docker stop` or a Kubernetes pod stop (SIGTERM), the writer refuses new writes, waits up to
 5 s for its bucket writes in flight, then releases the lease. If they have not finished, it
@@ -269,8 +267,6 @@ next start still needs the takeover setting until CLIM-2082.
   start.
 - [x] A policy set before ingestion survives the cutover, a sync and a republish. Readers keep
   access, and denied users stay denied.
-- [ ] A crash between the import commit and the first lease release is recovered. A stale
-  database with matching archived JSON is refused before S3 cleanup.
 - [x] On a bucket, a writer stopped with SIGTERM restarts on its volume without the takeover
   setting and no bucket write lands after its release, and a writer on an empty volume is
   refused.
