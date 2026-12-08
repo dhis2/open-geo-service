@@ -6,6 +6,8 @@ import errno
 import os
 import socket
 import stat
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -77,6 +79,12 @@ def test_a_put_is_whole_flushed_and_create_refuses_an_existing_key(
     assert objects.get("catalog/a/collection.json") == b"{  }"
     assert sorted(p.name for p in objects.path("catalog/a").iterdir()) == ["collection.json"], "nothing left beside it"
     assert [listed.key for listed in objects.scan("catalog")] == ["catalog/a/collection.json"]
+
+
+@pytest.mark.parametrize("module", ["open_geo_service.shared.persistence", "open_geo_service.storage"])
+def test_a_module_the_package_and_its_callers_share_imports_first(module: str) -> None:
+    # In a fresh process: the storage package and `shared.persistence` import each other's names.
+    subprocess.run([sys.executable, "-c", f"import {module}"], check=True, capture_output=True)
 
 
 def test_a_write_stopped_between_file_and_record_is_removed_at_the_writers_next_start(

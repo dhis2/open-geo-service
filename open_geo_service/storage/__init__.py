@@ -31,7 +31,7 @@ from open_geo_service.storage.icechunk import (
     open_repository,
     repository_exists,
 )
-from open_geo_service.storage.local import Listed, Objects
+from open_geo_service.storage.local import Listed, Objects, replace_file
 
 __all__ = [
     "Listed",
@@ -53,6 +53,7 @@ __all__ = [
     "parquet_filesystem",
     "read",
     "remove",
+    "replace_file",
     "repository_exists",
     "scan",
     "size",
