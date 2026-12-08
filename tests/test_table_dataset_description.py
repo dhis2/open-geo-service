@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from open_geo_service import storage
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.features import templates as feature_templates
+from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactProvenance
 from open_geo_service.tables import schemas, store
 from tests.test_table_datasets import _row, stores  # noqa: F401  # pyright: ignore[reportUnusedImport]  (autouse)
@@ -52,7 +53,7 @@ def templates(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _computed(*inputs: str, dataset_id: str = "precip_districts") -> Any:
+def _computed(*inputs: str, dataset_id: str = "precip_districts", publish: bool = True) -> Any:
     """A table written by a job that read *inputs*, two months of values for both districts."""
     provenance = ArtifactProvenance(
         producer_job_id="job-1",
@@ -75,6 +76,7 @@ def _computed(*inputs: str, dataset_id: str = "precip_districts") -> Any:
         period_type="monthly",
         written_at=datetime(2026, 3, 1, tzinfo=UTC),
         provenance=provenance,
+        publish=publish,
     )
 
 
@@ -166,6 +168,18 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert all(column["description"] and column["type"] for column in columns.values())
     assert columns["value"]["unit"] == "mm"
     assert columns["period_start"]["type"] == "date32[day]"
+    # What each column represents and which are the key, so a client needs no column names.
+    assert (columns["feature_id"]["ogs:represents"], columns["value"]["ogs:represents"]) == ("feature_id", "value")
+    assert "ogs:represents" not in columns["class"] and "ogs:represents" not in columns["written_at"]
+    assert {name for name, column in columns.items() if column.get("ogs:key")} == set(store.schema_of(record).key)
+
+    # Drawn over its features: no source raster is published, so the default colours, and the
+    # thumbnail the write drew.
+    assert (
+        collection["renders"]["default"]["assets"] == ["data"]
+        and "colormap_name" not in collection["renders"]["default"]
+    )
+    assert collection["assets"]["thumbnail"]["roles"] == ["thumbnail"]
 
     data = collection["assets"]["data"]
     assert data["href"] == f"./{Path(record.asset_paths[0]).name}", "the file beside the collection"
@@ -184,8 +198,7 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert [(provider["name"], provider.get("roles")) for provider in collection["providers"]] == [
         ("UCSB Climate Hazards Center", ["producer"]),
         ("Overture Maps", ["producer", "licensor"]),
-        ("Open Geo Service", ["processor"]),
-        ("Open Geo Service", ["host"]),
+        ("Open Geo Service", ["processor", "host"]),
     ]
 
     # Over https, as an instance is served: Portolan refuses an http asset href without an https alternate.
@@ -225,14 +238,28 @@ def test_the_readme_documents_the_columns_and_joins_the_table_to_its_features(cl
     assert "## [Tables](./tables/catalog.json)" in client.get("/stac/README.md").text
 
 
-def test_a_computed_table_is_described_and_its_rows_read_by_feature(client: TestClient) -> None:
+def test_a_computed_tables_collection_and_links_say_how_to_read_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Over a restricted feature collection, no thumbnail draws geometry the table's readers may not read.
+    with monkeypatch.context() as patch:
+        patch.setattr(access, "restricted_datasets", lambda: {"districts": access.DatasetAccess(mode="restricted")})
+        _computed("precip", dataset_id="precip_hidden")
+    assert client.get("/datasets/precip_hidden/thumbnail.png").status_code == 404
     _computed("precip", "districts")
 
+    # The page reads its size, and that the map draws it, from STAC; it links its rows under Access.
+    collection = client.get("/stac/tables/precip_districts/collection.json").json()
+    assert collection["table:row_count"] == 4 and "default" in collection["renders"]
+    assert client.get("/datasets/precip_districts/thumbnail.png").headers["content-type"] == "image/png"
+    links = {link["title"]: link["href"] for link in client.get("/datasets/precip_districts").json()["links"]}
+    assert links["Rows (CSV)"] == "/tables/precip_districts/rows?format=csv"
+    assert links["Rows (JSON)"] == "/tables/precip_districts/rows"
     # No template to take prose from: what it holds and what it was computed from, as in STAC.
     description = (
         "Precipitation by district: values per feature and monthly period, computed from Precipitation and Districts."
     )
-    assert client.get("/stac/tables/precip_districts/collection.json").json()["description"] == description
+    assert collection["description"] == description
 
     rows = client.get("/tables/precip_districts/rows", params={"feature": "D2"}).json()["items"]
     assert [(row["feature_id"], row["period"], row["value"]) for row in rows] == [
@@ -330,6 +357,8 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     # A unit the schema declares for a column stands; the unit column gives the other values theirs.
     units = {column["name"]: column.get("unit") for column in collection["table:columns"]}
     assert (units["rainfall"], units["reading"]) == ("mm", "in")
+    meanings = {column["name"]: column.get("ogs:represents") for column in collection["table:columns"]}
+    assert (meanings["station"], meanings["day"], meanings["rainfall"]) == (None, "period_start", "value")
     assert collection["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"]]
     assert collection["extent"]["spatial"]["bbox"] == [[-180.0, -90.0, 180.0, 90.0]]
 
@@ -338,6 +367,8 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     assert "| `rainfall` | double | mm | Rainfall over the day. |" in readme
     agents = client.get("/stac/tables/stations/AGENTS.md").text
     assert "one per key: `station`, `day`" in agents and "GeoParquet" not in agents
+    # No feature column, so nothing to draw on a map.
+    assert "renders" not in collection
 
     # The dataset reads its rows by the schema it was written with. A changed schema file may
     # rename or redescribe it; changing how it reads rows needs a new id.
@@ -352,3 +383,153 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
         write([{"station": "S1", "day": "2026-01-04", "precipitation": 1.0}])
     rows = client.get("/tables/stations/rows").json()["items"]
     assert [row["rainfall"] for row in rows] == [None, 4.0, 1.0]
+
+
+def test_a_table_is_coloured_like_the_raster_its_values_come_from(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one published source raster in the table's unit gives its colours, to STAC and the thumbnail (CLIM-2126)."""
+    import numpy as np
+    from PIL import Image
+
+    from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.ingestions.schemas import ArtifactFormat
+
+    monkeypatch.setitem(PRECIP, "units", "mm")
+    monkeypatch.setitem(PRECIP, "display", {"colormap": "blues"})
+    monkeypatch.setitem(TEMPERATURE, "units", "K")
+    monkeypatch.setitem(TEMPERATURE, "display", {"colormap": "reds"})
+    published = ingestion_services.stac_eligible_artifacts_by_dataset
+
+    def with_rasters() -> dict[str, Any]:
+        records = published()
+        districts = records["districts"]
+        rasters = {
+            raster: districts.model_copy(
+                update={"dataset_id": raster, "source_dataset_id": raster, "format": ArtifactFormat.ICECHUNK}
+            )
+            for raster in ("precip", "temperature")
+        }
+        return {**records, **rasters}
+
+    monkeypatch.setattr(ingestion_services, "stac_eligible_artifacts_by_dataset", with_rasters)
+    _computed("precip", "temperature", "districts")
+
+    render = client.get("/stac/tables/precip_districts/collection.json").json()["renders"]["default"]
+    assert render["colormap_name"] == "blues", "temperature is in another unit"
+    thumbnail = client.get("/datasets/precip_districts/thumbnail.png")
+    assert thumbnail.headers["content-type"] == "image/png"
+    rgba = np.asarray(Image.open(io.BytesIO(thumbnail.content)).convert("RGBA"))
+    filled = rgba[rgba[..., 3] == 255]
+    assert len(filled) and bool((filled[:, 2] >= filled[:, 0]).all()), "blues, with green outlines"
+
+    # Two candidates in the table's unit: no telling which gave the values.
+    monkeypatch.setitem(TEMPERATURE, "units", "mm")
+    assert (
+        "colormap_name" not in client.get("/stac/tables/precip_districts/collection.json").json()["renders"]["default"]
+    )
+
+
+def test_the_thumbnail_shows_the_period_the_map_viewer_opens_on_even_without_values() -> None:
+    """A latest period with only missing values is drawn in outline, not replaced by the period before."""
+    from open_geo_service.tables.display import _drawn_values  # pyright: ignore[reportPrivateUsage]
+
+    rows = [
+        _row(feature, value, period_start=period, unit="mm", coverage=1.0)
+        for feature, period, value in (
+            ("D1", "2026-01-01", 10.0),
+            ("D2", "2026-01-01", 20.0),
+            ("D1", "2026-02-01", None),
+            ("D2", "2026-02-01", None),
+        )
+    ]
+    record = store.write_rows(
+        dataset_id="precip_gaps",
+        collection_id="districts",
+        rows=rows,
+        dataset_name="Precipitation with gaps",
+        period_type="monthly",
+        written_at=datetime(2026, 3, 1, tzinfo=UTC),
+    )
+
+    assert _drawn_values(record) == ("districts", {}, (10.0, 20.0))
+
+
+def test_restricting_a_collection_takes_down_the_thumbnails_of_tables_over_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A thumbnail drawn while every reader of the table may read the collection goes when one may not, and returns."""
+    from open_geo_service.tables import display
+    from tests.test_authentication import OPERATOR_SECRET, _bearer, _turn_on  # pyright: ignore[reportPrivateUsage]
+
+    _computed("precip", "districts")
+    # A draft's thumbnail is served too, so it goes and returns with the published table's.
+    _computed("precip", "districts", dataset_id="precip_draft", publish=False)
+    _turn_on(monkeypatch)
+    operator = _bearer(OPERATOR_SECRET)
+
+    def thumbnail(dataset_id: str = "precip_districts") -> int:
+        return client.get(f"/datasets/{dataset_id}/thumbnail.png", headers=operator).status_code
+
+    def policy(dataset_id: str, *readers: str, mode: str = "restricted") -> int:
+        body = {"mode": mode, "readers": list(readers)} if mode == "restricted" else {"mode": mode}
+        assert client.put(f"/datasets/{dataset_id}/access", json=body, headers=operator).status_code == 200
+        return thumbnail()
+
+    assert (thumbnail(), thumbnail("precip_draft")) == (200, 200)
+    assert (policy("districts"), thumbnail("precip_draft")) == (404, 404)
+    assert (policy("districts", mode="unrestricted"), thumbnail("precip_draft")) == (200, 200)
+    # The table's readers among the collection's: every one of them may see its features.
+    assert policy("districts", "token:staff", "token:programme") == 404
+    assert policy("precip_districts", "token:programme") == 200
+    assert policy("precip_districts", "token:programme", "token:other") == 404
+    # Another dataset's access draws no table's thumbnail again.
+    drawn: list[str] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(display, "write_table_thumbnail", lambda record, **_: drawn.append(record.dataset_id))
+        policy("precip", "token:programme")
+    assert drawn == []
+    # One that cannot be drawn when the collection is restricted goes too, rather than stay as it was.
+    assert policy("precip_districts", "token:programme") == 200
+
+    def broken(record: Any) -> Any:
+        raise RuntimeError("cannot read the rows")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(display, "_drawn_values", broken)
+        assert policy("districts") == 404
+    # Nor does a table whose rows cannot be read to tell, and the access change still completes.
+    assert policy("districts", mode="unrestricted") == 200
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "summarize", broken)
+        assert policy("districts") == 404
+
+
+def test_the_thumbnail_shows_the_rows_a_reader_gets(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write whose record is not stored keeps the old thumbnail; one with no values left removes it."""
+    from open_geo_service.ingestions import services as ingestion_services
+
+    _computed("precip", "districts")
+    thumbnail = "/datasets/precip_districts/thumbnail.png"
+    drawn = client.get(thumbnail).content
+
+    def write(value: float | None, period: str = "2026-02-01") -> None:
+        rows = [
+            _row(feature, value, period_start=period, unit="mm", coverage=1.0, feature_name=f"District {feature}")
+            for feature in ("D1", "D2")
+        ]
+        store.write_rows(dataset_id="precip_districts", collection_id="districts", rows=rows)
+
+    def refused(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the record could not be stored")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ingestion_services, "register_artifact_record", refused)
+        with pytest.raises(RuntimeError, match="could not be stored"):
+            write(99.0)
+    assert client.get(thumbnail).content == drawn
+
+    # Every value missing, in every period: nothing to draw, so no thumbnail of values the table no longer holds.
+    write(None)
+    write(None, period="2026-01-01")
+    assert client.get(thumbnail).status_code == 404

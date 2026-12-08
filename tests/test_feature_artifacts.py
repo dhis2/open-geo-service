@@ -27,8 +27,8 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.openeo import execution as openeo_execution
-from open_geo_service.shared import layout
 from open_geo_service.stac import services as stac_services
+from open_geo_service.storage import layout
 
 from .conftest import store_records
 

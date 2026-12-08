@@ -9,10 +9,9 @@ from typing import Any
 
 import pytest
 
-from open_geo_service import config, writer_lease
+from open_geo_service import config
 from open_geo_service.exports import reservations
 from open_geo_service.ingestions import access, records
-from open_geo_service.ingestions import collection_markers as markers
 from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
@@ -36,6 +35,8 @@ from open_geo_service.scheduler.dispatcher import CheckOutcome, CheckResult
 from open_geo_service.scheduler.store import StoredSchedule
 from open_geo_service.shared.time import utc_now
 from open_geo_service.state import db
+from open_geo_service.storage import collection_markers as markers
+from open_geo_service.storage import writer_lease
 
 
 @pytest.fixture

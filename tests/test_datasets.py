@@ -11,7 +11,7 @@ from starlette.responses import Response
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
-from open_geo_service.ingestions import collection_markers, services
+from open_geo_service.ingestions import services
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -27,8 +27,8 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.plugins.rasters.chirps3 import CHIRPS3DailyPlugin
 from open_geo_service.publications.services import managed_dataset_id_for
-from open_geo_service.shared import layout
 from open_geo_service.shared.time import daily_period_ids
+from open_geo_service.storage import collection_markers, layout, retention
 
 from .conftest import store_records
 
@@ -1141,6 +1141,7 @@ def test_create_artifact_appends_a_contiguous_union_and_preserves_request_proven
         lambda *_args, **_kwargs: ["2026-01-01"],
     )
     monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
+    monkeypatch.setattr(retention, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "_maybe_build_pyramid",
@@ -1220,6 +1221,7 @@ def test_create_artifact_rolls_back_append_when_pyramid_rebuild_fails(
         ),
     )
     monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
+    monkeypatch.setattr(retention, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "run_streaming_ingest_sync",
@@ -1263,7 +1265,7 @@ def test_create_artifact_rolls_back_append_when_pyramid_rebuild_fails(
     # rollback branch no longer pins them.
     assert transaction_repo.calls == ["reset", "delete", "expire", "collect"]
     # The retention window kept the attempt's recent commits, so a later collection is pending.
-    assert collection_markers.marked_at(services._dataset_of(Path(store_path))) is not None
+    assert collection_markers.marked_at(retention.dataset_of(Path(store_path))) is not None
     assert stored_records == []
 
 
@@ -1284,6 +1286,7 @@ def test_create_artifact_preserves_partial_append_when_fetch_fails(
     monkeypatch.setattr(services.downloader, "get_icechunk_path", lambda _: store_path)
     monkeypatch.setattr(services, "read_committed_period_ids_ordered", lambda *args, **kwargs: ["2026-01-01"])
     monkeypatch.setattr(storage, "open_or_create_repository", lambda _: transaction_repo)
+    monkeypatch.setattr(retention, "open_or_create_repository", lambda _: transaction_repo)
     monkeypatch.setattr(
         services,
         "run_streaming_ingest_sync",

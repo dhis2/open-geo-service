@@ -23,9 +23,10 @@ from open_geo_service.openeo import execution
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo.execution import SaveResultEnvelope
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
-from open_geo_service.shared import cancellation, layout
+from open_geo_service.shared import cancellation
 from open_geo_service.shared.cancellation import ExecutionCancelled, cancellation_scope, raise_if_cancelled
 from open_geo_service.shared.time import utc_now
+from open_geo_service.storage import layout
 from tests.test_managed_publish_units import managed_instance  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 _DATASET = "derived_precip"

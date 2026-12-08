@@ -5,8 +5,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import sqlite3
-import threading
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -19,13 +17,13 @@ from uuid import uuid4
 from fastapi import HTTPException
 from starlette.responses import Response
 
-from open_geo_service import storage, writer_lease
+from open_geo_service import storage
 from open_geo_service.data_accessor.services.accessor import get_data_coverage_for_paths
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.extents.services import get_extent
 from open_geo_service.features import templates as feature_templates
-from open_geo_service.ingestions import access, collection_markers
+from open_geo_service.ingestions import access
 from open_geo_service.ingestions import records as record_store
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
@@ -64,7 +62,6 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.ingestions.sync_engine import SyncConfigurationError, plan_sync, run_sync
 from open_geo_service.publications.services import managed_dataset_id_for, publish_artifact
-from open_geo_service.shared import layout
 from open_geo_service.shared.branches import PUBLISHED_BRANCH, WRITE_BRANCH
 from open_geo_service.shared.compute import get_job_slots
 from open_geo_service.shared.crs import transform_bbox
@@ -84,12 +81,11 @@ from open_geo_service.shared.time import (
     utc_today,
 )
 from open_geo_service.shared.urls import path_segment as _segment
-from open_geo_service.storage import headers
+from open_geo_service.storage import headers, layout, retention, writer_lease
 from open_geo_service.streaming.orchestrator import run_static_ingest_sync, run_streaming_ingest_sync
 from open_geo_service.streaming.protocol import IngestionPlugin, StaticIngestionPlugin, close_ingestion_plugin
 from open_geo_service.streaming.store import (
     adopt_write_branch,
-    expire_replaced_snapshots,
     is_store_empty,
     needs_adoption,
     publish_snapshot,
@@ -102,34 +98,6 @@ from open_geo_service.streaming.store import (
 
 logger = logging.getLogger(__name__)
 MutationResult = TypeVar("MutationResult")
-
-
-class StoreWriteLock:
-    """Exclusive writer lock for one Icechunk store.
-
-    Two writes to one store would make Icechunk reject one commit as a conflict. The writer
-    lease keeps every process but the instance's writer out (`writer_lease.py`), so two writes
-    can only meet inside the writer, as two threads, and a thread lock is all this needs.
-    """
-
-    def __init__(self) -> None:
-        self._thread_lock = threading.Lock()
-
-    def acquire(self, blocking: bool = True) -> bool:
-        """Take the lock; with ``blocking=False`` return False at once when another write holds it.
-
-        Raises `WriterLeaseHeld` when another process is the instance's writer: one that holds
-        no lease, such as a script, takes it here, so it cannot write beside the server.
-        """
-        writer_lease.ensure_held()
-        return self._thread_lock.acquire(blocking=blocking)
-
-    def release(self) -> None:
-        self._thread_lock.release()
-
-
-_store_locks: dict[str, StoreWriteLock] = {}
-_store_locks_mutex = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -150,19 +118,6 @@ class _StoreNormalizationResult:
 
     completed: bool
     rewritten: bool = False
-
-
-def _acquire_store_lock(store_path: Path) -> StoreWriteLock:
-    """Return the exclusive writer lock for store_path, creating it if needed.
-
-    Every writer of a managed Icechunk store must hold this lock, whichever path it takes:
-    ingestion, sync, or an openEO job publishing a managed dataset.
-    """
-    key = str(store_path.resolve())
-    with _store_locks_mutex:
-        if key not in _store_locks:
-            _store_locks[key] = StoreWriteLock()
-        return _store_locks[key]
 
 
 def list_artifacts() -> ArtifactListResponse:
@@ -351,6 +306,23 @@ def published_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     return {
         dataset_id: artifact
         for dataset_id, artifact in _latest_published_artifacts_by_dataset().items()
+        if artifact.format == ArtifactFormat.PARQUET
+    }
+
+
+def latest_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
+    """Return the latest record for each dataset id, published or not, as the thumbnail route serves it."""
+    return {
+        dataset_id: max(artifacts, key=lambda artifact: artifact.created_at)
+        for dataset_id, artifacts in group_datasets().items()
+    }
+
+
+def latest_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
+    """Return the latest table record for each dataset id, published or not (`latest_artifacts_by_dataset`)."""
+    return {
+        dataset_id: artifact
+        for dataset_id, artifact in latest_artifacts_by_dataset().items()
         if artifact.format == ArtifactFormat.PARQUET
     }
 
@@ -1375,7 +1347,7 @@ def _create_streaming_artifact(
 
     store_path = downloader.get_icechunk_path(dataset)
 
-    lock = _acquire_store_lock(store_path)
+    lock = retention.store_lock(store_path)
     if not lock.acquire(blocking=False):
         raise HTTPException(
             status_code=409,
@@ -1403,7 +1375,8 @@ def _create_streaming_artifact(
         timeless = registry_datasets.is_timeless(dataset)
         plugin = _load_streaming_plugin(plugin_path, params=params, static=timeless)
         # Before anything looks at the store, so a killed ingest's branches never reach planning.
-        clean_up_interrupted_ingest(store_path)
+        if retention.clean_up_interrupted_ingest(store_path):
+            _refresh_recorded_size(store_path)
 
         if timeless:
             plan = _plan_static_materialization(store_path=store_path, overwrite=overwrite)
@@ -1464,7 +1437,7 @@ def _create_streaming_artifact(
             # retry resumes rather than downloading them again.
             existing_repo = storage.open_or_create_repository(store_path)
             rollback_snapshot = existing_repo.lookup_branch(WRITE_BRANCH)
-            rollback_branch = f"{_INGEST_BRANCH_PREFIX}rollback-{uuid4().hex}"
+            rollback_branch = f"{retention.INGEST_BRANCH_PREFIX}rollback-{uuid4().hex}"
             existing_repo.create_branch(rollback_branch, rollback_snapshot)
             repo = existing_repo
         if rematerialize:
@@ -1474,7 +1447,7 @@ def _create_streaming_artifact(
             # Fetching is the least reliable part of ingestion. The branch starts from the write
             # branch, so the version it replaces stays in the history, kept for the retention
             # period like any other.
-            replacement_branch = f"{_INGEST_BRANCH_PREFIX}replacement-{uuid4().hex}"
+            replacement_branch = f"{retention.INGEST_BRANCH_PREFIX}replacement-{uuid4().hex}"
             repo.create_branch(replacement_branch, rollback_snapshot)
             ingest_branch = replacement_branch
 
@@ -1650,12 +1623,12 @@ def _create_streaming_artifact(
                     except Exception as exc:
                         rollback_error = exc
                         logger.error("Could not roll back the update of '%s'", store_path, exc_info=True)
-                        rollback_branch = _keep_for_restore(repo, rollback_branch, rollback_snapshot)
+                        rollback_branch = retention.keep_for_restore(repo, rollback_branch, rollback_snapshot)
                 for branch in (rollback_branch, replacement_branch):
                     if branch is None or (rollback_error is not None and branch == rollback_branch):
                         continue  # the rollback branch still names the version to restore by hand
-                    _delete_branch(repo, branch, store_path)
-            expired = rollback_error is None and repo is not None and _expire_replaced_versions(store_path)
+                    retention.delete_branch(repo, branch, store_path)
+            expired = rollback_error is None and repo is not None and retention.expire_replaced_versions(store_path)
             collected = rollback_error is None and (
                 rolled_back or replacement_branch is not None or rewritten or expired or amended_periods
             )
@@ -1664,7 +1637,7 @@ def _create_streaming_artifact(
                 # unreachable: what this ingest replaced, abandoned or expired, or the periods it
                 # amended away. Once the retention window is full, a daily sync expires a
                 # snapshot a day, so this runs on most of them: 8 s on a 21 GB store of 415,000 files.
-                _collect_replaced_versions(store_path)
+                retention.collect_replaced_versions(store_path)
             kept_partial_append = (
                 not store_committed and not ingest_completed and replacement_branch is None and repo is not None
             )
@@ -1703,233 +1676,21 @@ def _recorded_provisional_periods(store_path: Path, dataset: dict[str, object]) 
     ]
 
 
-# Every branch an ingest creates for itself starts with this, and only lives while the ingest runs.
-_INGEST_BRANCH_PREFIX = "ogs-ingest-"
-
-# A branch naming the version a failed rollback could not restore; cleanup leaves it for the operator.
-_RESTORE_BRANCH_PREFIX = "ogs-restore-"
-
-
-def _keep_for_restore(repo: Any, branch: str | None, snapshot: str) -> str | None:
-    """Name *snapshot* by a branch cleanup leaves alone, in place of the ingest's own *branch*.
-
-    Returns the branch that names it, *branch* itself if a new one could not be made.
-    """
-    kept = f"{_RESTORE_BRANCH_PREFIX}{uuid4().hex}"
-    try:
-        writer_lease.ensure_held()
-        repo.create_branch(kept, snapshot)
-    except Exception:
-        logger.error("Could not keep snapshot '%s' on a branch of its own", snapshot, exc_info=True)
-        return branch
-    if branch is not None:
-        _delete_branch(repo, branch)
-    return kept
-
-
-def _delete_branch(repo: Any, branch: str, store_path: Path | None = None) -> bool:
-    """Delete *branch*, and return whether it is gone; one already gone is fine.
-
-    Never raises: a branch that could not be deleted is logged and left for the next cleanup
-    (:func:`clean_up_interrupted_ingest`), so one failure does not stop the cleanup around it.
-    """
-    try:
-        writer_lease.ensure_held()
-        repo.delete_branch(branch)
-    except Exception as exc:
-        if "ref not found" not in str(exc).lower():
-            logger.warning("Could not delete branch '%s' of '%s'", branch, store_path or "a store", exc_info=True)
-            return False
-    return True
-
-
-def clean_up_interrupted_ingest(store_path: Path) -> bool:
-    """Remove the branches an ingest killed part way left in *store_path*, and free what only they kept.
-
-    An ingest that is killed rather than failing never runs its own cleanup. Its branches hold
-    nothing readers use: the write branch is either where the ingest found it or where it moved
-    it, and either is a complete version. They only keep an abandoned replacement, or the version
-    the write branch replaced, from being collected. A collection left pending by an earlier ingest runs here too,
-    once its retention window has passed.
-
-    Call with the store's write lock held. Returns True when it removed a branch.
-    """
-    if not storage.repository_exists(store_path):
-        return False
-    removed = False
-    try:
-        repo = storage.open_or_create_repository(store_path)
-        stale = [branch for branch in repo.list_branches() if branch.startswith(_INGEST_BRANCH_PREFIX)]
-        deleted = [branch for branch in stale if _delete_branch(repo, branch, store_path)]
-        if deleted:
-            removed = True
-            logger.warning("Removed %d branch(es) of an interrupted ingest from '%s'", len(deleted), store_path)
-            _collect_replaced_versions(store_path)
-        collect_pending_garbage(store_path)
-    except Exception:
-        logger.warning("Could not clean up an interrupted ingest in '%s'", store_path, exc_info=True)
-    return removed
-
-
-def _expire_replaced_versions(store_path: Path) -> bool:
-    """Drop versions older than `snapshot_retention_days` from the history; return whether any went.
-
-    Expiry keeps every branch's tip. Never raises: a failure is logged and leaves the history as
-    it was, and collection still runs.
-    """
-    try:
-        expired = expire_replaced_snapshots(storage.open_or_create_repository(store_path))
-    except Exception:
-        logger.warning("Could not expire old snapshots in '%s'", store_path, exc_info=True)
-        return False
-    if expired:
-        logger.info("Expired %d snapshots older than the retention setting from '%s'", len(expired), store_path.name)
-    return bool(expired)
+def clean_up_interrupted_ingests() -> int:
+    """Clean up after every ingest a previous process left part way (`retention`); return how many stores changed."""
+    changed = retention.clean_up_interrupted_ingests()
+    for store_path in changed:
+        _refresh_recorded_size(store_path)
+    return len(changed)
 
 
 def expire_and_collect(store_path: Path) -> None:
-    """Expire the versions past the retention setting and free what only they kept.
+    """Expire and collect *store_path* after a writer other than ingestion committed (`retention`).
 
-    For a writer other than ingestion, such as an openEO publication, after it has committed.
     Call with the store's write lock held. Never raises.
     """
-    if _expire_replaced_versions(store_path):
-        _collect_replaced_versions(store_path)
-
-
-def _collect_replaced_versions(store_path: Path) -> None:
-    """Free the data no branch reaches any more.
-
-    A replaced version stays in the history of the write branch, readable and a rollback target, for the
-    retention period (`snapshot_retention_days`); an abandoned or expired one is reachable from
-    no branch. Objects written within :data:`_GC_RETENTION` are kept for readers that opened
-    them, and a pending collection frees them later. Never raises.
-    """
-    try:
-        repo = storage.open_or_create_repository(store_path)
-    except Exception:
-        logger.warning("Could not open '%s' to collect it", store_path, exc_info=True)
-        return
-    collect_unreachable_objects(repo, store_path)
-    _mark_collection_pending(store_path)
-    # A version older than the retention window was freed at once, and the recorded size counted it.
-    _refresh_recorded_size(store_path)
-
-
-# Unreachable objects younger than this are kept. Readers take no store lock, and one that
-# opened the write branch while an ingest was committing sits on a snapshot the rollback makes
-# unreachable. Icechunk keeps every snapshot newer than the cutoff, and all it references, so
-# such a reader can keep reading for this long after the commit it opened. It is a window, not
-# a guarantee: a reader still on that interim snapshot after it can fail with "object not
-# found". Snapshots a branch still reaches, such as the version published before the failed
-# attempt, are never collected.
-_GC_RETENTION = timedelta(hours=1)
-
-
-def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
-    """Delete the snapshots, manifests and chunks that no branch or tag reaches.
-
-    A rolled-back ingest resets the write branch to where it was, so every period the attempt
-    committed becomes unreachable, and Icechunk keeps it until collected: on the Norway
-    instance a daily store held 44 GB of such data, two thirds of its size. Only unreachable
-    objects are removed, so every version any branch or tag can reach is kept, and so is
-    anything committed within :data:`_GC_RETENTION`, which a pending collection frees later
-    (see :func:`collect_pending_garbage`).
-
-    Call with the store's write lock held. Never raises, and returns whether it ran; a failure
-    leaves the objects for a later collection and must not mask the ingest's own outcome.
-    """
-    try:
-        writer_lease.ensure_held()
-        summary = repo.garbage_collect(datetime.now(UTC) - _GC_RETENTION)
-    except Exception:
-        logger.warning("Could not collect unreachable objects in '%s'", store_path, exc_info=True)
-        return False
-    freed = int(getattr(summary, "bytes_deleted", 0) or 0)
-    if freed:
-        logger.info(
-            "Collected %.1f MB of unreachable data from '%s' (%d snapshots)",
-            freed / 1e6,
-            store_path.name,
-            int(getattr(summary, "snapshots_deleted", 0) or 0),
-        )
-    return True
-
-
-def _dataset_of(store_path: Path) -> str:
-    return store_path.name.removesuffix(".icechunk")
-
-
-def _mark_collection_pending(store_path: Path, *, at: datetime | None = None) -> None:
-    """Record that *store_path* holds unreachable objects too recent to collect yet.
-
-    Kept in the state database, so the collection survives a restart and runs whether or not the
-    dataset is ever synced again. A later rollback moves the time forward. A mark that cannot be
-    written is logged, as the rollback it follows has happened: the objects then stay until a
-    later rollback or replacement of the store marks it again.
-    """
-    try:
-        collection_markers.mark(_dataset_of(store_path), at)
-    except sqlite3.Error:
-        logger.warning("Could not mark a pending collection for '%s'", store_path, exc_info=True)
-
-
-def _move_collection_after_writes(store_path: Path) -> None:
-    """Move a pending collection of *store_path* to its newest update, when that is later than the marker.
-
-    The newest update is the first entry of Icechunk's operations log, a commit, reset or branch
-    change. Its time is written by GeoService, so it compares with the marker's on one clock; an
-    object's last-modified time comes from the storage's clock, which on S3 is the bucket's.
-    """
-    marked = collection_markers.marked_at(_dataset_of(store_path))
-    if marked is None or not storage.repository_exists(store_path):
-        return
-    newest = next(iter(storage.open_repository(store_path).ops_log()), None)
-    if newest is not None and newest.updated_at > marked:
-        _mark_collection_pending(store_path, at=newest.updated_at)
-
-
-def collect_pending_garbage(store_path: Path) -> bool:
-    """Run a collection marked pending for *store_path* once its retention window has passed.
-
-    Call with the store's write lock held. Everything the marked rollback or replacement left
-    unreachable was committed before the marker's time, so a collection at least
-    :data:`_GC_RETENTION` later frees all of it; the marker is then removed. The recorded size
-    counts only what a branch reaches, so it does not change. Returns True when a collection ran.
-    """
-    dataset_id = _dataset_of(store_path)
-    marked = collection_markers.marked_at(dataset_id)
-    if marked is None or datetime.now(UTC) - marked < _GC_RETENTION:
-        return False
-    if not storage.repository_exists(store_path):
-        collection_markers.clear(dataset_id)
-        return False
-    if not collect_unreachable_objects(storage.open_or_create_repository(store_path), store_path):
-        return False
-    collection_markers.clear(dataset_id)
-    return True
-
-
-def clean_up_interrupted_ingests() -> int:
-    """Clean up after every ingest a previous process left part way; return how many stores changed.
-
-    Run by the writer at startup, so a store that is never ingested again is cleaned up too: a
-    killed overwrite's branches, and what a killed pyramid build wrote. Nothing of the previous
-    process is still writing, so a pending collection is moved to start after the store's newest
-    write, which covers whatever it wrote after marking; a clean restart moves nothing. A store an
-    ingest already holds is skipped.
-    """
-    changed = 0
-    for store_path in layout.raster_stores():
-        lock = _acquire_store_lock(store_path)
-        if not lock.acquire(blocking=False):
-            continue
-        try:
-            _move_collection_after_writes(store_path)
-            changed += clean_up_interrupted_ingest(store_path)
-        finally:
-            lock.release()
-    return changed
+    if retention.expire_and_collect(store_path):
+        _refresh_recorded_size(store_path)
 
 
 def remove_files_no_record_names() -> int:
@@ -1960,27 +1721,6 @@ def remove_files_no_record_names() -> int:
                 objects.delete(listed.key)
                 removed += 1
     return removed
-
-
-def collect_pending_garbage_everywhere() -> int:
-    """Run every collection that is due, skipping a store an ingest holds; returns how many ran.
-
-    Called at startup and periodically on a writable instance, which is what guarantees a
-    failed attempt's data is freed even when it was the last ingest the store will see.
-    """
-    collected = 0
-    for dataset_id in collection_markers.pending():
-        store_path = layout.raster_store(dataset_id)
-        lock = _acquire_store_lock(store_path)
-        if not lock.acquire(blocking=False):
-            continue  # an ingest is running; its own recovery or the next sweep collects
-        try:
-            collected += collect_pending_garbage(store_path)
-        except Exception:
-            logger.warning("Pending collection failed for '%s'", store_path, exc_info=True)
-        finally:
-            lock.release()
-    return collected
 
 
 def _maybe_build_pyramid(
@@ -2080,7 +1820,7 @@ def _maybe_build_pyramid(
         # Marked before the build, so what it writes is collected even if it is killed part way:
         # chunks no snapshot references, which nothing else would collect on a first ingest. A
         # failure marks again once it has stopped writing; after a kill, the writer's startup does.
-        _mark_collection_pending(store_path)
+        retention.mark_collection_pending(store_path)
         try:
             downloader.write_to_icechunk_store(
                 ds,
@@ -2093,7 +1833,7 @@ def _maybe_build_pyramid(
                 amend=amend,
             )
         except Exception:
-            _mark_collection_pending(store_path)
+            retention.mark_collection_pending(store_path)
             raise
     except Exception:
         logger.error(
@@ -2323,7 +2063,7 @@ def sync_dataset(
     if latest_artifact.format == ArtifactFormat.ICECHUNK and latest_artifact.path:
         # After a rollback, the sync publishes the write branch again, also when nothing new is due. An
         # ingest holding the store publishes it itself.
-        lock = _acquire_store_lock(Path(latest_artifact.path))
+        lock = retention.store_lock(Path(latest_artifact.path))
         if lock.acquire(blocking=False):
             try:
                 if _rolled_back(Path(latest_artifact.path)):
@@ -2450,11 +2190,9 @@ def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
     if top == "repo":
         # Every reader starts at `repo`, which names the branches; refused for a store whose `main`
         # is not yet the published version (`read_snapshot`).
-        import icechunk
-
         try:
             read_snapshot(storage.open_repository(store_root))
-        except icechunk.RefNotFoundError as exc:
+        except storage.RefNotFoundError as exc:
             raise HTTPException(status_code=404, detail="Icechunk store has no readable branch") from exc
 
     cache = headers.IMMUTABLE_CACHE if top in headers.IMMUTABLE_ICECHUNK_FOLDERS else headers.REVALIDATE
@@ -3222,7 +2960,9 @@ def _dataset_links(
             )
         )
     if published is not None and published.format == ArtifactFormat.PARQUET:
-        links.append(DatasetAccessLink(href=f"/tables/{_segment(dataset_id)}/rows", rel="rows", title="Table rows"))
+        rows = f"/tables/{_segment(dataset_id)}/rows"
+        links.append(DatasetAccessLink(href=f"{rows}?format=csv", rel="rows", title="Rows (CSV)"))
+        links.append(DatasetAccessLink(href=rows, rel="rows", title="Rows (JSON)"))
     return links
 
 
