@@ -33,11 +33,16 @@ async function sessionCookie() {
 	return cookie.split(';')[0].split('=')[1];
 }
 
+function stopChrome(chrome) {
+	process.kill(-chrome.pid, 'SIGKILL');
+}
+
 async function startChrome(profile) {
 	const chrome = spawn(
 		process.env.CHROME || 'google-chrome',
 		['--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
-		{ stdio: 'ignore' }
+		// Its own process group, so stopping it also stops the helpers that write to the profile.
+		{ stdio: 'ignore', detached: true }
 	);
 	const started = Date.now();
 	while (Date.now() - started < TIMEOUT_MS) {
@@ -48,7 +53,7 @@ async function startChrome(profile) {
 			await new Promise((resolve) => setTimeout(resolve, 200));
 		}
 	}
-	chrome.kill();
+	stopChrome(chrome);
 	throw new Error('Chrome did not start');
 }
 
@@ -115,9 +120,9 @@ try {
 	console.log('Signed out: the editor shows Guest');
 	page.socket.close();
 } finally {
-	// Chrome writes its profile until it exits.
+	// Chrome and its helpers write the profile until they exit.
 	const exited = new Promise((resolve) => chrome.once('exit', resolve));
-	chrome.kill();
+	stopChrome(chrome);
 	await exited;
 	rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
 }
