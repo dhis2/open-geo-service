@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import re
 import secrets
 import time
@@ -23,7 +24,6 @@ from joserfc.jwk import KeySet, RSAKey
 from starlette.types import Message
 
 from open_geo_service import config as api_config
-from open_geo_service import writer_lease
 from open_geo_service.auth import middleware, oidc, sessions
 from open_geo_service.auth.route_table import ROUTE_TABLE, UNGATED, route_tier
 from open_geo_service.auth.tokens import Tier, configured_tokens
@@ -32,11 +32,11 @@ from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.main import service
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
-from open_geo_service.shared import layout
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import documents as stac_documents
 from open_geo_service.stac import services as stac_services
 from open_geo_service.stac.services import AUTHENTICATION_EXTENSION
+from open_geo_service.storage import layout, writer_lease
 
 from .conftest import MountedClientFactory
 
@@ -558,6 +558,12 @@ def _session(client: TestClient, secret: str) -> dict[str, str]:
     return {"Cookie": set_cookie.split(";")[0]}
 
 
+def _editor_settings(client: TestClient, headers: dict[str, str]) -> dict[str, Any]:
+    """What the instance's settings script gives the openEO editor."""
+    script = client.get("/openeo/instance.js", headers=headers).text
+    return json.loads(script.removeprefix("window.geoserviceEditor = ").rstrip(";\n"))
+
+
 def test_web_sign_in_opens_the_forms_its_tier_allows(
     auth_on: None, browser: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -608,6 +614,15 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     assert client.post(pause, headers=cookie).status_code == 403
     # The page never gets the token back.
     assert client.get("/credentials/basic", headers=cookie).status_code == 401
+    # The openEO editor counts itself signed in and sends `Bearer session//`, which stands for the
+    # session in the cookie, its writes held to the same origin as the cookie's own.
+    assert _editor_settings(client, cookie)["signedIn"] is True
+    assert _editor_settings(client, {})["signedIn"] is False
+    editor = {**cookie, "Authorization": "Bearer session//"}
+    assert client.get("/me", headers=editor).json()["user_id"] == "token:caps"
+    assert client.post(pause, headers={**editor, **SAME_ORIGIN}).status_code not in (401, 403)
+    assert client.post(pause, headers={**editor, **other_site}).status_code == 403
+    assert client.get("/me", headers={"Authorization": "Bearer session//"}).status_code == 401, "no session"
 
     signed_out_now = client.post("/sign-out", headers={**cookie, **SAME_ORIGIN}, follow_redirects=False)
     assert signed_out_now.status_code == 303 and "Max-Age=0" in signed_out_now.headers["set-cookie"]
@@ -615,6 +630,7 @@ def test_web_sign_in_opens_the_forms_its_tier_allows(
     stale = client.get("/datasets", headers=cookie)
     assert stale.status_code == 200 and "Max-Age=0" in stale.headers["set-cookie"]
     assert client.post(pause, headers={**cookie, **SAME_ORIGIN}).status_code == 401
+    assert client.get("/me", headers=editor).status_code == 401, "the editor is signed out with the session"
     # Signing in again with the stale cookie sets only the new one.
     again = client.post(
         "/sign-in", data={"token": OPERATOR_SECRET}, headers={**cookie, **SAME_ORIGIN}, follow_redirects=False
@@ -869,9 +885,13 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
     assert client.get("/", headers=JSON).json()["api_version"]
     assert 'name="next" value="/app/datasets?q=1"' in client.get("/sign-in?next=/app/datasets?q=1").text
 
+    # The openEO editor opens for anyone, but centres on the extent only for those who may read it.
+    assert "mapLocation" not in _editor_settings(client, {})
+
     # A session reads what the pages and the map viewer load.
     cookie = _session(client, CLIENT_SECRET)
     assert client.get("/datasets", headers=cookie).status_code == 200
+    assert "mapLocation" in _editor_settings(client, cookie)
     # A store's root too, as its asset names it, with a trailing slash.
     assert client.get("/icechunk/abc/", headers=cookie).status_code not in (401, 403)
     assert client.get("/datasets", headers=cookie).headers["cache-control"] == "private"
@@ -947,7 +967,7 @@ def test_without_the_web_app_a_browser_is_answered_as_any_client(
     monkeypatch.setitem(api_config._cache or {}, "app", False)
 
     token = _bearer(CLIENT_SECRET)
-    for address in ("/app/", "/app/datasets", "/map", "/automation"):
+    for address in ("/app/", "/app/datasets", "/map", "/automation", "/openeo", "/openeo/", "/openeo/instance.js"):
         assert client.get(address, headers={**HTML, **token}, follow_redirects=False).status_code == 404, address
     assert client.get("/sign-in", headers=HTML).status_code == 404
     same_origin = {"Origin": "https://testserver"}

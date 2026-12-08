@@ -29,7 +29,6 @@ from open_geo_service.ingestions.schemas import (
     parse_declared_artifact_version,
 )
 from open_geo_service.publications.services import managed_dataset_id_for
-from open_geo_service.shared import layout
 from open_geo_service.shared.provisional import refresh_after_from_template, refresh_due
 from open_geo_service.shared.time import (
     datetime_to_period_string,
@@ -40,6 +39,7 @@ from open_geo_service.shared.time import (
     utc_now,
     utc_today,
 )
+from open_geo_service.storage import layout
 from open_geo_service.streaming.store import (
     read_committed_period_ids,
     read_committed_period_ids_ordered,

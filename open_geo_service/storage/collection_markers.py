@@ -1,7 +1,7 @@
 """Pending-collection markers in the state database, one row per raster dataset.
 
 A marker says when a rollback or replacement left unreachable objects in a dataset's store, so a
-collection runs once they are old enough (`ingestions/services.py`).
+collection runs once they are old enough (`storage/retention.py`).
 """
 
 from __future__ import annotations

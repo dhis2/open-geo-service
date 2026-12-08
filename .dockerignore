@@ -11,3 +11,4 @@ tests/
 .claude/
 app/node_modules/
 open_geo_service/app/
+open_geo_service/openeo/editor/

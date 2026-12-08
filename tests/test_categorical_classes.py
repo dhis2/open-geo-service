@@ -270,9 +270,9 @@ def test_a_published_collection_carries_its_classes_in_stac(
     client: Any, monkeypatch: pytest.MonkeyPatch, template: dict[str, Any]
 ) -> None:
     from open_geo_service.ingestions import services as ingestion_services
-    from open_geo_service.shared import layout
     from open_geo_service.shared.classes import STAC_CLASSIFICATION_EXTENSION
     from open_geo_service.stac import services as stac_services
+    from open_geo_service.storage import layout
 
     from .test_stac import _artifact, _minimal_xstac_payload
 

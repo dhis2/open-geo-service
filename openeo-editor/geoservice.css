@@ -1,0 +1,82 @@
+/*
+  GeoService's header for the openEO Web Editor, loaded after the editor's own styles; its colours
+  come from theme.scss. The header is 48px with the mark and the instance's name, as on
+  GeoService's own pages; the rest of the editor keeps its own look.
+
+  It styles the editor through its class names, so check it after an upgrade: a renamed class only
+  loses its style here. Its selectors start with `html:root:root body` to outweigh the editor's
+  scoped styles (`.logo h2[data-v-…]`).
+*/
+:root {
+  --gs-header: 48px;
+}
+
+/* The header, as on GeoService's own pages: 48px, the mark and the name, white on green. The
+   editor's name and version stay beside them as its credit, and open its About dialog. */
+html:root:root body #ide {
+  margin-top: var(--gs-header);
+  height: calc(100% - var(--gs-header));
+}
+html:root:root body #ide header.navbar {
+  height: var(--gs-header);
+}
+html:root:root body #ide .logo {
+  padding: 0 16px;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+html:root:root body #ide .logo img {
+  height: 28px;
+  width: 28px;
+}
+/* geoservice.js: with authentication off, there is no one to sign out. */
+html[data-geoservice-authentication="off"]:root body #UserMenu a.item:has(.fa-sign-out-alt) {
+  display: none;
+}
+/* geoservice.js: the logo and the name lead to the instance's start page. */
+html:root:root body .logo img,
+html:root:root body .logo h2 {
+  cursor: pointer;
+}
+html:root:root body .logo h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: #fff;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+html:root:root body .logo .version {
+  position: static;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.8);
+}
+html:root:root body .logo .version::before {
+  content: "openEO Web Editor ";
+}
+html:root:root body .logo .version:hover {
+  background: none;
+  color: #fff;
+  text-decoration: underline;
+}
+html:root:root body #menu li {
+  height: var(--gs-header);
+}
+html:root:root body #menu li .menuItem {
+  height: var(--gs-header);
+  box-sizing: border-box;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+}
+html:root:root body #menu li:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+html:root:root body #menu li .dropdown {
+  top: var(--gs-header);
+}

@@ -143,8 +143,8 @@ async def test_lifespan_runs_pending_store_collections_at_startup_and_periodical
     import asyncio
     import threading
 
-    from open_geo_service import writer_lease
     from open_geo_service.ingestions import services
+    from open_geo_service.storage import retention, writer_lease
 
     # The startup sweep returns at once. The first periodic one, which runs in a worker
     # thread, reports that it started and then waits to be released, so the app can be
@@ -162,7 +162,7 @@ async def test_lifespan_runs_pending_store_collections_at_startup_and_periodical
             periodic_finished.set()
         return 0
 
-    monkeypatch.setattr(services, "collect_pending_garbage_everywhere", sweep)
+    monkeypatch.setattr(retention, "collect_pending_garbage_everywhere", sweep)
     backfills: list[Callable[[], bool]] = []
     monkeypatch.setattr(services, "measure_missing_statistics", lambda should_stop: backfills.append(should_stop) or 0)
     writer_lease.ensure_held()  # a reader runs beside a writer, which sets the database up
@@ -212,12 +212,12 @@ async def test_a_start_that_takes_over_the_writer_lease_keeps_files_no_record_na
 ) -> None:
     """A restore from an older data_dir takes the lease over; the newest files, which no restored
     record names, may be the only copy, so they stay until the next ordinary start."""
-    from open_geo_service import writer_lease
     from open_geo_service.ingestions import services
+    from open_geo_service.storage import retention, writer_lease
 
     removals: list[int] = []
     monkeypatch.setattr(services, "remove_files_no_record_names", lambda: removals.append(1) or 0)
-    monkeypatch.setattr(services, "collect_pending_garbage_everywhere", lambda: 0)
+    monkeypatch.setattr(retention, "collect_pending_garbage_everywhere", lambda: 0)
     monkeypatch.setattr(services, "measure_missing_statistics", lambda should_stop: 0)
     monkeypatch.setattr(main.api_config, "is_reader", lambda: False)
     if take_over:

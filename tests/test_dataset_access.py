@@ -26,7 +26,7 @@ from open_geo_service.main import service
 from open_geo_service.openeo import execution
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
-from open_geo_service.shared import layout
+from open_geo_service.storage import layout
 from tests.test_authentication import (
     CLIENT_SECRET,
     OPERATOR_SECRET,

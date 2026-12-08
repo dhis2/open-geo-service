@@ -26,8 +26,7 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
-from open_geo_service import writer_lease
-from open_geo_service.storage import headers
+from open_geo_service.storage import headers, writer_lease
 from open_geo_service.storage.local import Listed
 
 _KEYS = {

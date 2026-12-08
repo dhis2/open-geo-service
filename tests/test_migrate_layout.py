@@ -15,8 +15,8 @@ from fastapi.testclient import TestClient
 from open_geo_service import config as api_config
 from open_geo_service import migrate_layout
 from open_geo_service.openeo import job_store
-from open_geo_service.shared import layout
 from open_geo_service.stac import portolan
+from open_geo_service.storage import layout
 
 from .conftest import back_to_json_records
 from .test_writer_lease import start_other_writer
@@ -295,6 +295,7 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     assert [name for name in catalog if name.count("/") == 2 and not name.endswith(".parquet")] == [
         "rasters/rain/rain.icechunk",
         "rasters/rain/thumbnail.png",
+        "tables/rain_districts/thumbnail.png",
         "vectors/districts/thumbnail.png",
     ], "nothing but the data and its thumbnail: no lock, marker or staging file"
     assert sorted(p.name for p in (old_data / "gc-pending.imported").iterdir()) == ["rain"], (

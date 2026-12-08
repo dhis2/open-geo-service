@@ -29,8 +29,9 @@ from open_geo_service.ingestions.schemas import (
     CoverageSpatial,
     CoverageTemporal,
 )
-from open_geo_service.shared import layout, versions
+from open_geo_service.shared import versions
 from open_geo_service.shared.features import validate_feature_ids
+from open_geo_service.storage import layout
 
 from .conftest import store_records
 

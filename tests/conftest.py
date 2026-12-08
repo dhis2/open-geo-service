@@ -62,7 +62,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from starlette.types import ASGIApp, Receive, Scope, Send  # noqa: E402
 
 from open_geo_service import config as api_config  # noqa: E402
-from open_geo_service import plugin_discovery, writer_lease  # noqa: E402
+from open_geo_service import plugin_discovery  # noqa: E402
 from open_geo_service.features import tiles  # noqa: E402
 from open_geo_service.ingestions import access  # noqa: E402
 from open_geo_service.ingestions import records as record_store  # noqa: E402
@@ -73,7 +73,7 @@ from open_geo_service.shared import compute, urls  # noqa: E402
 from open_geo_service.stac import catalog_files  # noqa: E402
 from open_geo_service.state import db  # noqa: E402
 from open_geo_service.state import migrate as state_migrate  # noqa: E402
-from open_geo_service.storage import s3_lease  # noqa: E402
+from open_geo_service.storage import s3_lease, writer_lease  # noqa: E402
 
 _connect = socket.socket.connect
 _connect_ex = socket.socket.connect_ex

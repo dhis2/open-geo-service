@@ -214,7 +214,7 @@ of which the server controls.
 
 **Server side, handled for you.** The instance answers both spellings of the opt-in Chrome has
 shipped as the spec evolved, Private Network Access and its successor Local Network Access, for
-the origins in `GEOSERVICE_PNA_ORIGINS` (comma-separated; default `https://editor.openeo.org`).
+the origins in `GEOSERVICE_PNA_ORIGINS` (comma-separated; none by default, as the instance serves its own openEO editor at `/openeo/`).
 
 **Browser side, yours to grant.** Current Chrome additionally requires *user permission* to reach
 the loopback address space, and refuses by default. When that is what blocks the request, the

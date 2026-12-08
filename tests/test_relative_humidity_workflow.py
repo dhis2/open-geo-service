@@ -20,7 +20,7 @@ from open_geo_service.openeo.execution import (
     _augment_with_workflows,
     _new_process_registry,
 )
-from open_geo_service.shared import layout
+from open_geo_service.storage import layout
 
 
 def _cube(celsius: float) -> xr.DataArray:

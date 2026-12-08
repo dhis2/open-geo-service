@@ -85,6 +85,14 @@ export function rasterStyle(collection: Collection): RasterStyle {
     }
 }
 
+/** A continuous scale over `range` in the colours given, else viridis; a range of one value is widened. */
+export function valueScale(colours: string[], [lo, hi]: [number, number]): chroma.Scale {
+    return chroma.scale(colours.length ? colours : chroma.brewer.Viridis).domain(lo === hi ? [lo, lo + 1] : [lo, hi])
+}
+
+/** How a legend reads: a colour bar over a range, or one entry per class. */
+export type LegendStyle = Pick<RasterStyle, 'colormap' | 'clim' | 'classes' | 'classColours' | 'units'>
+
 /** 32 stops along a colormap, as a CSS gradient for the legend. */
 export function legendGradient(colormap: string[]): string {
     const stops = Array.from({ length: 32 }, (_, i) => colormap[Math.round((i * (colormap.length - 1)) / 31)])
