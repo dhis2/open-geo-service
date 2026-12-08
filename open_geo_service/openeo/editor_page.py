@@ -14,7 +14,7 @@ import json
 import math
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 
@@ -23,10 +23,12 @@ from open_geo_service.auth.middleware import principal_of
 from open_geo_service.auth.tokens import ANONYMOUS, access_settings, authentication_on
 from open_geo_service.extents.services import get_extent
 from open_geo_service.shared.urls import absolute_base, mount_prefix
+from open_geo_service.system.app import require_app
 
 EDITOR_DIR = Path(__file__).parent / "editor"
 
-router = APIRouter(include_in_schema=False)
+# Part of the web interface: it signs in through the app's sign-in, so `app: false` turns it off too.
+router = APIRouter(include_in_schema=False, dependencies=[Depends(require_app)])
 _files = StaticFiles(directory=EDITOR_DIR, check_dir=False)
 
 NOT_BUILT = "The openEO editor is not built. Run `make build-openeo-editor`, or use the Docker image, which builds it."

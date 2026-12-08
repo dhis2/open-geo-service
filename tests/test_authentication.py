@@ -968,7 +968,7 @@ def test_without_the_web_app_a_browser_is_answered_as_any_client(
     monkeypatch.setitem(api_config._cache or {}, "app", False)
 
     token = _bearer(CLIENT_SECRET)
-    for address in ("/app/", "/app/datasets", "/map", "/automation"):
+    for address in ("/app/", "/app/datasets", "/map", "/automation", "/openeo", "/openeo/", "/openeo/instance.js"):
         assert client.get(address, headers={**HTML, **token}, follow_redirects=False).status_code == 404, address
     assert client.get("/sign-in", headers=HTML).status_code == 404
     same_origin = {"Origin": "https://testserver"}
