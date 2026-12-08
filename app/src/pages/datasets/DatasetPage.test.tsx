@@ -269,10 +269,39 @@ test('describes a table dataset computed by a pipeline', async () => {
             itemType: 'table',
             license: 'other',
             license_url: null,
+            links: derivedTable.links,
+            provenance: {
+                producer_job_id: 'job-1',
+                producer_job_href: '/jobs/job-1',
+                process_sha256: 'f'.repeat(64),
+                inputs: [],
+            },
         },
         'GET /data-sources/precip_districts': new Response(JSON.stringify({ detail: 'not found' }), { status: 404 }),
+        // How it was computed comes from the published collection, not the dataset API.
+        'GET /stac/tables/precip_districts/collection.json': {
+            providers: [
+                { name: 'UCSB Climate Hazards Center', roles: ['producer'] },
+                {
+                    name: 'Test GeoService',
+                    roles: ['processor'],
+                    'processing:lineage': 'Computed with openEO from chirps3_monthly, running aggregate_spatial.',
+                    'processing:expression': {
+                        format: 'openeo',
+                        expression: { process_graph: { reduce: { process_id: 'aggregate_spatial', result: true } } },
+                    },
+                },
+            ],
+        },
     })
     expect(await screen.findByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()
     expect(screen.queryByText('Open in map viewer')).toBeNull()
+    expect(
+        await screen.findByText('Computed with openEO from chirps3_monthly, running aggregate_spatial.'),
+    ).toBeTruthy()
+    expect(screen.getByText('openEO process graph')).toBeTruthy()
+    expect(screen.getByText(/"process_id": "aggregate_spatial"/)).toBeTruthy()
+    // The graph takes the digest's place.
+    expect(screen.queryByText('f'.repeat(64))).toBeNull()
 })

@@ -91,7 +91,9 @@ derived dataset needs nothing special.
   `processing:expression` (format `openeo`), and one sentence of inputs and processes as
   `processing:lineage`. The process is copied to the dataset's record, so it stays published
   after the job is deleted, and anyone who can read the collection can read it, inline data and
-  URLs included. The inputs' producers made the data, so the
+  URLs included. The dataset page shows both from the collection, the graph in place of its
+  digest; an unpublished dataset has no collection, so its page shows the digest. The inputs'
+  producers made the data, so the
   collection has a `via` link to each input's source page (its template's `source_url`).
 
 The job records its intent before writing, marks the publication `committing` at the

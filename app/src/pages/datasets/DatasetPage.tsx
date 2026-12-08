@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
 import { useDatasets, useInfo } from '../../api/queries'
-import { useDerivedFrom, useStacThumbnail } from '../../api/stac'
+import { useDerivedFrom, useStacProcessing, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { Actions } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
@@ -333,6 +333,8 @@ function Status({ dataset, template }: { dataset: Dataset; template: Template | 
 
 function Provenance({ dataset }: { dataset: Dataset }) {
     const provenance = dataset.provenance
+    // A published dataset's collection says how it was computed, after its job is deleted too.
+    const processing = useStacProcessing(provenance ? stacPath(dataset) : undefined).data
     if (!provenance) {
         return null
     }
@@ -346,7 +348,15 @@ function Provenance({ dataset }: { dataset: Dataset }) {
                 {input.changed ? `${input.dataset_id} (updated since)` : input.dataset_id}
             </Link>,
         ]),
-        ['Process graph digest', provenance.process_sha256 && <Code>{provenance.process_sha256}</Code>],
+        processing?.process
+            ? [
+                  'Process',
+                  <details>
+                      <summary>openEO process graph</summary>
+                      <pre className={styles.graph}>{JSON.stringify(processing.process, null, 2)}</pre>
+                  </details>,
+              ]
+            : ['Process graph digest', provenance.process_sha256 && <Code>{provenance.process_sha256}</Code>],
         ['Open Geo Service version', provenance.ogs_version && <Code>{provenance.ogs_version}</Code>],
     ]
     return (
@@ -357,6 +367,7 @@ function Provenance({ dataset }: { dataset: Dataset }) {
                     produced. Run its workflow again to bring it up to date.
                 </NoticeBox>
             )}
+            {processing?.lineage && <p className={styles.note}>{processing.lineage}</p>}
             <ProvenanceFacts rows={rows} />
         </Section>
     )
