@@ -302,24 +302,35 @@ def _create(
     return job
 
 
-def _create_full(recipe: Recipe, definition: _Definition, update: JobEvent) -> list[OpenEOJobRecord]:
-    coverage = [update.data.get("coverage_start"), update.data.get("coverage_end")]
+def _create_full(recipe: Recipe, definition: _Definition, update: JobEvent, newest: JobEvent) -> list[OpenEOJobRecord]:
+    """Create a refresh of the whole input, named after ``update``.
+
+    It covers the input as of ``newest``, the latest update being handled: at startup an
+    earlier update can call for it, and its own coverage would leave out the periods added since.
+    """
+    coverage = [newest.data.get("coverage_start"), newest.data.get("coverage_end")]
     if not all(isinstance(value, str) for value in coverage):
         # An event recorded before CLIM-2029 renamed the coverage fields.
-        logger.warning("Not refreshing %s: update %s does not name its coverage", recipe.output, update.event_id)
+        logger.warning("Not refreshing %s: update %s does not name its coverage", recipe.output, newest.event_id)
         return []
     source = _Source(update.event_id, _FULL, recipe.digest, definition.digest)
     return [_create(recipe, definition, source, [str(value) for value in coverage], merge=False)]
 
 
 def _plan(
-    recipe: Recipe, definition: _Definition, update: JobEvent, jobs: list[OpenEOJobRecord], named: set[str]
+    recipe: Recipe,
+    definition: _Definition,
+    update: JobEvent,
+    newest: JobEvent,
+    jobs: list[OpenEOJobRecord],
+    named: set[str],
 ) -> list[OpenEOJobRecord]:
     """Create the refresh jobs one update of the input calls for that no job names yet.
 
     ``named`` holds the spans of the jobs that name the update. None is created once a full
     refresh names it or a job names each of its ranges. A stop part way through creating them
-    leaves the rest to create here, when `reconcile` handles the update again.
+    leaves the rest to create here, when `reconcile` handles the update again. A full refresh
+    covers the input as of ``newest``.
     """
     from open_geo_service.ingestions.processes import update_intervals
 
@@ -327,7 +338,7 @@ def _plan(
     if _FULL in named or (named and named.issuperset(ranges)):
         return []
     if _full_due(jobs, recipe, definition, after_failure=True):
-        return _create_full(recipe, definition, update)
+        return _create_full(recipe, definition, update, newest)
     if not ranges:
         logger.warning("Not refreshing %s: update %s lists no changed periods", recipe.output, update.event_id)
     return [
@@ -380,13 +391,13 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
             if since is not None and _utc(update.time) < since:
                 continue
             mine = named.setdefault(update.event_id, set())
-            new = _plan(recipe, definition, update, jobs, mine)
+            new = _plan(recipe, definition, update, updates[-1], jobs, mine)
             mine.update(source.span for job in new if (source := _Source.of(job)) is not None)
             jobs.extend(new)
             created.extend(new)
         if since is not None and not created and updates and _full_due(jobs, recipe, definition, after_failure=False):
             # The recipe or the workflow changed while no update arrived.
-            new = _create_full(recipe, definition, updates[-1])
+            new = _create_full(recipe, definition, updates[-1], updates[-1])
             jobs.extend(new)
             created.extend(new)
         _start_next(jobs)

@@ -340,6 +340,22 @@ def test_a_restart_creates_the_range_a_stop_left_uncreated_after_a_later_update(
     assert len(instance.openeo.jobs) == 3
 
 
+def test_a_restart_recomputes_up_to_the_newest_update_after_a_missed_one(instance: _Instance) -> None:
+    instance.created.add("rain_anomaly")
+    instance.log.append(_update(1, "rain_anomaly"))
+    instance.log.append(_update(2))  # persisted while the service was down, never handled live
+    instance.arrive(_update(3))
+    [march] = instance.openeo.jobs.values()
+    instance.openeo.set(march.id, OpenEOJobStatus.ERROR)  # month 2 is missing, so month 3 cannot merge
+
+    derivations.reconcile()
+    [full] = [job for job in instance.openeo.jobs.values() if job.id != march.id]
+    # Update 2 calls for the full refresh, but it reaches month 3, which no other job will write.
+    assert not full.merge_publication and full.process["process_graph"] == _graph("1991-01", "2026-03")
+    derivations.reconcile()
+    assert len(instance.openeo.jobs) == 2
+
+
 def test_a_refresh_left_unstarted_waits_while_another_runs(instance: _Instance) -> None:
     """A process that stopped between creating and starting a refresh leaves it CREATED; the
     maintenance pass starts it, but not beside a refresh another process queued since."""
