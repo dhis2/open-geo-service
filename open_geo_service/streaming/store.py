@@ -429,7 +429,7 @@ def write_geozarr_attrs(store: Any, *, spec: GridSpec, bbox: list[float]) -> Non
     # Native-CRS extent, in the GeoZarr `spatial:bbox` convention. Direct-Zarr clients
     # (GDAL/QGIS, zarr-layer) read the CRS from the CF grid-mapping (`crs_wkt`) / the `proj:`
     # convention above, and the extent from here or the coordinate arrays — no non-standard
-    # `proj4`/`bounds` attrs required. stac/services.py publishes the same CRS fields plus
+    # `proj4`/`bounds` attrs required. stac/raster_collection.py publishes the same CRS fields plus
     # `proj:bbox` on the collection, for clients that read the catalogue and not the store.
     attrs["spatial:bbox"] = bbox
     if geometry is not None:

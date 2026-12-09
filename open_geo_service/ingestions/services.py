@@ -199,7 +199,7 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
     Every published raster, feature collection and table dataset. Publication and recency are
     answered once, format-neutrally, by `_latest_published_artifacts_by_dataset`; this only
-    decides which formats the catalogue has a representation for. `stac/services.py` has one per
+    decides which formats the catalogue has a representation for. `stac/` has a builder per
     format — a datacube document for a raster, a table document for a collection or a table
     dataset — so admitting GEOPARQUET and PARQUET here never advertises a child the catalogue
     cannot serve.
@@ -235,7 +235,9 @@ def reading_published_records(
     `stac_eligible_artifacts_by_dataset` answers from that reading until the block ends, so the
     documents of one rewrite describe one state of the records. *published* is that reading,
     when the caller has made it. *every* is the whole reading when *published* leaves datasets
-    out of the catalog: `every_published_record` still answers from it.
+    out of the catalog: `every_published_record` still answers from it. A link names a dataset
+    in *published*, which the catalog describes; provenance (licences, source pages) reads
+    `every_published_record`, as a derived dataset keeps its inputs' terms when they are left out.
     """
     token = _published_records_read.set(published if published is not None else stac_eligible_artifacts_by_dataset())
     every_token = _every_published_record_read.set(every)

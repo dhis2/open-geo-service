@@ -50,8 +50,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.main import service
 from open_geo_service.shared import versions
-from open_geo_service.stac import catalog_files
-from open_geo_service.stac import services as stac_services
+from open_geo_service.stac import catalog_files, document_parts, raster_collection
 from open_geo_service.storage import bucket_policy, layout, writer_lease
 from open_geo_service.storage.s3 import S3Objects, S3Settings
 from open_geo_service.tables import store as table_store
@@ -105,7 +104,7 @@ def write_one_of_each(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A data folder with a raster, a feature collection and a table, written through the real paths."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: data)
     monkeypatch.setattr(
-        stac_services.registry_datasets, "get_dataset", lambda dataset_id: RAIN if dataset_id == "rain" else None
+        raster_collection.registry_datasets, "get_dataset", lambda dataset_id: RAIN if dataset_id == "rain" else None
     )
     monkeypatch.setattr(
         feature_templates, "get_feature_template", lambda dataset_id: DISTRICTS if dataset_id == "districts" else None
@@ -375,7 +374,7 @@ def test_the_style_follows_the_configured_address(
     assert written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
     # The colour scale stays, drawing the Icechunk asset the map viewer reads.
     assert written["renders"]["default"]["assets"] == ["icechunk"]
-    assert stac_services.RENDER_EXTENSION in written["stac_extensions"]
+    assert document_parts.RENDER_EXTENSION in written["stac_extensions"]
     assert [provider.get("url") for provider in written["providers"] if "host" in provider["roles"]] == [None]
     # The raster's AGENTS.md opens the store beside it, run in its folder as it says.
     agents = (collection.parent / "AGENTS.md").read_text()
@@ -637,7 +636,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         feature_services.refresh_feature_collection(
             template=lakes, features={"type": "FeatureCollection", "features": [_box("L1")]}
         )
-    assert data_href("lakes").startswith(f"{PUBLIC}/stac/vectors/lakes/")
+    assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
     # Nor to its style before that is written: a new collection's first write comes before its tiles.
     write = catalog_files.portolan.write
 
@@ -658,7 +657,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     with monkeypatch.context() as patched:
         patched.setattr(catalog_files.documents, "collection_readme", fail)
         catalog_files.write_catalog()
-    assert data_href("lakes").startswith(f"{PUBLIC}/stac/vectors/lakes/")
+    assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
     catalog_files.write_catalog()
     assert data_href("lakes").startswith(f"{catalog}/vectors/lakes/")
 
@@ -675,7 +674,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         assert children()["regions"] == on_geoservice and children()["districts"] == "./districts/collection.json"
         assert f"({on_geoservice})" in read(f"{catalog}/vectors/README.md").text
         regions_data = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
-        assert regions_data.startswith(f"{PUBLIC}/stac/vectors/regions/")
+        assert regions_data == f"{PUBLIC}/stac/{parquet('regions').removeprefix('catalog/')}"
         # A `stac` link on GeoService, not absolute: the viewer reads it from its own `/stac`.
         links = client.get("/datasets/regions", headers=OPERATOR).json()["links"]
         assert next(link["href"] for link in links if link["rel"] == "stac") == "/stac/vectors/regions/collection.json"

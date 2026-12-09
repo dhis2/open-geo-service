@@ -48,8 +48,7 @@ from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo.jobs import _result_assets, reset_openeo_job_service  # noqa: E402
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus  # noqa: E402
 from open_geo_service.shared.time import utc_now  # noqa: E402
-from open_geo_service.stac import catalog_files  # noqa: E402
-from open_geo_service.stac import services as stac_services  # noqa: E402
+from open_geo_service.stac import catalog_files, raster_collection  # noqa: E402
 from open_geo_service.storage import layout  # noqa: E402
 from open_geo_service.streaming.store import publish_snapshot  # noqa: E402
 
@@ -126,7 +125,7 @@ def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     publish_snapshot(store_path)
     artifact = _pyramid_artifact(store_path)
     monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
-    stac_services._clear_xstac_collection_cache()
+    raster_collection._clear_xstac_collection_cache()
     catalog_files.write_catalog()  # as publishing does
     yield
     shutil.rmtree(store_path.parent, ignore_errors=True)

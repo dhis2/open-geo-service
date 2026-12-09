@@ -210,7 +210,9 @@ def catalog_documents(in_bucket: Collection[str] | None = None) -> dict[str, por
     as needing sign-in, and `served_file` serves its folder to its readers only. A feature
     collection's style names its tiles in the bucket when anyone may read it there, or only for the
     datasets in *in_bucket* when given. A collection that cannot be described is left out, and
-    the catalog described again without it, so no document names it or its files.
+    the catalog described again without it, so no document names it or its files. Each such
+    collection costs one more description of every other: a dataset that keeps failing doubles
+    the time of each rewrite until it is fixed or unpublished.
     """
     left_out: set[str] = set()
     with (

@@ -231,7 +231,7 @@ def test_template_validation_accepts_dekadal_and_rejects_an_unsupported_cadence(
 
 
 def test_stac_declares_an_irregular_step_as_null_rather_than_a_duration() -> None:
-    from open_geo_service.stac.services import _override_time_step
+    from open_geo_service.stac.datacube import _override_time_step
 
     collection = {"cube:dimensions": {"t": {"type": "temporal", "extent": ["2026-01-01", "2026-12-31"]}}}
     _override_time_step(collection, None, cadence=Cadence.IRREGULAR)
@@ -240,7 +240,7 @@ def test_stac_declares_an_irregular_step_as_null_rather_than_a_duration() -> Non
 
 
 def test_stac_leaves_an_xstac_inferred_step_alone_when_the_cadence_is_unknown() -> None:
-    from open_geo_service.stac.services import _override_time_step
+    from open_geo_service.stac.datacube import _override_time_step
 
     collection = {"cube:dimensions": {"t": {"type": "temporal", "step": "P1D"}}}
     _override_time_step(collection, None, cadence=Cadence.UNKNOWN)
@@ -248,7 +248,7 @@ def test_stac_leaves_an_xstac_inferred_step_alone_when_the_cadence_is_unknown() 
 
 
 def test_stac_still_sets_a_duration_for_a_regular_cadence() -> None:
-    from open_geo_service.stac.services import _override_time_step
+    from open_geo_service.stac.datacube import _override_time_step
 
     collection = {"cube:dimensions": {"t": {"type": "temporal"}}}
     _override_time_step(collection, "P1M", cadence=Cadence.REGULAR)
@@ -288,7 +288,7 @@ def test_irregular_cadence_lists_its_timestamps_as_values() -> None:
     the real timestamps — otherwise a time control collapses to a single position."""
     import xarray as xr
 
-    from open_geo_service.stac.services import _add_temporal_values
+    from open_geo_service.stac.datacube import _add_temporal_values
 
     ids = dekad_period_ids("2026-01-01", "2026-03-31")
     stamps = np.array(ids, dtype="datetime64[ns]")
@@ -309,7 +309,7 @@ def test_irregular_cadence_lists_its_timestamps_as_values() -> None:
 def test_temporal_values_are_not_added_to_a_non_temporal_dimension() -> None:
     import xarray as xr
 
-    from open_geo_service.stac.services import _add_temporal_values
+    from open_geo_service.stac.datacube import _add_temporal_values
 
     ds = xr.Dataset({"v": ("t", np.zeros(2, "f4"))}, coords={"t": [0, 1]})
     collection = {"cube:dimensions": {"t": {"type": "other"}}}
@@ -320,7 +320,7 @@ def test_temporal_values_are_not_added_to_a_non_temporal_dimension() -> None:
 def test_irregular_step_is_null_even_when_a_resolution_is_declared() -> None:
     """No duration can describe a variable-length cadence, so a declared
     extents.temporal.resolution must not make a dekadal store look regular."""
-    from open_geo_service.stac.services import _override_time_step
+    from open_geo_service.stac.datacube import _override_time_step
 
     collection = {"cube:dimensions": {"t": {"type": "temporal"}}}
     _override_time_step(collection, "P10D", cadence=Cadence.IRREGULAR)
