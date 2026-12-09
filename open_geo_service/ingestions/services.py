@@ -2371,8 +2371,9 @@ def _size_after_update(dataset_id: str, store_path: Path, *, appended_since: str
 
     An update that only appended to the write branch since *appended_since* adds what it wrote to
     the size of the dataset's newest record, without reading every kept version as `stored_bytes`
-    does (CLIM-2181); anything else is measured in full. The sum can run ahead of the store until
-    the next collection measures it ("Size" in `docs/managed_data_api_guide.md`).
+    does (CLIM-2181); anything else, or a previous size of 0, is measured in full. The sum can
+    drift from the store until the next collection measures it ("Size" in
+    `docs/managed_data_api_guide.md`).
     """
     if appended_since is not None:
         path = os.path.abspath(store_path)
@@ -2381,7 +2382,8 @@ def _size_after_update(dataset_id: str, store_path: Path, *, appended_since: str
             key=lambda record: record.created_at,
             default=None,
         )
-        if previous is not None and previous.size_bytes is not None:
+        # 0 is what `stored_bytes` records for a store it could not read; a store written to is never empty.
+        if previous is not None and previous.size_bytes:
             try:
                 return previous.size_bytes + storage.added_chunk_bytes(store_path, appended_since, WRITE_BRANCH)
             except Exception:

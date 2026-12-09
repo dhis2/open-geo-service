@@ -1037,7 +1037,9 @@ so it includes the versions kept for the retention period: a daily dataset grows
 retention period's worth of syncs compared with keeping only the latest version. Measuring it
 reads every kept version, so a sync that only appended adds the chunks it wrote to the previous
 size instead, and the size is measured in full after each collection. In between it can run
-slightly ahead of the store, by chunks rewritten in place whose old versions have expired.
+slightly ahead of the store, by chunks rewritten in place whose old versions have expired, or
+slightly behind, by the small chunks Icechunk keeps inside each version's metadata (about 0.01%
+of a store a sync).
 
 **Collection.** A rolled-back append, an abandoned replacement and an expired snapshot leave data that no branch
 reaches, and Icechunk keeps it until collected. Only data that no branch or tag reaches is

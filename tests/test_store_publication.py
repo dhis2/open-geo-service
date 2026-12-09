@@ -263,13 +263,25 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     measured: list[Path] = []
     collect, measure = retention.collect_replaced_versions, services.stored_bytes
     monkeypatch.setattr(retention, "collect_replaced_versions", lambda path: collections.append(path) or collect(path))
-    monkeypatch.setattr(services, "stored_bytes", lambda path: measured.append(path) or measure(path))
+    unreadable, sizes = [True], []
+
+    def measure_unless_unreadable(path: Path) -> int:
+        measured.append(path)
+        sizes.append(0 if unreadable[0] else measure(path))
+        return sizes[-1]
+
+    monkeypatch.setattr(services, "stored_bytes", measure_unless_unreadable)
+    monkeypatch.setitem(globals(), "DAYS", [*DAYS, "2026-01-04"])
 
     # Each one-day sync expires the version before it. Within a week of the last collection, a
     # sync that only appended is not collected and adds what it wrote to the size rather than
     # measuring the store; a rewritten chunk whose old version expired counts until the next
-    # collection, so the sum may run ahead of the store, never behind it.
+    # collection, so the sum may run ahead of the store.
     _ingest(store, overwrite=False, end=DAYS[0], publish=True)
+    # A size that could not be read is recorded as 0, which is no base to add to: measured in full.
+    unreadable[0], measured[:] = False, []
+    remeasured = _ingest(store, overwrite=False, end=DAYS[1])
+    assert (measured, remeasured.size_bytes) == ([store["path"]], sizes[-1])
     collected_before, measured[:] = len(collections), []
     # The store is opened once per process, so the sync neither opens it again nor asks whether it exists.
     opened: list[str] = []
@@ -278,12 +290,12 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
         monkeypatch.setattr(
             icechunk.Repository, name, lambda *a, name=name, found=found, **k: opened.append(name) or found(*a, **k)
         )
-    appended = _ingest(store, overwrite=False, end=DAYS[1])
+    appended = _ingest(store, overwrite=False, end=DAYS[2])
     assert (len(collections), measured, opened) == (collected_before, [], [])
     assert appended.size_bytes is not None and appended.size_bytes >= measure(store["path"])
     # Once the week has passed, expiry is collected again and the size measured in full.
     monkeypatch.setattr(retention, "EXPIRY_COLLECTION_INTERVAL", timedelta(0))
-    _ingest(store, overwrite=False, end=DAYS[2])
+    _ingest(store, overwrite=False, end=DAYS[3])
     assert len(collections) == collected_before + 1
     assert max(services.list_artifacts().items, key=lambda r: r.created_at).size_bytes == measure(store["path"])
 
