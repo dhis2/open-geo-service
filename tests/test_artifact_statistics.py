@@ -63,6 +63,8 @@ def _pyramid() -> xr.Dataset:
         pytest.param(_daily(), "precip", "t", (-4.0, 6.5, 15.0 / 9), id="across-periods"),
         pytest.param(_with_infinities(), "precip", "t", (-4.0, 6.5, 15.0 / 9), id="infinite"),
         pytest.param(_daily().isel(t=0, drop=True), "precip", None, (1.0, 3.0, 2.0), id="static"),
+        # A result reduced to one step keeps `t` as a coordinate without length.
+        pytest.param(_daily().isel(t=0), "precip", "t", (1.0, 3.0, 2.0), id="scalar-time"),
         pytest.param(_pyramid(), "elevation", None, (0.0, 100.0, 100.0 / 1100**2), id="pyramid"),
         pytest.param(_day_counts(), "tx_days_above", "t", (-4.0, 6.5, 15.0 / 9), id="day-counts"),
         pytest.param(_daily() * np.nan, "precip", "t", None, id="all-missing"),
@@ -104,7 +106,7 @@ def test_statistics_are_merged_from_the_summary_rows_alone(tmp_path: Path, ds: x
     assert (measured.min, measured.max, measured.mean) == pytest.approx((expected.min, expected.max, expected.mean))
 
 
-def test_a_sample_of_a_long_monthly_store_sees_every_season(tmp_path: Path) -> None:
+def test_a_long_monthly_store_sees_every_season(tmp_path: Path) -> None:
     """January 1981 to January 2012, dry but for every July: a sample of 32 months at an even
     stride was all Januaries and put p98 at 0, which collapses a `[0, p98]` range (CLIM-2086)."""
     months = pd.date_range("1981-01-01", "2012-01-01", freq="MS")

@@ -26,7 +26,13 @@ from open_geo_service.shared.geozarr import (
 )
 from open_geo_service.shared.provisional import FETCHED_AT
 from open_geo_service.shared.raster_contract import prepare_for_publication
-from open_geo_service.shared.statistics import SUMMARY, ensure_summaries, record_summaries, summarise_stored
+from open_geo_service.shared.statistics import (
+    SUMMARY,
+    record_summaries,
+    summarise_full_write,
+    summarise_stored,
+    summarised_variable,
+)
 from open_geo_service.storage import layout, writer_lease
 
 logger = logging.getLogger(__name__)
@@ -266,12 +272,8 @@ class _PyramidLevels:
         self.total = int(self.base_t.shape[0])
 
     def timed_arrays(self, group: zarr.Group) -> dict[str, zarr.Array]:
-        """Every array along time, the level's own time coordinate included, but level 0's summary."""
-        return {
-            str(name): arr
-            for name, arr in group.arrays()
-            if _dimension_names(arr)[:1] == (self.t_dim,) and name != SUMMARY
-        }
+        """Every array along time, the level's own time coordinate included."""
+        return {str(name): arr for name, arr in group.arrays() if _dimension_names(arr)[:1] == (self.t_dim,)}
 
     def add_missing_fetched_at(self) -> None:
         """Copy level 0's ``fetched_at`` to coarser levels of a store pyramided before it existed.
@@ -719,7 +721,7 @@ def write_to_icechunk_store(
     carried = ds[SUMMARY] if SUMMARY in ds.variables else None
     ds = ds.drop_vars(SUMMARY, errors="ignore")
     if variable is None:
-        variable = _summarised_variable(ds, carried, x_dim=x_dim, y_dim=y_dim)
+        variable = summarised_variable(ds, carried, x_dim=x_dim, y_dim=y_dim)
 
     from open_geo_service import storage
 
@@ -858,23 +860,11 @@ def write_to_icechunk_store(
 
     if variable is not None:
         group = "0" if _needs_pyramid(ds, x_dim, y_dim) else None
-        if carried is not None and carried.attrs.get("variable") == variable:
-            rows = np.asarray(carried.values).reshape(-1, carried.shape[-1])
-            record_summaries(session.store, group=group, time_dim=t_dim, variable=variable, rows=dict(enumerate(rows)))
-        else:
-            ensure_summaries(session.store, group=group, time_dim=t_dim, variable=variable)
+        summarise_full_write(session.store, group=group, time_dim=t_dim, variable=variable, carried=carried)
 
     if before_commit is not None:
         before_commit()
     return str(_commit(session, commit_message, amend=amend, metadata=metadata))
-
-
-def _summarised_variable(ds: xr.Dataset, carried: xr.DataArray | None, *, x_dim: str, y_dim: str) -> str | None:
-    """The variable a write summarises when its caller names none: as *carried* rows do, or the only one on the grid."""
-    if carried is not None and carried.attrs.get("variable") in ds.data_vars:
-        return str(carried.attrs["variable"])
-    gridded = [str(name) for name, var in ds.data_vars.items() if {x_dim, y_dim} <= set(map(str, var.dims))]
-    return gridded[0] if len(gridded) == 1 else None
 
 
 def merge_into_icechunk_store(
@@ -941,7 +931,6 @@ def merge_into_icechunk_store(
     for step, index in in_place:
         times[step] = stored_times[index]
     ds = ds.assign_coords({t_dim: ds[t_dim].copy(data=times)})
-    ensure_summaries(session.store, group=group, time_dim=t_dim, variable=variable)
     for step, index in in_place:
         write_periods(session.store, ds.isel({t_dim: [step]}), group=group, time_dim=t_dim, at=index)
     if appended:

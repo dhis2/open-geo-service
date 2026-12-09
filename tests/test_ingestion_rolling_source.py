@@ -15,13 +15,13 @@ import zarr
 from open_geo_service import storage
 from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset
 from open_geo_service.ingestions import processes, services, sync_engine
-from open_geo_service.ingestions.schemas import ArtifactVersion, CoverageTemporal, SyncAction
+from open_geo_service.ingestions.schemas import ArtifactStatistics, ArtifactVersion, CoverageTemporal, SyncAction
 from open_geo_service.openeo import execution as openeo_execution
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.provisional import FETCHED_AT
 from open_geo_service.shared.statistics import SUMMARY, SUMMARY_DIM
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period, orchestrator
-from open_geo_service.streaming.store import read_fetched_at
+from open_geo_service.streaming.store import published_snapshot, read_fetched_at
 
 from .conftest import store_records
 
@@ -450,18 +450,19 @@ def test_a_preliminary_period_is_fetched_again_once_after_its_final_version_is_e
     assert (event.data["coverage_start"], event.data["coverage_end"]) == ("2026-01-01", "2026-01-14")
 
 
-def test_a_store_written_before_fetched_at_and_summaries_gets_them_on_the_next_append(
+def test_a_store_written_before_fetched_at_and_summaries_gets_them(
     refreshing_store: tuple[_RollingPlugin, dict[str, object], Path, dict[str, datetime]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Earlier periods get NaT: unknown, so treated as final and never fetched again. They are
-    summarised once from the stored data, so the statistics cover them (CLIM-2087)."""
+    """Earlier periods get NaT at the next append: unknown, so treated as final and never fetched
+    again. They get summary rows at the next start, in a commit of their own that readers move to,
+    and no sync reads them for it; until then the record keeps the statistics it has (CLIM-2087)."""
     plugin, dataset, store_path, clock = refreshing_store
     with monkeypatch.context() as legacy:
         legacy.setattr(orchestrator, "_stamp_fetched_at", lambda ds, **_: ds)
         legacy.setattr(orchestrator, "ensure_fetched_at", lambda *_, **__: None)
         legacy.setattr(orchestrator, "_record_period_summaries", lambda *_, **__: None)
-        legacy.setattr(orchestrator, "ensure_summaries", lambda *_, **__: None)
+        legacy.setattr(services.downloader, "summarise_full_write", lambda *_, **__: None)
         services.create_artifact(
             dataset=dataset,
             start="2026-01-01",
@@ -469,19 +470,34 @@ def test_a_store_written_before_fetched_at_and_summaries_gets_them_on_the_next_a
             bbox=[1.0, 2.0, 3.0, 4.0],
             country_code=None,
             overwrite=False,
-            publish=False,
+            publish=True,
         )
     assert read_fetched_at(store_path) is None
+    sampled = ArtifactStatistics(min=1.0, max=1.5, mean=1.25)
+
+    def measured_from_a_sample(records: list[services.ArtifactRecord]) -> None:
+        records[-1] = records[-1].model_copy(update={"statistics": sampled})
+
+    services._mutate_records(measured_from_a_sample)
 
     clock["now"] = datetime(2026, 3, 1, tzinfo=UTC)
     plugin.available.append("2026-01-03")
-    _sync("2026-01-03")
+    with _data_periods_read(monkeypatch) as read:
+        services.sync_dataset(dataset_id="rolling_precip", end="2026-01-03", publish=True)
 
     assert _stored(store_path) == ([1.0, 2.0, 3.0], [None, None, clock["now"]])
     assert plugin.fetched == ["2026-01-01", "2026-01-02", "2026-01-03"]
+    assert read == {2}, "the new day alone, for the thumbnail"
+    assert services._load_records()[-1].statistics == sampled
+
+    assert services.measure_missing_statistics() == 1
+
     assert _min_max_mean() == (1.0, 3.0, 2.0)
-    # A coordinate like any other written one, and kept from every reader but those asking for
-    # it: openEO loads, aggregation, exports and STAC all open the store as openEO does (CLIM-923).
+    repo = storage.open_repository(store_path)
+    assert published_snapshot(repo) == repo.lookup_branch(WRITE_BRANCH)
+    assert services.measure_missing_statistics() == 0, "summarised once"
+    # Coordinates like any other written one, and kept from every reader but those asking for
+    # them: openEO loads, aggregation, exports and STAC all open the store as openEO does (CLIM-923).
     with open_icechunk_dataset(store_path, with_bookkeeping=True) as stored:
         assert {FETCHED_AT, SUMMARY} <= set(stored.coords)
     with openeo_execution._open_artifact(services._load_records()[-1]) as cube:

@@ -487,7 +487,7 @@ def test_an_ingested_collection_publishes_measured_band_statistics(
     (tmp_path / "dry.yaml").write_text(yaml.safe_dump([template]), encoding="utf-8")
     monkeypatch.setattr(registry, "CONFIGS_DIR", tmp_path)
     measure_statistics = ingestion_services.measure_statistics
-    monkeypatch.setattr(ingestion_services, "measure_statistics", lambda *_: None)
+    monkeypatch.setattr(ingestion_services, "measure_statistics", lambda *_, **__: None)
     response = client.post(
         "/ingestions",
         json={

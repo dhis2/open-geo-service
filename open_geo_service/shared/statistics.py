@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
-from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -28,10 +27,15 @@ from open_geo_service.shared.branches import WRITE_BRANCH
 logger = logging.getLogger(__name__)
 
 SUMMARY = "summary"
-"""The coordinate holding one row per period: `SUMMARY_COLUMNS` of the summarised variable."""
+"""The coordinate holding one row per period: `SUMMARY_COLUMNS` of the summarised variable.
 
-SUMMARY_DIM = "statistic"
-"""The summary's second dimension, along `SUMMARY_COLUMNS`."""
+Stored as one dimension, the rows one after another in period order, not as a ``(t, statistic)``
+array: a second array of two dimensions beside the data makes GDAL list the group's arrays as
+subdatasets instead of opening the raster.
+"""
+
+SUMMARY_DIM = "summary_value"
+"""The summary's own dimension, `SUMMARY_COLUMNS` for each period in turn."""
 
 _LEVELS = np.linspace(0.0, 100.0, 101)
 SUMMARY_COLUMNS = ("count", "sum", *(f"p{int(level)}" for level in _LEVELS))
@@ -139,17 +143,17 @@ def record_summaries(
     """Write *rows*, by period index, into the `SUMMARY` of a data group of an open store, uncommitted.
 
     Creates the coordinate when the group has none or summarises another variable, and resizes it
-    to the group's time axis, which a write of periods has just extended.
+    to the group's time axis, which a write of periods has just extended. Rows not written stay
+    missing (NaN) until `fill_missing_summaries` fills them. A store without time axis, or with a
+    time coordinate without length, as a result reduced to one step keeps, has one row.
     """
     import zarr
 
     target = zarr.open_group(store, path=group or "", mode="r+", use_consolidated=False)
     width = len(SUMMARY_COLUMNS)
-    length = target.get(time_dim) if time_dim is not None else None
-    timed = isinstance(length, zarr.Array)
-    shape = (int(length.shape[0]), width) if isinstance(length, zarr.Array) else (width,)
+    shape = (_periods(target, time_dim) * width,)
     existing = target.get(SUMMARY)
-    if isinstance(existing, zarr.Array) and existing.attrs.get("variable") == variable and existing.ndim == len(shape):
+    if isinstance(existing, zarr.Array) and existing.attrs.get("variable") == variable:
         summary = existing
         if summary.shape != shape:
             summary.resize(shape)
@@ -159,10 +163,10 @@ def record_summaries(
         summary = target.create_array(
             SUMMARY,
             shape=shape,
-            chunks=(SUMMARY_ROWS_PER_CHUNK, width) if timed else (width,),
+            chunks=(SUMMARY_ROWS_PER_CHUNK * width,),
             dtype="float64",
             fill_value=np.nan,
-            dimension_names=(time_dim, SUMMARY_DIM) if timed else (SUMMARY_DIM,),
+            dimension_names=(SUMMARY_DIM,),
             attributes={"variable": variable, "columns": " ".join(SUMMARY_COLUMNS)},
         )
         # Named as a coordinate, so xarray reads it as one rather than as a data variable.
@@ -170,10 +174,15 @@ def record_summaries(
         if SUMMARY not in coordinates:
             target.attrs["coordinates"] = " ".join([*coordinates, SUMMARY])
     for index, row in rows.items():
-        if timed:
-            summary[index] = row
-        else:
-            summary[:] = row
+        summary[index * width : (index + 1) * width] = row
+
+
+def _periods(group: Any, time_dim: str | None) -> int:
+    """How many periods, so summary rows, a data group holds: one without a time axis of its own."""
+    import zarr
+
+    axis = group.get(time_dim) if time_dim is not None else None
+    return int(axis.shape[0]) if isinstance(axis, zarr.Array) and axis.ndim == 1 else 1
 
 
 def summarise_stored(
@@ -196,45 +205,118 @@ def summarise_stored(
         return {index: summarise(values.isel({time_dim: index}).data) for index in wanted}
 
 
-def ensure_summaries(store: Any, *, group: str | None, time_dim: str | None, variable: str) -> None:
-    """Summarise every stored period of a group that has no summary of *variable*, uncommitted.
+def fill_missing_summaries(store: Any, *, group: str | None, time_dim: str | None, variable: str) -> int:
+    """Summarise the stored periods of *variable* that have no row yet, uncommitted; return how many.
 
-    A store written before periods were summarised gets its rows once, from its stored data, in
-    the first commit that writes to it, so a write of periods extends a summary as long as the
-    time axis.
+    Every period after a full write, and in a store written before periods were summarised, the
+    periods it held before (`ingestions.services.summarise_unsummarised_stores`).
     """
     import zarr
 
     target = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False)
+    if variable not in target:
+        return 0
     existing = target.get(SUMMARY)
-    if variable not in target or (isinstance(existing, zarr.Array) and existing.attrs.get("variable") == variable):
-        return
-    logger.info("Summarising every stored period of '%s' once, for its statistics", variable)
-    rows = summarise_stored(store, group=group, time_dim=time_dim, variable=variable)
+    missing: list[int] | None = None  # every period
+    if isinstance(existing, zarr.Array) and existing.attrs.get("variable") == variable:
+        counts = np.asarray(existing[...]).reshape(-1, len(SUMMARY_COLUMNS))[:, 0]
+        missing = [
+            index for index in range(_periods(target, time_dim)) if index >= counts.size or np.isnan(counts[index])
+        ]
+        if not missing:
+            return 0
+    rows = summarise_stored(store, group=group, time_dim=time_dim, variable=variable, indices=missing)
     record_summaries(store, group=group, time_dim=time_dim, variable=variable, rows=rows)
+    return len(rows)
+
+
+def stored_time_dim(store: Any, *, group: str | None, variable: str) -> str | None:
+    """The time dimension of *variable* as stored, or None.
+
+    ``t`` or a source's name for it, else the leading dimension of a three-dimensional variable
+    (a climatology's ``dayofyear``).
+    """
+    import zarr
+
+    from open_geo_service.shared.raster_contract import TIME_ALIASES
+
+    array = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False).get(variable)
+    if not isinstance(array, zarr.Array):
+        return None
+    dims = tuple(str(name) for name in (array.metadata.dimension_names or ()))  # type: ignore[union-attr]
+    named = [name for name in dims if name in ("t", *TIME_ALIASES)]
+    if named:
+        return named[0]
+    return dims[0] if len(dims) == 3 else None
+
+
+def summarised_variable(ds: Any, carried: Any, *, x_dim: str, y_dim: str) -> str | None:
+    """The variable a full write summarises when its caller names none.
+
+    The one *carried* rows summarise, or the only data variable on the grid; None with several.
+    """
+    if carried is not None and carried.attrs.get("variable") in ds.data_vars:
+        return str(carried.attrs["variable"])
+    gridded = [str(name) for name, var in ds.data_vars.items() if {x_dim, y_dim} <= set(map(str, var.dims))]
+    return gridded[0] if len(gridded) == 1 else None
+
+
+def summarise_full_write(store: Any, *, group: str | None, time_dim: str | None, variable: str, carried: Any) -> None:
+    """Give a store just written in full the rows of *variable*, uncommitted.
+
+    The *carried* rows, when the written dataset brought them for *variable*, as a store reopened
+    for a pyramid rebuild does; otherwise summarised from the written data.
+    """
+    if carried is not None and carried.attrs.get("variable") == variable:
+        rows = np.asarray(carried.values).reshape(-1, len(SUMMARY_COLUMNS))
+        record_summaries(store, group=group, time_dim=time_dim, variable=variable, rows=dict(enumerate(rows)))
+    fill_missing_summaries(store, group=group, time_dim=time_dim, variable=variable)
+
+
+def summary_rows(store_path: str | Path, variable: str, *, branch: str) -> np.ndarray | None:
+    """The summary rows of *variable* at *branch*, or None when a period has none (or the store no summary).
+
+    Read from the group holding the full-resolution data, the root or a pyramid's level 0.
+    """
+    import zarr
+
+    from open_geo_service import storage
+
+    root = zarr.open_group(storage.open_repository(store_path).readonly_session(branch).store, mode="r")
+    summary = root.get(SUMMARY)
+    if summary is None and isinstance(level0 := root.get("0"), zarr.Group):
+        summary = level0.get(SUMMARY)
+    if not isinstance(summary, zarr.Array) or summary.attrs.get("variable") != variable:
+        return None
+    rows = np.asarray(summary[...], dtype="float64").reshape(-1, len(SUMMARY_COLUMNS))
+    return None if bool(np.isnan(rows[:, 0]).any()) else rows
 
 
 def measure_statistics(
-    store_path: str | Path, variable: str, *, branch: str = WRITE_BRANCH
+    store_path: str | Path,
+    variable: str,
+    *,
+    branch: str = WRITE_BRANCH,
+    unsummarised: ArtifactStatistics | None = None,
 ) -> ArtifactStatistics | None:
-    """The statistics of *variable* at *branch* of the Icechunk store at *store_path*, or None.
+    """The statistics of *variable* at *branch* of the Icechunk store at *store_path*.
 
     The write branch by default: a writer measures what it just committed, before publishing it.
-    Merged from the store's summary rows, so only they are read.
+    Merged from the store's summary rows, so only they are read. None when no value is finite.
 
-    None when the store has no summary of the variable, or no finite value. **Never raises**:
-    statistics feed the display, and an ingest that otherwise succeeded must not fail over them,
-    so a failure is logged with its traceback and recorded as None.
+    *unsummarised* when a period has no row: a store written before periods were summarised, until
+    the startup pass gives it its rows, or a version from before then that a rollback published.
+    Callers pass the statistics already recorded, so the display range is kept meanwhile.
+
+    **Never raises**: statistics feed the display, and an ingest that otherwise succeeded must not
+    fail over them, so a failure is logged with its traceback and gives *unsummarised*.
     """
     try:
-        from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset
-
-        with closing(open_icechunk_dataset(store_path, branch=branch, with_bookkeeping=True)) as ds:
-            summary = ds.variables.get(SUMMARY)
-            if summary is None or summary.attrs.get("variable") != variable:
-                logger.warning("No summary of '%s' in %s to measure statistics from", variable, store_path)
-                return None
-            return merge_summaries(summary.values)
+        rows = summary_rows(store_path, variable, branch=branch)
+        if rows is None:
+            logger.info("Not every period of '%s' in %s is summarised yet", variable, store_path)
+            return unsummarised
+        return merge_summaries(rows)
     except Exception:
         logger.exception("Could not measure statistics of '%s' in %s", variable, store_path)
-        return None
+        return unsummarised

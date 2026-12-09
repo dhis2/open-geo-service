@@ -33,7 +33,12 @@ from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
 from open_geo_service.shared.raster_contract import TIME_ALIASES, prepare_for_publication
-from open_geo_service.shared.statistics import ensure_summaries, record_summaries, summarise_periods, summarise_stored
+from open_geo_service.shared.statistics import (
+    fill_missing_summaries,
+    record_summaries,
+    summarise_periods,
+    summarise_stored,
+)
 from open_geo_service.shared.time import utc_now
 from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import (
@@ -96,16 +101,24 @@ def _record_period_summaries(
 ) -> None:
     """Record the summary rows of *ds*'s periods, just written at index *at* or after the others.
 
-    A period fetched lazily is summarised from what was written, not fetched from its source again.
+    A period fetched lazily is summarised from what was written, not fetched from its source again;
+    one in memory as stored, so at the stored precision where an append casts it to that. A store
+    written before periods were summarised gets rows for its earlier periods at startup instead
+    (`ingestions.services.summarise_unsummarised_stores`), so a sync reads none of them.
     """
     import zarr
 
+    target = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False)
     count = ds.sizes[time_dim]
     if at is None:
-        at = int(cast(zarr.Array, zarr.open_group(store, path=group or "", mode="r")[time_dim]).shape[0]) - count
+        at = int(cast(zarr.Array, target[time_dim]).shape[0]) - count
     indices = range(at, at + count)
+    values = ds[variable]
+    stored = np.dtype(cast(zarr.Array, target[variable]).dtype)
+    if values.dtype.kind == "f" and stored.kind == "f":
+        values = values.astype(stored)
     rows = (
-        dict(zip(indices, summarise_periods(ds[variable], time_dim), strict=True))
+        dict(zip(indices, summarise_periods(values, time_dim), strict=True))
         if in_memory
         else summarise_stored(store, group=group, time_dim=time_dim, variable=variable, indices=indices)
     )
@@ -394,7 +407,6 @@ async def run_streaming_ingest(
                         append_group = committed_data_group(store_path, branch=branch)
                         axes_checked = True
                         ensure_fetched_at(session.store, group=append_group, time_dim=spec.time_dim)
-                        ensure_summaries(session.store, group=append_group, time_dim=spec.time_dim, variable=checked)
                     write_periods(session.store, ds, group=append_group, time_dim=spec.time_dim, at=refresh_at)
                 _record_period_summaries(
                     session.store,
@@ -591,7 +603,7 @@ def run_static_ingest_sync(
             session = storage.open_or_create_repository(store_path).writable_session(branch)
             ds.to_zarr(session.store, mode="w", zarr_format=3)
             variable = (dataset or {}).get("variable")
-            ensure_summaries(
+            fill_missing_summaries(
                 session.store,
                 group=None,
                 time_dim=None,

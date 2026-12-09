@@ -28,7 +28,7 @@ from open_geo_service.shared.geozarr import (
     name_grid_mapping,
     write_gdal_geotransform,
 )
-from open_geo_service.shared.statistics import SUMMARY
+from open_geo_service.shared.statistics import SUMMARY, fill_missing_summaries, stored_time_dim
 from open_geo_service.stac.media_types import is_multiscales_convention
 from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import GridSpec
@@ -142,6 +142,32 @@ def publish_snapshot(store_path: Path, snapshot_id: str | None = None) -> str | 
     if current != target:
         repo.reset_branch(PUBLISHED_BRANCH, target, from_snapshot_id=current)
     return before
+
+
+def summarise_unsummarised(store_path: Path, variable: str) -> bool:
+    """Give the periods of *variable* on the write branch that have no summary row one; return whether any.
+
+    For a store written before periods were summarised, in a commit of its own, read from the stored
+    data, so no sync has to. The commit is a complete version when the one it follows was, and
+    readers move to it when they were served that one: it adds rows, never changes a value. Call
+    holding the store lock.
+    """
+    repo = storage.open_repository(store_path)
+    tip = next(iter(repo.ancestry(branch=WRITE_BRANCH)))
+    group = committed_data_group(store_path, branch=WRITE_BRANCH)
+    session = repo.writable_session(WRITE_BRANCH)
+    time_dim = stored_time_dim(session.store, group=group, variable=variable)
+    if not fill_missing_summaries(session.store, group=group, time_dim=time_dim, variable=variable):
+        return False
+    served = published_snapshot(repo) == str(tip.id)
+    writer_lease.ensure_held()
+    session.commit(
+        "Summarised the stored periods for the statistics",
+        metadata=COMPLETE_VERSION if tip.metadata.get("ogs_complete") else None,
+    )
+    if served:
+        publish_snapshot(store_path)
+    return True
 
 
 def committed_data_group(store_path: Path, *, branch: str = WRITE_BRANCH) -> str | None:
