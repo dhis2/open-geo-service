@@ -241,8 +241,8 @@ before it is published. `/stac` serves `catalog/` as a static host of it would, 
 difference: it answers 404 for every file in the folder of a dataset that is not published, an
 unpublished store included. A `collection.json` in the folder says it is published; without one
 the records decide, so a dataset the catalog could not describe is still served where openEO
-lists it, and its documents answer 503 with `Retry-After` until the catalog describes it. A
-published store is served whole, its write branch included, as Icechunk readers open the
+lists it, and its `collection.json` answers 503 with `Retry-After` until the catalog describes
+it. A published store is served whole, its write branch included, as Icechunk readers open the
 repository rather than one branch.
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the
@@ -251,8 +251,9 @@ readers. A public copy needs an export of the published datasets, which GeoServi
 yet. The documents of an instance that requires sign-in also name its
 sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. openEO's
 `/collections` are still built on request, from the same builders, with absolute links. Their
-assets name the same files, under `/stac` or `public_url`, so they can be read once the catalog
-has the dataset.
+assets name the same files: in the bucket (`public_url`) once the catalog's documents for the
+dataset are there, and under `/stac` before, which serves a published dataset's files whether or
+not the catalog describes it.
 
 ## Icechunk format version
 
