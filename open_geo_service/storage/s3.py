@@ -103,7 +103,7 @@ class S3Settings:
             raise ValueError("storage.public_url in GEOSERVICE_CONFIG needs public_reads: true")
         read_role = block.get("read_role") or None
         if read_role is not None and endpoint is None and not block.get("region"):
-            # A browser reads an AWS bucket at its regional address, and signs for the region.
+            # Readers sign for the region, which the collections' `storage:schemes` give them.
             raise ValueError("storage.read_role in GEOSERVICE_CONFIG needs region on AWS")
         prefix = str(block.get("prefix") or "").strip("/")
         if read_role is not None and any(token in prefix for token in ("*", "?", "${")):
@@ -142,22 +142,6 @@ class S3Settings:
     def under_prefix(self, key: str) -> str:
         """*key* below the configured prefix: where it is in the bucket."""
         return f"{self.prefix}/{key}" if self.prefix else key
-
-    @property
-    def reader_endpoint(self) -> str | None:
-        """The S3 endpoint as readers reach it: `read_endpoint`, else `endpoint`; None on AWS."""
-        return self.read_endpoint or self.endpoint
-
-    @property
-    def reader_bucket_url(self) -> str:
-        """The bucket's address over HTTP as readers reach it: by path at their endpoint; else AWS's."""
-        if self.reader_endpoint is not None:
-            return f"{self.reader_endpoint}/{self.bucket}"
-        return (
-            f"https://{self.bucket}.s3.{self.region}.amazonaws.com"
-            if self.region
-            else f"https://{self.bucket}.s3.amazonaws.com"
-        )
 
     def boto_config(self) -> botocore.config.Config:
         """The timeouts and retries of a boto3 client, the same as the other clients'."""

@@ -826,6 +826,9 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     assert collection["assets"]["icechunk"]["alternate"] == {
         "s3": {"href": in_bucket, "auth:refs": ["s3"], "storage:refs": ["bucket"]}
     }
+    # The same in openEO's collection, built for the request.
+    openeo = client.get("/collections/rain", headers=notebook).json()
+    assert openeo["assets"]["icechunk"]["alternate"]["s3"]["href"] == in_bucket
     # Where the bucket is, for a tool that reads `s3://` addresses.
     assert collection["storage:schemes"]["bucket"]["bucket"] == settings.bucket
     assert collection["storage:schemes"]["bucket"]["type"] == ("aws-s3" if settings.endpoint is None else "custom-s3")
@@ -855,8 +858,8 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     assert client.get("/datasets/rain/credentials", headers=other).status_code == 403
     answer = client.get("/datasets/rain/credentials", headers=notebook)
     assert answer.headers["cache-control"] == "no-store"
-    issued = answer.json()
-    assert issued["prefix"] == settings.under_prefix("catalog/rasters/rain/")
+    assert set(answer.json()) == {"AccessKeyId", "SecretAccessKey", "Token", "Expiration"}
+    folder = settings.under_prefix("catalog/rasters/rain/")
     # Not for a dataset before it is published, as `/stac` serves none of it then.
     feature_services.refresh_feature_collection(
         template={**DISTRICTS, "id": "regions", "name": "Regions"},
@@ -890,13 +893,13 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
         aws_secret_access_key=key.secret_key,
         aws_session_token=key.token,
     )
-    assert bucket.get_object(Bucket=settings.bucket, Key=f"{issued['prefix']}rain.icechunk/repo")["Body"].read()
+    assert bucket.get_object(Bucket=settings.bucket, Key=f"{folder}rain.icechunk/repo")["Body"].read()
     elsewhere = settings.under_prefix(
         f"catalog/vectors/districts/{storage.files(data / 'catalog/vectors/districts', '.parquet')[0].name}"
     )
     for refused in (
         lambda: bucket.get_object(Bucket=settings.bucket, Key=elsewhere),
-        lambda: bucket.put_object(Bucket=settings.bucket, Key=f"{issued['prefix']}written", Body=b"x"),
+        lambda: bucket.put_object(Bucket=settings.bucket, Key=f"{folder}written", Body=b"x"),
     ):
         with pytest.raises(botocore.exceptions.ClientError, match="AccessDenied"):
             refused()
@@ -904,9 +907,9 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     # Readers are sent where they reach the bucket, when that is not where the writer does.
     if settings.endpoint is not None:
         s3_backend["read_endpoint"] = "https://s3.example.org"
-        issued = client.get("/datasets/rain/credentials", headers=notebook).json()
-        assert issued["endpoint"] == "https://s3.example.org"
-        assert issued["url"] == f"https://s3.example.org/{settings.bucket}/{issued['prefix']}"
+        catalog_files.write_catalog()
+        collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+        assert collection["storage:schemes"]["bucket"]["platform"] == "https://s3.example.org"
 
 
 def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> None:

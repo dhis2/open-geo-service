@@ -7,7 +7,6 @@ from fastapi.responses import FileResponse
 from starlette.responses import Response
 
 from open_geo_service import storage
-from open_geo_service.auth.tokens import auth_required_for_read
 from open_geo_service.extents.services import get_extent_or_404
 from open_geo_service.ingestions import access, services
 from open_geo_service.ingestions.access_policy import DatasetAccess
@@ -25,6 +24,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.jobs.models import JobLink, JobRecord
 from open_geo_service.jobs.service import get_job_service
+from open_geo_service.stac import bucket_reads
 from open_geo_service.storage import bucket_policy, layout
 from open_geo_service.storage.read_credentials import CredentialsNotIssued, S3ReadCredentials
 
@@ -227,7 +227,7 @@ def get_dataset_credentials(dataset_id: str, response: Response) -> S3ReadCreden
     artifact = services.stac_eligible_artifacts_by_dataset().get(dataset_id)
     if artifact is None:
         raise HTTPException(404, f"Dataset '{dataset_id}' is not published")
-    if not auth_required_for_read() and dataset_id not in access.restricted_datasets():
+    if bucket_reads.readable_by_anyone(dataset_id):
         # Its collection does not link here: anyone reads it through GeoService or a public bucket.
         raise HTTPException(404, f"Dataset '{dataset_id}' needs no sign-in, so no bucket credentials")
     folder = storage.key(layout.dataset_dir(layout.kind_of(artifact.format), dataset_id))

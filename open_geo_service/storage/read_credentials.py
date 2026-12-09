@@ -10,9 +10,8 @@ readers of a restricted dataset read it through GeoService.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 LIFETIME = timedelta(minutes=30)
 """How long a credential reads: revoking a reader takes effect when theirs expires.
@@ -24,18 +23,11 @@ Longer than the 15 minutes before expiry at which the AWS SDKs renew one, or the
 class S3ReadCredentials(BaseModel):
     """Credentials that read one dataset's folder in an S3 bucket until they expire.
 
-    The key fields have the names of the AWS SDKs' container credentials response, so an SDK or
-    GDAL fetches and renews them from the route itself (docs/instance_guide.md).
+    The AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from
+    the route itself (docs/instance_guide.md). Where the bucket and the files are is in the
+    dataset's collection (`storage:schemes`, each asset's `alternate.s3`).
     """
 
-    type: Literal["s3"] = "s3"
-    bucket: str
-    prefix: str = Field(description="The key of the dataset's folder in the bucket, ending in '/'.")
-    region: str | None = None
-    endpoint: str | None = Field(
-        None, description="The S3 endpoint of a bucket outside AWS, as readers reach it; none on AWS."
-    )
-    url: str = Field(description="The folder's address over HTTP, for a client that signs its own requests.")
     AccessKeyId: str
     SecretAccessKey: str
     Token: str

@@ -3945,7 +3945,7 @@
     "type": "object"
    },
    "S3ReadCredentials": {
-    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.\n\nThe key fields have the names of the AWS SDKs' container credentials response, so an SDK or\nGDAL fetches and renews them from the route itself (docs/instance_guide.md).",
+    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.\n\nThe AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from\nthe route itself (docs/instance_guide.md). Where the bucket and the files are is in the\ndataset's collection (`storage:schemes`, each asset's `alternate.s3`).",
     "properties": {
      "AccessKeyId": {
       "title": "Accesskeyid",
@@ -3963,55 +3963,9 @@
      "Token": {
       "title": "Token",
       "type": "string"
-     },
-     "bucket": {
-      "title": "Bucket",
-      "type": "string"
-     },
-     "endpoint": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "The S3 endpoint of a bucket outside AWS, as readers reach it; none on AWS.",
-      "title": "Endpoint"
-     },
-     "prefix": {
-      "description": "The key of the dataset's folder in the bucket, ending in '/'.",
-      "title": "Prefix",
-      "type": "string"
-     },
-     "region": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Region"
-     },
-     "type": {
-      "const": "s3",
-      "default": "s3",
-      "title": "Type",
-      "type": "string"
-     },
-     "url": {
-      "description": "The folder's address over HTTP, for a client that signs its own requests.",
-      "title": "Url",
-      "type": "string"
      }
     },
     "required": [
-     "bucket",
-     "prefix",
-     "url",
      "AccessKeyId",
      "SecretAccessKey",
      "Token",

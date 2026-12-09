@@ -19,7 +19,7 @@ from __future__ import annotations
 import posixpath
 import urllib.parse
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
@@ -102,7 +102,11 @@ class Links(Protocol):
         ...
 
     def key_of(self, href: str) -> str | None:
-        """The key *href* names, when `file` gave it."""
+        """The key of a file in this document's own dataset folder that `file` named *href*; else None."""
+        ...
+
+    def credentials(self, dataset_id: str) -> str | None:
+        """Where a reader gets a credential for the dataset's folder in the bucket; None when it cannot be named."""
         ...
 
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
@@ -145,7 +149,6 @@ class CatalogLinks:
 
     catalog: WrittenCatalog
     key: str
-    _files: dict[str, str] = field(default_factory=dict[str, str], compare=False)
 
     def document(self, key: str) -> str:
         return self._relative(key)
@@ -155,23 +158,26 @@ class CatalogLinks:
         return None
 
     def file(self, key: str) -> str:
-        href = self._relative(key)
-        self._files[href] = key
-        return href
+        return self._relative(key)
 
     def key_of(self, href: str) -> str | None:
-        return self._files.get(href)
+        if not href.startswith("./"):
+            return None
+        key = posixpath.normpath(posixpath.join(posixpath.dirname(self.key), href))
+        return key + ("/" if href.endswith("/") else "")
 
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
         return self._relative(style(kind, dataset_id)) if dataset_id in self.catalog.styled else None
 
     def instance(self, route: str) -> str | None:
-        # The instance itself, as a provider, and where a reader gets a credential for the bucket
-        # (`credentials.py`): the only routes a written document names, as no host of it serves others.
+        # Only the instance itself, as a provider: a written document names no other route.
         base = self.catalog.base
-        if not base or not (route == "/" or (route.startswith("/datasets/") and route.endswith("/credentials"))):
-            return None
-        return f"{base}/" if route == "/" else f"{base}{route}"
+        return f"{base}/" if base and route == "/" else None
+
+    def credentials(self, dataset_id: str) -> str | None:
+        # The one other route a written document names, as only the instance issues credentials.
+        base = self.catalog.base
+        return f"{base}{_credentials_route(dataset_id)}" if base else None
 
     def shown(self, route: str) -> str:
         return self.instance(route) or route
@@ -207,7 +213,6 @@ class RequestLinks:
     """The hrefs of a document built for *request*: absolute, under `/stac/` or in the bucket."""
 
     request: Request
-    _files: dict[str, str] = field(default_factory=dict[str, str], compare=False)
 
     def document(self, key: str) -> str:
         return absolute_url(self.request, f"/stac/{key}")
@@ -217,12 +222,15 @@ class RequestLinks:
 
     def file(self, key: str) -> str:
         bucket = bucket_reads.bucket_url(PurePosixPath(key).parts[1])
-        href = f"{bucket}/{key}" if bucket else self.document(key)
-        self._files[href] = key
-        return href
+        return f"{bucket}/{key}" if bucket else self.document(key)
 
     def key_of(self, href: str) -> str | None:
-        return self._files.get(href)
+        # Asked only of a dataset that needs sign-in, whose files are never named in the bucket.
+        stac = self.document("")
+        return href.removeprefix(stac) if href.startswith(stac) else None
+
+    def credentials(self, dataset_id: str) -> str | None:
+        return self.instance(_credentials_route(dataset_id))
 
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
         bucket = bucket_reads.bucket_url(dataset_id)
@@ -240,3 +248,7 @@ class RequestLinks:
     def on_instance(self, href: str) -> bool:
         split = urllib.parse.urlsplit(href)
         return not (split.scheme or split.netloc) or href.startswith(f"{absolute_base(self.request)}/")
+
+
+def _credentials_route(dataset_id: str) -> str:
+    return f"/datasets/{path_segment(dataset_id)}/credentials"

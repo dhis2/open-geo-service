@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import Any
 
 from open_geo_service import storage
-from open_geo_service.shared.urls import path_segment
 from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 
@@ -31,7 +30,7 @@ def with_credentials(document: dict[str, Any], dataset_id: str, where: stac_link
     """
     issuer = storage.read_credential_issuer()
     schemes = document.get("auth:schemes")
-    credentials = where.instance(f"/datasets/{path_segment(dataset_id)}/credentials")
+    credentials = where.credentials(dataset_id)
     if issuer is None or not isinstance(schemes, dict) or credentials is None:
         return document
     refs = list(schemes)

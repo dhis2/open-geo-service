@@ -41,11 +41,12 @@ class StsIssuer:
 
     def storage_scheme(self) -> dict[str, Any]:
         settings = self.settings
-        if settings.reader_endpoint is None:
+        endpoint = settings.read_endpoint or settings.endpoint  # where readers reach the bucket
+        if endpoint is None:
             scheme = {"type": "aws-s3", "platform": "https://{bucket}.s3.{region}.amazonaws.com"}
         else:
-            # No {bucket} in the address: clients address the bucket by path, as `reader_bucket_url` does.
-            scheme = {"type": "custom-s3", "platform": settings.reader_endpoint}
+            # No {bucket} in the address: clients address the bucket by path there.
+            scheme = {"type": "custom-s3", "platform": endpoint}
         scheme["bucket"] = settings.bucket
         return scheme if settings.region is None else {**scheme, "region": settings.region}
 
@@ -63,11 +64,6 @@ class StsIssuer:
             raise CredentialsNotIssued(f"Could not assume {self.role} for {prefix}: {exc}") from exc
         issued = response["Credentials"]
         return S3ReadCredentials(
-            bucket=settings.bucket,
-            prefix=prefix,
-            region=settings.region,
-            endpoint=settings.reader_endpoint,
-            url=f"{settings.reader_bucket_url}/{prefix}",
             AccessKeyId=issued["AccessKeyId"],
             SecretAccessKey=issued["SecretAccessKey"],
             Token=issued["SessionToken"],
