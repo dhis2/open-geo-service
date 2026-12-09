@@ -225,6 +225,10 @@ def test_a_storage_block_that_cannot_reach_a_bucket_is_refused_naming_the_key(mo
             "storage.read_endpoint",
         ),
         ({"backend": "s3", "bucket": "b", "read_endpoint": "https://s3.example.org"}, "needs read_role and endpoint"),
+        (
+            {"backend": "s3", "bucket": "b", "prefix": "geo*", "read_role": "r", "endpoint": "http://minio:9000"},
+            "cannot hold",
+        ),
         ({"backend": "local", "bucket": "b"}, "no other keys for the local backend"),
         ({"backend": "azure"}, "must be local or s3"),
     ]:

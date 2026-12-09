@@ -105,6 +105,12 @@ class S3Settings:
         if read_role is not None and endpoint is None and not block.get("region"):
             # A browser reads an AWS bucket at its regional address, and signs for the region.
             raise ValueError("storage.read_role in GEOSERVICE_CONFIG needs region on AWS")
+        prefix = str(block.get("prefix") or "").strip("/")
+        if read_role is not None and any(token in prefix for token in ("*", "?", "${")):
+            # The credentials' policy names the bucket's folders by prefix, where these are wildcards.
+            raise ValueError(
+                f"storage.prefix in GEOSERVICE_CONFIG cannot hold *, ? or ${{ with read_role, got '{prefix}'"
+            )
         read_endpoint = block.get("read_endpoint") or None
         if read_endpoint is not None and not str(read_endpoint).startswith(("http://", "https://")):
             raise ValueError(
@@ -115,7 +121,7 @@ class S3Settings:
             raise ValueError("storage.read_endpoint in GEOSERVICE_CONFIG needs read_role and endpoint")
         return cls(
             bucket=bucket,
-            prefix=str(block.get("prefix") or "").strip("/"),
+            prefix=prefix,
             endpoint=str(endpoint).rstrip("/") if endpoint else None,
             region=block.get("region") or None,
             access_key_id=block.get("access_key_id") or None,

@@ -306,8 +306,9 @@ export interface paths {
          *     For a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,
          *     "Private data"); the bucket then refuses anything outside the folder, and any write. A
          *     restricted dataset's collection links here, and its assets name their files in the bucket.
-         *     404 for a dataset not published, or on an instance that issues none (`storage.read_role`): read
-         *     the dataset through GeoService there. 503 when the provider does not issue one.
+         *     404 for a dataset not published, one anyone may read without signing in, or on an instance that
+         *     issues none (`storage.read_role`): read the dataset through GeoService there. 503 when the
+         *     provider does not issue one.
          */
         get: operations["get_dataset_credentials_datasets__dataset_id__credentials_get"];
         put?: never;

@@ -833,6 +833,7 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     assert "credentials" not in [
         link["rel"] for link in client.get("/stac/vectors/districts/collection.json").json()["links"]
     ]
+    assert client.get("/datasets/districts/credentials").status_code == 404
     # A feature collection names its data and its tiles there once restricted, and a table its file.
     restricted = {"mode": "restricted", "readers": ["token:notebook"]}
     for kind, dataset_id, names in (

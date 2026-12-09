@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from starlette.responses import Response
 
 from open_geo_service import storage
+from open_geo_service.auth.tokens import auth_required_for_read
 from open_geo_service.extents.services import get_extent_or_404
 from open_geo_service.ingestions import access, services
 from open_geo_service.ingestions.access_policy import DatasetAccess
@@ -215,8 +216,9 @@ def get_dataset_credentials(dataset_id: str, response: Response) -> S3ReadCreden
     For a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,
     "Private data"); the bucket then refuses anything outside the folder, and any write. A
     restricted dataset's collection links here, and its assets name their files in the bucket.
-    404 for a dataset not published, or on an instance that issues none (`storage.read_role`): read
-    the dataset through GeoService there. 503 when the provider does not issue one.
+    404 for a dataset not published, one anyone may read without signing in, or on an instance that
+    issues none (`storage.read_role`): read the dataset through GeoService there. 503 when the
+    provider does not issue one.
     """
     issuer = storage.read_credential_issuer()
     if issuer is None:
@@ -225,6 +227,9 @@ def get_dataset_credentials(dataset_id: str, response: Response) -> S3ReadCreden
     artifact = services.stac_eligible_artifacts_by_dataset().get(dataset_id)
     if artifact is None:
         raise HTTPException(404, f"Dataset '{dataset_id}' is not published")
+    if not auth_required_for_read() and dataset_id not in access.restricted_datasets():
+        # Its collection does not link here: anyone reads it through GeoService or a public bucket.
+        raise HTTPException(404, f"Dataset '{dataset_id}' needs no sign-in, so no bucket credentials")
     folder = storage.key(layout.dataset_dir(layout.kind_of(artifact.format), dataset_id))
     reader = access.current_reader()
     try:
