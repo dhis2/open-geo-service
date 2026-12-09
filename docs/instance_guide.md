@@ -752,7 +752,9 @@ issued only for what needs sign-in.
   }
   ```
 
-  Set `read_role` to the role's ARN, and `region`, as readers sign for it.
+  Set `read_role` to the role's ARN, and `region`, as readers sign for it. A credential can do
+  no more than the role, so if it reads nothing, not even its own dataset's folder, the role's
+  policy does not cover the instance's `prefix`.
 - MinIO and RustFS issue the same credentials from the bucket's endpoint, for any `read_role`;
   the writer's own permissions are their ceiling there. Readers reach the bucket at `endpoint`
   too, so when the writer uses an address on the server's own network (`http://minio:9000`),
