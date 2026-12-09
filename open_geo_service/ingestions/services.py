@@ -2258,8 +2258,13 @@ def _upsert_artifact_record(
     *,
     overwrite: bool,
     replace_store: bool = False,
+    on_stored: Callable[[ArtifactRecord], None] | None = None,
 ) -> ArtifactRecord:
-    """Persist a new or replacement artifact record for the same logical request scope."""
+    """Persist a new or replacement artifact record for the same logical request scope.
+
+    *on_stored* is called with the stored record inside the transaction that stores it, so a store
+    write it makes commits with the record, or not at all; only with *overwrite*.
+    """
     if not overwrite:
         return _store_artifact_record(record)
     present = _present_copies(record)
@@ -2314,7 +2319,13 @@ def _upsert_artifact_record(
             return replacement
         raise HTTPException(status_code=404, detail=f"Artifact '{existing.artifact_id}' not found")
 
-    return _mutate_records(mutate)
+    def mutate_and_tell(records: list[ArtifactRecord]) -> ArtifactRecord:
+        stored = mutate(records)
+        if on_stored is not None:
+            on_stored(stored)
+        return stored
+
+    return _mutate_records(mutate_and_tell)
 
 
 def _refresh_recorded_size(store_path: Path) -> None:

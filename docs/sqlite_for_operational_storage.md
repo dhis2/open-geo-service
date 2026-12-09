@@ -35,7 +35,8 @@ instance with months of history (CLIM-1932), and the first step of the plan meas
 - A job's progress write costs the same with 10 jobs as with 1,000.
 - Looking up a dataset is an indexed query.
 - A delivery reservation and its job, and a schedule and its last result, are each written in one
-  transaction. A pipeline run and its job may follow (see [Plan](#plan)).
+  transaction, and so are a table delivery's rows and the periods its update event names. A
+  pipeline run and its job may follow (see [Plan](#plan)).
 - A reader (`role: reader`) on the same machine keeps reading while the writer writes (CLIM-1329).
 - An existing instance upgrades without downloading data, and keeps its dataset ids, URLs, jobs
   and reader policies.

@@ -195,10 +195,15 @@ def store_write() -> Generator[sqlite3.Connection]:
 
     The lease is checked before waiting for SQLite's write lock and again just before the commit,
     as the JSON stores check it before and after their lock, so a writer that has stopped
-    holding it commits nothing.
+    holding it commits nothing. Inside another store write on this thread, it joins that one:
+    its changes commit with the outer write's, or not at all.
     """
     writer_lease.ensure_held()
-    with write_transaction(connection()) as opened:
+    opened = connection()
+    if opened.in_transaction:
+        yield opened
+        return
+    with write_transaction(opened):
         yield opened
         writer_lease.ensure_held()
 
