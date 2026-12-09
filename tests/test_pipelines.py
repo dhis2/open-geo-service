@@ -3334,6 +3334,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         ]
         row = client.get("/tables/rain_districts/rows").json()["items"][0]
         assert row["feature_name"] == "Bo" and row["reducer"] == "mean" and row["collection_id"] == "districts"
+        assert row["coverage"] == 1.0  # the district lies inside the raster, where every cell has a value
         listed = client.get("/datasets/rain_districts").json()
         assert listed["itemType"] == "table" and listed["dataset_name"] == "Rain by district"
         assert listed["period_type"] == "monthly" and listed["units"] == "mm"
