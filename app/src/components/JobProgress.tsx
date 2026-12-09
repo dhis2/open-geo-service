@@ -2,6 +2,11 @@ import { LinearLoader, NoticeBox } from '@dhis2/ui'
 import { useEffect } from 'react'
 import { isFinished, useJob, type Job } from '../api/jobs'
 
+/** @dhis2/ui draws the bar 300px wide with a margin on every side; it spans its panel instead. */
+function Bar({ amount }: { amount: number }) {
+    return <LinearLoader amount={amount} width="100%" margin="0" />
+}
+
 /**
  * A running job's progress, then how it ended. `onFinished` is called once when it ends, for
  * the page to reload what the job changed.
@@ -24,7 +29,7 @@ export function JobProgress({ jobId, onFinished }: { jobId: string; onFinished?:
         )
     }
     if (!job) {
-        return <LinearLoader amount={0} />
+        return <Bar amount={0} />
     }
     if (job.status === 'successful') {
         return (
@@ -50,7 +55,7 @@ export function JobProgress({ jobId, onFinished }: { jobId: string; onFinished?:
     const percent = job.progress?.percent ?? 0
     return (
         <div>
-            <LinearLoader amount={percent} />
+            <Bar amount={percent} />
             <p>{job.progress?.message ?? (job.status === 'accepted' ? 'Queued' : 'Running')}</p>
         </div>
     )
