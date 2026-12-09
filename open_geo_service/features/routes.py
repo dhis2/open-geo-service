@@ -9,7 +9,7 @@ from open_geo_service.features.schemas import FeatureCollectionListResponse, Fea
 from open_geo_service.features.tiles import PMTILES_MEDIA_TYPE, STYLE_MEDIA_TYPE
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
-from open_geo_service.shared.urls import absolute_url, path_segment
+from open_geo_service.shared.urls import absolute_url, mount_prefix, path_segment
 
 router = APIRouter()
 
@@ -47,13 +47,14 @@ def get_feature_collection(collection_id: str) -> FeatureCollectionRecord:
 )
 def refresh_feature_collection(
     collection_id: str,
+    request: Request,
     publish: bool = True,
     prefer: str | None = Header(default=None),
 ) -> FeatureCollectionRecord | JSONResponse:
     """Fetch a feature collection from its template's provider, creating or replacing it.
 
     Pass ``Prefer: respond-async`` to queue it as a background job and get 202 with
-    ``Location: /ingestions/jobs/{id}``, as for ``POST /ingestions``. Refused with 404 for an
+    ``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``. Refused with 404 for an
     unknown template and 400 for one naming no provider this instance has, before anything is
     queued; refused on a reader like every other write.
     """
@@ -67,7 +68,7 @@ def refresh_feature_collection(
             request={"collection_id": collection_id, "publish": publish},
             job_href_base=INGESTION_JOB_HREF_BASE,
         )
-        location = f"{INGESTION_JOB_HREF_BASE}/{job.job_id}"
+        location = f"{mount_prefix(request)}{INGESTION_JOB_HREF_BASE}/{job.job_id}"
         return JSONResponse(
             status_code=202,
             headers={"Location": location},

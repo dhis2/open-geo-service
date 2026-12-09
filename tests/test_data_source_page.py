@@ -161,9 +161,46 @@ def test_an_unknown_template_is_a_404(client: TestClient) -> None:
     assert client.get("/data-sources/does_not_exist").status_code == 404
 
 
-def test_a_workflow_output_is_described_but_not_ingestable(client: TestClient) -> None:
-    """It is ingested by running its workflow, so the JSON flags `ingestable: false`."""
+def test_a_workflow_output_without_a_recipe_is_described_but_not_ingestable(client: TestClient) -> None:
+    """It names only its workflow, so the JSON flags `ingestable: false` and its page has nothing to run."""
     listed = client.get("/data-sources/chirps3_precipitation_daily_normal_1991_2020")
 
     assert listed.status_code == 200
     assert listed.json()["ingestable"] is False
+    assert listed.json()["recipe"] == {"workflow": "climate_normal", "registered": True}
+    assert "ingest" not in listed.json()
+
+
+def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What its page shows, and the inputs `POST /ingestions` would refuse it for (CLIM-2072)."""
+    from types import SimpleNamespace
+
+    from open_geo_service.ingestions import services as ingestion_services
+
+    observed, normal = "era5land_precipitation_monthly", "era5land_precipitation_monthly_normal_1991_2020"
+    published: dict[str, Any] = {}
+    held: dict[str, Any] = {}
+    monkeypatch.setattr(ingestion_services, "latest_published_raster_artifacts_by_dataset", lambda: published)
+    monkeypatch.setattr(ingestion_services, "group_datasets", lambda: held)
+
+    def recipe() -> dict[str, Any]:
+        source = client.get("/data-sources/era5land_precipitation_monthly_anomaly_1991_2020").json()
+        assert source["ingestable"] is True and "ingest" not in source
+        return source["recipe"]
+
+    waiting = recipe()
+    assert waiting["workflow"] == "climate_anomaly" and waiting["input"] == observed
+    assert waiting["reads"] == [observed, normal]
+    assert waiting["missing"] == {"absent": [observed, normal], "drafts": []}
+    values = {p["name"]: (p["value"], p["source"]) for p in waiting["parameters"]}
+    assert values["observed_dataset_id"] == (observed, "recipe") and values["variable"] == ("tp", "recipe")
+    assert values["temporal_extent"] == (None, "input")  # every run covers the input's whole range
+    assert values["method"] == ("absolute", "default")
+    assert "output_dataset_id" not in values
+
+    held[observed] = [SimpleNamespace()]  # a draft: held, but not what a workflow loads
+    assert recipe()["missing"] == {"absent": [normal], "drafts": [observed]}
+    published.update({observed: SimpleNamespace(), normal: SimpleNamespace()})
+    assert recipe()["missing"] == {"absent": [], "drafts": []}

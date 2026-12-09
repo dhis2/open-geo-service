@@ -170,6 +170,28 @@ What this means:
 - `extent` is realized data coverage, not just the configured bbox
 - `links` point to the native dataset metadata, native Zarr access, and STAC collection metadata
 
+### Example: a derived dataset
+
+A derived data source, such as an anomaly, is computed from other datasets by a workflow rather
+than fetched. Its template's recipe fixes everything but the time range (see [Derived
+datasets](adding_custom_datasets.md#keep-a-derived-dataset-current-with-a-recipe)). Ingesting it
+runs that recipe as an openEO batch job, after its inputs have been ingested and published:
+
+```bash
+curl -s -i -X POST http://127.0.0.1:9000/ingestions \
+  -H "Content-Type: application/json" \
+  -d '{"dataset_id": "era5land_precipitation_monthly_anomaly_1991_2020"}'
+```
+
+It answers `202` with `Location: /jobs/{job_id}` and the job's id as `ingestion_id`; follow the
+job at `GET /jobs/{job_id}`. That is an openEO job, not an ingestion job, so a client following
+both kinds of data source reads the `Location` header rather than building the URL from
+`ingestion_id`. Like every `Location` from `/ingestions` and `/sync`, the path includes any
+prefix the instance is mounted under. The dataset is computed over its input's whole coverage, or the range a recipe
+such as a normal's fixes, and replaces what it held; `start`, `end`, `overwrite` and
+`publish: false` are refused. Once created, the dataset is computed again for each update of its
+input.
+
 ## 3. List ingestion runs
 
 `GET /ingestions` returns ingestion run records for operational and admin use.

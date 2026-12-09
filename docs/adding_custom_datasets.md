@@ -281,7 +281,9 @@ Name the workflow that produces such a template with `produced_by`:
 ```
 
 A workflow id records where the data comes from, so a reader can get from the dataset to the way
-it is made, and `GET /data-sources` reports it. A template that declares `produced_by` beside
+it is made, and `GET /data-sources` reports it. Such a template is listed as a derived data
+source, but it cannot be created from its page until its `produced_by` holds a recipe (below). A
+template that declares `produced_by` beside
 `ingestion.plugin` is rejected at registration, since a dataset is either fetched or produced.
 
 #### Keep a derived dataset current with a recipe
@@ -317,16 +319,34 @@ Give `produced_by` the whole recipe instead, and Open Geo Service can run it:
   normals) gets wrong values this way (see the
   [limitation](workflow_automation.md#when-an-update-is-announced)).
 - Without `refresh_on` the recipe has a fixed range: set the temporal-interval parameter in
-  `arguments`, as for a normal. Open Geo Service checks such a recipe at startup but never runs it; an
-  operator runs the workflow when the dataset is needed.
+  `arguments`, as for a normal. Open Geo Service checks such a recipe at startup and runs it only
+  when an operator asks.
 
-Only a derived dataset that exists is kept current: create it once by running the workflow over
-its input's full coverage. A built-in recipe therefore does nothing on an instance that never
-created its dataset. The run that creates it covers the input's updates before it, so the first
-refresh comes with the input's next update. Each refresh is an openEO batch job, listed under
-`GET /jobs` with the title `Refresh <dataset id>: <range>`. It runs the workflow as defined when
-it was submitted. One refresh of a dataset runs at a time, since each writes the same store:
-those for later ranges or updates wait as created jobs and start in order as each finishes.
+An instance defines its own recipe the same way, in a template in its `plugins_dir/rasters/`
+folder; the recipe can run any registered workflow that publishes through `output_dataset_id`.
+
+A template with a recipe is listed as ingestable, and an operator creates its dataset the way a
+fetched one is ingested: from its data source page, or with `POST /ingestions` and the template's
+id. Open Geo Service runs the recipe as an openEO batch job and answers `202` with the job in the
+`Location` header: `/jobs/{id}`, an openEO job, where a fetched data source answers with an
+ingestion job under `/ingestions/jobs/{id}`. A recipe with `refresh_on` runs over its input's
+whole coverage and replaces the dataset; one without runs over the range it fixes. Every data
+source the recipe names must be published first, such as the normal an anomaly compares with as
+well as its input, since a workflow reads only published data; otherwise the request is refused
+with `409`. `start`, `end`, `overwrite` and `publish: false` are refused: every run covers the
+whole range and replaces the dataset, and the workflow always publishes. A narrower run would
+leave periods computed by different runs, perhaps of different recipes, side by side. Running it
+again later computes it again the same way.
+
+Only a derived dataset an operator asked for is kept current, so a recipe does nothing on an
+instance that never created its dataset. The run that creates it covers the input's updates
+before it, and an update that arrives while it runs waits behind it. If that first run fails or
+is cancelled, the refreshes waiting behind it are dropped and later updates are not acted on:
+the next attempt is the operator's. Each run is an openEO batch
+job, listed under `GET /jobs` with the title `Run <dataset id>: <range>` for one an operator
+asked for and `Refresh <dataset id>: <range>` for one after an update. It runs the workflow as
+defined when it was submitted. One run of a dataset happens at a time, since each writes the same
+store: the others wait as created jobs and start in order as each finishes.
 
 A refresh recomputes the whole history instead, replacing the store, in two cases: the recipe or
 the workflow changed since the last refresh (at startup, or at the input's next update for a

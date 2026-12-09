@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, NoReturn, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -20,6 +20,7 @@ from starlette.responses import Response
 from open_geo_service import storage
 from open_geo_service.data_accessor.services.accessor import get_data_coverage_for_paths
 from open_geo_service.data_manager.services import downloader
+from open_geo_service.data_registry import recipes
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.extents.services import get_extent
 from open_geo_service.features import templates as feature_templates
@@ -95,6 +96,9 @@ from open_geo_service.streaming.store import (
     read_snapshot,
     seal_version,
 )
+
+if TYPE_CHECKING:
+    from open_geo_service.openeo.schemas import OpenEOJobRecord
 
 logger = logging.getLogger(__name__)
 MutationResult = TypeVar("MutationResult")
@@ -406,8 +410,8 @@ def get_latest_artifact_for_dataset_or_404(dataset_id: str) -> ArtifactRecord:
     return max(artifacts, key=lambda artifact: artifact.created_at)
 
 
-def ensure_ingestable(dataset: dict[str, Any], *, check_plugin: bool = True) -> None:
-    """Raise 400 unless *dataset* declares a source to fetch from, through a plugin that loads.
+def ensure_ingestable(dataset: dict[str, Any]) -> None:
+    """Raise 400 unless a dataset can be created from *dataset* (`ingestability`): a plugin that loads, or a recipe.
 
     Called at every entrance to ingestion, not only inside `create_artifact`. The async
     branch of `POST /ingestions` (`Prefer: respond-async`) enqueues a job and returns 202
@@ -419,17 +423,43 @@ def ensure_ingestable(dataset: dict[str, Any], *, check_plugin: bool = True) -> 
     400 rather than 500. The request is well formed and the template is valid; it simply has
     no upstream it can reach, which is a property of the dataset the caller named. A 500 says
     the server broke and invites a retry that cannot succeed (CLIM-912, CLIM-2043).
-
-    ``check_plugin=False`` checks only that a plugin is declared, for `create_artifact`, which
-    loads the plugin itself and so runs the same check on it.
     """
-    ingestable, reason = (
-        registry_datasets.ingestability(dataset) if check_plugin else (registry_datasets.is_ingestable(dataset), None)
-    )
+    ingestable, reason = registry_datasets.ingestability(dataset)
     if ingestable:
         return
     if reason is not None:
         raise HTTPException(status_code=400, detail=f"Data source '{dataset['id']}' cannot be ingested: {reason}")
+    _refuse_unfetched(dataset)
+
+
+def ensure_fetched(dataset: dict[str, Any]) -> None:
+    """Raise 400 unless *dataset* declares a plugin to fetch from, for `create_artifact`.
+
+    `create_artifact` loads the plugin itself and so checks that it loads. A derived template
+    is created by `start_derivation` instead, which every route tries first.
+    """
+    if registry_datasets.is_fetched(dataset):
+        return
+    if recipes.recipe(dataset) is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Data source '{dataset['id']}' is computed by its recipe, not fetched; ingest it through "
+            "POST /ingestions, which runs the recipe",
+        )
+    _refuse_unfetched(dataset)
+
+
+def _refuse_unfetched(dataset: dict[str, Any]) -> NoReturn:
+    """Refuse a template with neither a plugin nor a recipe, saying how its data is made instead."""
+    if (workflow := recipes.producing_workflow(dataset)) is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Data source '{dataset['id']}' cannot be ingested: it is derived by workflow '{workflow}', and "
+                "its template holds no recipe (produced_by with arguments) to run. Run the workflow with "
+                f"output_dataset_id '{dataset['id']}' instead (see GET /process_graphs)."
+            ),
+        )
     raise HTTPException(
         status_code=400,
         detail=(
@@ -440,6 +470,37 @@ def ensure_ingestable(dataset: dict[str, Any], *, check_plugin: bool = True) -> 
             "to the template. GET /data-sources reports 'ingestable' for every data source."
         ),
     )
+
+
+def start_derivation(
+    template: dict[str, Any], *, start: str | None, end: str | None, overwrite: bool, publish: bool
+) -> OpenEOJobRecord | None:
+    """Run *template*'s recipe, as an ingestion of a derived data source does; None without one.
+
+    A derived dataset is computed by a workflow rather than fetched, so the run is an openEO
+    job (`derivations.service.run`). It always covers the whole range, which replaces the store,
+    and the workflow always publishes, so a range, ``overwrite`` and ``publish=False`` are
+    refused rather than ignored. A range would leave periods computed by different runs side by
+    side, which only a refresh after an input update may do (docs/adding_custom_datasets.md).
+    """
+    from open_geo_service.derivations import service as derivations
+
+    recipe = recipes.recipe(template)
+    if recipe is None:
+        return None
+    if start is not None or end is not None or overwrite:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"'{recipe.output}' is derived and is always computed over its whole range, which replaces it; "
+                "leave start, end and overwrite out"
+            ),
+        )
+    if not publish:
+        raise HTTPException(
+            status_code=400, detail=f"'{recipe.output}' is derived, and the workflow that computes it publishes it"
+        )
+    return derivations.run(recipe)
 
 
 def get_ingestable_template(dataset_id: str) -> dict[str, Any] | None:
@@ -488,7 +549,7 @@ def create_artifact(
     # depend on the request, and checking it later meant an operator who picked a workflow
     # output was first told to supply a start period — advice for a request that could never
     # have succeeded.
-    ensure_ingestable(dataset, check_plugin=False)
+    ensure_fetched(dataset)
 
     from open_geo_service.tables import templates as table_templates
 
@@ -560,8 +621,8 @@ def create_artifact(
         end=end,
         bbox=(bbox[0], bbox[1], bbox[2], bbox[3]) if bbox is not None else None,
     )
-    # Guaranteed non-blank by the `is_ingestable` check above, which is the single definition
-    # of what makes a template ingestable; re-testing it here would let the two drift.
+    # Guaranteed non-blank by the `ensure_fetched` check above, which is the single definition
+    # of what makes a template fetched; re-testing it here would let the two drift.
     ingestion = dataset.get("ingestion")
     plugin_path = str((ingestion or {}).get("plugin", "")).strip() if isinstance(ingestion, dict) else ""
     return _create_streaming_artifact(
