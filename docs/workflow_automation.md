@@ -91,8 +91,8 @@ derived dataset needs nothing special.
   `processing:expression` (format `openeo`), and one sentence of inputs and processes as
   `processing:lineage`. The process is copied to the dataset's record, so it stays published
   after the job is deleted, and anyone who can read the collection can read it, inline data
-  included. A process holding a URL, as `load_stac` does, is not published, since the URL may
-  carry a token, and an instance that sets `publish_processes: false` publishes none (see the
+  included. A process that passes a URL as an argument, as `load_stac` takes, is not published,
+  since the URL may carry a token, and an instance that sets `publish_processes: false` publishes none (see the
   [instance guide](instance_guide.md#step-4-configure-the-instance)); the lineage is published
   either way. The dataset page
   shows both from the collection, the graph in place of its digest; an unpublished dataset, or
