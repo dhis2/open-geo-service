@@ -1686,6 +1686,15 @@ def _recorded_provisional_periods(store_path: Path, dataset: dict[str, object]) 
     ]
 
 
+def collect_pending_garbage_everywhere() -> int:
+    """Run every due collection (`retention`) and record each collected store's size; return how many ran.
+
+    A sync that only appended adds to the recorded size and relies on the next collection to
+    measure it in full, which this may be (`_size_after_update`).
+    """
+    return retention.collect_pending_garbage_everywhere(on_collected=_refresh_recorded_size)
+
+
 def clean_up_interrupted_ingests() -> int:
     """Clean up after every ingest a previous process left part way (`retention`); return how many stores changed."""
     changed = retention.clean_up_interrupted_ingests()

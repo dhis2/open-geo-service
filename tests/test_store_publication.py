@@ -296,6 +296,12 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     # The skipped collection is left to the periodic sweep, for when it falls due, in case no sync follows.
     marked = collection_markers.marked_at("tg")
     assert marked is not None and marked > datetime.now(UTC) + timedelta(days=6)
+    # Once due, the sweep collects it and records the size, so later appends add to a measured one.
+    collection_markers.mark("tg", datetime.now(UTC))
+    measured[:] = []
+    assert services.collect_pending_garbage_everywhere() == 1
+    newest = max(services.list_artifacts().items, key=lambda r: r.created_at)
+    assert (measured, newest.size_bytes) == ([store["path"]], sizes[-1])
     # Once the week has passed, expiry is collected again and the size measured in full.
     monkeypatch.setattr(retention, "EXPIRY_COLLECTION_INTERVAL", timedelta(0))
     _ingest(store, overwrite=False, end=DAYS[3])

@@ -13,6 +13,7 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -337,11 +338,12 @@ def clean_up_interrupted_ingests() -> list[Path]:
     return changed
 
 
-def collect_pending_garbage_everywhere() -> int:
+def collect_pending_garbage_everywhere(on_collected: Callable[[Path], None] = lambda _: None) -> int:
     """Run every collection that is due, skipping a store an ingest holds; returns how many ran.
 
     Called at startup and periodically on a writable instance, which is what guarantees a
     failed attempt's data is freed even when it was the last ingest the store will see.
+    *on_collected* is called with each collected store, under its lock.
     """
     collected = 0
     for dataset_id in collection_markers.pending():
@@ -350,7 +352,9 @@ def collect_pending_garbage_everywhere() -> int:
         if not lock.acquire(blocking=False):
             continue  # an ingest is running; its own recovery or the next sweep collects
         try:
-            collected += collect_pending_garbage(store_path)
+            if collect_pending_garbage(store_path):
+                collected += 1
+                on_collected(store_path)
         except Exception:
             logger.warning("Pending collection failed for '%s'", store_path, exc_info=True)
         finally:

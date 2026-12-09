@@ -63,7 +63,7 @@ _MAINTENANCE_INTERVAL_S = 15 * 60
 
 async def _collect_pending_garbage_periodically() -> None:
     """Run due store collections in a worker thread, for as long as the service runs."""
-    from open_geo_service.storage.retention import collect_pending_garbage_everywhere
+    from open_geo_service.ingestions.services import collect_pending_garbage_everywhere
 
     while True:
         await asyncio.sleep(_MAINTENANCE_INTERVAL_S)
@@ -230,10 +230,10 @@ async def _services() -> AsyncGenerator[None]:
         # the stores alone.
         from open_geo_service.ingestions.services import (
             clean_up_interrupted_ingests,
+            collect_pending_garbage_everywhere,
             reconcile_published_branches,
             remove_files_no_record_names,
         )
-        from open_geo_service.storage.retention import collect_pending_garbage_everywhere
 
         try:
             clean_up_interrupted_ingests()
