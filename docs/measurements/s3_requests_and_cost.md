@@ -53,3 +53,7 @@ datasets syncing once a day, with #687:
 - Storage: about 1 GB a year for each daily dataset at this extent.
 - Egress for a writer outside AWS: about 5 MB a sync, 1.5 GB and $0.15 a month. In region, none.
 - Readers: $0.09 for every GB sent to a client, usually the largest cost.
+
+Both egress charges apply only once the account has used the first 100 GB a month that AWS
+sends to the internet free, a single allowance shared by all its services and regions. A small
+instance with no other egress pays nothing for either.
