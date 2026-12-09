@@ -17,7 +17,6 @@ from uuid import uuid4
 from fastapi import HTTPException
 from starlette.responses import Response
 
-from open_geo_service import config as api_config
 from open_geo_service import storage
 from open_geo_service.data_accessor.services.accessor import get_data_coverage_for_paths
 from open_geo_service.data_manager.services import downloader
@@ -101,10 +100,6 @@ logger = logging.getLogger(__name__)
 MutationResult = TypeVar("MutationResult")
 
 
-# Published raster artifacts for the store routes; see `_latest_published_raster_artifacts_cached`.
-_store_artifacts_cache: tuple[tuple[str, str], dict[str, "ArtifactRecord"]] | None = None
-
-
 @dataclass(frozen=True)
 class _StreamingMaterializationPlan:
     """Cumulative bounds and periods to fetch, selected before store mutation."""
@@ -138,6 +133,30 @@ def group_datasets() -> dict[str, list[ArtifactRecord]]:
     return grouped
 
 
+def dataset_artifacts(dataset_id: str) -> list[ArtifactRecord]:
+    """The artifacts `group_datasets` holds for one dataset, read by an indexed query; empty when it has none."""
+    if not access.readable(dataset_id):
+        return []
+    return _materialized_records(record_store.dataset_records(dataset_id))
+
+
+def _latest_published_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's newest published artifact whose storage exists, or None; each listing asks it per dataset.
+
+    In the order of `records.published_newest_first`, decoding and checking no more than the one it returns.
+    """
+    if not access.readable(dataset_id):
+        return None
+    return next(
+        (
+            artifact
+            for artifact in record_store.published_newest_first(dataset_id)
+            if _artifact_storage_exists(artifact)
+        ),
+        None,
+    )
+
+
 LOADABLE_RASTER_FORMATS = frozenset({ArtifactFormat.ICECHUNK})
 """Stored formats a raster reader can open as a datacube.
 
@@ -164,12 +183,10 @@ def _latest_published_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     correct catalogue representative.
     """
     result: dict[str, ArtifactRecord] = {}
-    for dataset_id, artifacts in group_datasets().items():
-        published = [artifact for artifact in artifacts if artifact.publication.status == PublicationStatus.PUBLISHED]
-        if not published:
-            continue
-        result[dataset_id] = max(published, key=lambda artifact: artifact.created_at)
-    return dict(sorted(result.items()))
+    for dataset_id in record_store.published_dataset_ids():
+        if (latest := _latest_published_artifact(dataset_id)) is not None:
+            result[dataset_id] = latest
+    return result
 
 
 def latest_published_raster_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
@@ -263,6 +280,18 @@ def openeo_collection_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     }
 
 
+def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `latest_published_raster_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in LOADABLE_RASTER_FORMATS else None
+
+
+def published_table_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `published_table_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format == ArtifactFormat.PARQUET else None
+
+
 def published_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     """Return the published table dataset for each dataset id, the record the rows API reads."""
     return {
@@ -299,10 +328,10 @@ def list_ingestions() -> IngestionListResponse:
 
 def get_artifact_or_404(artifact_id: str) -> ArtifactRecord:
     """Return a single artifact or raise 404."""
-    for record in access.readable_records(_materialized_records(_load_records())):
-        if record.artifact_id == artifact_id:
-            return record
-    raise HTTPException(status_code=404, detail=f"Artifact '{artifact_id}' not found")
+    record = record_store.load_record(artifact_id)
+    if record is None or not access.readable_records(_materialized_records([record])):
+        raise HTTPException(status_code=404, detail=f"Artifact '{artifact_id}' not found")
+    return record
 
 
 def get_dataset_for_artifact_or_404(artifact_id: str) -> DatasetDetailRecord:
@@ -315,8 +344,8 @@ def get_dataset_summary_for_artifact_or_404(artifact_id: str) -> DatasetRecord:
     """Return the managed dataset summary corresponding to an internal artifact id."""
     artifact = get_artifact_or_404(artifact_id)
     dataset_id = managed_dataset_id_for(artifact)
-    artifacts = group_datasets().get(dataset_id)
-    if artifacts is None:
+    artifacts = dataset_artifacts(dataset_id)
+    if not artifacts:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
     return _build_dataset_record(dataset_id, artifacts)
 
@@ -356,19 +385,18 @@ def unreadable_datasets(formats: Set[ArtifactFormat] | None = None) -> list[Rest
 
 def get_dataset_or_404(dataset_id: str) -> DatasetDetailRecord:
     """Return one managed dataset or raise 404."""
-    grouped = group_datasets()
-    artifacts = grouped.get(dataset_id)
-    if artifacts is None:
+    artifacts = dataset_artifacts(dataset_id)
+    if not artifacts:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
     return _build_dataset_detail_record(dataset_id, artifacts)
 
 
 def get_latest_artifact_for_dataset_or_404(dataset_id: str) -> ArtifactRecord:
-    """Return the latest artifact backing a managed dataset (`latest_artifacts_by_dataset`)."""
-    artifact = latest_artifacts_by_dataset().get(dataset_id)
-    if artifact is None:
+    """Return the latest artifact backing a managed dataset."""
+    artifacts = dataset_artifacts(dataset_id)
+    if not artifacts:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    return artifact
+    return max(artifacts, key=lambda artifact: artifact.created_at)
 
 
 def ensure_ingestable(dataset: dict[str, Any], *, check_plugin: bool = True) -> None:
@@ -2148,17 +2176,7 @@ def _refuse_non_raster_sync(artifact: ArtifactRecord) -> None:
 
 def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
     """Serve a raw Icechunk store file for native SDK access via icechunk.http_storage()."""
-    artifact = _get_latest_published_icechunk_artifact(dataset_id)
-    # Normalised as written rather than resolved, so a linked folder of `catalog/` is served.
-    store_root = Path(os.path.abspath(artifact.path or artifact.asset_paths[0]))
-
-    # A client given the asset href, which ends in a slash, asks for `<href>/repo`; without the
-    # strip, `//repo` would name the absolute path /repo.
-    full_path = Path(os.path.abspath(store_root / file_path.lstrip("/")))
-    if not full_path.is_relative_to(store_root):
-        raise HTTPException(status_code=404, detail="Not found")
-    if not storage.exists(full_path):
-        raise HTTPException(status_code=404, detail=f"Icechunk store file not found: {file_path}")
+    store_root, full_path = _store_file(dataset_id, file_path)
     top = full_path.relative_to(store_root).parts[0]
     if top == "repo":
         # Every reader starts at `repo`, which names the branches; refused for a store whose `main`
@@ -2172,39 +2190,37 @@ def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
     return storage.file_response(full_path, media_type="application/octet-stream", headers={"Cache-Control": cache})
 
 
-def _latest_published_raster_artifacts_cached() -> dict[str, ArtifactRecord]:
-    """Return `latest_published_raster_artifacts_by_dataset()`, recomputed only when the records change.
+def _store_file(dataset_id: str, file_path: str) -> tuple[Path, Path]:
+    """The store a route serves *dataset_id* from, and *file_path* in it, or 404.
 
-    A map view requests hundreds of chunks, and resolving the dataset from scratch reads, validates
-    and path-resolves every record on the instance each time. The cache is keyed on the records'
-    version, which every write changes, by any process. A store deleted from disk without a record
-    change stays in the result until the next write; serving it then fails as a missing path.
+    The newest published raster the current reader may read, read from the dataset's own records
+    on every request. The store is checked to exist only when the file is missing, since a check
+    per request would cost a request to a bucket: a record that outlived its store is passed over
+    for the next newest, as the listings pass it over.
     """
-    global _store_artifacts_cache
-    # Shared by every caller, so read as the instance, and checked per caller by `_readable_store`.
-    with access.reading_as(None):
-        key = (str(api_config.get_data_root()), record_store.records_version())
-        if _store_artifacts_cache is not None and _store_artifacts_cache[0] == key:
-            return _store_artifacts_cache[1]
-        artifacts = latest_published_raster_artifacts_by_dataset()
-    _store_artifacts_cache = (key, artifacts)
-    return artifacts
+    for artifact in _readable_stores(dataset_id):
+        # Normalised as written rather than resolved, so a linked folder of `catalog/` is served.
+        store_root = Path(os.path.abspath(artifact.path or artifact.asset_paths[0]))
+        # A client given the asset href, which ends in a slash, asks for `<href>/repo`; without the
+        # strip, `//repo` would name the absolute path /repo.
+        full_path = Path(os.path.abspath(store_root / file_path.lstrip("/")))
+        if not full_path.is_relative_to(store_root):
+            raise HTTPException(status_code=404, detail="Not found")
+        if storage.exists(full_path):
+            return store_root, full_path
+        if _artifact_storage_exists(artifact):
+            raise HTTPException(status_code=404, detail=f"Icechunk store file not found: {file_path}")
+    raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
 
 
-def _readable_store(dataset_id: str) -> ArtifactRecord | None:
-    """The published raster the current reader may read, from the records cached for every caller."""
-    artifact = _latest_published_raster_artifacts_cached().get(dataset_id)
-    return artifact if artifact is not None and access.readable(dataset_id) else None
-
-
-def _get_latest_published_icechunk_artifact(dataset_id: str) -> ArtifactRecord:
-    """Return the latest published Icechunk artifact for dataset_id, or raise 404/409."""
-    artifact = _readable_store(dataset_id)
-    if artifact is None:
-        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    if artifact.format != ArtifactFormat.ICECHUNK:
-        raise HTTPException(status_code=409, detail=f"Dataset '{dataset_id}' is not Icechunk-backed")
-    return artifact
+def _readable_stores(dataset_id: str) -> Iterator[ArtifactRecord]:
+    """The published rasters the current reader may read, newest first; none if the newest is not a raster."""
+    if not access.readable(dataset_id):
+        return
+    for artifact in record_store.published_newest_first(dataset_id):
+        if artifact.format not in LOADABLE_RASTER_FORMATS:
+            return
+        yield artifact
 
 
 def _load_records() -> list[ArtifactRecord]:
@@ -2253,15 +2269,25 @@ def _store_artifact_record(record: ArtifactRecord) -> ArtifactRecord:
     return _mutate_records(mutate)
 
 
-def _upsert_artifact_record(
-    record: ArtifactRecord,
-    *,
-    overwrite: bool,
-    replace_store: bool = False,
-) -> ArtifactRecord:
+def _upsert_artifact_record(record: ArtifactRecord, *, overwrite: bool, replace_store: bool = False) -> ArtifactRecord:
     """Persist a new or replacement artifact record for the same logical request scope."""
     if not overwrite:
         return _store_artifact_record(record)
+    return replace_artifact_record(record, replace_store=replace_store)
+
+
+def replace_artifact_record(
+    record: ArtifactRecord,
+    *,
+    replace_store: bool = False,
+    on_stored: Callable[[ArtifactRecord], None] | None = None,
+) -> ArtifactRecord:
+    """Store *record* as it is, in place of the record of the same request, keeping that one's id and publication.
+
+    Publishes nothing, unlike `register_artifact_record`. *on_stored* is called with the stored
+    record inside the transaction that stores it, so a store write it makes commits with the
+    record, or not at all.
+    """
     present = _present_copies(record)
 
     def mutate(records: list[ArtifactRecord]) -> ArtifactRecord:
@@ -2314,7 +2340,13 @@ def _upsert_artifact_record(
             return replacement
         raise HTTPException(status_code=404, detail=f"Artifact '{existing.artifact_id}' not found")
 
-    return _mutate_records(mutate)
+    def mutate_and_tell(records: list[ArtifactRecord]) -> ArtifactRecord:
+        stored = mutate(records)
+        if on_stored is not None:
+            on_stored(stored)
+        return stored
+
+    return _mutate_records(mutate_and_tell)
 
 
 def _refresh_recorded_size(store_path: Path) -> None:

@@ -46,7 +46,7 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
     pipeline has written new ones.
     """
     from open_geo_service.ingestions import access
-    from open_geo_service.ingestions.services import published_table_artifacts_by_dataset
+    from open_geo_service.ingestions.services import published_table_artifact
     from open_geo_service.shared.provenance import record_features, record_source, record_spatial_aggregation
     from open_geo_service.shared.time import stamp_cadence
     from open_geo_service.shared.vectors import SPATIAL_REDUCER_ATTR, attach_feature_ids, geometries_to_frame
@@ -55,7 +55,7 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
     # Refused for a reader the table is restricted against, and noted as an input either way, so a
     # result is held to the table's policy, now and if it is restricted later (CLIM-1482).
     access.load(id)
-    record = published_table_artifacts_by_dataset().get(id)
+    record = published_table_artifact(id)
     if record is None:
         raise ValueError(f"load_table: '{id}' is not a published table dataset")
     declared = store.schema_of(record)

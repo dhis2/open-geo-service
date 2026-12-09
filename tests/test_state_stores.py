@@ -1,5 +1,6 @@
 """The state database's stores (CLIM-927): what each keeps, and what a failed write leaves."""
 
+import contextlib
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -208,6 +209,19 @@ def _record(
     )
 
 
+def test_a_write_inside_another_commits_with_it_and_undoes_itself_when_it_fails(database: Path):
+    """A store write inside another joins it; one that raises leaves nothing, though the outer write goes on."""
+    with db.store_write() as outer:
+        outer.execute("INSERT INTO state_meta VALUES ('outer', '1')")
+        with db.store_write() as inner:
+            inner.execute("INSERT INTO state_meta VALUES ('kept', '1')")
+        with contextlib.suppress(OSError), db.store_write() as inner:
+            inner.execute("INSERT INTO state_meta VALUES ('failed', '1')")
+            raise OSError("the inner write failed")
+    stored = {key for (key,) in db.connection().execute("SELECT key FROM state_meta")}
+    assert {"outer", "kept"} <= stored and "failed" not in stored
+
+
 def test_records_keep_the_list_a_mutation_leaves(database: Path):
     """Each mutation's list is what the next one reads, in its order: changed, added, moved and removed."""
     a, b, c = (_record(artifact_id, database) for artifact_id in ("a", "b", "c"))
@@ -223,11 +237,14 @@ def test_records_keep_the_list_a_mutation_leaves(database: Path):
 
     expected = [a, b, c]
     for mutation, after in ((publish, [a, published, c]), (move_to_end, [published, c, a])):
-        version = records.records_version()
         records.mutate_records(mutation)
         mutation(expected)
         assert expected == after and records.load_records() == after
-        assert records.records_version() != version
+    # One dataset's records, or one record, are read without the rest.
+    assert records.dataset_records("b_data") == [published] and records.dataset_records("other") == []
+    assert list(records.published_newest_first("b_data")) == [published]
+    assert list(records.published_newest_first("a_data")) == [], "unpublished"
+    assert records.load_record("a") == a and records.load_record("other") is None
     # Paths are stored relative to the data root, and the queried columns follow the record.
     assert (
         db.connection().execute("SELECT record FROM records WHERE artifact_id = 'a'").fetchone()[0].count(str(database))
@@ -240,9 +257,9 @@ def test_records_keep_the_list_a_mutation_leaves(database: Path):
     ]
 
     # Writing nothing changes nothing, a failed mutation leaves the records as they were, and an id is stored once.
-    version = records.records_version()
+    changes = db.connection().total_changes
     assert records.mutate_records(lambda records: len(records)) == 3
-    assert records.records_version() == version
+    assert db.connection().total_changes == changes
 
     def fail(records: list[ArtifactRecord]) -> None:
         records.clear()

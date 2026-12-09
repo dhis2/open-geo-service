@@ -81,7 +81,11 @@ def file_formats() -> dict[str, Any]:
     output_formats: dict[str, Any] = {
         "ZARR": {
             "title": "Zarr",
-            "description": "Zarr v3 chunked array store — cloud-native format for multi-dimensional data",
+            "description": (
+                "Zarr v3 chunked array store — cloud-native format for multi-dimensional data. "
+                "With the `dataset_id` option, the result is written to that managed dataset's "
+                "Icechunk repository, a versioned Zarr v3 store, rather than to the job's results."
+            ),
             "gis_data_types": ["raster"],
             "parameters": {},
             "links": [{"rel": "about", "href": "https://zarr.dev"}],

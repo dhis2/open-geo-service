@@ -524,7 +524,7 @@ def test_the_thumbnail_shows_the_rows_a_reader_gets(client: TestClient, monkeypa
         raise RuntimeError("the record could not be stored")
 
     with monkeypatch.context() as patch:
-        patch.setattr(ingestion_services, "register_artifact_record", refused)
+        patch.setattr(ingestion_services, "replace_artifact_record", refused)
         with pytest.raises(RuntimeError, match="could not be stored"):
             write(99.0)
     assert client.get(thumbnail).content == drawn

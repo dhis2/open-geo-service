@@ -2844,6 +2844,14 @@ export interface components {
              */
             base_snapshot_id?: string | null;
             /**
+             * Changes
+             * @description The ranges a merge wrote, for its update event; None when the store was replaced as a whole.
+             */
+            changes?: [
+                string,
+                string
+            ][] | null;
+            /**
              * Commit Message
              * @description Names this job, so recovery can find its commit in the store history.
              */

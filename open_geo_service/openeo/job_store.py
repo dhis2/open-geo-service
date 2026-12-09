@@ -32,6 +32,7 @@ def serialize(record: OpenEOJobRecord) -> dict[str, object]:
     data["retry_at"] = record.retry_at.isoformat() if record.retry_at is not None else None
     data["publishing"] = record.publishing
     data["publication"] = record.publication.model_dump(mode="json") if record.publication is not None else None
+    data["merge_publication"] = record.merge_publication
     data["events"] = [event.model_dump(mode="json", by_alias=True) for event in record.events]
     data["inputs"] = record.inputs
     return data
