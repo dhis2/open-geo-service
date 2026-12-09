@@ -27,7 +27,7 @@ from open_geo_service.exports.tabular import (
     _to_dhis2_value_string,
     non_value_fields,
 )
-from open_geo_service.shared.vectors import FEATURE_ID_COORD, feature_id_field
+from open_geo_service.shared.vectors import COVERAGE_COORD, FEATURE_ID_COORD, feature_id_field
 
 
 class _RetryableTransportError(Exception):
@@ -289,6 +289,9 @@ class Dhis2ExportPlugin(BaseExportPlugin):
         import pandas as pd
         import xarray as xr
 
+        if isinstance(data, (xr.DataArray, xr.Dataset)) and COVERAGE_COORD in data.coords:
+            # Coverage is neither a value nor a key: left in, it splits a merged cube's rows when pivoting.
+            data = data.drop_vars(COVERAGE_COORD)
         if isinstance(data, xr.DataArray):
             data = data.to_dataset(name=data.name or "result")
         if isinstance(data, xr.Dataset):
