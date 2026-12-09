@@ -638,7 +638,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         feature_services.refresh_feature_collection(
             template=lakes, features={"type": "FeatureCollection", "features": [_box("L1")]}
         )
-    assert data_href("lakes").startswith(f"{PUBLIC}/stac/vectors/lakes/")
+    assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
     # Nor to its style before that is written: a new collection's first write comes before its tiles.
     write = catalog_files.portolan.write
 
@@ -659,7 +659,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     with monkeypatch.context() as patched:
         patched.setattr(catalog_files.documents, "collection_readme", fail)
         catalog_files.write_catalog()
-    assert data_href("lakes").startswith(f"{PUBLIC}/stac/vectors/lakes/")
+    assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
     catalog_files.write_catalog()
     assert data_href("lakes").startswith(f"{catalog}/vectors/lakes/")
 
@@ -676,7 +676,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         assert children()["regions"] == on_geoservice and children()["districts"] == "./districts/collection.json"
         assert f"({on_geoservice})" in read(f"{catalog}/vectors/README.md").text
         regions_data = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
-        assert regions_data.startswith(f"{PUBLIC}/stac/vectors/regions/")
+        assert regions_data == f"{PUBLIC}/stac/{parquet('regions').removeprefix('catalog/')}"
         # A `stac` link on GeoService, not absolute: the viewer reads it from its own `/stac`.
         links = client.get("/datasets/regions", headers=OPERATOR).json()["links"]
         assert next(link["href"] for link in links if link["rel"] == "stac") == "/stac/vectors/regions/collection.json"
