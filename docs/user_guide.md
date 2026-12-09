@@ -29,7 +29,7 @@ collection, with everything needed to open it:
     "icechunk": {
       "href": "./chirps3_precipitation_daily.icechunk/",
       "type": "application/vnd.zarr+icechunk",
-      "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false }
+      "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false, "drop_variables": ["summary"] }
     }
   }
 }

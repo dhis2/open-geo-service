@@ -122,7 +122,7 @@ def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     # In the suite's data folder, the only place `/icechunk` serves a repository from. Removed
     # after, as a later test ingesting this data source would find its dates already stored.
     store_path = layout.raster_store(DATASET_ID)
-    write_to_icechunk_store(pyramid, store_path, crs="EPSG:4326")
+    write_to_icechunk_store(pyramid, store_path, crs="EPSG:4326", variable="precip")
     publish_snapshot(store_path)
     artifact = _pyramid_artifact(store_path)
     store_records([artifact])
@@ -133,6 +133,8 @@ def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
 
 def _assert_full_resolution(ds: Any) -> None:
     assert list(ds.data_vars) == ["precip"]
+    # The store holds period summaries, on an axis a table of the values would multiply by.
+    assert set(ds.dims) == {"t", "y", "x"}
     assert ds.sizes["y"] == SIZE and ds.sizes["x"] == SIZE
 
 
