@@ -145,6 +145,7 @@ plugins_dir: ./plugins/
 | `role` | No | `writer`, the default, or `reader` for a second server on the data folder another process writes — see [A reader beside the writer](#a-reader-beside-the-writer) |
 | `app` | No | Set `false` to run without the web app at `/app/` — see [Running without it](app_development.md#running-without-it). Defaults to `true` |
 | `mcp` | No | Set `true` to serve the MCP endpoint at `/mcp`, for AI assistants — see [AI assistants (MCP)](mcp.md). Defaults to `false` |
+| `publish_processes` | No | Set `false` to leave the openEO process out of a computed dataset's STAC collection, which then names only its inputs and the processes run. Anyone who can read the collection reads the process, shortened as [workflow automation](workflow_automation.md) describes. Defaults to `true`, so readers can see how a dataset was computed and repeat it |
 | `scheduler` | No | Instance-level scheduled dataset-sync configuration. See [Scheduled dataset synchronization](scheduled_sync.md) |
 
 To find the bounding box for a region, [bboxfinder.com](http://bboxfinder.com) is a useful tool.

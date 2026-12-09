@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.data_registry.services import datasets as registry_datasets
+from open_geo_service.ingestions import records
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import PublicationStatus
 from open_geo_service.jobs import store as native_store
@@ -59,7 +60,9 @@ class _Crash(BaseException):
     """A process dying at this point: not handled, so the job stays RUNNING."""
 
 
-def _cube(value: float, *, start: str = "2026-01-01", periods: int = 3, temporal: bool = True) -> xr.Dataset:
+def _cube(
+    value: float, *, start: str = "2026-01-01", periods: int = 3, temporal: bool = True, freq: str = "D"
+) -> xr.Dataset:
     if not temporal:
         flat = xr.DataArray(
             np.full((2, 2), value, dtype="float32"),
@@ -69,7 +72,7 @@ def _cube(value: float, *, start: str = "2026-01-01", periods: int = 3, temporal
             attrs={"units": "mm/d"},
         )
         return flat.to_dataset(name="precip").rio.write_crs("EPSG:4326")
-    times = pd.date_range(start, periods=periods, freq="D")
+    times = pd.date_range(start, periods=periods, freq=freq)
     data = xr.DataArray(
         np.full((len(times), 2, 2), value, dtype="float32"),
         dims=("t", "y", "x"),
@@ -99,6 +102,19 @@ def received(service: Any) -> list[JobEvent]:
     return events
 
 
+# The graph is not run: `run_process_graph` is replaced. It is what the job record keeps.
+_PROCESS = {
+    "process_graph": {
+        "load": {"process_id": "load_collection", "arguments": {"id": "chirps3_precipitation_daily"}},
+        "save": {
+            "process_id": "save_result",
+            "arguments": {"data": {"from_node": "load"}, "format": "ZARR"},
+            "result": True,
+        },
+    }
+}
+
+
 def _job(
     job_id: str,
     value: float,
@@ -110,6 +126,8 @@ def _job(
     start: str = "2026-01-01",
     periods: int = 3,
     temporal: bool = True,
+    merge: bool = False,
+    freq: str = "D",
 ) -> None:
     """A queued, user-submitted job whose graph publishes `value` as a managed dataset."""
 
@@ -117,7 +135,7 @@ def _job(
         if graph_runs is not None:
             graph_runs.append(job_id)
         envelope = SaveResultEnvelope(
-            _cube(value, start=start, periods=periods, temporal=temporal),
+            _cube(value, start=start, periods=periods, temporal=temporal, freq=freq),
             "ZARR",
             {"dataset_id": _DATASET, "variable": "precip", "publish": publish},
         )
@@ -130,8 +148,9 @@ def _job(
             id=job_id,
             status=OpenEOJobStatus.QUEUED,
             created=utc_now(),
-            process={"process_graph": {}},
+            process=_PROCESS,
             max_attempts=max_attempts,
+            merge_publication=merge,
         )
     )
 
@@ -264,6 +283,53 @@ def test_a_published_managed_dataset_emits_one_full_rewrite_update(
     assert persisted_events() == [event]
 
 
+def test_a_merge_writes_its_periods_into_the_dataset_and_its_update_lists_only_them(
+    service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Monthly, so the periods an update names differ from the dates of its time steps.
+    _job("job-1", 5.0, monkeypatch, freq="MS")
+    service._execute("job-1")
+    _job("job-2", 7.0, monkeypatch, start="2026-03-01", periods=2, merge=True, freq="MS")
+    service._execute("job-2")
+
+    [artifact] = _artifacts()
+    assert (artifact.coverage.temporal.start, artifact.coverage.temporal.end) == ("2026-01", "2026-04")
+    with xr.open_zarr(_store_session(), zarr_format=3) as stored:
+        assert stored["precip"].mean(dim=("x", "y")).values.tolist() == [5.0, 5.0, 7.0, 7.0]
+    [created] = _record("job-1").events
+    assert created.data["changes"] == [{"start": "2026-01", "end": "2026-03"}]
+    [event] = _record("job-2").events
+    assert event.data["action"] == "merge"
+    assert event.data["changes"] == [{"start": "2026-03", "end": "2026-04"}]
+    assert (event.data["coverage_start"], event.data["coverage_end"]) == ("2026-01", "2026-04")
+
+    # One month dated the 15th: it replaces the stored March, whose date it keeps, and the
+    # dataset stays monthly though one period has no spacing to tell it from.
+    _job("job-3", 8.0, monkeypatch, start="2026-03-15", periods=1, merge=True)
+    service._execute("job-3")
+    [artifact] = _artifacts()
+    assert artifact.period_type == "monthly"
+    with xr.open_zarr(_store_session(), zarr_format=3) as stored:
+        assert stored["precip"].mean(dim=("x", "y")).values.tolist() == [5.0, 5.0, 8.0, 7.0]
+        assert stored["t"].values[2] == np.datetime64("2026-03-01")
+    [replaced] = _record("job-3").events
+    assert replaced.data["changes"] == [{"start": "2026-03", "end": "2026-03"}]
+
+    head = _head()
+    _job("job-4", 9.0, monkeypatch, start="2026-06-01", periods=1, merge=True, freq="MS")
+    service._execute("job-4")
+    assert _record("job-4").status == OpenEOJobStatus.ERROR
+    assert "the store would have no 2026-05" in (_record("job-4").error_message or "")
+    assert _head() == head and received == [_record("job-1").events[0], event, replaced]
+
+
+def _store_session() -> Any:
+    import icechunk
+
+    repo = icechunk.Repository.open(icechunk.local_filesystem_storage(str(_store())))
+    return repo.readonly_session("ingest").store
+
+
 def test_the_public_job_api_does_not_expose_publication_internals(
     service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -364,6 +430,27 @@ def test_a_rewrite_that_would_shrink_a_published_dataset_is_refused(
     assert after == before
     assert (after.coverage.temporal.start, after.coverage.temporal.end) == ("2026-01-01", "2026-01-03")
     assert received == [first_event]
+
+
+def test_a_coverage_recorded_as_dates_is_compared_with_periods_by_when_they_start(
+    service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _job("first", 5.0, monkeypatch, start="2025-12-29", freq="W-MON")
+    service._execute("first")
+    [before] = _artifacts()
+    assert (before.coverage.temporal.start, before.coverage.temporal.end) == ("2026-W01", "2026-W03")
+    # As a dataset published before coverage was named in periods recorded it.
+    dated = before.coverage.temporal.model_copy(update={"start": "2025-12-29", "end": "2026-01-12"})
+    redated = before.model_copy(update={"coverage": before.coverage.model_copy(update={"temporal": dated})})
+
+    def redate(stored: list[Any]) -> None:
+        stored[:] = [redated if r.artifact_id == before.artifact_id else r for r in stored]
+
+    records.mutate_records(redate)
+
+    _job("second", 7.0, monkeypatch, start="2025-12-29", freq="W-MON")
+    service._execute("second")
+    assert _record("second").status == OpenEOJobStatus.FINISHED  # "2026-W01" > "2025-12-29" as text only
 
 
 def test_a_result_without_temporal_coverage_cannot_replace_a_published_temporal_dataset(
@@ -912,6 +999,22 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     boundaries = {"collection_id": "districts", "artifact_id": _register().artifact_id, "snapshot_id": None}
     evidence = {**_EVIDENCE, "sources": [{**recorded, "snapshot_id": read}] * 2 + [boundaries]}
     monkeypatch.setattr(sys.modules[__name__], "_EVIDENCE", evidence)
+    # Run with a URL holding credentials and inline districts, which the record keeps only the gist of.
+    districts = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None, "properties": {}}] * 2}
+    url = "https://user:secret@example.org/stac/collections/x?token=secret"
+    load, save = _PROCESS["process_graph"]["load"], _PROCESS["process_graph"]["save"]
+
+    def ran(url: str, geometries: Any) -> dict[str, Any]:
+        return {
+            "process_graph": {
+                "load": load,
+                "stac": {"process_id": "load_stac", "arguments": {"url": url}},
+                "aggregate": {"process_id": "aggregate_spatial", "arguments": {"geometries": geometries}},
+                "save": save,
+            }
+        }
+
+    monkeypatch.setattr(sys.modules[__name__], "_PROCESS", ran(url, districts))
     _job("job-1", 5.0, monkeypatch)
     service._execute("job-1")
 
@@ -963,6 +1066,34 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     jsonschema.validate(collection, schema)
     [processor] = [provider for provider in collection["providers"] if "processor" in provider["roles"]]
     assert processor["processing:software"] == {"open-geo-service": __version__}
+    # Kept on the record, so the steps stay published once the job is deleted.
+    assert client.delete("/jobs/job-1").status_code == 204
+    [processor] = [
+        provider
+        for provider in client.get(f"/stac/rasters/{_DATASET}/collection.json").json()["providers"]
+        if "processor" in provider["roles"]
+    ]
+    recorded = ran(
+        "https://example.org/stac/collections/x", "<inline GeoJSON FeatureCollection of 2 features, not recorded>"
+    )
+    assert processor["processing:expression"] == {"format": "openeo", "expression": recorded}
+    assert processor["processing:lineage"] == (
+        f"Computed with openEO from {source} and districts, running load_collection, load_stac, "
+        "aggregate_spatial and save_result."
+    )
+    # An instance that keeps its processes to itself publishes the lineage alone.
+    from open_geo_service import config
+
+    original = config.get_config
+    monkeypatch.setattr(config, "get_config", lambda: {**original(), "publish_processes": False})
+    ingestion_services.rewrite_catalog()
+    [processor] = [
+        provider
+        for provider in client.get(f"/stac/rasters/{_DATASET}/collection.json").json()["providers"]
+        if "processor" in provider["roles"]
+    ]
+    assert "processing:expression" not in processor and "processing:lineage" in processor
+    monkeypatch.setattr(config, "get_config", original)
     # As a STAC checker reads it: this instance is the one host, last, and the processor; every link on this host,
     # the relative README and AGENTS among them, answers HEAD; `proj:code` is declared at v2.0.0;
     # and the Portolan profile is declared.

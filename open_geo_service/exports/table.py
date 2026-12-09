@@ -334,16 +334,11 @@ class TableExportPlugin(BaseExportPlugin):
 
 def _provenance(context: DeliveryContext | None) -> ArtifactProvenance | None:
     """How the delivered rows were produced: the job that computed them and its execution evidence."""
-    from open_geo_service import __version__
+    from open_geo_service.openeo.provenance import job_provenance
 
     if context is None or context.source_job_id is None:
         return None
-    return ArtifactProvenance(
-        producer_job_id=context.source_job_id,
-        execution=context.source_provenance,
-        ogs_version=__version__,
-        pipeline_id=context.export_id,
-    )
+    return job_provenance(context.source_job_id, context.source_provenance, pipeline_id=context.export_id)
 
 
 def _require_no_other_pipeline(dataset_id: str, pipeline_id: str) -> None:
@@ -361,10 +356,6 @@ def _require_no_other_pipeline(dataset_id: str, pipeline_id: str) -> None:
                 f"pipeline '{record.spec.id}' writes table dataset '{dataset_id}'; "
                 "give each pipeline its own table dataset"
             )
-
-
-TABLE_WRITE_EVENT_ACTION = "merge"
-"""`action` of the update event a delivery to a table dataset emits: its rows were merged in."""
 
 
 _UPDATE_MARKER = "table_update_planned"
@@ -427,13 +418,13 @@ def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]], produc
     *producer_job_id* is the job whose result the delivery wrote. The record's own producer is the
     latest write's, which, for a recovered delivery, may be a later one's.
     """
-    from open_geo_service.ingestions.processes import dataset_update_event
+    from open_geo_service.ingestions.processes import MERGE_EVENT_ACTION, dataset_update_event
 
     temporal = record.coverage.temporal
     return dataset_update_event(
         dataset_id=record.dataset_id,
         artifact_id=record.artifact_id,
-        action=TABLE_WRITE_EVENT_ACTION,
+        action=MERGE_EVENT_ACTION,
         changes=changes,
         coverage_start=temporal.start,
         coverage_end=temporal.end,

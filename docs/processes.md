@@ -5,6 +5,11 @@ The Open Geo Service exposes two complementary processing interfaces:
 - **openEO process graphs** — the primary interface for data analysis. Submit a DAG of composable operations via `POST /result` (synchronous) or `POST /jobs` (batch). 120+ standard processes are available out of the box. See the [openEO guide](openeo.md).
 - **Plugin processes** — custom named processes registered via the `@process` decorator, discoverable at `GET /processes` and callable directly by `process_id` in any openEO process graph. See [Extensibility — Processes](extensibility.md#processes).
 
+> A process that writes a dataset is published with it, in its STAC collection. Never put a token,
+> password or other credential in a process argument, and reference a large or restricted feature
+> collection by id (`load_features`, or `{"from_features": id}` in a pipeline) rather than inline.
+> See [what is published](workflow_automation.md#updates-from-derived-datasets).
+
 ---
 
 ## Temporal resampling

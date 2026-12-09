@@ -2353,6 +2353,31 @@
       "description": "The store's head before this attempt wrote; None for a new store.",
       "title": "Base Snapshot Id"
      },
+     "changes": {
+      "anyOf": [
+       {
+        "items": {
+         "maxItems": 2,
+         "minItems": 2,
+         "prefixItems": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "string"
+          }
+         ],
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The ranges a merge wrote, for its update event; None when the store was replaced as a whole.",
+      "title": "Changes"
+     },
      "commit_message": {
       "description": "Names this job, so recovery can find its commit in the store history.",
       "title": "Commit Message",
