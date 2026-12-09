@@ -468,6 +468,10 @@ def test_a_principal_has_no_more_batch_jobs_queued_or_running_than_the_cap(
         codes = sorted(pool.map(start, (third, created(people.mine))))
     assert codes == [202, 429]
 
+    # Unset, the cap follows the jobs the instance runs at once: a third place with a third slot.
+    monkeypatch.setenv("GEOSERVICE_MAX_CONCURRENT_JOBS", "3")
+    assert [start(created(people.mine)), start(created(people.mine))] == [202, 429]
+
     # With authentication turned off nothing is capped, an owner's jobs from before included.
     later = created(people.mine)
     monkeypatch.setattr(api_config, "_cache", {**api_config.get_config(), "authentication": {}})

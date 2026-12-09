@@ -31,8 +31,6 @@ DEFAULT_MAX_CONCURRENT_JOBS = 2
 """An ingest and the workflow it triggers. Memory, not CPU, is what a laptop runs out of first."""
 
 MAX_JOBS_PER_PRINCIPAL_ENV = "GEOSERVICE_MAX_JOBS_PER_PRINCIPAL"
-DEFAULT_MAX_JOBS_PER_PRINCIPAL = 2
-"""As many as run at once by default: one caller can fill an idle instance, but queue none behind."""
 
 _SLOT_POLL_SECONDS = 2.0
 
@@ -107,8 +105,12 @@ def max_concurrent_jobs() -> int:
 
 
 def max_jobs_per_principal() -> int:
-    """How many openEO batch jobs one principal may have queued or running, from the environment."""
-    return _positive_integer(MAX_JOBS_PER_PRINCIPAL_ENV, DEFAULT_MAX_JOBS_PER_PRINCIPAL)
+    """How many openEO batch jobs one principal may have queued or running, from the environment.
+
+    By default as many as run at once (`max_concurrent_jobs`): one caller can fill an idle
+    instance, but queue none behind.
+    """
+    return _positive_integer(MAX_JOBS_PER_PRINCIPAL_ENV, max_concurrent_jobs())
 
 
 def _positive_integer(name: str, default: int) -> int:

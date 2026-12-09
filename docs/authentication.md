@@ -357,8 +357,8 @@ to its readers without them.
 ## Limits
 
 Authentication alone does not protect a shared server. A principal may have at most
-`GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` batch jobs (2 by default, as many as an instance runs at
-once) queued or running, a retry's wait included, so one caller can fill an idle instance but
+`GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` batch jobs (by default `GEOSERVICE_MAX_CONCURRENT_JOBS`, as
+many as an instance runs at once) queued or running, a retry's wait included, so one caller can fill an idle instance but
 not queue work ahead of everyone else. A start over the cap is answered `429` with the openEO
 code `JobLimitReached`, and the job stays as it was, to start again once one of the others has
 finished.
