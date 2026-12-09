@@ -830,6 +830,40 @@ def test_a_collection_that_cannot_be_described_leaves_no_link_to_it(
     assert [finding for finding in _rashid(catalog) if finding["severity"] == "error"] == []
 
 
+def test_a_dataset_derived_from_one_left_out_keeps_its_licence_and_sources(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its licence and source pages come from the records of its inputs, described or not."""
+    from open_geo_service.stac import documents
+
+    describe = documents.collection_readme
+
+    def failing(kind: layout.Kind, dataset_id: str, request: Any) -> str:
+        if dataset_id == "rain_districts":
+            raise ValueError("an unreadable footer")
+        return describe(kind, dataset_id, request)
+
+    monkeypatch.setattr(documents, "collection_readme", failing)
+    table_store.write_rows(
+        dataset_id="rain_districts_total",
+        dataset_name="Total",
+        collection_id="districts",
+        rows=[{"feature_id": "D1", "period_start": "2026-01-01", "value": 1.0, "reducer": "sum"}],
+        provenance=ArtifactProvenance(
+            producer_job_id="job-2",
+            execution={"process_sha256": "e" * 64, "sources": [{"collection_id": "rain_districts"}]},
+        ),
+    )
+    catalog_files.write_catalog()
+    catalog = data / "catalog"
+
+    assert not (catalog / "tables" / "rain_districts" / "collection.json").exists()
+    total = _documents(catalog)["tables/rain_districts_total/collection.json"]
+    assert total["license"] == "CC-BY-4.0"
+    assert SOURCE in [link["href"] for link in total["links"] if link["rel"] == "via"]
+    assert "rain_districts/" not in json.dumps(total)
+
+
 def test_a_raster_without_a_step_lists_its_timestamps(data: Path) -> None:
     """An openEO result saved without a period type, on uneven dates: xstac infers no step, so
     the collection lists the dates, which a client needs to step through them or count them."""

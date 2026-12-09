@@ -219,23 +219,41 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
 
 _published_records_read: ContextVar[dict[str, ArtifactRecord] | None] = ContextVar("published_snapshot", default=None)
+_every_published_record_read: ContextVar[dict[str, ArtifactRecord] | None] = ContextVar(
+    "every_published_record", default=None
+)
 
 
 @contextmanager
 def reading_published_records(
     published: dict[str, ArtifactRecord] | None = None,
+    *,
+    every: dict[str, ArtifactRecord] | None = None,
 ) -> Generator[dict[str, ArtifactRecord]]:
     """Read the published records once for everything in the block, as a catalog rewrite needs.
 
     `stac_eligible_artifacts_by_dataset` answers from that reading until the block ends, so the
     documents of one rewrite describe one state of the records. *published* is that reading,
-    when the caller has made it.
+    when the caller has made it. *every* is the whole reading when *published* leaves datasets
+    out of the catalog: `every_published_record` still answers from it.
     """
     token = _published_records_read.set(published if published is not None else stac_eligible_artifacts_by_dataset())
+    every_token = _every_published_record_read.set(every)
     try:
         yield stac_eligible_artifacts_by_dataset()
     finally:
+        _every_published_record_read.reset(every_token)
         _published_records_read.reset(token)
+
+
+def every_published_record() -> dict[str, ArtifactRecord]:
+    """The published records, with those a catalog rewrite leaves out of its links.
+
+    For provenance: a derived dataset's licences and source pages come from its inputs' records,
+    whether or not the catalog could describe those inputs.
+    """
+    every = _every_published_record_read.get()
+    return every if every is not None else stac_eligible_artifacts_by_dataset()
 
 
 OPENEO_COLLECTION_FORMATS = LOADABLE_RASTER_FORMATS | {ArtifactFormat.GEOPARQUET}
