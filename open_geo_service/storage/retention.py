@@ -207,6 +207,27 @@ def collection_due_after_expiry(store_path: Path) -> bool:
     return last is None or datetime.now(UTC) - last >= EXPIRY_COLLECTION_INTERVAL
 
 
+def defer_expiry_collection(store_path: Path) -> None:
+    """Mark *store_path* pending for when its expiry collection falls due, after a sync skipped it.
+
+    The periodic sweep then collects it even if no later sync does, as for a dataset whose syncs
+    stop or find nothing new. What a replaced version kept is so freed at most
+    `EXPIRY_COLLECTION_INTERVAL` after the version expires. A pending collection due sooner, such
+    as a rollback's, is kept. Never raises.
+    """
+    last = _last_collected.get(os.path.abspath(store_path))
+    if last is None:
+        return  # not collected by this process, so the next expiry collects
+    due = last + EXPIRY_COLLECTION_INTERVAL - GC_RETENTION  # the sweep collects GC_RETENTION after the mark
+    try:
+        marked = collection_markers.marked_at(dataset_of(store_path))
+    except sqlite3.Error:
+        logger.warning("Could not read the pending collection of '%s'", store_path, exc_info=True)
+        return
+    if marked is None or marked > due:
+        mark_collection_pending(store_path, at=due)
+
+
 def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
     """Delete the snapshots, manifests and chunks that no branch or tag reaches.
 

@@ -1646,6 +1646,8 @@ def _create_streaming_artifact(
                 # away, at once; what expiry alone left, at most weekly, as a daily sync expires a
                 # version a day once the retention window is full.
                 retention.collect_replaced_versions(store_path)
+            elif expired:
+                retention.defer_expiry_collection(store_path)
             kept_partial_append = (
                 not store_committed and not ingest_completed and replacement_branch is None and repo is not None
             )

@@ -1050,7 +1050,9 @@ not found" and has to reopen the dataset.
 Collection runs right after a rollback, a replacement or a pyramid rebuild, and when the next
 ingest finds the branches of a killed one. Expiry alone, which on a dataset that only appends
 leaves a few small metadata files, is collected at most once a week per store, as collecting
-reads every kept version and lists every file of the store. What the hour kept is marked in the
+reads every kept version and lists every file of the store. A week after the last collection it
+runs whether or not another sync comes, so the data of a replaced version is freed at most a week
+after the version expires. What the hour kept is marked in the
 state database and collected once the hour has passed: at the next ingest of that store, at
 startup, and every 15 minutes on a writable instance.
 

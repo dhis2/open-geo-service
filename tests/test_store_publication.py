@@ -293,6 +293,9 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     appended = _ingest(store, overwrite=False, end=DAYS[2])
     assert (len(collections), measured, opened) == (collected_before, [], [])
     assert appended.size_bytes is not None and appended.size_bytes >= measure(store["path"])
+    # The skipped collection is left to the periodic sweep, for when it falls due, in case no sync follows.
+    marked = collection_markers.marked_at("tg")
+    assert marked is not None and marked > datetime.now(UTC) + timedelta(days=6)
     # Once the week has passed, expiry is collected again and the size measured in full.
     monkeypatch.setattr(retention, "EXPIRY_COLLECTION_INTERVAL", timedelta(0))
     _ingest(store, overwrite=False, end=DAYS[3])
