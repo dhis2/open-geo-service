@@ -27,6 +27,13 @@ aggregation puts in the labels. A `location_field` or `org_unit_field` of `geome
 GEOMETRY_FIELD = "geometry"
 """The default location field of the exports, and the default geometry dimension name."""
 
+COVERAGE_COORD = "coverage"
+"""Coordinate beside an aggregation's values: the share of each feature, 0 to 1, with valid cells.
+
+Set by `aggregate_spatial_weighted`, and read by the table destination for its `coverage` column.
+It is not a value, so the tabular exports leave it out when they look for their value column.
+"""
+
 SPATIAL_REDUCER_ATTR = "geoservice_spatial_reducer"
 """Attribute naming the statistic a vector cube's values were reduced with, such as `mean`.
 

@@ -456,7 +456,9 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     from open_geo_service.openeo.job_store import store_create_job
     from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 
-    rendered = plugin.render(_cube([1.5, math.nan]), plugin.validate_mapping(dict(_MAPPING)))
+    # As aggregate_spatial_weighted gives it: D2 has no valid cells.
+    cube = _cube([1.5, math.nan]).assign_coords(coverage=(("t", "geometry"), [[0.8, 0.0]]))
+    rendered = plugin.render(cube, plugin.validate_mapping(dict(_MAPPING)))
     assert rendered.record_count == 2 and rendered.periods == ("2026-01-01",)
     metadata = pq.ParquetFile(io.BytesIO(rendered.content)).metadata
     assert {metadata.row_group(0).column(i).compression for i in range(metadata.num_columns)} == {"ZSTD"}
@@ -484,9 +486,9 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     record = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert record.dataset_name == "Precipitation"
     rows = store.read_rows(record).to_pylist()
-    assert [(row["feature_id"], row["value"], row["reducer"], row["unit"]) for row in rows] == [
-        ("D1", 1.5, "mean", "mm"),
-        ("D2", None, "mean", "mm"),
+    assert [(row["feature_id"], row["value"], row["coverage"], row["reducer"], row["unit"]) for row in rows] == [
+        ("D1", 1.5, 0.8, "mean", "mm"),
+        ("D2", None, 0.0, "mean", "mm"),
     ]
 
     # Sent again, as an operator may after an unconfirmed delivery: the same two values, unchanged.
