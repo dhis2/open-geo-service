@@ -325,7 +325,8 @@ def served_file(path: str) -> tuple[Path, str]:
     (`docs/data_folder_layout.md`). The folder's `collection.json` says so, so a store reader's
     request per chunk does not read the records. Without it the records decide, as openEO lists
     the dataset from them: one the catalog leaves out, or published before a failed rewrite is
-    retried. A document of such a dataset is 503 with `Retry-After`: the next rewrite writes it.
+    retried. Its `collection.json`, which the next rewrite writes, is 503 with `Retry-After`;
+    any other missing file is 404, as store readers take that for an absent key.
     """
     # Checked on the path as given rather than resolved, so a folder that is a symlink to another
     # disk is served; a `..` segment is what could leave the folder.
@@ -340,7 +341,7 @@ def served_file(path: str) -> tuple[Path, str]:
         if not storage.exists(layout.catalog_root().joinpath(*parts[:2], "collection.json")):
             if not _published(parts[0], parts[1]):
                 raise missing
-            if not storage.exists(target):
+            if parts[2:] == ("collection.json",):
                 raise HTTPException(
                     status_code=503,
                     detail=f"The catalog does not describe '{parts[1]}' yet; ask again after its next rewrite",
