@@ -48,3 +48,14 @@
 .facts dd {
     margin: 0;
 }
+/* The process graph a dataset was computed with, scrolled within its fact rather than widening the page. */
+.graph {
+    margin: var(--spacers-dp8) 0 0;
+    max-height: 320px;
+    overflow: auto;
+    padding: var(--spacers-dp8);
+    background: var(--colors-grey100);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+    font-size: 12px;
+}

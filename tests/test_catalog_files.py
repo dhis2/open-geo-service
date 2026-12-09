@@ -579,8 +579,9 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         return named
 
     def parquet(dataset_id: str) -> str:
-        folder = f"catalog/vectors/{dataset_id}"
-        return f"{folder}/{storage.files(data / folder, '.parquet')[0].name}"
+        # The file the record names: a replaced one stays beside it for the grace period.
+        [record] = [record for record in ingestion_services._load_records() if record.dataset_id == dataset_id]
+        return f"catalog/vectors/{dataset_id}/{Path(record.asset_paths[0]).name}"
 
     # Another instance's statement, under another prefix, is kept by every write of this one's.
     elsewhere = dataclasses.replace(settings, prefix=_test_prefixes(settings)[1])

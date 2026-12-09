@@ -15,6 +15,7 @@ from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.shared.licences import declared_providers
 from open_geo_service.stac import document_parts
 from open_geo_service.stac import links as stac_links
+from open_geo_service.stac.processing import processing_fields
 from open_geo_service.storage import layout
 
 
@@ -92,6 +93,7 @@ def _processor_provider(artifact: ArtifactRecord, where: stac_links.Links) -> di
     }
     if artifact.provenance is not None and artifact.provenance.ogs_version is not None:
         provider["processing:software"] = {"open-geo-service": artifact.provenance.ogs_version}
+    provider.update(processing_fields(artifact))
     return provider
 
 
