@@ -90,13 +90,15 @@ derived dataset needs nothing special.
   processing time and Open Geo Service version, the process the job ran as
   `processing:expression` (format `openeo`), and one sentence of inputs and processes as
   `processing:lineage`. The process is copied to the dataset's record, so it stays published
-  after the job is deleted, and anyone who can read the collection can read it, inline data
-  included. A process that passes a URL as an argument, as `load_stac` takes, is not published,
-  since the URL may carry a token, and an instance that sets `publish_processes: false` publishes none (see the
-  [instance guide](instance_guide.md#step-4-configure-the-instance)); the lineage is published
-  either way. The dataset page
-  shows both from the collection, the graph in place of its digest; an unpublished dataset, or
-  one whose process is not published, shows the digest. The inputs' producers made the data, so
+  after the job is deleted, and anyone who can read the collection can read it. The copy keeps
+  the steps, not their bulk or credentials: inline GeoJSON becomes a note of its type and feature
+  count, and a URL keeps its scheme, host and path but loses any user, password, query and
+  fragment, where presigned and token URLs carry their secret. A STAC search URL therefore
+  shows its endpoint, not its filter. The process digest names the exact process that ran. An
+  instance that sets `publish_processes: false` publishes the lineage alone (see the
+  [instance guide](instance_guide.md#step-4-configure-the-instance)). The dataset page shows
+  both from the collection, the graph in place of its digest; an unpublished dataset, or one
+  whose process is not published, shows the digest. The inputs' producers made the data, so
   the collection has a `via` link to each input's source page (its template's `source_url`).
 
 The job records its intent before writing, marks the publication `committing` at the

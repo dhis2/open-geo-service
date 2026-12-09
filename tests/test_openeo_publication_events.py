@@ -925,6 +925,22 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     boundaries = {"collection_id": "districts", "artifact_id": _register().artifact_id, "snapshot_id": None}
     evidence = {**_EVIDENCE, "sources": [{**recorded, "snapshot_id": read}] * 2 + [boundaries]}
     monkeypatch.setattr(sys.modules[__name__], "_EVIDENCE", evidence)
+    # Run with a URL holding credentials and inline districts, which the record keeps only the gist of.
+    districts = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None, "properties": {}}] * 2}
+    url = "https://user:secret@example.org/stac/collections/x?token=secret"
+    load, save = _PROCESS["process_graph"]["load"], _PROCESS["process_graph"]["save"]
+
+    def ran(url: str, geometries: Any) -> dict[str, Any]:
+        return {
+            "process_graph": {
+                "load": load,
+                "stac": {"process_id": "load_stac", "arguments": {"url": url}},
+                "aggregate": {"process_id": "aggregate_spatial", "arguments": {"geometries": geometries}},
+                "save": save,
+            }
+        }
+
+    monkeypatch.setattr(sys.modules[__name__], "_PROCESS", ran(url, districts))
     _job("job-1", 5.0, monkeypatch)
     service._execute("job-1")
 
@@ -983,38 +999,27 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
         for provider in client.get(f"/stac/rasters/{_DATASET}/collection.json").json()["providers"]
         if "processor" in provider["roles"]
     ]
-    assert processor["processing:expression"] == {"format": "openeo", "expression": _PROCESS}
-    assert processor["processing:lineage"] == (
-        f"Computed with openEO from {source} and districts, running load_collection and save_result."
+    recorded = ran(
+        "https://example.org/stac/collections/x", "<inline GeoJSON FeatureCollection of 2 features, not recorded>"
     )
-    # The lineage alone is published by an instance that keeps its processes to itself, and for
-    # a process given a URL, which may carry a token. A URL in its links is no reason.
+    assert processor["processing:expression"] == {"format": "openeo", "expression": recorded}
+    assert processor["processing:lineage"] == (
+        f"Computed with openEO from {source} and districts, running load_collection, load_stac, "
+        "aggregate_spatial and save_result."
+    )
+    # An instance that keeps its processes to itself publishes the lineage alone.
     from open_geo_service import config
 
-    def with_process(process: dict[str, Any]) -> Callable[[list[Any]], None]:
-        def mutate(records: list[Any]) -> None:
-            for index, record in enumerate(records):
-                if record.dataset_id == _DATASET and record.provenance is not None:
-                    provenance = record.provenance.model_copy(update={"process": process})
-                    records[index] = record.model_copy(update={"provenance": provenance})
-
-        return mutate
-
-    load_stac = {"process_id": "load_stac", "arguments": {"url": "https://example.org/stac?token=secret"}}
     original = config.get_config
-    for setting, process, published in (
-        ({"publish_processes": False}, _PROCESS, False),
-        ({}, {"process_graph": {**_PROCESS["process_graph"], "stac": load_stac}}, False),
-        ({}, {**_PROCESS, "links": [{"rel": "about", "href": "https://example.org/method"}]}, True),
-    ):
-        monkeypatch.setattr(config, "get_config", lambda setting=setting: {**original(), **setting})
-        ingestion_services._mutate_records(with_process(process))
-        [processor] = [
-            provider
-            for provider in client.get(f"/stac/rasters/{_DATASET}/collection.json").json()["providers"]
-            if "processor" in provider["roles"]
-        ]
-        assert ("processing:expression" in processor) is published and "processing:lineage" in processor
+    monkeypatch.setattr(config, "get_config", lambda: {**original(), "publish_processes": False})
+    ingestion_services.rewrite_catalog()
+    [processor] = [
+        provider
+        for provider in client.get(f"/stac/rasters/{_DATASET}/collection.json").json()["providers"]
+        if "processor" in provider["roles"]
+    ]
+    assert "processing:expression" not in processor and "processing:lineage" in processor
+    monkeypatch.setattr(config, "get_config", original)
     # As a STAC checker reads it: this instance is the one host, last, and the processor; every link on this host,
     # the relative README and AGENTS among them, answers HEAD; `proj:code` is declared at v2.0.0;
     # and the Portolan profile is declared.
