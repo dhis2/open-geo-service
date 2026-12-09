@@ -180,7 +180,11 @@ def _error_detail(response: httpx.Response) -> str:
         detail = response.json().get("detail")
     except (ValueError, AttributeError):
         detail = None
-    return str(detail) if detail else response.text
+    detail = str(detail) if detail else response.text
+    if response.status_code == 401:
+        # Where reads are public, /mcp itself never asks the client to sign in.
+        detail += " Sign the MCP client in to this instance first; in Claude Code: claude mcp login <server name>."
+    return detail
 
 
 async def _get_json(client: httpx.AsyncClient, path: str) -> Any:

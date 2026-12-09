@@ -445,7 +445,8 @@ token for any other application of the same provider is refused, and so is an ID
 an access token apart differs by provider, so `access_tokens` names the rule.
 
 `/mcp` accepts a provider's token only when its audience is in `mcp_audience`, and the other routes
-never do, so an AI assistant's token reaches no more than the MCP tools. Without `mcp_audience` the
+never do, so an AI assistant's token reaches no more than the MCP tools. Startup refuses an
+`mcp_audience` the other routes accept too, such as `client_id`. Without `mcp_audience` the
 provider signs no one in to `/mcp`. List `<public base URL>/mcp` for a provider that issues tokens
 for the resource a client asks for (RFC 8707). DHIS2 2.43 ignores that request and gives a token its
 client as audience, so register a client for MCP clients there and list its id. See

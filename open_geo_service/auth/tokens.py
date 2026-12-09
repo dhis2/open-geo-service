@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator
 
 from open_geo_service import config as api_config
 
@@ -154,6 +154,16 @@ class _OidcConfig(BaseModel):
             raise ValueError("an issuer has no query or fragment")
         return issuer
 
+    @field_validator("mcp_audience")
+    @classmethod
+    def _apart_from_audience(cls, mcp_audience: list[str], info: ValidationInfo) -> list[str]:
+        # Otherwise a token issued for /mcp would reach the other routes too, and theirs /mcp.
+        data = info.data
+        accepted = data.get("audience") or _default_audience(data.get("client_id", ""), data.get("openeo_client_id"))
+        if overlap := sorted(set(mcp_audience) & set(accepted)):
+            raise ValueError(f"{overlap} is accepted on the other routes too; register a client for MCP clients")
+        return mcp_audience
+
     @field_validator("scopes")
     @classmethod
     def _require_openid(cls, scopes: list[str]) -> list[str]:
@@ -256,6 +266,11 @@ def access_settings() -> AccessSettings:
     return AccessSettings(tuple(tokens), _providers(settings.oidc), settings.require_for_read, settings.enabled is True)
 
 
+def _default_audience(client_id: str, openeo_client_id: str | None) -> list[str]:
+    """The audiences accepted without an explicit `audience`: this instance's client and the openEO client."""
+    return [client_id, *filter(None, [openeo_client_id])]
+
+
 def _providers(items: list[_OidcConfig]) -> tuple[OidcProvider, ...]:
     providers: list[OidcProvider] = []
     for index, item in enumerate(items):
@@ -273,9 +288,7 @@ def _providers(items: list[_OidcConfig]) -> tuple[OidcProvider, ...]:
                 issuer=item.issuer,
                 client_id=item.client_id,
                 title=item.title or item.id,
-                # An explicit list is the whole rule; without one, tokens for this instance's client
-                # and for the openEO client it advertises.
-                audience=tuple(item.audience or [item.client_id, *filter(None, [item.openeo_client_id])]),
+                audience=tuple(item.audience or _default_audience(item.client_id, item.openeo_client_id)),
                 access_tokens=item.access_tokens,
                 scopes=tuple(item.scopes),
                 openeo_client_id=item.openeo_client_id,
