@@ -2632,14 +2632,20 @@ def _find_artifact_by_request_scope(
     return None
 
 
+_reported_stale: set[str] = set()
+"""Records already warned about by `_materialized_records`, which most lookups run."""
+
+
 def _materialized_records(records: list[ArtifactRecord]) -> list[ArtifactRecord]:
-    """Return only artifact records whose backing storage still exists."""
+    """Return only artifact records whose backing storage still exists, warning once per process about each other."""
     materialized: list[ArtifactRecord] = []
     for record in records:
         if _artifact_storage_exists(record):
             materialized.append(record)
             continue
-        logger.warning("Ignoring stale artifact '%s' because backing storage is missing", record.artifact_id)
+        if record.artifact_id not in _reported_stale:
+            _reported_stale.add(record.artifact_id)
+            logger.warning("Ignoring stale artifact '%s' because backing storage is missing", record.artifact_id)
     return materialized
 
 
