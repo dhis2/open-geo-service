@@ -659,6 +659,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         patched.setattr(catalog_files.documents, "collection_readme", fail)
         catalog_files.write_catalog()
     assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
+    assert TestClient(service).get(data_href("lakes").removeprefix(PUBLIC)).status_code == 200
     catalog_files.write_catalog()
     assert data_href("lakes").startswith(f"{catalog}/vectors/lakes/")
 
@@ -828,6 +829,10 @@ def test_a_collection_that_cannot_be_described_leaves_no_link_to_it(
         assert "vectors/districts/" not in path.read_text(), path
         assert "vectors/catalog.json" not in path.read_text(), path
     assert [finding for finding in _rashid(catalog) if finding["severity"] == "error"] == []
+    # openEO lists it from the records, and its data answers where it says.
+    client = TestClient(service)
+    href = client.get("/collections/districts").json()["assets"]["data"]["href"]
+    assert client.get(href.removeprefix(PUBLIC)).status_code == 200
 
 
 def test_a_dataset_derived_from_one_left_out_keeps_its_licence_and_sources(
