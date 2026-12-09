@@ -383,6 +383,12 @@ def store_records(records: list[Any]) -> None:
     ingestion_services._mutate_records(lambda stored: stored.__setitem__(slice(None), records))
 
 
+def stub_records(monkeypatch: pytest.MonkeyPatch, records: list[Any]) -> None:
+    """Make *records* the stored records, each one's storage taken as present."""
+    monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
+    store_records(records)
+
+
 def back_to_json_records() -> None:
     """Make the instance one from before the state database: its records in `records.json`, its
     restrictions in `access.json`, no database."""

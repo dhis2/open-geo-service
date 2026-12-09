@@ -62,23 +62,31 @@ def dataset_records(dataset_id: str) -> list[ArtifactRecord]:
     return [_decode(artifact_id, text) for artifact_id, text in rows]
 
 
+_NEWEST_FIRST = "ORDER BY created_at DESC, seq"
+
+
 def published_newest_first(dataset_id: str) -> Iterator[ArtifactRecord]:
     """One dataset's published records, newest first, the first stored first of those created at once.
 
-    Ordered by the stored columns, and the newest read on its own: a caller that stops there, as
-    a store route does on every request, reads and decodes no other.
+    The one ordering every lookup of a dataset's newest published record follows. The newest is
+    read on its own: a caller that stops there, as a store route does on every request, reads and
+    decodes no other.
     """
-    query = (
-        "SELECT artifact_id, record FROM records WHERE dataset_id = ? AND published = 1 AND artifact_id != ? "
-        "ORDER BY created_at DESC, seq LIMIT ?"
-    )
-    newest = db.connection().execute(query, (dataset_id, "", 1)).fetchone()
+    published = "SELECT artifact_id, record FROM records WHERE dataset_id = ? AND published = 1"
+    newest = db.connection().execute(f"{published} {_NEWEST_FIRST} LIMIT 1", (dataset_id,)).fetchone()
     if newest is None:
         return
     yield _decode(*newest)
     # The rest by excluding the newest, not by position, so a write between the two reads skips no other.
-    for artifact_id, text in db.connection().execute(query, (dataset_id, newest[0], -1)).fetchall():
+    rest = db.connection().execute(f"{published} AND artifact_id != ? {_NEWEST_FIRST}", (dataset_id, newest[0]))
+    for artifact_id, text in rest.fetchall():
         yield _decode(artifact_id, text)
+
+
+def published_dataset_ids() -> list[str]:
+    """The datasets with a published record, sorted."""
+    query = "SELECT DISTINCT dataset_id FROM records WHERE published = 1 ORDER BY dataset_id"
+    return [dataset_id for (dataset_id,) in db.connection().execute(query)]
 
 
 def load_record(artifact_id: str) -> ArtifactRecord | None:

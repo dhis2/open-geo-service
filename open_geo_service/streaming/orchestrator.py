@@ -27,17 +27,12 @@ from typing import Any, cast
 
 import numpy as np
 import xarray as xr
-import zarr
 
 from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
-from open_geo_service.shared.raster_contract import (
-    TIME_ALIASES,
-    prepare_for_publication,
-    spatial_coords_match,
-)
+from open_geo_service.shared.raster_contract import TIME_ALIASES, prepare_for_publication
 from open_geo_service.shared.time import utc_now
 from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import (
@@ -47,12 +42,14 @@ from open_geo_service.streaming.protocol import (
     close_ingestion_plugin,
 )
 from open_geo_service.streaming.store import (
+    assert_appendable_axes,
     committed_data_group,
     ensure_fetched_at,
     is_store_empty,
     read_committed_period_ids,
     read_committed_period_ids_ordered,
     write_geozarr_attrs,
+    write_periods,
 )
 
 logger = logging.getLogger(__name__)
@@ -154,42 +151,6 @@ def _grid_spec_from_dataset(ds: xr.Dataset, *, time_dim: str, x_dim: str, y_dim:
         x_dim=x_dim,
         y_dim=y_dim,
     )
-
-
-def _assert_appendable_axes(
-    store_path: Path, ds: xr.Dataset, *, x_dim: str, y_dim: str, branch: str = WRITE_BRANCH
-) -> None:
-    """Refuse to append a period whose spatial axes disagree with the committed store.
-
-    Normalisation reorders rows (y descending) and columns (longitudes rolled to −180…180). An
-    append writes along the time axis only, so the committed coordinate arrays stay as they were:
-    a period normalised one way, appended to a store written the other, puts data under
-    coordinates that no longer describe it — a silently mirrored or half-shifted raster, which is
-    far worse than metadata being out of date.
-
-    That can only happen to a store written before the contract existed (or by a plugin whose
-    orientation has since changed), and the fix is a re-ingest rather than anything this function
-    can do safely, so it fails with an actionable message instead of guessing.
-    """
-    from open_geo_service.streaming.store import read_committed_spatial_coords
-
-    stored = read_committed_spatial_coords(store_path, x_dim=x_dim, y_dim=y_dim, branch=branch)
-    if stored is None:
-        return  # nothing committed to disagree with, or a store we cannot read
-    for axis in (y_dim, x_dim):
-        if axis not in ds.coords or axis not in stored:
-            continue
-        if spatial_coords_match(stored[axis], ds[axis], axis=axis):
-            continue
-        raise RuntimeError(
-            f"Cannot append to {store_path.name}: its committed {axis!r} coordinates do not match "
-            f"the normalised ones for this period "
-            f"(store {stored[axis][0]!r}…{stored[axis][-1]!r}, "
-            f"period {float(ds[axis].values[0])!r}…{float(ds[axis].values[-1])!r}). "
-            "The store predates the published-store layout contract (y descending, longitudes "
-            "−180…180); appending would write data under coordinates that no longer describe it. "
-            "Re-ingest this dataset from scratch to rebuild it under the current contract."
-        )
 
 
 async def run_streaming_ingest(
@@ -347,7 +308,7 @@ async def run_streaming_ingest(
                 # Enforce the published-store contract on every period, so a plugin can return
                 # data in whatever orientation its source delivers (CLIM-821). Deterministic, so
                 # every period of a run agrees; a store written before the contract can disagree,
-                # which _assert_appendable_axes catches below.
+                # which assert_appendable_axes catches below.
                 prepared = prepare_for_publication(
                     ds, fallback_crs=fallback_crs, time_dim=time_dim, x_dim=x_dim, y_dim=y_dim
                 )
@@ -399,7 +360,7 @@ async def run_streaming_ingest(
                     is_first_write = False
                 else:
                     if not axes_checked:
-                        _assert_appendable_axes(store_path, ds, x_dim=x_dim, y_dim=y_dim, branch=branch)
+                        assert_appendable_axes(store_path, ds, x_dim=x_dim, y_dim=y_dim, branch=branch)
                         # Where the data actually lives. A store promoted to a pyramid by an
                         # earlier sync keeps its variables in level groups, and appending at the
                         # root would create a second one-timestep array beside the pyramid,
@@ -408,32 +369,7 @@ async def run_streaming_ingest(
                         append_group = committed_data_group(store_path, branch=branch)
                         axes_checked = True
                         ensure_fetched_at(session.store, group=append_group, time_dim=spec.time_dim)
-                    # xarray replaces the group's attrs with the period's on append. At the root
-                    # write_geozarr_attrs restores them below; a pyramid level's are its own.
-                    level_attrs = (
-                        dict(zarr.open_group(session.store, path=append_group, mode="r").attrs)
-                        if append_group is not None
-                        else None
-                    )
-                    if refresh_at is not None:
-                        # A region write takes only the variables along time; the spatial
-                        # coordinates and `spatial_ref` stay as committed.
-                        along_time = [name for name in ds.variables if spec.time_dim not in ds[name].dims]
-                        ds.drop_vars(along_time).to_zarr(
-                            session.store,
-                            group=append_group,
-                            region={spec.time_dim: slice(refresh_at, refresh_at + 1)},
-                            zarr_format=3,
-                        )
-                    else:
-                        ds.to_zarr(
-                            session.store,
-                            group=append_group,
-                            append_dim=spec.time_dim,
-                            zarr_format=3,
-                        )
-                    if level_attrs is not None:
-                        zarr.open_group(session.store, path=append_group, mode="r+").attrs.update(level_attrs)
+                    write_periods(session.store, ds, group=append_group, time_dim=spec.time_dim, at=refresh_at)
                 # Root attrs are rewritten on every commit so later append sessions
                 # preserve GeoZarr metadata even if the underlying store layer only
                 # touches array content for the new period.

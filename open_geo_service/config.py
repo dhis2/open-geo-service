@@ -297,13 +297,7 @@ def is_app_enabled() -> bool:
     addresses and the sign-in page answer 404, and `/` answers a browser with the openEO
     capabilities. On by default. The config is read once per process, so a change takes a restart.
     """
-    raw = get_config().get("app", True)
-    if not isinstance(raw, bool):
-        raise ValueError(
-            f"app in GEOSERVICE_CONFIG must be true or false, got {type(raw).__name__}. "
-            "Quoted values like 'false' are strings, not booleans."
-        )
-    return raw
+    return _flag("app", default=True)
 
 
 def is_mcp_enabled() -> bool:
@@ -312,10 +306,25 @@ def is_mcp_enabled() -> bool:
     Set ``mcp: true`` in geoservice.yaml. Off by default while the tools settle. The config is
     read once per process, so a change takes a restart.
     """
-    raw = get_config().get("mcp", False)
+    return _flag("mcp", default=False)
+
+
+def publishes_processes() -> bool:
+    """Return True when a computed dataset's STAC collection publishes the openEO process that made it.
+
+    Set ``publish_processes: false`` in geoservice.yaml to publish only the lineage sentence: an
+    operator's process may hold inline data or URLs that should not reach every reader of the
+    collection. On by default, so a reader can see how a dataset was computed and repeat it.
+    """
+    return _flag("publish_processes", default=True)
+
+
+def _flag(key: str, *, default: bool) -> bool:
+    """The true or false setting *key*, refusing anything else, such as a quoted 'false'."""
+    raw = get_config().get(key, default)
     if not isinstance(raw, bool):
         raise ValueError(
-            f"mcp in GEOSERVICE_CONFIG must be true or false, got {type(raw).__name__}. "
+            f"{key} in GEOSERVICE_CONFIG must be true or false, got {type(raw).__name__}. "
             "Quoted values like 'false' are strings, not booleans."
         )
     return raw

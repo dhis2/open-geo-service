@@ -272,7 +272,7 @@ next start still needs the takeover setting until CLIM-2082.
 - [x] On a bucket, a writer stopped with SIGTERM restarts on its volume without the takeover
   setting and no bucket write lands after its release, and a writer on an empty volume is
   refused.
-- [ ] On a bucket, a volume snapshot taken during a write restores with the instance guide's
+- [x] On a bucket, a volume snapshot taken during a write restores with the instance guide's
   steps.
 - [x] Chunk reads match the CLIM-1748 baseline before its cache is retired (done: a store route
   request for a dataset with 301 records, 2.6 to 2.8 ms, against 2.2 to 2.4 ms through the
