@@ -490,6 +490,16 @@ def test_a_store_written_before_fetched_at_and_summaries_gets_them(
     assert read == {2}, "the new day alone, for the thumbnail"
     assert services._load_records()[-1].statistics == sampled
 
+    # A pass stopped between the commit and the record is finished by the next one.
+    with monkeypatch.context() as stopped:
+        stopped.setattr(services, "_fill_statistics", lambda *_: False)
+        assert services.measure_missing_statistics() == 0
+    assert services._load_records()[-1].statistics == sampled
+    # A record whose statistics changed while it was measured, as a rollback changes them, is left alone.
+    read_before = services._load_records()[-1]
+    services._mutate_records(measured_from_a_sample)
+    assert not services._fill_statistics(read_before.model_copy(update={"statistics": None}), sampled)
+
     assert services.measure_missing_statistics() == 1
 
     assert _min_max_mean() == (1.0, 3.0, 2.0)

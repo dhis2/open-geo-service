@@ -2399,13 +2399,14 @@ def measure_missing_statistics(should_stop: Callable[[], bool] = lambda: False) 
     """Summarise and measure each Icechunk store that needs it; return how many records were filled.
 
     Run in the background at startup. A store with periods written before periods were summarised
-    gets their rows first, in a commit of its own (`summarise_unsummarised`), and its record exact
-    statistics in place of those it had; a sync never reads earlier periods for them. A dataset
-    whose newest record lacks a statistic, because it was written before statistics were measured
-    or its measurement failed, gets them without waiting for its next sync, and a static one
-    without being ingested again. Kept rather than run once: it is also how a statistic a later
-    release adds reaches existing datasets, since a record measured before it holds None for it.
-    With nothing missing it reads each store's summary rows only.
+    gets their rows first, in a commit of its own (`summarise_unsummarised`); a sync never reads
+    earlier periods for them. Then every record whose statistics differ from those its store's rows
+    give gets theirs: one measured from a sample before periods were summarised, one whose
+    measurement failed or that was written before statistics were measured, without waiting for
+    its next sync, and a static one without being ingested again. Compared rather than marked, so
+    a pass stopped between the two steps is finished by the next. Kept rather than run once: it is
+    also how a statistic a later release adds reaches existing datasets. With nothing to do it
+    reads each store's summary rows only.
 
     One store at a time, each holding a job slot, so it waits behind running ingests instead of
     adding to them. Only the newest record of a store is measured, as only it is read. Written
@@ -2428,9 +2429,7 @@ def measure_missing_statistics(should_stop: Callable[[], bool] = lambda: False) 
         if not slots.acquire(should_stop):
             break
         try:
-            summarised = _summarise_unsummarised(Path(record.path), record.variable)
-            if not summarised and _fully_measured(record.statistics):
-                continue
+            _summarise_unsummarised(Path(record.path), record.variable)
             # A published record describes `main`, which a rollback leaves behind the write branch.
             published = record.publication.status == PublicationStatus.PUBLISHED
             statistics = measure_statistics(
@@ -2438,7 +2437,7 @@ def measure_missing_statistics(should_stop: Callable[[], bool] = lambda: False) 
             )
         finally:
             slots.release()
-        if statistics is not None and _fill_statistics(record, statistics, replace=summarised):
+        if statistics is not None and statistics != record.statistics and _fill_statistics(record, statistics):
             filled += 1
     return filled
 
@@ -2471,21 +2470,17 @@ def recorded_statistics(dataset_id: str, store_path: str | Path) -> ArtifactStat
     return max(records, key=lambda record: record.created_at).statistics if records else None
 
 
-def _fully_measured(statistics: ArtifactStatistics | None) -> bool:
-    """Whether *statistics* holds every statistic this release measures."""
-    return statistics is not None and all(value is not None for value in statistics.model_dump().values())
+def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics) -> bool:
+    """Record *statistics* on *measured* if its statistics and publication are as when it was measured.
 
-
-def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics, *, replace: bool = False) -> bool:
-    """Record *statistics* on *measured* if it is still stored unchanged and still lacks one.
-
-    With *replace*, also over statistics it has: those measured before its store was summarised.
+    So statistics a rollback recorded meanwhile, for the version it published, are kept; a size
+    refresh in between is not a change.
     """
 
     def fill(records: list[ArtifactRecord]) -> bool:
         for index, current in enumerate(records):
             if current.artifact_id == measured.artifact_id and current.created_at == measured.created_at:
-                if _fully_measured(current.statistics) and not replace:
+                if current.statistics != measured.statistics or current.publication != measured.publication:
                     return False
                 records[index] = current.model_copy(update={"statistics": statistics})
                 return True

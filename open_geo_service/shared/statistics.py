@@ -67,10 +67,14 @@ def summarise(values: Any) -> np.ndarray:
         return np.array([finite.size, finite.sum(), *np.percentile(finite, _LEVELS)])
     flat = da.ravel(values.astype("float64"))
     finite = da.isfinite(flat)
-    count, total = compute(finite.sum(), da.where(finite, flat, 0.0).sum())
-    if count == 0:
+    try:
+        # In one pass, so the data is read once.
+        count, total, dense = compute(
+            finite.sum(), da.where(finite, flat, 0.0).sum(), da.percentile(flat[finite], _DASK_PERCENTILES)
+        )
+    except ValueError:
+        # Every value is missing, so `da.percentile` has no chunk summary to merge.
         return _empty_row()
-    (dense,) = compute(da.percentile(flat[finite], _DASK_PERCENTILES))
     return np.array([count, total, *np.interp(_LEVELS, _DASK_PERCENTILES, dense)])
 
 
@@ -261,16 +265,32 @@ def summarised_variable(ds: Any, carried: Any, *, x_dim: str, y_dim: str) -> str
     return gridded[0] if len(gridded) == 1 else None
 
 
-def summarise_full_write(store: Any, *, group: str | None, time_dim: str | None, variable: str, carried: Any) -> None:
+def summarise_full_write(store: Any, *, group: str | None, variable: str, carried: Any) -> None:
     """Give a store just written in full the rows of *variable*, uncommitted.
 
-    The *carried* rows, when the written dataset brought them for *variable*, as a store reopened
-    for a pyramid rebuild does; otherwise summarised from the written data.
+    Along the time axis `stored_time_dim` finds, as the startup pass does, so both count the same
+    periods: a climatology's ``dayofyear`` too, which a full write is not told about. The
+    *carried* rows, when the written dataset brought one for each period of *variable*, as a store
+    reopened for a pyramid rebuild does; otherwise summarised from the written data.
     """
+    import zarr
+
+    time_dim = stored_time_dim(store, group=group, variable=variable)
     if carried is not None and carried.attrs.get("variable") == variable:
         rows = np.asarray(carried.values).reshape(-1, len(SUMMARY_COLUMNS))
-        record_summaries(store, group=group, time_dim=time_dim, variable=variable, rows=dict(enumerate(rows)))
+        target = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False)
+        if len(rows) == _periods(target, time_dim):
+            record_summaries(store, group=group, time_dim=time_dim, variable=variable, rows=dict(enumerate(rows)))
     fill_missing_summaries(store, group=group, time_dim=time_dim, variable=variable)
+
+
+def refuse_reserved_names(ds: Any) -> None:
+    """Raise ValueError when a data variable of *ds* takes the name of the summary coordinate.
+
+    Written beside the data, the summary would take that variable's place.
+    """
+    if SUMMARY in ds.data_vars:
+        raise ValueError(f"A data variable cannot be named '{SUMMARY}': the name is kept for the period summaries")
 
 
 def summary_rows(store_path: str | Path, variable: str, *, branch: str) -> np.ndarray | None:

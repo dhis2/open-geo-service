@@ -29,6 +29,7 @@ from open_geo_service.shared.raster_contract import prepare_for_publication
 from open_geo_service.shared.statistics import (
     SUMMARY,
     record_summaries,
+    refuse_reserved_names,
     summarise_full_write,
     summarise_stored,
     summarised_variable,
@@ -718,7 +719,8 @@ def write_to_icechunk_store(
     ds = ds.rio.write_crs(crs)
     ds = ds.proj.assign_crs(spatial_ref=crs)
     # Written to the full-resolution data alone, after it, so taken out of what is written.
-    carried = ds[SUMMARY] if SUMMARY in ds.variables else None
+    refuse_reserved_names(ds)
+    carried = ds.coords.get(SUMMARY)
     ds = ds.drop_vars(SUMMARY, errors="ignore")
     if variable is None:
         variable = summarised_variable(ds, carried, x_dim=x_dim, y_dim=y_dim)
@@ -860,7 +862,7 @@ def write_to_icechunk_store(
 
     if variable is not None:
         group = "0" if _needs_pyramid(ds, x_dim, y_dim) else None
-        summarise_full_write(session.store, group=group, time_dim=t_dim, variable=variable, carried=carried)
+        summarise_full_write(session.store, group=group, variable=variable, carried=carried)
 
     if before_commit is not None:
         before_commit()
@@ -902,6 +904,7 @@ def merge_into_icechunk_store(
     from open_geo_service.shared.time import numpy_datetime_to_period_string
     from open_geo_service.streaming.store import assert_appendable_axes, committed_data_group, write_periods
 
+    refuse_reserved_names(ds)
     t_dim = "t"  # the published time axis, whatever *ds* names it
     prepared = prepare_for_publication(ds, fallback_crs=crs, time_dim=t_dim, x_dim=x_dim, y_dim=y_dim)
     # As `write_to_icechunk_store` describes the CRS, since an append rewrites `spatial_ref`.

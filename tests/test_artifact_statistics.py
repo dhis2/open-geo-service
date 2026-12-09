@@ -12,9 +12,11 @@ import xarray as xr
 import zarr
 
 from open_geo_service import storage
+from open_geo_service.data_accessor.services import accessor
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.shared import statistics
 from open_geo_service.shared.statistics import measure_statistics, statistics_of
+from open_geo_service.streaming.store import summarise_unsummarised
 
 
 def _store(tmp_path: Path, ds: xr.Dataset, *, t_dim: str | None) -> Path:
@@ -47,6 +49,11 @@ def _day_counts() -> xr.Dataset:
     return ds
 
 
+def _climatology() -> xr.Dataset:
+    """`_daily` along ``dayofyear``, as a climatological normal is stored."""
+    return _daily().rename({"t": "dayofyear"}).assign_coords(dayofyear=[1, 2, 3])
+
+
 def _pyramid() -> xr.Dataset:
     """Over the 1024-pixel threshold, so a pyramid; a one-pixel spike the averaged levels lose."""
     data = np.zeros((1100, 1100), dtype="float32")
@@ -67,6 +74,8 @@ def _pyramid() -> xr.Dataset:
         pytest.param(_daily().isel(t=0), "precip", "t", (1.0, 3.0, 2.0), id="scalar-time"),
         pytest.param(_pyramid(), "elevation", None, (0.0, 100.0, 100.0 / 1100**2), id="pyramid"),
         pytest.param(_day_counts(), "tx_days_above", "t", (-4.0, 6.5, 15.0 / 9), id="day-counts"),
+        # A climatology's axis, which a full write is not told about (ERA5-Land normals).
+        pytest.param(_climatology(), "precip", None, (-4.0, 6.5, 15.0 / 9), id="climatology"),
         pytest.param(_daily() * np.nan, "precip", "t", None, id="all-missing"),
         pytest.param(_daily(), "temperature", "t", None, id="absent-variable"),
     ],
@@ -74,14 +83,28 @@ def _pyramid() -> xr.Dataset:
 def test_statistics_are_measured_over_the_whole_stored_variable(
     tmp_path: Path, ds: xr.Dataset, variable: str, t_dim: str | None, expected: tuple[float, float, float] | None
 ) -> None:
-    """The minimum, maximum and mean, which are exact; the percentiles are tested below."""
-    measured = measure_statistics(_store(tmp_path, ds, t_dim=t_dim), variable)
+    """The minimum, maximum and mean, which are exact; the percentiles are tested below. A store
+    written in full leaves the startup pass nothing to summarise, and rebuilt from itself, as a
+    pyramid is, keeps its rows: both count the periods along the same axis."""
+    path = _store(tmp_path, ds, t_dim=t_dim)
+    measured = measure_statistics(path, variable)
 
     if expected is None:
         assert measured is None
     else:
         assert measured is not None
         assert (measured.min, measured.max, measured.mean) == pytest.approx(expected)
+    assert not summarise_unsummarised(path, variable)
+    if t_dim in ds.coords and t_dim not in ds.dims:
+        return  # the accessor cannot yet reopen a store whose `t` has no length
+    with accessor.open_icechunk_dataset(path, branch="ingest", with_bookkeeping=True) as reopened:
+        downloader.write_to_icechunk_store(reopened, path, t_dim=t_dim, commit_message="rebuilt")
+    assert measure_statistics(path, variable) == measured
+
+
+def test_a_data_variable_cannot_take_the_summary_name(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="cannot be named 'summary'"):
+        _store(tmp_path, _daily().rename({"precip": "summary"}), t_dim="t")
 
 
 def _bands_first() -> xr.Dataset:
