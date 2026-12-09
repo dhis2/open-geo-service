@@ -291,7 +291,7 @@ def test_a_write_whose_record_fails_is_never_read(
         seen.append([row["value"] for row in rows])
         raise OSError("index unwritable")
 
-    monkeypatch.setattr(ingestion_services, "register_artifact_record", fail)
+    monkeypatch.setattr(ingestion_services, "replace_artifact_record", fail)
     with pytest.raises(OSError):
         _write([_row("D1", 2.0)], written_at=LATER)
     assert seen == [[1.0]]
@@ -299,22 +299,26 @@ def test_a_write_whose_record_fails_is_never_read(
     assert _files() == files
 
 
-def test_a_first_write_that_fails_to_publish_leaves_no_record_and_no_file(
+def test_a_first_write_that_fails_to_store_its_published_record_leaves_no_record_and_no_file(
     monkeypatch: pytest.MonkeyPatch, client: TestClient, stores: Path
 ) -> None:
-    publish = ingestion_services.publish_artifact_record
+    from open_geo_service.ingestions import records as record_store
 
-    def fail(_artifact_id: str) -> None:
-        raise OSError("catalog unwritable")
+    write = record_store._write
 
-    monkeypatch.setattr(ingestion_services, "publish_artifact_record", fail)
+    def written_then_failed(*args: Any) -> None:
+        write(*args)
+        raise OSError("disk full")
+
+    # The record is published in the write that stores it, so that write failing stores neither.
+    monkeypatch.setattr(record_store, "_write", written_then_failed)
     with pytest.raises(OSError):
         _write([_row("D1", 1.0)])
     assert [item for item in client.get("/datasets").json()["items"] if item["dataset_id"] == "precip_districts"] == []
     assert _files() == []
 
-    # Written again once publishing works, it is a first write: published.
-    monkeypatch.setattr(ingestion_services, "publish_artifact_record", publish)
+    # Written again once storing works, it is a first write: published.
+    monkeypatch.setattr(record_store, "_write", write)
     _write([_row("D1", 1.0)])
     assert [row["value"] for row in client.get("/tables/precip_districts/rows").json()["items"]] == [1.0]
 
@@ -446,22 +450,45 @@ def _cube(values: list[float], reducer: str | None = "mean") -> Any:
 _MAPPING = {"dataset_id": "precip_districts", "collection_id": "districts", "name": "Precipitation", "unit": "mm"}
 
 
-def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> None:
+def test_the_destination_renders_rows_and_delivers_them_through_the_writer(client: TestClient) -> None:
+    from open_geo_service.exports.delivery import JobDeliveryContext
     from open_geo_service.exports.table import plugin
+    from open_geo_service.openeo.job_store import store_create_job
+    from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 
-    rendered = plugin.render(_cube([1.5, math.nan]), plugin.validate_mapping(dict(_MAPPING)))
+    # As aggregate_spatial_weighted gives it: D2 has no valid cells.
+    cube = _cube([1.5, math.nan]).assign_coords(coverage=(("t", "geometry"), [[0.8, 0.0]]))
+    rendered = plugin.render(cube, plugin.validate_mapping(dict(_MAPPING)))
     assert rendered.record_count == 2 and rendered.periods == ("2026-01-01",)
     metadata = pq.ParquetFile(io.BytesIO(rendered.content)).metadata
     assert {metadata.row_group(0).column(i).compression for i in range(metadata.num_columns)} == {"ZSTD"}
 
-    report = plugin.send(rendered.content, "tables")
+    process = {
+        "process_graph": {
+            "load": {"process_id": "load_collection", "arguments": {"id": "precip"}},
+            "reduce": {"process_id": "aggregate_spatial", "arguments": {"data": {"from_node": "load"}}},
+            "save": {"process_id": "save_result", "arguments": {"data": {"from_node": "reduce"}}, "result": True},
+        }
+    }
+    store_create_job(OpenEOJobRecord(id="job-1", status=OpenEOJobStatus.FINISHED, created=FIRST, process=process))
+    report = plugin.send(rendered.content, "tables", context=JobDeliveryContext(source_job_id="job-1"))
     assert report.outcome == "success" and report.imported == 2
+    # The table's STAC collection says how the job computed its rows.
+    [processor] = [
+        provider
+        for provider in client.get("/stac/tables/precip_districts/collection.json").json()["providers"]
+        if "processor" in provider["roles"]
+    ]
+    assert processor["processing:expression"] == {"format": "openeo", "expression": process}
+    assert processor["processing:lineage"] == (
+        "Computed with openEO, running load_collection, aggregate_spatial and save_result."
+    )
     record = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert record.dataset_name == "Precipitation"
     rows = store.read_rows(record).to_pylist()
-    assert [(row["feature_id"], row["value"], row["reducer"], row["unit"]) for row in rows] == [
-        ("D1", 1.5, "mean", "mm"),
-        ("D2", None, "mean", "mm"),
+    assert [(row["feature_id"], row["value"], row["coverage"], row["reducer"], row["unit"]) for row in rows] == [
+        ("D1", 1.5, 0.8, "mean", "mm"),
+        ("D2", None, 0.0, "mean", "mm"),
     ]
 
     # Sent again, as an operator may after an unconfirmed delivery: the same two values, unchanged.
@@ -469,22 +496,50 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer() -> 
     again = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert store.read_rows(again).to_pylist() == rows
 
-    # Sent again by a recovered delivery. An earlier attempt that committed the rows and stopped
-    # before its update was kept owes its periods: a record names the file it wrote. One that
-    # stopped before committing owes nothing, though the table has been written since.
-    from open_geo_service.exports.delivery import JobDeliveryContext
+    # Sent again by a recovered delivery. An earlier attempt that stored its rows and stopped
+    # before its event was kept saved its periods with them, so it owes them, whatever wrote the
+    # table since; one that saved none owes nothing.
+    from open_geo_service.jobs import store as job_store
+    from open_geo_service.jobs.service import get_job_service
+    from open_geo_service.state import db
 
     period = store.period_label(date(2026, 1, 1), again.period_type)
-    committed = again.asset_paths[0]
-    uncommitted = str(Path(committed).with_name("never-registered.parquet"))
-    for file, owed in ((committed, [[{"start": period, "end": period}]]), (uncommitted, [])):
-        writes = [{"file": file, "periods": ["2026-01-01"]}]
-        cursor = {"delivery_checkpoints": {"table_update_planned": {"writes": writes}}}
+    for saved, owed in (({"periods": ["2026-01-01"]}, [[{"start": period, "end": period}]]), (None, [])):
+        cursor = {"delivery_checkpoints": {"table_update_owed": saved}} if saved else {}
         recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda cursor=cursor: cursor)
         assert plugin.send(rendered.content, "tables", context=recovered).outcome == "success"
         assert [event.data["changes"] for event in recovered.events] == owed
         # Named for the delivered job, not whichever wrote the table last.
         assert all(event.data["producer_job_id"] == "job-1" for event in recovered.events)
+
+    # The periods are saved on the delivery's job in the transaction that stores the rows: both
+    # commit, or neither does.
+    service = get_job_service()
+    job = service.callable_job_record(func=print, label="export:precip", request={})
+    with db.store_write() as connection:
+        job_store.insert_job_record(connection, job)
+
+    def delivering(fail: bool = False) -> JobDeliveryContext:
+        def save(cursor: dict[str, Any]) -> None:
+            service.save_cursor(job.job_id, cursor)
+            if fail:
+                raise OSError("the disk is full")
+
+        return JobDeliveryContext(
+            source_job_id="job-2",
+            load_cursor=lambda: (job_store.get_job_record(job.job_id) or job).cursor,
+            save_cursor=save,
+        )
+
+    revised = plugin.render(_cube([2.5, 3.0]), plugin.validate_mapping(dict(_MAPPING)))
+    with pytest.raises(OSError, match="the disk is full"):
+        plugin.send(revised.content, "tables", context=delivering(fail=True))
+    latest = store.latest_record("precip_districts")
+    assert latest is not None and store.read_rows(latest).to_pylist() == rows
+    assert (job_store.get_job_record(job.job_id) or job).cursor is None
+    assert plugin.send(revised.content, "tables", context=delivering()).outcome == "success"
+    cursor = (job_store.get_job_record(job.job_id) or job).cursor or {}
+    assert cursor["delivery_checkpoints"]["table_update_owed"] == {"periods": ["2026-01-01"]}
 
 
 def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_report(

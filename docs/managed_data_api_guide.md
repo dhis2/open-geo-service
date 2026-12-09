@@ -573,7 +573,8 @@ curl -s "http://127.0.0.1:9000/tables/precip_districts/rows?format=csv"
 ```
 
 Each row names its `collection_id`, `feature_id`, its period, `value`, `unit`, and, for computed
-rows, the `reducer`, the `weights` dataset and `coverage`, the share of the unit with valid cells. A
+rows, the `reducer` and `coverage`, the share of the unit with valid cells. `weights` is empty until
+weighted aggregation by a dataset such as population is available. A
 value per class (people per hazard class, say) has a `class`; other rows have none. A missing value
 is `null`, or an empty cell in CSV, never 0.
 
@@ -719,7 +720,7 @@ holds something else under one of those names. At most one column represents eac
 | `period_start` | date | Must be `required` and not `nullable`; stored as its period's first day; one period type per dataset; `start` and `end` filters; `period` and `period_end` in the rows API, so no column may take those names; temporal extent |
 | `value` | number | A measured value: its unit in STAC; the thumbnail draws the first, and the map viewer offers each |
 | `unit` | string | One unit per dataset, given to the value columns in STAC |
-| `coverage` | double | From 0 to 1; a value with coverage 0 is refused |
+| `coverage` | double | From 0 to 1; a value with coverage 0 is refused; the pipeline destination fills it from `aggregate_spatial_weighted` |
 | `collection_version` | string | Filled with the collection's current version; a write removes the collection's rows of other versions, and rows computed for an earlier version are refused |
 
 A table without one of these skips what it adds: without a `feature_id` column, no collection is

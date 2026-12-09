@@ -52,6 +52,7 @@ from open_geo_service.shared.time import (
 )
 from open_geo_service.shared.urls import absolute_base, absolute_url, path_segment, self_url
 from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
+from open_geo_service.stac.processing import processing_fields
 from open_geo_service.storage import layout
 from open_geo_service.storage.headers import MARKDOWN_MEDIA_TYPE
 
@@ -561,7 +562,8 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
         source_dataset, request, _processor_provider(artifact, request)
     )
     _remove_helper_variables(collection_payload)
-    _add_band_statistics(collection_payload, artifact)
+    # No band `statistics`: STAC defines them over every value, and the recorded ones are
+    # measured from a sample of periods (CLIM-2086). They reach clients as `renders` rescale.
     _round_spatial_steps(collection_payload)
     # Prefer an explicit extents.temporal.resolution; fall back to the dataset's
     # period_type so openEO save_result outputs (which omit the extents block) still
@@ -1079,6 +1081,7 @@ def _processor_provider(artifact: ArtifactRecord, request: Request) -> dict[str,
     }
     if artifact.provenance is not None and artifact.provenance.ogs_version is not None:
         provider["processing:software"] = {"open-geo-service": artifact.provenance.ogs_version}
+    provider.update(processing_fields(artifact))
     return provider
 
 
@@ -1789,28 +1792,6 @@ def _stac_nodata(value: object) -> int | float | str | None:
     if isinstance(value, float) and math.isinf(value):
         return "inf" if value > 0 else "-inf"
     return value
-
-
-def _add_band_statistics(collection: dict[str, Any], artifact: ArtifactRecord) -> None:
-    """The artifact's recorded statistics on its variable's band, under STAC's names.
-
-    Added after the cached store metadata rather than inside it, because the startup backfill
-    records statistics on an existing artifact, which a cached payload would never show.
-    Percentiles have no STAC field, so they stay on the record.
-    """
-    recorded = artifact.statistics
-    if recorded is None:
-        return
-    statistics = {
-        name: value
-        for name, value in (("minimum", recorded.min), ("maximum", recorded.max), ("mean", recorded.mean))
-        if value is not None
-    }
-    if not statistics:
-        return
-    for band in collection.get("assets", {}).get("icechunk", {}).get("bands", []):
-        if band["name"] == artifact.variable:
-            band["statistics"] = statistics
 
 
 def _round_spatial_steps(collection: dict[str, Any]) -> None:

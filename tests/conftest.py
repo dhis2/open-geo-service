@@ -198,9 +198,6 @@ def _reset_config_cache() -> Generator[None, None, None]:
     compute.reset_job_slots()
     # A test that installs a plugin rescans; the plugins found before it are put back after.
     installed_plugins = plugin_discovery._installed_plugins()
-    # Keyed on records.json, so a test that patches the lookup itself would otherwise be
-    # served whatever an earlier test cached for the same file.
-    ingestion_services._store_artifacts_cache = None
     yield
     # A store write takes the instance's writer lease for the rest of the process; each test
     # starts as a process that has written nothing.
@@ -384,6 +381,12 @@ def restart_writer() -> Generator[Callable[[], None]]:
 def store_records(records: list[Any]) -> None:
     """Make *records* the instance's stored records, replacing any, and rewrite the catalog."""
     ingestion_services._mutate_records(lambda stored: stored.__setitem__(slice(None), records))
+
+
+def stub_records(monkeypatch: pytest.MonkeyPatch, records: list[Any]) -> None:
+    """Make *records* the stored records, each one's storage taken as present."""
+    monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
+    store_records(records)
 
 
 def back_to_json_records() -> None:

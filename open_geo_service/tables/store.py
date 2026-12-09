@@ -116,7 +116,7 @@ def write_rows(
     collection_version: str | None = None,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
-    on_write_planned: Callable[[list[date] | None, Path], None] | None = None,
+    on_stored: Callable[[list[date] | None], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -129,15 +129,16 @@ def write_rows(
     *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
     (`require_writer`).
 
-    *on_write_planned* is called when the write will store something, with its new file written
-    and before a record names it: with the first days of the periods whose values it adds, revises
-    or removes (none for a table without a period column), or None when no value changes (only a
-    later `computed_at`, or a new name), and the file. `period_ranges` turns the days into an
-    update event's ranges; a record naming the file (`versions.needed_keys`) shows it committed.
+    *on_stored* is called inside the transaction that stores the record, so a store write it makes
+    commits with the rows or not at all: with the first days of the periods whose values the write
+    adds, revises or removes (none for a table without a period column), or None when no value
+    changes (only a later `computed_at`, or a new name). `period_ranges` turns the days into an
+    update event's ranges.
     """
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
 
     from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.publications.services import publish_artifact
     from open_geo_service.tables.display import restore_thumbnail, saved_thumbnail, write_table_thumbnail
 
     # Checked under the lock, so two first writes cannot give one dataset two schemas, period types or units.
@@ -183,8 +184,6 @@ def write_rows(
         thumbnail_drawn = False
         previous_thumbnail: bytes | None = None
         try:
-            if on_write_planned is not None:
-                on_write_planned(merge.changed, written)
             unit_column = declared.represented_by("unit")
             units = table.column(unit_column).drop_null().unique().to_pylist() if unit_column else []
             record = ArtifactRecord(
@@ -213,16 +212,13 @@ def write_rows(
             previous_thumbnail = saved_thumbnail(dataset_id)
             thumbnail_drawn = True
             write_table_thumbnail(record)
-            registered = ingestion_services.register_artifact_record(record, publish=False)
             if publish and existing is None:
-                try:
-                    registered = ingestion_services.publish_artifact_record(registered.artifact_id)
-                except BaseException:
-                    # The record is stored before it is published; a dataset that failed to
-                    # publish has no record, as before the write. It was never served, so its
-                    # file can go at once.
-                    _remove_records(dataset_id)
-                    raise
+                # Published in the write that stores it, with what *on_stored* saves: a write that
+                # fails stores none of them. A later write keeps the record's publication.
+                record = publish_artifact(record)
+            registered = ingestion_services.replace_artifact_record(
+                record, on_stored=(lambda _: on_stored(merge.changed)) if on_stored else None
+            )
         except BaseException:
             # No record names the file, so no reader sees it; remove it rather than leave it.
             storage.remove(written)
@@ -547,18 +543,6 @@ def _dataset_root(dataset_id: str) -> Path:
     return layout.dataset_dir(layout.Kind.TABLE, dataset_id)
 
 
-def _remove_records(dataset_id: str) -> None:
-    """Drop the dataset's records, for a first write whose publication failed."""
-    from open_geo_service.ingestions import services as ingestion_services
-
-    def remove(records: list[ArtifactRecord]) -> None:
-        records[:] = [
-            record for record in records if record.dataset_id != dataset_id or record.format != ArtifactFormat.PARQUET
-        ]
-
-    ingestion_services._mutate_records(remove)
-
-
 def _require_stored_file(dataset_id: str) -> None:
     """Refuse a write to a table dataset whose newest record does not name its newest file.
 
@@ -870,6 +854,6 @@ def require_table_id(dataset_id: str) -> None:
     """Refuse a dataset id that a raster or feature collection already holds."""
     from open_geo_service.ingestions import services as ingestion_services
 
-    for record in ingestion_services.group_datasets().get(dataset_id, []):
+    for record in ingestion_services.dataset_artifacts(dataset_id):
         if record.format != ArtifactFormat.PARQUET:
             raise ValueError(f"dataset id '{dataset_id}' is held by a {record.format} dataset; choose another id")

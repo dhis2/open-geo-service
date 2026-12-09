@@ -15,7 +15,6 @@ import time
 from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -32,7 +31,6 @@ from open_geo_service.data_manager.services.downloader import (  # noqa: E402
     needs_pyramid,
     write_to_icechunk_store,
 )
-from open_geo_service.ingestions import services as ingestion_services  # noqa: E402
 from open_geo_service.ingestions.schemas import (  # noqa: E402
     ArtifactCoverage,
     ArtifactFormat,
@@ -52,6 +50,8 @@ from open_geo_service.stac import catalog_files  # noqa: E402
 from open_geo_service.stac import services as stac_services  # noqa: E402
 from open_geo_service.storage import layout  # noqa: E402
 from open_geo_service.streaming.store import publish_snapshot  # noqa: E402
+
+from .conftest import store_records  # noqa: E402
 
 DATASET_ID = "chirps3_precipitation_daily"
 SIZE = 1100  # just over the 1024 x 1024 pyramid threshold
@@ -125,7 +125,7 @@ def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     write_to_icechunk_store(pyramid, store_path, crs="EPSG:4326")
     publish_snapshot(store_path)
     artifact = _pyramid_artifact(store_path)
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
+    store_records([artifact])
     stac_services._clear_xstac_collection_cache()
     yield
     shutil.rmtree(store_path.parent, ignore_errors=True)
