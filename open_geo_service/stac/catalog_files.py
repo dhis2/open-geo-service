@@ -197,6 +197,10 @@ def catalog_behind() -> bool:
     return _behind.is_set()
 
 
+RETRY_INTERVAL_S = 60
+"""How often the writer retries a failed rewrite of the catalog; between retries it lags the records."""
+
+
 def retry_catalog_if_behind() -> None:
     """Rewrite the catalog if the last rewrite failed. Run periodically by the writer."""
     if _behind.is_set():
@@ -321,25 +325,33 @@ def served_file(path: str) -> tuple[Path, str]:
     (`docs/data_folder_layout.md`). The folder's `collection.json` says so, so a store reader's
     request per chunk does not read the records. Without it the records decide, as openEO lists
     the dataset from them: one the catalog leaves out, or published before a failed rewrite is
-    retried.
+    retried. A document of such a dataset is 503 with `Retry-After`: the next rewrite writes it.
     """
     # Checked on the path as given rather than resolved, so a folder that is a symlink to another
     # disk is served; a `..` segment is what could leave the folder.
     parts = PurePosixPath(path).parts
     target = layout.catalog_root().joinpath(*parts)
+    missing = HTTPException(status_code=404, detail=f"No file '{path}' in the catalog")
     if path.startswith("/") or "\\" in path or ".." in parts:
-        raise HTTPException(status_code=404, detail=f"No file '{path}' in the catalog")
+        raise missing
     if len(parts) > 2:
         # A restricted dataset's folder is served to its readers only (`access.py`).
         access.require_readable(parts[1])
-    if (len(parts) > 2 and not _published(parts[0], parts[1])) or not storage.exists(target):
-        raise HTTPException(status_code=404, detail=f"No file '{path}' in the catalog")
+        if not storage.exists(layout.catalog_root().joinpath(*parts[:2], "collection.json")):
+            if not _published(parts[0], parts[1]):
+                raise missing
+            if not storage.exists(target):
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"The catalog does not describe '{parts[1]}' yet; ask again after its next rewrite",
+                    headers={"Retry-After": str(RETRY_INTERVAL_S)},
+                )
+    if not storage.exists(target):
+        raise missing
     return target, headers.media_type(path)
 
 
 def _published(kind: str, dataset_id: str) -> bool:
-    """Whether the dataset in the catalog's *kind* folder is published."""
-    if storage.exists(layout.catalog_root() / kind / dataset_id / "collection.json"):
-        return True
+    """Whether the records publish *dataset_id* as a dataset of *kind*."""
     record = ingestion_services.stac_eligible_artifacts_by_dataset().get(dataset_id)
     return record is not None and layout.kind_of(record.format).value == kind
