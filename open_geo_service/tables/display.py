@@ -185,7 +185,7 @@ def redraw_table_thumbnails(changed: str) -> None:
     ]
     for dataset_id in affected:
         with writer_lease.dataset_lock(dataset_id):
-            record = ingestion_services.latest_table_artifacts_by_dataset().get(dataset_id)
+            record = ingestion_services.latest_table_artifact(dataset_id)
             if record is not None:
                 write_table_thumbnail(record, keep_on_error=False)
 
