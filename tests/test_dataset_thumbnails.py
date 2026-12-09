@@ -42,6 +42,8 @@ from open_geo_service.shared.thumbnails import (
 )
 from open_geo_service.storage import layout
 
+from .conftest import stub_records
+
 # A date the tests pin so "nearest to now" is a fixed answer rather than a moving one.
 GENERATED_AT = datetime(2026, 3, 1, tzinfo=UTC)
 
@@ -707,7 +709,7 @@ def _published(monkeypatch: pytest.MonkeyPatch) -> None:
     from open_geo_service.stac import services as stac_services
 
     stac_services._clear_xstac_collection_cache()
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[_published_artifact()]))
+    stub_records(monkeypatch, [_published_artifact()])
     monkeypatch.setattr(
         ingestion_services,
         "dataset_artifacts",

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -30,7 +29,7 @@ from open_geo_service.openeo import execution as openeo_execution
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import layout
 
-from .conftest import store_records
+from .conftest import store_records, stub_records
 
 DISTRICTS_TEMPLATE: dict[str, object] = {
     "id": "districts",
@@ -810,11 +809,7 @@ def test_stac_admits_a_feature_collection_and_the_raster_gate_still_refuses_it(
     STAC describes what exists; openEO advertises what `load_collection` can consume. A feature
     collection is the first artifact where those differ.
     """
-    monkeypatch.setattr(
-        services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_raster_artifact(), _feature_artifact()]),
-    )
+    stub_records(monkeypatch, [_raster_artifact(), _feature_artifact()])
 
     assert sorted(services.stac_eligible_artifacts_by_dataset()) == ["chirps3_precipitation_daily", "districts"]
     assert list(services.latest_published_raster_artifacts_by_dataset()) == ["chirps3_precipitation_daily"]
@@ -823,11 +818,7 @@ def test_stac_admits_a_feature_collection_and_the_raster_gate_still_refuses_it(
 
 
 def test_an_unpublished_feature_collection_reaches_neither_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_feature_artifact(status=PublicationStatus.UNPUBLISHED)]),
-    )
+    stub_records(monkeypatch, [_feature_artifact(status=PublicationStatus.UNPUBLISHED)])
 
     assert services.stac_eligible_artifacts_by_dataset() == {}
 

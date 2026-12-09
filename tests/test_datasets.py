@@ -233,7 +233,10 @@ def test_icechunk_route_serves_the_published_artifact_when_a_newer_one_is_unpubl
     gone = _artifact(artifact_id="gone", created_at="2026-01-12T00:00:00+00:00")
     gone.path = str(layout.raster_store("gone"))
     gone.asset_paths = [gone.path]
-    store_records([published, unpublished, gone])
+    # Published at the same instant, stored after it: the first stored is the newer of the two.
+    twin = _seeded_icechunk_store(layout.raster_store("twin"), "twin")
+    twin.created_at = published.created_at
+    store_records([published, twin, unpublished, gone])
     monkeypatch.setattr(services, "_artifact_storage_exists", _storage_exists)
 
     response = services.serve_icechunk_file("chirps3_precipitation_daily", "repo")
@@ -241,6 +244,8 @@ def test_icechunk_route_serves_the_published_artifact_when_a_newer_one_is_unpubl
     assert _served_store(response) == store_path
     latest = services.latest_published_raster_artifact("chirps3_precipitation_daily")
     assert latest is not None and latest.artifact_id == "published", "as the dataset's links pick it"
+    listed = services.latest_published_raster_artifacts_by_dataset()["chirps3_precipitation_daily"]
+    assert listed.artifact_id == "published", "as the listings pick it"
     # A file missing from a store that is there is missing, not looked for in an older store.
     with pytest.raises(services.HTTPException, match="store file not found"):
         services.serve_icechunk_file("chirps3_precipitation_daily", "manifests/none")

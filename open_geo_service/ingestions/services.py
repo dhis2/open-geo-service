@@ -140,19 +140,10 @@ def dataset_artifacts(dataset_id: str) -> list[ArtifactRecord]:
     return _materialized_records(record_store.dataset_records(dataset_id))
 
 
-def _newest_published(artifacts: list[ArtifactRecord]) -> ArtifactRecord | None:
-    """The newest published of one dataset's artifacts, the first stored of those created at once, or None.
-
-    `records.published_newest_first` orders the stored records the same way in SQL.
-    """
-    published = [artifact for artifact in artifacts if artifact.publication.status == PublicationStatus.PUBLISHED]
-    return max(published, key=lambda artifact: artifact.created_at) if published else None
-
-
 def _latest_published_artifact(dataset_id: str) -> ArtifactRecord | None:
-    """The dataset's entry in `_latest_published_artifacts_by_dataset`, from its own records.
+    """The dataset's newest published artifact whose storage exists, or None; each listing asks it per dataset.
 
-    Its newest published artifact whose storage exists, decoding and checking no more than that.
+    In the order of `records.published_newest_first`, decoding and checking no more than the one it returns.
     """
     if not access.readable(dataset_id):
         return None
@@ -192,10 +183,10 @@ def _latest_published_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     correct catalogue representative.
     """
     result: dict[str, ArtifactRecord] = {}
-    for dataset_id, artifacts in group_datasets().items():
-        if (latest := _newest_published(artifacts)) is not None:
+    for dataset_id in record_store.published_dataset_ids():
+        if (latest := _latest_published_artifact(dataset_id)) is not None:
             result[dataset_id] = latest
-    return dict(sorted(result.items()))
+    return result
 
 
 def latest_published_raster_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
