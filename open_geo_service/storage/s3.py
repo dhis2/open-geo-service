@@ -106,11 +106,12 @@ class S3Settings:
             # Readers sign for the region, which the collections' `storage:schemes` give them.
             raise ValueError("storage.read_role in GEOSERVICE_CONFIG needs region on AWS")
         prefix = str(block.get("prefix") or "").strip("/")
-        if read_role is not None and any(token in prefix for token in ("*", "?", "${")):
+        if any(token in prefix for token in ("#", "?", "%")):
+            # Every URL of the bucket's files names the prefix as it is: these would end or change its path.
+            raise ValueError(f"storage.prefix in GEOSERVICE_CONFIG cannot hold #, ? or %, got '{prefix}'")
+        if read_role is not None and any(token in prefix for token in ("*", "${")):
             # The credentials' policy names the bucket's folders by prefix, where these are wildcards.
-            raise ValueError(
-                f"storage.prefix in GEOSERVICE_CONFIG cannot hold *, ? or ${{ with read_role, got '{prefix}'"
-            )
+            raise ValueError(f"storage.prefix in GEOSERVICE_CONFIG cannot hold * or ${{ with read_role, got '{prefix}'")
         read_endpoint = block.get("read_endpoint") or None
         if read_endpoint is not None and not str(read_endpoint).startswith(("http://", "https://")):
             raise ValueError(
