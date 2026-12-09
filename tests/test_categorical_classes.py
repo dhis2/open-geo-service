@@ -271,7 +271,7 @@ def test_a_published_collection_carries_its_classes_in_stac(
 ) -> None:
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.shared.classes import STAC_CLASSIFICATION_EXTENSION
-    from open_geo_service.stac import services as stac_services
+    from open_geo_service.stac import raster_collection
     from open_geo_service.storage import layout
 
     from .test_stac import _artifact, _minimal_xstac_payload
@@ -279,8 +279,10 @@ def test_a_published_collection_carries_its_classes_in_stac(
     # In the data folder, so the written catalog holds its asset.
     raster = _artifact(artifact_id="a1", dataset_id="heat_levels", path=str(layout.raster_store("heat_levels")))
     monkeypatch.setattr(ingestion_services, "stac_eligible_artifacts_by_dataset", lambda: {"heat_levels": raster})
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {**template, "period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(
+        raster_collection.registry_datasets, "get_dataset", lambda _: {**template, "period_type": "daily"}
+    )
 
     doc = client.get("/stac/rasters/heat_levels/collection.json").json()
 

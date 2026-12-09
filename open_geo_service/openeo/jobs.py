@@ -2225,7 +2225,8 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
         # the record is dereferenced as a store just below, to name the group the collection's
         # own asset names.
         from open_geo_service.ingestions import services as _ingestion_services
-        from open_geo_service.stac.services import collection_path, data_group
+        from open_geo_service.stac.raster_collection import data_group
+        from open_geo_service.stac.services import collection_path
 
         try:
             artifact = _ingestion_services.latest_published_raster_artifacts_by_dataset().get(dataset_id)
