@@ -363,10 +363,6 @@ def _require_no_other_pipeline(dataset_id: str, pipeline_id: str) -> None:
             )
 
 
-TABLE_WRITE_EVENT_ACTION = "merge"
-"""`action` of the update event a delivery to a table dataset emits: its rows were merged in."""
-
-
 _UPDATE_MARKER = "table_update_planned"
 """Checkpoint key listing each attempt's write: the file it committed and the periods it changed.
 
@@ -427,13 +423,13 @@ def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]], produc
     *producer_job_id* is the job whose result the delivery wrote. The record's own producer is the
     latest write's, which, for a recovered delivery, may be a later one's.
     """
-    from open_geo_service.ingestions.processes import dataset_update_event
+    from open_geo_service.ingestions.processes import MERGE_EVENT_ACTION, dataset_update_event
 
     temporal = record.coverage.temporal
     return dataset_update_event(
         dataset_id=record.dataset_id,
         artifact_id=record.artifact_id,
-        action=TABLE_WRITE_EVENT_ACTION,
+        action=MERGE_EVENT_ACTION,
         changes=changes,
         coverage_start=temporal.start,
         coverage_end=temporal.end,
