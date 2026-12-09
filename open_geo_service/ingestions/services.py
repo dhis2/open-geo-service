@@ -2269,15 +2269,25 @@ def _store_artifact_record(record: ArtifactRecord) -> ArtifactRecord:
     return _mutate_records(mutate)
 
 
-def _upsert_artifact_record(
-    record: ArtifactRecord,
-    *,
-    overwrite: bool,
-    replace_store: bool = False,
-) -> ArtifactRecord:
+def _upsert_artifact_record(record: ArtifactRecord, *, overwrite: bool, replace_store: bool = False) -> ArtifactRecord:
     """Persist a new or replacement artifact record for the same logical request scope."""
     if not overwrite:
         return _store_artifact_record(record)
+    return replace_artifact_record(record, replace_store=replace_store)
+
+
+def replace_artifact_record(
+    record: ArtifactRecord,
+    *,
+    replace_store: bool = False,
+    on_stored: Callable[[ArtifactRecord], None] | None = None,
+) -> ArtifactRecord:
+    """Store *record* as it is, in place of the record of the same request, keeping that one's id and publication.
+
+    Publishes nothing, unlike `register_artifact_record`. *on_stored* is called with the stored
+    record inside the transaction that stores it, so a store write it makes commits with the
+    record, or not at all.
+    """
     present = _present_copies(record)
 
     def mutate(records: list[ArtifactRecord]) -> ArtifactRecord:
@@ -2330,7 +2340,13 @@ def _upsert_artifact_record(
             return replacement
         raise HTTPException(status_code=404, detail=f"Artifact '{existing.artifact_id}' not found")
 
-    return _mutate_records(mutate)
+    def mutate_and_tell(records: list[ArtifactRecord]) -> ArtifactRecord:
+        stored = mutate(records)
+        if on_stored is not None:
+            on_stored(stored)
+        return stored
+
+    return _mutate_records(mutate_and_tell)
 
 
 def _refresh_recorded_size(store_path: Path) -> None:
