@@ -219,8 +219,10 @@ writes none of it, so after an upgrade the writer starts first.
 datasets it holds those written but not yet published, such as an openEO result saved with
 `publish: false`, and every Icechunk store's write branch, which holds what a sync has written
 before it is published. `/stac` serves `catalog/` as a static host of it would, with one
-difference: it answers 404 for every file in a folder without a `collection.json`, as
-`/icechunk` does for an unpublished store. A published store is served whole, its write branch
+difference: it answers 404 for every file in the folder of a dataset that is not published, as
+`/icechunk` does for an unpublished store. A `collection.json` in the folder says it is published;
+without one the records decide, so a dataset the catalog could not describe is still served where
+openEO lists it. A published store is served whole, its write branch
 included, as Icechunk readers open the repository rather than one branch.
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the
