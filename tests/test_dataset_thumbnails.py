@@ -41,6 +41,7 @@ from open_geo_service.shared.thumbnails import (
     write_dataset_thumbnail,
 )
 from open_geo_service.storage import layout
+from tests.test_artifact_statistics import recording_opens
 
 # A date the tests pin so "nearest to now" is a fixed answer rather than a moving one.
 GENERATED_AT = datetime(2026, 3, 1, tzinfo=UTC)
@@ -113,7 +114,9 @@ def _rendered_declared_range(arr: Any, tmp_path: Path) -> bytes:
 # -- which slice -----------------------------------------------------------------------
 
 
-def test_a_datetime_store_renders_the_step_nearest_the_generation_date(tmp_path: Path) -> None:
+def test_a_datetime_store_renders_the_step_nearest_the_generation_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Nearest to now, not the last step. The store here runs past the generation date, the
     way a forecast does, so the two answers differ and the last step would be wrong."""
     # Steps at 60, 30 and 1 days before, and 30 days after, the pinned generation date.
@@ -122,12 +125,15 @@ def test_a_datetime_store_renders_the_step_nearest_the_generation_date(tmp_path:
         t=pd.to_datetime(["2025-12-31", "2026-01-30", "2026-02-28", "2026-03-31"]),
     )
     store = _store(tmp_path, cube)
+    opened = recording_opens(monkeypatch)
 
     written = write_dataset_thumbnail(store, DATASET, now=GENERATED_AT)
 
     assert written is not None
     # 2026-02-28 is one day before the generation date; 2026-03-31 is thirty after.
     assert written.read_bytes() == _rendered_reference(cube["precip"].isel(t=2), tmp_path)
+    # One period per chunk, so drawing one step reads that step alone (CLIM-2086).
+    assert [ds["precip"].chunksizes["t"] for ds in opened] == [(1, 1, 1, 1)]
 
 
 def test_a_climatology_renders_its_first_slice(tmp_path: Path) -> None:
