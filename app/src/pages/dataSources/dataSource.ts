@@ -23,6 +23,29 @@ export type IngestForm = {
     format_hint: string
 }
 
+/** One of a recipe's workflow parameters, with the value it is run with and where that comes from. */
+export type RecipeParameter = {
+    name: string
+    description: string
+    value: unknown
+    /** `input` is the time range: the input's whole published coverage, on every run. */
+    source: 'recipe' | 'default' | 'input'
+}
+
+/**
+ * `recipe` on a derived data source. Only `workflow` and `registered` when its template names
+ * only its workflow, or the workflow is not registered here: then it cannot be run from its page.
+ */
+export type Recipe = {
+    workflow: string
+    registered: boolean
+    input?: string | null
+    reads?: string[]
+    parameters?: RecipeParameter[]
+    /** The data sources it reads that its workflow cannot load yet, as `POST /ingestions` refuses them. */
+    missing?: { absent: string[]; drafts: string[] }
+}
+
 type Named = { name?: string; url?: string }
 
 export type DataSource = {
@@ -53,6 +76,7 @@ export type DataSource = {
     classes?: { value: number; label: string; color?: string }[]
     produced_by?: string | { workflow?: string }
     ingest?: IngestForm
+    recipe?: Recipe
     // A feature template.
     provider?: string
     attribution?: string
@@ -71,9 +95,17 @@ export function useDataSource(id: string) {
     })
 }
 
-/** Whether the list offers a data source: one this instance can fetch, or one whose plugin fails to load, to say why. */
+/**
+ * Whether the list offers a data source: one this instance can fetch, one it derives from other
+ * datasets, or one whose plugin fails to load, to say why.
+ */
 export function isOffered(source: DataSource): boolean {
-    return source.ingestable || Boolean(source.ingestion_error)
+    return source.ingestable || Boolean(source.ingestion_error) || isDerived(source)
+}
+
+/** Whether a data source is computed from other datasets by a workflow, rather than fetched. */
+export function isDerived(source: Pick<DataSource, 'produced_by'>): boolean {
+    return producingWorkflow(source) !== null
 }
 
 /** Who provides the data: the provider's name, or a feature template's provider plugin. */

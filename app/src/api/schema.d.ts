@@ -211,7 +211,8 @@ export interface paths {
          *     `license` is the template's licence as a label, link and obligations; a categorical
          *     template's `classes` each have the colour they are drawn in; and for a raster or
          *     table template `ingest`: the start and end an ingest form offers, whether the start is
-         *     required, and the period format.
+         *     required, and the period format. A derived template, which declares `produced_by`, has
+         *     `recipe` in place of `ingest`: what its page shows and whether it can run (`recipe_view`).
          */
         get: operations["get_data_source_data_sources__dataset_id__get"];
         put?: never;
@@ -490,7 +491,7 @@ export interface paths {
          * @description Fetch a feature collection from its template's provider, creating or replacing it.
          *
          *     Pass ``Prefer: respond-async`` to queue it as a background job and get 202 with
-         *     ``Location: /ingestions/jobs/{id}``, as for ``POST /ingestions``. Refused with 404 for an
+         *     ``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``. Refused with 404 for an
          *     unknown template and 400 for one naming no provider this instance has, before anything is
          *     queued; refused on a reader like every other write.
          */
@@ -629,7 +630,13 @@ export interface paths {
          * @description Create or update a managed dataset from a data source and the configured extent.
          *
          *     Pass ``Prefer: respond-async`` to queue the ingestion as a background job and
-         *     return immediately with 202 + ``Location: /ingestions/jobs/{id}``.
+         *     return immediately with 202 + ``Location: /ingestions/jobs/{id}``. Each ``Location`` is a path
+         *     under this instance, carrying any mount prefix it is served under.
+         *
+         *     A derived data source (one whose template holds a recipe) is computed by its workflow as
+         *     an openEO batch job, so it always answers 202 + ``Location: /jobs/{id}``, an openEO job
+         *     rather than an ingestion job. It is computed over its whole range and replaces the dataset,
+         *     so it takes no ``start``, ``end`` or ``overwrite``.
          */
         post: operations["create_ingestion_ingestions_post"];
         delete?: never;

@@ -5259,7 +5259,7 @@
   },
   "/data-sources/{dataset_id}": {
    "get": {
-    "description": "Get a single data source by ID with derived coverage metadata.\n\n`license` is the template's licence as a label, link and obligations; a categorical\ntemplate's `classes` each have the colour they are drawn in; and for a raster or\ntable template `ingest`: the start and end an ingest form offers, whether the start is\nrequired, and the period format.",
+    "description": "Get a single data source by ID with derived coverage metadata.\n\n`license` is the template's licence as a label, link and obligations; a categorical\ntemplate's `classes` each have the colour they are drawn in; and for a raster or\ntable template `ingest`: the start and end an ingest form offers, whether the start is\nrequired, and the period format. A derived template, which declares `produced_by`, has\n`recipe` in place of `ingest`: what its page shows and whether it can run (`recipe_view`).",
     "operationId": "get_data_source_data_sources__dataset_id__get",
     "parameters": [
      {
@@ -5787,7 +5787,7 @@
   },
   "/features/{collection_id}/refresh": {
    "post": {
-    "description": "Fetch a feature collection from its template's provider, creating or replacing it.\n\nPass ``Prefer: respond-async`` to queue it as a background job and get 202 with\n``Location: /ingestions/jobs/{id}``, as for ``POST /ingestions``. Refused with 404 for an\nunknown template and 400 for one naming no provider this instance has, before anything is\nqueued; refused on a reader like every other write.",
+    "description": "Fetch a feature collection from its template's provider, creating or replacing it.\n\nPass ``Prefer: respond-async`` to queue it as a background job and get 202 with\n``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``. Refused with 404 for an\nunknown template and 400 for one naming no provider this instance has, before anything is\nqueued; refused on a reader like every other write.",
     "operationId": "refresh_feature_collection_features__collection_id__refresh_post",
     "parameters": [
      {
@@ -6040,7 +6040,7 @@
     ]
    },
    "post": {
-    "description": "Create or update a managed dataset from a data source and the configured extent.\n\nPass ``Prefer: respond-async`` to queue the ingestion as a background job and\nreturn immediately with 202 + ``Location: /ingestions/jobs/{id}``.",
+    "description": "Create or update a managed dataset from a data source and the configured extent.\n\nPass ``Prefer: respond-async`` to queue the ingestion as a background job and\nreturn immediately with 202 + ``Location: /ingestions/jobs/{id}``. Each ``Location`` is a path\nunder this instance, carrying any mount prefix it is served under.\n\nA derived data source (one whose template holds a recipe) is computed by its workflow as\nan openEO batch job, so it always answers 202 + ``Location: /jobs/{id}``, an openEO job\nrather than an ingestion job. It is computed over its whole range and replaces the dataset,\nso it takes no ``start``, ``end`` or ``overwrite``.",
     "operationId": "create_ingestion_ingestions_post",
     "parameters": [
      {

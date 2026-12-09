@@ -10,14 +10,16 @@ import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
 import { Code, Columns, Facts, LinkButtons, Loaded, Muted, PageHeader, Section } from '../../components/Page'
 import { paragraphs, periodRange } from '../../format'
 import { datasetPath } from '../datasets/dataset'
-import { ingestedFrom, producingWorkflow, releaseLabel, useDataSource, type DataSource } from './dataSource'
+import { ingestedFrom, isDerived, releaseLabel, useDataSource, type DataSource } from './dataSource'
 import { FetchForm } from './FetchForm'
 import { IngestForm } from './IngestForm'
+import { RecipeSection } from './RecipeSection'
 import styles from './DataSourcePage.module.css'
 
 /**
  * One data source, from GET /data-sources/{id}: what it holds, where it comes from, and the
- * form that ingests it (a raster or table template) or fetches it (a feature template).
+ * form that ingests it (a raster or table template), fetches it (a feature template) or
+ * computes it from its recipe (a derived template).
  */
 export function DataSourcePage() {
     const { id = '' } = useParams()
@@ -34,7 +36,8 @@ function Detail({ source }: { source: DataSource }) {
     const feature = source.itemType === 'feature'
     const dataset = ingestedFrom(datasets.data?.items, source.id)
     const status = dataset?.publication.status === 'published' ? 'published' : 'unpublished'
-    const word = feature ? 'fetched' : 'ingested'
+    const derived = isDerived(source)
+    const word = feature ? 'fetched' : derived ? 'created' : 'ingested'
     return (
         <>
             <PageHeader
@@ -44,6 +47,7 @@ function Detail({ source }: { source: DataSource }) {
                 tags={
                     <>
                         {feature && <Tag>vector</Tag>}
+                        {derived && <Tag>derived</Tag>}
                         {dataset && (
                             <Tag positive={status === 'published'} neutral={status !== 'published'}>
                                 {word}
@@ -61,7 +65,7 @@ function Detail({ source }: { source: DataSource }) {
                             <LinkButtons>
                                 {dataset && (
                                     <Link to={datasetPath(dataset.dataset_id)}>
-                                        {feature ? 'Fetched collection' : 'Ingested dataset'}
+                                        {feature ? 'Fetched collection' : derived ? 'Dataset' : 'Ingested dataset'}
                                     </Link>
                                 )}
                                 <a href={instanceUrl(`/data-sources/${encodeURIComponent(source.id)}`)}>
@@ -75,7 +79,11 @@ function Detail({ source }: { source: DataSource }) {
                 <Section title="Description">
                     <Description text={source.description} />
                 </Section>
-                {feature ? (
+                {source.recipe ? (
+                    <Section title="Recipe">
+                        <RecipeSection source={source} recipe={source.recipe} datasets={datasets.data?.items} />
+                    </Section>
+                ) : feature ? (
                     <Section title="Fetch">
                         <FetchSection source={source} dataset={dataset} />
                     </Section>
@@ -127,20 +135,11 @@ function IngestSection({ source, dataset }: { source: DataSource; dataset: Datas
         )
     }
     if (!source.ingestable || !source.ingest) {
-        const workflow = producingWorkflow(source)
+        // A derived data source has its recipe instead; this one names neither a plugin nor a workflow.
         return (
             <>
                 {already}
-                <p className={styles.note}>
-                    This dataset is not fetched from a provider
-                    {workflow && (
-                        <>
-                            ; it is produced by the{' '}
-                            <Link to={`/workflows/${encodeURIComponent(workflow)}`}>{workflow}</Link> workflow
-                        </>
-                    )}
-                    .
-                </p>
+                <p className={styles.note}>This dataset is not fetched from a provider.</p>
             </>
         )
     }

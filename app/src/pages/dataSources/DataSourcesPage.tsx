@@ -18,7 +18,7 @@ import { useDatasets, useDataSources } from '../../api/queries'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, type DatasetKind } from '../../format'
-import { featureLevel, ingestedFrom, isOffered, providerName, type DataSource } from './dataSource'
+import { featureLevel, ingestedFrom, isDerived, isOffered, providerName, type DataSource } from './dataSource'
 import styles from './DataSourcesPage.module.css'
 
 const PAGE_SIZE = 12
@@ -31,11 +31,12 @@ type Item = {
     kind: DatasetKind
     chips: string[]
     period: string
+    derived: boolean
     ingested: boolean
     search: string
 }
 
-/** The data sources this instance can fetch, from GET /data-sources. The filters are kept in the address. */
+/** The data sources this instance can fetch or derive, from GET /data-sources. The filters are kept in the address. */
 export function DataSourcesPage() {
     const query = useDataSources()
     // Only to mark what is already ingested; the list does not wait for it.
@@ -44,7 +45,7 @@ export function DataSourcesPage() {
         <>
             <PageHeader
                 title="Data sources"
-                lead="Data this instance can fetch from outside providers: raster, vector and table data."
+                lead="Data this instance can fetch from outside providers, raster, vector and table data, and the datasets it derives from them."
             />
             <Loaded query={query} what="the data sources">
                 {(data) => (
@@ -63,6 +64,7 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
     const text = params.get('q') ?? ''
     const kind = params.get('type') ?? 'all'
     const period = params.get('period') ?? 'all'
+    const origin = params.get('origin') ?? 'all'
     const [view, setView] = useState<'tiles' | 'list'>('tiles')
     const [page, setPage] = useState(0)
     const set = (key: string, value: string, empty: string) => {
@@ -80,11 +82,13 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
     const cards = sources.map((s) => describe(s, ingested(s.id)))
     const kinds = new Set(cards.map((c) => c.kind))
     const periods = [...new Set(cards.map((c) => c.period).filter(Boolean))].sort()
+    const mixed = cards.some((c) => c.derived) && cards.some((c) => !c.derived)
     const shown = cards.filter(
         (c) =>
             (!text || c.search.includes(text.toLowerCase())) &&
             (kind === 'all' || c.kind === kind) &&
-            (period === 'all' || c.period === period),
+            (period === 'all' || c.period === period) &&
+            (origin === 'all' || (origin === 'derived') === c.derived),
     )
     const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
     const current = Math.min(page, pages - 1)
@@ -126,6 +130,19 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
                                 <SingleSelectOption key="all" value="all" label="All periods" />,
                                 ...periods.map((p) => <SingleSelectOption key={p} value={p} label={p} />),
                             ]}
+                        </SingleSelect>
+                    </div>
+                )}
+                {mixed && (
+                    <div className={styles.select} role="group" aria-label="Origin">
+                        <SingleSelect
+                            dense
+                            selected={origin}
+                            onChange={({ selected }) => set('origin', selected, 'all')}
+                        >
+                            <SingleSelectOption value="all" label="Fetched and derived" />
+                            <SingleSelectOption value="fetched" label="Fetched" />
+                            <SingleSelectOption value="derived" label="Derived" />
                         </SingleSelect>
                     </div>
                 )}
@@ -180,6 +197,7 @@ function describe(source: DataSource, ingested: boolean): Item {
             Boolean,
         ),
         period,
+        derived: isDerived(source),
         ingested,
         search: [source.name, source.id, provider, source.variable].join(' ').toLowerCase(),
     }
@@ -221,7 +239,8 @@ function List({ cards }: { cards: Item[] }) {
                 {cards.map((c) => (
                     <DataTableRow key={c.id}>
                         <DataTableCell>
-                            <Link to={href(c)}>{c.name}</Link> {c.ingested && <Tag positive>ingested</Tag>}
+                            <Link to={href(c)}>{c.name}</Link> {c.derived && <Tag>derived</Tag>}{' '}
+                            {c.ingested && <Tag positive>{c.derived ? 'created' : 'ingested'}</Tag>}
                         </DataTableCell>
                         <DataTableCell>{c.provider}</DataTableCell>
                         <DataTableCell>{c.kind}</DataTableCell>
@@ -239,7 +258,8 @@ function Chips({ card }: { card: Item }) {
             {card.chips.map((chip, index) => (
                 <Tag key={index}>{chip}</Tag>
             ))}
-            {card.ingested && <Tag positive>ingested</Tag>}
+            {card.derived && <Tag>derived</Tag>}
+            {card.ingested && <Tag positive>{card.derived ? 'created' : 'ingested'}</Tag>}
         </span>
     )
 }

@@ -67,21 +67,21 @@ const datasets = {
     ],
 }
 
-test('lists what can be fetched, of every kind, and marks what is ingested', async () => {
+test('lists what can be fetched or derived, of every kind, and marks what is ingested', async () => {
     renderApp('/data-sources', { ...FRAME, 'GET /data-sources': sources, 'GET /datasets': datasets })
     await screen.findByText('Precipitation (CHIRPS3, daily)')
-    // A workflow output is not fetched, so it is not listed; a plugin that fails to load is, to say why.
-    expect(screen.queryByText('Precipitation anomaly')).toBeNull()
-    expect(screen.getByText('Showing 1–4 of 4')).toBeTruthy()
+    // A derived dataset is listed and marked; a plugin that fails to load is listed, to say why.
+    expect(screen.getByText('Precipitation anomaly').closest('a')?.textContent).toContain('derived')
+    expect(screen.getByText('Showing 1–5 of 5')).toBeTruthy()
     expect(screen.getByText('Precipitation (CHIRPS3, daily)').closest('a')?.getAttribute('href')).toBe(
         '/data-sources/chirps3_precipitation_daily',
     )
     expect(screen.getByText('county')).toBeTruthy()
     expect(screen.getByText('ODbL-1.0')).toBeTruthy()
-    expect(screen.getByText('Unknown provider')).toBeTruthy()
+    expect(screen.getAllByText('Unknown provider')).toHaveLength(2) // the plugin that fails, and the derived one
     expect(await screen.findByText('ingested')).toBeTruthy()
 
-    fireEvent.change(screen.getByPlaceholderText('Name, provider or variable'), { target: { value: 'precip' } })
+    fireEvent.change(screen.getByPlaceholderText('Name, provider or variable'), { target: { value: 'chirps v3' } })
     expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
     expect(screen.queryByText('Rainfall by district')).toBeNull()
 })
@@ -93,4 +93,11 @@ test('filters by type from the address, and shows the list view', async () => {
     fireEvent.click(screen.getByText('List'))
     expect(screen.getByRole('table')).toBeTruthy()
     expect(screen.getByText('Ministry')).toBeTruthy()
+})
+
+test('filters fetched or derived data sources from the address', async () => {
+    renderApp('/data-sources?origin=derived', { ...FRAME, 'GET /data-sources': sources, 'GET /datasets': datasets })
+    await screen.findByText('Precipitation anomaly')
+    expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
+    expect(screen.queryByText('Precipitation (CHIRPS3, daily)')).toBeNull()
 })
