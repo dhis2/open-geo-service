@@ -11,7 +11,7 @@ from typing import Any
 
 from open_geo_service import storage
 from open_geo_service.shared.urls import path_segment
-from open_geo_service.stac import hrefs
+from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 
 ALTERNATE_ASSETS_EXTENSION = "https://stac-extensions.github.io/alternate-assets/v1.2.0/schema.json"
@@ -20,7 +20,7 @@ BUCKET_SCHEME = "bucket"
 """The `storage:schemes` key of the bucket the alternates are in."""
 
 
-def with_credentials(document: dict[str, Any], dataset_id: str, where: hrefs.Hrefs) -> dict[str, Any]:
+def with_credentials(document: dict[str, Any], dataset_id: str, where: stac_links.Links) -> dict[str, Any]:
     """*document*, which needs sign-in, with where its readers get a credential for the bucket and read its files there.
 
     A `credentials` link to the credential, a scheme for reading the bucket with it, which the

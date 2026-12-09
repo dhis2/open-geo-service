@@ -26,7 +26,7 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
-from open_geo_service.stac import hrefs
+from open_geo_service.stac import links as stac_links
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import layout
 
@@ -548,8 +548,8 @@ def test_a_collection_with_no_file_left_does_not_declare_the_file_extension(
     data.unlink()
 
     # Built directly: the written catalog leaves out a collection it cannot describe in full.
-    written = hrefs.WrittenCatalog(base=None, bucket_is_public=False, styled=())
-    where = written.at(hrefs.collection(layout.Kind.VECTOR, "districts"))
+    written = stac_links.WrittenCatalog(base=None, bucket_is_public=False, styled=())
+    where = written.at(stac_links.collection(layout.Kind.VECTOR, "districts"))
     doc: dict[str, Any] = stac_services.build_collection_for_artifact("districts", districts, where)
 
     assert "file:size" not in doc["assets"]["data"]

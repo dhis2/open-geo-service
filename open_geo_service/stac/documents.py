@@ -16,14 +16,15 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import path_segment
-from open_geo_service.stac import hrefs, services
+from open_geo_service.stac import links as stac_links
+from open_geo_service.stac import services
 from open_geo_service.storage import layout
 
 if TYPE_CHECKING:
     from open_geo_service.tables.schemas import TableSchema
 
 
-def catalog_readme(where: hrefs.Hrefs) -> str:
+def catalog_readme(where: stac_links.Links) -> str:
     """What the catalog holds: every published collection, with the licence each declares."""
     lines = [
         f"# {_instance_name()}",
@@ -37,13 +38,13 @@ def catalog_readme(where: hrefs.Hrefs) -> str:
     artifacts = services._eligible_artifacts_by_dataset()
     for kind in services.published_kinds(artifacts):
         title, _description = services.SUBCATALOGS[kind]
-        lines += [f"## [{title}]({where.document(hrefs.subcatalog(kind))})", ""]
+        lines += [f"## [{title}]({where.document(stac_links.subcatalog(kind))})", ""]
         lines += _collection_list(kind, artifacts, where)
         lines.append("")
     return "\n".join(lines)
 
 
-def subcatalog_readme(kind: layout.Kind, where: hrefs.Hrefs) -> str:
+def subcatalog_readme(kind: layout.Kind, where: stac_links.Links) -> str:
     """What one sub-catalog holds: its collections."""
     artifacts = services.published_of_kind_or_404(kind)
     title, description = services.SUBCATALOGS[kind]
@@ -51,10 +52,10 @@ def subcatalog_readme(kind: layout.Kind, where: hrefs.Hrefs) -> str:
     return "\n".join([*lines, *_collection_list(kind, artifacts, where)]) + "\n"
 
 
-def _collection_list(kind: layout.Kind, artifacts: dict[str, ArtifactRecord], where: hrefs.Hrefs) -> list[str]:
+def _collection_list(kind: layout.Kind, artifacts: dict[str, ArtifactRecord], where: stac_links.Links) -> list[str]:
     restricted = access.restricted_datasets()
     return [
-        f"- [{artifact.dataset_name}]({where.document(hrefs.collection(kind, dataset_id))})"
+        f"- [{artifact.dataset_name}]({where.document(stac_links.collection(kind, dataset_id))})"
         + (" (restricted: sign in as one of its readers)" if dataset_id in restricted else "")
         for dataset_id, artifact in artifacts.items()
         if layout.kind_of(artifact.format) is kind
@@ -77,9 +78,9 @@ _READING: dict[layout.Kind, str] = {
 _RANGE_REQUESTS = "Every asset is served with range requests, so a reader fetches only what it needs."
 
 
-def catalog_agents(where: hrefs.Hrefs) -> str:
+def catalog_agents(where: stac_links.Links) -> str:
     """How an agent reads this catalog."""
-    catalog = where.document(hrefs.CATALOG)
+    catalog = where.document(stac_links.CATALOG)
     return "\n".join(
         [
             f"# Reading the {_instance_name()} catalog",
@@ -95,10 +96,10 @@ def catalog_agents(where: hrefs.Hrefs) -> str:
     )
 
 
-def subcatalog_agents(kind: layout.Kind, where: hrefs.Hrefs) -> str:
+def subcatalog_agents(kind: layout.Kind, where: stac_links.Links) -> str:
     """How an agent reads one sub-catalog."""
     services.published_of_kind_or_404(kind)
-    here = where.document(hrefs.subcatalog(kind))
+    here = where.document(stac_links.subcatalog(kind))
     return "\n".join(
         [
             f"# Reading {services.SUBCATALOGS[kind][0].lower()}",
@@ -113,7 +114,7 @@ def subcatalog_agents(kind: layout.Kind, where: hrefs.Hrefs) -> str:
     )
 
 
-def collection_readme(kind: layout.Kind, dataset_id: str, where: hrefs.Hrefs) -> str:
+def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Links) -> str:
     """Title, description, licence, provenance and shape of one collection."""
     artifact, template = _published_collection(kind, dataset_id)
     if artifact.format == ArtifactFormat.PARQUET:
@@ -166,7 +167,7 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: hrefs.Hrefs) ->
     return "\n".join(lines) + "\n"
 
 
-def collection_agents(kind: layout.Kind, dataset_id: str, where: hrefs.Hrefs) -> str:
+def collection_agents(kind: layout.Kind, dataset_id: str, where: stac_links.Links) -> str:
     """How an agent reads one collection's data."""
     artifact, _template = _published_collection(kind, dataset_id)
     if artifact.format == ArtifactFormat.PARQUET:
@@ -176,7 +177,7 @@ def collection_agents(kind: layout.Kind, dataset_id: str, where: hrefs.Hrefs) ->
     return _feature_agents(dataset_id, artifact, where)
 
 
-def _providers(template: dict[str, Any], artifact: ArtifactRecord, where: hrefs.Hrefs) -> list[str]:
+def _providers(template: dict[str, Any], artifact: ArtifactRecord, where: stac_links.Links) -> list[str]:
     """The providers the STAC document publishes, this instance last as processor and host, so the two agree."""
     lines = []
     for provider in services._published_providers(template, where, services._processor_provider(artifact, where)):
@@ -186,12 +187,12 @@ def _providers(template: dict[str, Any], artifact: ArtifactRecord, where: hrefs.
     return lines
 
 
-def _data_file(where: hrefs.Hrefs, dataset_id: str, artifact: ArtifactRecord, route: str | None) -> str:
+def _data_file(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord, route: str | None) -> str:
     """Where a reader reads the collection's data file or store: in the catalog, else the route.
 
     A raster has no route: its store is read in the catalog only, as its collection says.
     """
-    key = hrefs.data_key(dataset_id, artifact)
+    key = stac_links.data_key(dataset_id, artifact)
     if key is not None:
         return where.file(key)
     if route is None:
@@ -199,11 +200,11 @@ def _data_file(where: hrefs.Hrefs, dataset_id: str, artifact: ArtifactRecord, ro
     return where.shown(route)
 
 
-def _collection_document(where: hrefs.Hrefs, artifact: ArtifactRecord) -> str:
-    return where.document(hrefs.collection(layout.kind_of(artifact.format), artifact.dataset_id))
+def _collection_document(where: stac_links.Links, artifact: ArtifactRecord) -> str:
+    return where.document(stac_links.collection(layout.kind_of(artifact.format), artifact.dataset_id))
 
 
-def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs) -> str:
+def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> str:
     """How an agent reads one raster collection: the store, how to open it, the variable.
 
     The Icechunk store is in the catalog folder beside this file.
@@ -242,7 +243,7 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs
     return "\n".join(lines)
 
 
-def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs) -> str:
+def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> str:
     """How an agent reads one feature collection: the file, its id column, a windowed query."""
     detail = artifact.features
     id_property = detail.id_property if detail is not None else "id"
@@ -278,7 +279,7 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Href
     )
 
 
-def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str, Any], where: hrefs.Hrefs) -> str:
+def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str, Any], where: stac_links.Links) -> str:
     """A table's README: what it holds, its sources' licences and providers, its columns, and how to join it."""
     from open_geo_service.tables.sources import table_sources
     from open_geo_service.tables.store import period_label, schema_of, summarize
@@ -337,7 +338,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
     return "\n".join(lines) + "\n"
 
 
-def _join_example(data: str, collection_ids: list[str], declared: TableSchema, where: hrefs.Hrefs) -> list[str]:
+def _join_example(data: str, collection_ids: list[str], declared: TableSchema, where: stac_links.Links) -> list[str]:
     """A DuckDB query joining the table to the first published feature collection it reports on.
 
     None for a table without a column representing the feature: its rows report on no collection.
@@ -381,7 +382,7 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, w
     return []
 
 
-def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs) -> str:
+def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> str:
     """How an agent reads one table dataset: the file, its key columns, and the rows API."""
     from open_geo_service.tables.store import schema_of
 

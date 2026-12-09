@@ -50,7 +50,8 @@ from open_geo_service.shared.time import (
     resolve_iso_period_step,
 )
 from open_geo_service.shared.urls import path_segment
-from open_geo_service.stac import credentials, hrefs
+from open_geo_service.stac import credentials
+from open_geo_service.stac import links as stac_links
 from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
 from open_geo_service.storage import layout
 from open_geo_service.storage.headers import MARKDOWN_MEDIA_TYPE
@@ -217,11 +218,11 @@ def _stac_datetime(value: datetime) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
 
-def build_catalog(where: hrefs.Hrefs) -> dict[str, object]:
+def build_catalog(where: stac_links.Links) -> dict[str, object]:
     """Build the STAC catalog document."""
     links = [
-        *_self_link(where, hrefs.CATALOG),
-        {"rel": "root", "href": where.document(hrefs.CATALOG), "type": "application/json"},
+        *_self_link(where, stac_links.CATALOG),
+        {"rel": "root", "href": where.document(stac_links.CATALOG), "type": "application/json"},
         # Relative, as Portolan requires of these two, so they resolve beside the document.
         {"rel": "describedby", "href": "./README.md", "type": MARKDOWN_MEDIA_TYPE},
         {"rel": "agents", "href": "./AGENTS.md", "type": MARKDOWN_MEDIA_TYPE},
@@ -233,7 +234,7 @@ def build_catalog(where: hrefs.Hrefs) -> dict[str, object]:
         links.append(
             {
                 "rel": "child",
-                "href": where.document(hrefs.subcatalog(kind)),
+                "href": where.document(stac_links.subcatalog(kind)),
                 "title": SUBCATALOGS[kind][0],
                 "type": "application/json",
             }
@@ -252,7 +253,7 @@ def build_catalog(where: hrefs.Hrefs) -> dict[str, object]:
     return _declare_authentication(catalog, where)
 
 
-def _self_link(where: hrefs.Hrefs, key: str) -> list[dict[str, str]]:
+def _self_link(where: stac_links.Links, key: str) -> list[dict[str, str]]:
     """The document's `self` link, where it has one."""
     href = where.self_link(key)
     return [{"rel": "self", "href": href, "type": "application/json"}] if href is not None else []
@@ -270,12 +271,12 @@ def published_of_kind_or_404(kind: layout.Kind) -> dict[str, ArtifactRecord]:
     return artifacts
 
 
-def build_subcatalog(kind: layout.Kind, where: hrefs.Hrefs) -> dict[str, object]:
+def build_subcatalog(kind: layout.Kind, where: stac_links.Links) -> dict[str, object]:
     """Build the sub-catalog of one kind of dataset, or 404 when no collection of that kind is published."""
     artifacts = published_of_kind_or_404(kind)
-    catalog_href = where.document(hrefs.CATALOG)
+    catalog_href = where.document(stac_links.CATALOG)
     links = [
-        *_self_link(where, hrefs.subcatalog(kind)),
+        *_self_link(where, stac_links.subcatalog(kind)),
         {"rel": "root", "href": catalog_href, "type": "application/json"},
         {"rel": "parent", "href": catalog_href, "type": "application/json"},
         *_document_links(),
@@ -283,7 +284,7 @@ def build_subcatalog(kind: layout.Kind, where: hrefs.Hrefs) -> dict[str, object]
     restricted = access.restricted_datasets()
     restricted_children: set[str] = set()
     for dataset_id, artifact in artifacts.items():
-        href = where.document(hrefs.collection(kind, dataset_id))
+        href = where.document(stac_links.collection(kind, dataset_id))
         if dataset_id in restricted:
             restricted_children.add(href)
         links.append(
@@ -325,7 +326,7 @@ def _updated(artifacts: Iterable[ArtifactRecord]) -> dict[str, str]:
     return {"updated": _stac_datetime(max(times))} if times else {}
 
 
-def build_collection(kind: layout.Kind, dataset_id: str, where: hrefs.Hrefs) -> dict[str, object]:
+def build_collection(kind: layout.Kind, dataset_id: str, where: stac_links.Links) -> dict[str, object]:
     """Build one STAC collection document, in the representation its format calls for.
 
     One catalogue, two representations. A raster is a datacube — `cube:dimensions`,
@@ -348,7 +349,7 @@ def published_artifact(kind: layout.Kind, dataset_id: str) -> ArtifactRecord:
 
 
 def build_collection_for_artifact(
-    dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs, *, bare_id: bool = False
+    dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links, *, bare_id: bool = False
 ) -> dict[str, object]:
     """Build the collection document from a record the caller already holds.
 
@@ -383,7 +384,7 @@ def _drop_renders_of_missing_assets(collection: dict[str, Any]) -> None:
     collection["stac_extensions"] = [ext for ext in collection.get("stac_extensions", []) if ext != RENDER_EXTENSION]
 
 
-def _derived_from(artifact: ArtifactRecord, where: hrefs.Hrefs) -> list[dict[str, str]]:
+def _derived_from(artifact: ArtifactRecord, where: stac_links.Links) -> list[dict[str, str]]:
     """A `derived_from` link to each published collection *artifact* was computed from.
 
     An input that is not published has no collection to link to, so it is left out.
@@ -397,7 +398,7 @@ def _derived_from(artifact: ArtifactRecord, where: hrefs.Hrefs) -> list[dict[str
         input_id = str(recorded["collection_id"])
         source = published.get(input_id)
         if source is not None:
-            href = where.document(hrefs.collection(layout.kind_of(source.format), input_id))
+            href = where.document(stac_links.collection(layout.kind_of(source.format), input_id))
             links.append({"rel": "derived_from", "href": href, "type": "application/json", "title": input_id})
     return links
 
@@ -434,7 +435,7 @@ def _auth_schemes() -> dict[str, dict[str, str]]:
 
 def _declare_authentication(
     document: dict[str, Any],
-    where: hrefs.Hrefs,
+    where: stac_links.Links,
     *,
     restricted: bool = False,
     restricted_children: Set[str] = frozenset(),
@@ -473,11 +474,11 @@ def _declare_authentication(
     return declared
 
 
-def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs) -> dict[str, object]:
+def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> dict[str, object]:
     """Build the STAC collection for a Zarr- or Icechunk-backed datacube."""
     source_dataset = registry_datasets.get_dataset(artifact.dataset_id) or {}
     _artifact_store_path(artifact)  # a record naming no store fails with that, before its place is checked
-    store_key = hrefs.data_key(dataset_id, artifact)
+    store_key = stac_links.data_key(dataset_id, artifact)
     if store_key is None:
         raise HTTPException(status_code=500, detail=f"The store of '{dataset_id}' is outside its folder")
     # Only when the file is actually there: a collection that advertises a thumbnail a client
@@ -489,9 +490,9 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: h
     template = _build_collection_template(
         dataset_id=dataset_id,
         artifact=artifact,
-        collection_href=where.self_link(hrefs.collection(layout.Kind.RASTER, dataset_id)),
-        catalog_href=where.document(hrefs.CATALOG),
-        parent_href=where.document(hrefs.subcatalog(layout.Kind.RASTER)),
+        collection_href=where.self_link(stac_links.collection(layout.Kind.RASTER, dataset_id)),
+        catalog_href=where.document(stac_links.CATALOG),
+        parent_href=where.document(stac_links.subcatalog(layout.Kind.RASTER)),
         dataset_href=where.instance(f"/datasets/{path_segment(dataset_id)}"),
         icechunk_href=where.file(store_key),
         source_dataset=source_dataset,
@@ -600,7 +601,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: h
     return collection_payload
 
 
-def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs) -> dict[str, object]:
+def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> dict[str, object]:
     """Build the STAC collection for a GeoParquet feature collection.
 
     A second builder rather than a branch through the raster one. Nothing here opens a datacube:
@@ -658,7 +659,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
         source_dataset=source_dataset,
         version=artifact.version.value if artifact.version is not None else None,
     )
-    data_path, data_key = hrefs.data_path(artifact), hrefs.data_key(dataset_id, artifact)
+    data_path, data_key = stac_links.data_path(artifact), stac_links.data_key(dataset_id, artifact)
     if data_path is not None and data_key is not None:
         collection.add_asset(
             "data",
@@ -743,7 +744,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     return payload
 
 
-def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: hrefs.Hrefs) -> dict[str, object]:
+def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> dict[str, object]:
     """Build the STAC collection for a table dataset: its rows in one Parquet file.
 
     A table document, as for a feature collection, with no geometry: `table:columns` from the
@@ -802,7 +803,7 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: hr
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )
 
-    data_path, data_key = hrefs.data_path(artifact), hrefs.data_key(dataset_id, artifact)
+    data_path, data_key = stac_links.data_path(artifact), stac_links.data_key(dataset_id, artifact)
     if data_path is not None and data_key is not None:
         collection.add_asset(
             "data",
@@ -885,7 +886,7 @@ def _start_of_day(day: date | None) -> datetime | None:
 
 
 def _published_providers(
-    source_dataset: dict[str, Any], where: hrefs.Hrefs, processor: dict[str, Any] | None = None
+    source_dataset: dict[str, Any], where: stac_links.Links, processor: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
     """The template's providers, then this instance as the one `host`, last.
 
@@ -964,7 +965,7 @@ def _add_feature_collection_links(
     collection: pystac.Collection,
     *,
     dataset_id: str,
-    where: hrefs.Hrefs,
+    where: stac_links.Links,
     licence: DatasetLicence,
     source_dataset: dict[str, Any],
     version: str | None,
@@ -1009,16 +1010,18 @@ def _add_feature_collection_links(
 
 
 def _add_structural_links(
-    collection: pystac.Collection, kind: layout.Kind, dataset_id: str, where: hrefs.Hrefs
+    collection: pystac.Collection, kind: layout.Kind, dataset_id: str, where: stac_links.Links
 ) -> None:
     """Replace the collection's links with `self`, `root` and its sub-catalog as `parent`."""
     collection.clear_links()
     # Through `set_self_href`, not `add_link`: pystac emits the self link from that attribute,
     # and a rel="self" link added by hand is dropped by `to_dict`. STAC Browser navigates by it.
-    collection.set_self_href(where.self_link(hrefs.collection(kind, dataset_id)))
-    collection.add_link(pystac.Link(rel="root", target=where.document(hrefs.CATALOG), media_type="application/json"))
+    collection.set_self_href(where.self_link(stac_links.collection(kind, dataset_id)))
     collection.add_link(
-        pystac.Link(rel="parent", target=where.document(hrefs.subcatalog(kind)), media_type="application/json")
+        pystac.Link(rel="root", target=where.document(stac_links.CATALOG), media_type="application/json")
+    )
+    collection.add_link(
+        pystac.Link(rel="parent", target=where.document(stac_links.subcatalog(kind)), media_type="application/json")
     )
 
 
@@ -1084,13 +1087,13 @@ def _collection_description(dataset_id: str, artifact: ArtifactRecord, source_da
     return f"Published GeoZarr dataset for {artifact.dataset_name}"
 
 
-def _instance_url(where: hrefs.Hrefs) -> dict[str, str]:
+def _instance_url(where: stac_links.Links) -> dict[str, str]:
     """A provider's `url` naming this instance, where the document can name it."""
     url = where.instance("/")
     return {"url": url} if url is not None else {}
 
 
-def _processor_provider(artifact: ArtifactRecord, where: hrefs.Hrefs) -> dict[str, Any]:
+def _processor_provider(artifact: ArtifactRecord, where: stac_links.Links) -> dict[str, Any]:
     """This instance as the `processor` of a collection it ingested or derived.
 
     An ingest clips and often aggregates its source, and a workflow output is computed from its

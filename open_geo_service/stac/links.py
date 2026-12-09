@@ -2,13 +2,13 @@
 
 The builders name every document and data file by its key in `catalog/`, such as
 `rasters/rain/collection.json` or `vectors/districts/<file>.parquet`, and every route only
-GeoService serves by its path, such as `/datasets/rain`. An `Hrefs` turns each into an href:
+GeoService serves by its path, such as `/datasets/rain`. A `Links` turns each into an href:
 
-- `WrittenHrefs`, for the catalog written into `catalog/`: a key becomes a path relative to the
+- `WrittenLinks`, for the catalog written into `catalog/`: a key becomes a path relative to the
   document, so a copied folder is a complete catalog wherever it is hosted. A route becomes the
   instance's address only where a written document may name it (the instance itself, and a
   dataset's bucket credentials), and only when `GEOSERVICE_BASE_URL` is set.
-- `RequestHrefs`, for a document built on request (openEO `/collections`): a key becomes its URL
+- `RequestLinks`, for a document built on request (openEO `/collections`): a key becomes its URL
   under `/stac/`, or in the bucket while anyone may read the dataset there (`bucket_reads.py`).
 
 How each deployment serves `catalog/` is in docs/data_folder_layout.md.
@@ -86,7 +86,7 @@ def data_key(dataset_id: str, artifact: ArtifactRecord) -> str | None:
     return dataset_file(layout.kind_of(artifact.format), dataset_id, path, store=store)
 
 
-class Hrefs(Protocol):
+class Links(Protocol):
     """Turns keys in `catalog/` and routes on the instance into the hrefs of one document."""
 
     def document(self, key: str) -> str:
@@ -135,12 +135,12 @@ class WrittenCatalog:
     bucket_is_public: bool
     styled: Collection[str]
 
-    def at(self, key: str) -> WrittenHrefs:
-        return WrittenHrefs(self, key)
+    def at(self, key: str) -> WrittenLinks:
+        return WrittenLinks(self, key)
 
 
 @dataclass(frozen=True)
-class WrittenHrefs:
+class WrittenLinks:
     """The hrefs of the written document at *key*: relative to it, as a static host serves the folder."""
 
     catalog: WrittenCatalog
@@ -203,7 +203,7 @@ class WrittenHrefs:
 
 
 @dataclass(frozen=True)
-class RequestHrefs:
+class RequestLinks:
     """The hrefs of a document built for *request*: absolute, under `/stac/` or in the bucket."""
 
     request: Request

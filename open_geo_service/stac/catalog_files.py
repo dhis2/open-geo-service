@@ -1,6 +1,6 @@
 """The STAC catalog written as files into `catalog/`, which `/stac` serves and any static host can.
 
-The builders make each document for its place in the folder (`hrefs.WrittenHrefs`): a link
+The builders make each document for its place in the folder (`stac_links.WrittenLinks`): a link
 between documents, and to a dataset's data beside its `collection.json`, is relative, and a link
 to a route only GeoService serves is left out, so a copied `catalog/` is a complete catalog
 wherever it is hosted. The instance's own address, as a provider, is written only when
@@ -29,7 +29,8 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.urls import configured_base, configured_public_root
-from open_geo_service.stac import bucket_reads, documents, hrefs, portolan
+from open_geo_service.stac import bucket_reads, documents, portolan
+from open_geo_service.stac import links as stac_links
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import bucket_policy, headers, layout, writer_lease
 
@@ -243,7 +244,7 @@ def _catalog_documents(
         for dataset_id, artifact in published.items()
         if artifact.format == ArtifactFormat.GEOPARQUET and (base or bucket(dataset_id))
     }
-    written_catalog = hrefs.WrittenCatalog(base=base, bucket_is_public=bucket_is_public, styled=styled)
+    written_catalog = stac_links.WrittenCatalog(base=base, bucket_is_public=bucket_is_public, styled=styled)
     built: dict[str, portolan.Document] = {}
     failed: set[str] = set()
     for dataset_id, artifact in published.items():
@@ -265,10 +266,10 @@ def _catalog_documents(
             assets = collection.get("assets")
             if isinstance(assets, dict) and "style" in assets and artifact.path:
                 # Written as built: a MapLibre style, not STAC.
-                tiles_key = hrefs.dataset_file(kind, dataset_id, tiles.archive_path(Path(artifact.path)))
+                tiles_key = stac_links.dataset_file(kind, dataset_id, tiles.archive_path(Path(artifact.path)))
                 bucket_url = bucket(dataset_id)
                 tiles_url = f"{bucket_url}/{tiles_key}" if bucket_url else f"{base}/stac/{tiles_key}"
-                built[hrefs.style(kind, dataset_id)] = features_services.published_collection_style_or_404(
+                built[stac_links.style(kind, dataset_id)] = features_services.published_collection_style_or_404(
                     dataset_id, tiles_url
                 )
         except Exception:
@@ -280,12 +281,14 @@ def _catalog_documents(
     for kind in stac_services.published_kinds(published):
         here = kind.value
         built |= {
-            hrefs.subcatalog(kind): stac_services.build_subcatalog(kind, written_catalog.at(hrefs.subcatalog(kind))),
+            stac_links.subcatalog(kind): stac_services.build_subcatalog(
+                kind, written_catalog.at(stac_links.subcatalog(kind))
+            ),
             f"{here}/README.md": documents.subcatalog_readme(kind, written_catalog.at(f"{here}/README.md")),
             f"{here}/AGENTS.md": documents.subcatalog_agents(kind, written_catalog.at(f"{here}/AGENTS.md")),
         }
     built |= {
-        hrefs.CATALOG: stac_services.build_catalog(written_catalog.at(hrefs.CATALOG)),
+        stac_links.CATALOG: stac_services.build_catalog(written_catalog.at(stac_links.CATALOG)),
         "README.md": documents.catalog_readme(written_catalog.at("README.md")),
         "AGENTS.md": documents.catalog_agents(written_catalog.at("AGENTS.md")),
     }

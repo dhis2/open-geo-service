@@ -37,7 +37,8 @@ from open_geo_service.ingestions.access_policy import DatasetAccess  # noqa: E40
 from open_geo_service.ingestions.schemas import PublicationStatus  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.publications.services import managed_dataset_id_for  # noqa: E402
-from open_geo_service.stac import catalog_files, hrefs  # noqa: E402
+from open_geo_service.stac import catalog_files  # noqa: E402
+from open_geo_service.stac import links as stac_links  # noqa: E402
 from open_geo_service.state import migrate  # noqa: E402
 from open_geo_service.storage import collection_markers, retention, writer_lease  # noqa: E402
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period  # noqa: E402
@@ -162,8 +163,8 @@ def test_an_overwrite_moves_readers_to_the_new_version_in_one_step(
     # Served over HTTP from either backend, with ranges.
     client, dataset_id = TestClient(service), managed_dataset_id_for(published)
     catalog_files.write_catalog()  # as publishing does; tests turn the rewrite off
-    repo = client.get(f"/stac/{hrefs.raster_store(dataset_id)}repo")
-    ranged = client.get(f"/stac/{hrefs.raster_store(dataset_id)}repo", headers={"Range": "bytes=0-3"})
+    repo = client.get(f"/stac/{stac_links.raster_store(dataset_id)}repo")
+    ranged = client.get(f"/stac/{stac_links.raster_store(dataset_id)}repo", headers={"Range": "bytes=0-3"})
     assert (repo.status_code, ranged.status_code, ranged.content) == (200, 206, repo.content[:4])
 
     store["plugin"] = _ValuePlugin(2.0)
@@ -408,7 +409,7 @@ def test_startup_brings_branch_and_record_into_step(store: dict[str, Any]) -> No
     assert migrate_layout.main([]) == 0
     client = TestClient(service)
     catalog_files.write_catalog()
-    assert client.get(f"/stac/{hrefs.raster_store(record.dataset_id)}repo").status_code == 200
+    assert client.get(f"/stac/{stac_links.raster_store(record.dataset_id)}repo").status_code == 200
     assert _branches(store["path"]) == {"main", "ingest"}
     assert _published(store["path"]) == published
     assert next(iter(_repo(store["path"]).ancestry(branch="ingest"))).message == "unmarked"

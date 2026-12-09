@@ -5,7 +5,7 @@ published dataset anyone may read (`storage/bucket_policy.py`). With `storage.pu
 clients read the bucket's `catalog/` from, the API also points them there for those datasets. A
 file's address is `public_url` followed by its key in `catalog/`, so a document read from there
 resolves its relative links in the bucket too. A document built on request names the bucket for
-those datasets' files (`hrefs.RequestHrefs`).
+those datasets' files (`stac_links.RequestLinks`).
 """
 
 from __future__ import annotations
