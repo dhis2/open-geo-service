@@ -316,10 +316,12 @@ RELATIVE_PATHS_NOTE = (
 def served_file(path: str) -> tuple[Path, str]:
     """The file at *path* in `catalog/` and its media type, or 404, as a static host of the folder serves it.
 
-    Except that a dataset folder is served only once the catalog has its `collection.json`, which
-    is written for a published dataset only: not an openEO result saved with `publish: false`, nor
-    a store's write branch before its first publication (`docs/data_folder_layout.md`). That is a
-    file check, so a store reader's request per chunk does not read the records.
+    Except that a dataset folder is served only for a published dataset: not an openEO result
+    saved with `publish: false`, nor a store's write branch before its first publication
+    (`docs/data_folder_layout.md`). The folder's `collection.json` says so, so a store reader's
+    request per chunk does not read the records. Without it the records decide, as openEO lists
+    the dataset from them: one the catalog leaves out, or published before a failed rewrite is
+    retried.
     """
     # Checked on the path as given rather than resolved, so a folder that is a symlink to another
     # disk is served; a `..` segment is what could leave the folder.
@@ -330,7 +332,14 @@ def served_file(path: str) -> tuple[Path, str]:
     if len(parts) > 2:
         # A restricted dataset's folder is served to its readers only (`access.py`).
         access.require_readable(parts[1])
-    unpublished = len(parts) > 2 and not storage.exists(layout.catalog_root().joinpath(*parts[:2], "collection.json"))
-    if unpublished or not storage.exists(target):
+    if (len(parts) > 2 and not _published(parts[0], parts[1])) or not storage.exists(target):
         raise HTTPException(status_code=404, detail=f"No file '{path}' in the catalog")
     return target, headers.media_type(path)
+
+
+def _published(kind: str, dataset_id: str) -> bool:
+    """Whether the dataset in the catalog's *kind* folder is published."""
+    if storage.exists(layout.catalog_root() / kind / dataset_id / "collection.json"):
+        return True
+    record = ingestion_services.stac_eligible_artifacts_by_dataset().get(dataset_id)
+    return record is not None and layout.kind_of(record.format).value == kind
