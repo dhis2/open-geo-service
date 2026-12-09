@@ -1571,7 +1571,13 @@ def _create_streaming_artifact(
             path=os.path.abspath(store_path),
             asset_paths=[os.path.abspath(store_path)],
             # After the write branch has moved, like the thumbnail: the size and statistics of the new version.
-            size_bytes=stored_bytes(store_path),
+            size_bytes=_size_after_update(
+                str(dataset["id"]),
+                store_path,
+                appended_since=rollback_snapshot
+                if wrote_this_run and replacement_branch is None and not rewritten and not amended_periods
+                else None,
+            ),
             statistics=measure_statistics(store_path, str(dataset["variable"])),
             variables=[str(dataset["variable"])],
             request_scope=request_scope,
@@ -1628,13 +1634,17 @@ def _create_streaming_artifact(
                     retention.delete_branch(repo, branch, store_path)
             expired = rollback_error is None and repo is not None and retention.expire_replaced_versions(store_path)
             collected = rollback_error is None and (
-                rolled_back or replacement_branch is not None or rewritten or expired or amended_periods
+                rolled_back
+                or replacement_branch is not None
+                or rewritten
+                or amended_periods
+                or (expired and retention.collection_due_after_expiry(store_path))
             )
             if collected:
                 # Still under the store lock, so nothing is mid-write. Only when something became
-                # unreachable: what this ingest replaced, abandoned or expired, or the periods it
-                # amended away. Once the retention window is full, a daily sync expires a
-                # snapshot a day, so this runs on most of them: 8 s on a 21 GB store of 415,000 files.
+                # unreachable: what this ingest replaced or abandoned, or the periods it amended
+                # away, at once; what expiry alone left, at most weekly, as a daily sync expires a
+                # version a day once the retention window is full.
                 retention.collect_replaced_versions(store_path)
             kept_partial_append = (
                 not store_committed and not ingest_completed and replacement_branch is None and repo is not None
@@ -2356,6 +2366,29 @@ def replace_artifact_record(
     return _mutate_records(mutate_and_tell)
 
 
+def _size_after_update(dataset_id: str, store_path: Path, *, appended_since: str | None) -> int:
+    """The size to record for *store_path* after an update.
+
+    An update that only appended to the write branch since *appended_since* adds what it wrote to
+    the size of the dataset's newest record, without reading every kept version as `stored_bytes`
+    does (CLIM-2181); anything else is measured in full. The sum can run ahead of the store until
+    the next collection measures it ("Size" in `docs/managed_data_api_guide.md`).
+    """
+    if appended_since is not None:
+        path = os.path.abspath(store_path)
+        previous = max(
+            (record for record in record_store.dataset_records(dataset_id) if record.path == path),
+            key=lambda record: record.created_at,
+            default=None,
+        )
+        if previous is not None and previous.size_bytes is not None:
+            try:
+                return previous.size_bytes + storage.added_chunk_bytes(store_path, appended_since, WRITE_BRANCH)
+            except Exception:
+                logger.warning("Could not add up what '%s' wrote; measuring it in full", store_path, exc_info=True)
+    return stored_bytes(store_path)
+
+
 def _refresh_recorded_size(store_path: Path) -> None:
     """Re-measure *store_path* and record it on the newest record for that path, if there is one.
 
@@ -2376,7 +2409,6 @@ def _refresh_recorded_size(store_path: Path) -> None:
             if index is not None:
                 records[index] = records[index].model_copy(update={"size_bytes": size})
 
-        # Rewriting the index empties every dataset's cached repositories and sessions.
         current = _load_records()
         index = newest(current)
         if index is not None and current[index].size_bytes != size:

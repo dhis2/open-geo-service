@@ -10,6 +10,7 @@ functions say whether they freed anything.
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
@@ -187,6 +188,24 @@ def collect_replaced_versions(store_path: Path) -> None:
 # attempt, are never collected.
 GC_RETENTION = timedelta(hours=1)
 
+# How often a store whose only change is expiry is collected. Collecting walks every kept
+# version's manifests and lists every object in the store, while expiring a version of an
+# appending store makes only its snapshot and manifests unreachable, a few small files: once a
+# daily store's retention window is full, collecting after every sync was about a quarter of its
+# requests in a bucket (CLIM-2181). A rollback, replacement or rewrite, which can free a great
+# deal, is collected at once whatever this says.
+EXPIRY_COLLECTION_INTERVAL = timedelta(days=7)
+
+# When each store was last collected, by this process. Kept in memory: after a restart the first
+# expiry collects, which costs one collection and saves a table.
+_last_collected: dict[str, datetime] = {}
+
+
+def collection_due_after_expiry(store_path: Path) -> bool:
+    """Whether to collect *store_path* when its only change is expiry (`EXPIRY_COLLECTION_INTERVAL`)."""
+    last = _last_collected.get(os.path.abspath(store_path))
+    return last is None or datetime.now(UTC) - last >= EXPIRY_COLLECTION_INTERVAL
+
 
 def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
     """Delete the snapshots, manifests and chunks that no branch or tag reaches.
@@ -207,6 +226,7 @@ def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
     except Exception:
         logger.warning("Could not collect unreachable objects in '%s'", store_path, exc_info=True)
         return False
+    _last_collected[os.path.abspath(store_path)] = datetime.now(UTC)
     freed = int(getattr(summary, "bytes_deleted", 0) or 0)
     if freed:
         logger.info(
