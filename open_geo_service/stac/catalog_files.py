@@ -219,7 +219,7 @@ def catalog_documents(in_bucket: Collection[str] | None = None) -> dict[str, por
     ):
         while True:
             described = {dataset_id: record for dataset_id, record in published.items() if dataset_id not in left_out}
-            with ingestion_services.reading_published_records(described):
+            with ingestion_services.reading_published_records(described, every=published):
                 written, failed = _catalog_documents(described, in_bucket)
             if not failed:
                 return written

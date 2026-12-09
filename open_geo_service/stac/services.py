@@ -1118,7 +1118,7 @@ def _source_pages(dataset_id: str, template: dict[str, Any]) -> list[str]:
     (the built-in normals and anomalies) names the sources of the inputs it was made from,
     following an input that is itself derived back to where its data came from.
     """
-    published = _eligible_artifacts_by_dataset()
+    published = ingestion_services.every_published_record()
     pages: list[str] = []
     seen: set[str] = set()
 

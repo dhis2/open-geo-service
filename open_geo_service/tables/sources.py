@@ -180,7 +180,7 @@ def table_sources(record: ArtifactRecord) -> TableSources:
             template = template_for(input_id) or template_for(recorded.get("source_dataset_id"))
             if template.get("license") is None:
                 if published is None:
-                    published = ingestion_services.stac_eligible_artifacts_by_dataset()
+                    published = ingestion_services.every_published_record()
                 upstream = published.get(input_id)
                 if upstream is not None and ingestion_services.recorded_inputs(upstream):
                     visit(upstream)
