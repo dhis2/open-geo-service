@@ -151,5 +151,6 @@ class ERA5LandEDHMonthlyFromDailyPlugin(ERA5LandEDHDailyPlugin):
 
 
 def _open_edh_zarr(url: str) -> xr.Dataset:
-    ds: xr.Dataset = xr.open_zarr(url, storage_options={"headers": edh.auth_headers()})
+    with edh.permission_errors():
+        ds: xr.Dataset = xr.open_zarr(url, storage_options={"headers": edh.auth_headers()})
     return ds

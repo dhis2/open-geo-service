@@ -30,12 +30,13 @@ class CopDEMPlugin(BaseDatasetPlugin):
         self.product = product
 
     def fetch(self, bbox: list[float], **params: Any) -> xr.Dataset:
-        ds = xr.open_dataset(
-            _ZARR_URL.format(product=self.product),
-            storage_options={"headers": edh.auth_headers()},
-            chunks={},
-            engine="zarr",
-        )
+        with edh.permission_errors():
+            ds = xr.open_dataset(
+                _ZARR_URL.format(product=self.product),
+                storage_options={"headers": edh.auth_headers()},
+                chunks={},
+                engine="zarr",
+            )
         # The store's CRS is compound (EPSG:9518, WGS 84 with EGM2008 heights); the grid is its
         # horizontal part, and the heights stay in metres above the geoid.
         ds = ds.rio.write_crs("EPSG:4326")
