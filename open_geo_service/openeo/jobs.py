@@ -16,8 +16,8 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi import HTTPException
 
-from open_geo_service import __version__, storage
 from open_geo_service import config as api_config
+from open_geo_service import storage
 from open_geo_service.auth.tokens import Principal, Tier, owner_principal
 from open_geo_service.exports.retention import result_lease
 from open_geo_service.exports.tabular import (
@@ -56,6 +56,7 @@ from open_geo_service.openeo.job_store import (
     store_list_jobs,
     store_update_job,
 )
+from open_geo_service.openeo.provenance import job_provenance
 from open_geo_service.openeo.schemas import (
     ManagedPublication,
     OpenEOJobCreate,
@@ -1437,7 +1438,7 @@ def complete_managed_publication(job_id: str, snapshot_id: str) -> OpenEOJobReco
         dataset_update_event,
         period_range,
     )
-    from open_geo_service.ingestions.schemas import ArtifactProvenance, ArtifactRecord, PublicationStatus
+    from open_geo_service.ingestions.schemas import ArtifactRecord, PublicationStatus
 
     job = store_get_job(job_id)
     if job is None or job.publication is None:
@@ -1446,7 +1447,7 @@ def complete_managed_publication(job_id: str, snapshot_id: str) -> OpenEOJobReco
     if publication.state == "completed":
         return job
     planned = ArtifactRecord.model_validate(publication.record)
-    provenance = planned.provenance or ArtifactProvenance(producer_job_id=job_id, ogs_version=__version__)
+    provenance = planned.provenance or job_provenance(job_id)
     provenance = provenance.model_copy(update={"output_snapshot_id": snapshot_id})
     record = planned.model_copy(
         update={**_measured_after_commit(Path(publication.store_path), planned.variable), "provenance": provenance}
@@ -1651,7 +1652,6 @@ def _write_managed_zarr(
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.ingestions.schemas import (
         ArtifactFormat,
-        ArtifactProvenance,
         ArtifactPublication,
         ArtifactRecord,
         ArtifactRequestScope,
@@ -1763,11 +1763,7 @@ def _write_managed_zarr(
         publication=ArtifactPublication(),
         # The execution evidence as the graph produced it; the output snapshot is added once
         # the commit has landed.
-        provenance=(
-            ArtifactProvenance(producer_job_id=job_id, execution=provenance, ogs_version=__version__)
-            if job_id is not None
-            else None
-        ),
+        provenance=job_provenance(job_id, provenance) if job_id is not None else None,
     )
 
     # The same writer lock as ingestion and sync. Publishing into a store while one of those

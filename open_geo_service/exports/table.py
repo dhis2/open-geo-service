@@ -333,16 +333,11 @@ class TableExportPlugin(BaseExportPlugin):
 
 def _provenance(context: DeliveryContext | None) -> ArtifactProvenance | None:
     """How the delivered rows were produced: the job that computed them and its execution evidence."""
-    from open_geo_service import __version__
+    from open_geo_service.openeo.provenance import job_provenance
 
     if context is None or context.source_job_id is None:
         return None
-    return ArtifactProvenance(
-        producer_job_id=context.source_job_id,
-        execution=context.source_provenance,
-        ogs_version=__version__,
-        pipeline_id=context.export_id,
-    )
+    return job_provenance(context.source_job_id, context.source_provenance, pipeline_id=context.export_id)
 
 
 def _require_no_other_pipeline(dataset_id: str, pipeline_id: str) -> None:

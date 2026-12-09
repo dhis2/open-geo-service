@@ -274,14 +274,33 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
                 { href: '/tables/precip_districts/rows?format=csv', rel: 'rows', title: 'Rows (CSV)' },
                 { href: '/tables/precip_districts/rows', rel: 'rows', title: 'Rows (JSON)' },
             ],
+            provenance: {
+                producer_job_id: 'job-1',
+                producer_job_href: '/jobs/job-1',
+                process_sha256: 'f'.repeat(64),
+                inputs: [],
+            },
         },
         'GET /data-sources/precip_districts': new Response(JSON.stringify({ detail: 'not found' }), { status: 404 }),
-        // Drawn on the map because it has a render: it reports on features.
+        // Drawn on the map because it has a render: it reports on features. How it was computed
+        // comes from the published collection too, not the dataset API.
         'GET /stac/tables/precip_districts/collection.json': {
             type: 'Collection',
             'table:row_count': 1234,
             renders: { default: { assets: ['data'] } },
             assets: {},
+            providers: [
+                { name: 'UCSB Climate Hazards Center', roles: ['producer'] },
+                {
+                    name: 'Test GeoService',
+                    roles: ['processor', 'host'],
+                    'processing:lineage': 'Computed with openEO from chirps3_monthly, running aggregate_spatial.',
+                    'processing:expression': {
+                        format: 'openeo',
+                        expression: { process_graph: { reduce: { process_id: 'aggregate_spatial', result: true } } },
+                    },
+                },
+            ],
         },
     })
     expect(await screen.findByText('1,234')).toBeTruthy()
@@ -291,4 +310,13 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(screen.queryByText('Create pipeline')).toBeNull()
     expect(screen.getByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()
+    expect(
+        await screen.findByText('Computed with openEO from chirps3_monthly, running aggregate_spatial.'),
+    ).toBeTruthy()
+    expect(screen.getByText('openEO process graph')).toBeTruthy()
+    expect(screen.getByText(/"process_id": "aggregate_spatial"/)).toBeTruthy()
+    // The graph takes the digest's place.
+    expect(screen.queryByText('f'.repeat(64))).toBeNull()
+    // The job is not linked: only its owner may open it, and only until it is deleted.
+    expect(screen.queryByText('Producing job')).toBeNull()
 })

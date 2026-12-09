@@ -102,6 +102,19 @@ def received(service: Any) -> list[JobEvent]:
     return events
 
 
+# The graph is not run: `run_process_graph` is replaced. It is what the job record keeps.
+_PROCESS = {
+    "process_graph": {
+        "load": {"process_id": "load_collection", "arguments": {"id": "chirps3_precipitation_daily"}},
+        "save": {
+            "process_id": "save_result",
+            "arguments": {"data": {"from_node": "load"}, "format": "ZARR"},
+            "result": True,
+        },
+    }
+}
+
+
 def _job(
     job_id: str,
     value: float,
@@ -135,7 +148,7 @@ def _job(
             id=job_id,
             status=OpenEOJobStatus.QUEUED,
             created=utc_now(),
-            process={"process_graph": {}},
+            process=_PROCESS,
             max_attempts=max_attempts,
             merge_publication=merge,
         )
@@ -986,6 +999,22 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     boundaries = {"collection_id": "districts", "artifact_id": _register().artifact_id, "snapshot_id": None}
     evidence = {**_EVIDENCE, "sources": [{**recorded, "snapshot_id": read}] * 2 + [boundaries]}
     monkeypatch.setattr(sys.modules[__name__], "_EVIDENCE", evidence)
+    # Run with a URL holding credentials and inline districts, which the record keeps only the gist of.
+    districts = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None, "properties": {}}] * 2}
+    url = "https://user:secret@example.org/stac/collections/x?token=secret"
+    load, save = _PROCESS["process_graph"]["load"], _PROCESS["process_graph"]["save"]
+
+    def ran(url: str, geometries: Any) -> dict[str, Any]:
+        return {
+            "process_graph": {
+                "load": load,
+                "stac": {"process_id": "load_stac", "arguments": {"url": url}},
+                "aggregate": {"process_id": "aggregate_spatial", "arguments": {"geometries": geometries}},
+                "save": save,
+            }
+        }
+
+    monkeypatch.setattr(sys.modules[__name__], "_PROCESS", ran(url, districts))
     _job("job-1", 5.0, monkeypatch)
     service._execute("job-1")
 
@@ -1037,6 +1066,34 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     jsonschema.validate(collection, schema)
     [processor] = [provider for provider in collection["providers"] if "processor" in provider["roles"]]
     assert processor["processing:software"] == {"open-geo-service": __version__}
+    # Kept on the record, so the steps stay published once the job is deleted.
+    assert client.delete("/jobs/job-1").status_code == 204
+    [processor] = [
+        provider
+        for provider in client.get(f"/stac/rasters/{_DATASET}/collection.json").json()["providers"]
+        if "processor" in provider["roles"]
+    ]
+    recorded = ran(
+        "https://example.org/stac/collections/x", "<inline GeoJSON FeatureCollection of 2 features, not recorded>"
+    )
+    assert processor["processing:expression"] == {"format": "openeo", "expression": recorded}
+    assert processor["processing:lineage"] == (
+        f"Computed with openEO from {source} and districts, running load_collection, load_stac, "
+        "aggregate_spatial and save_result."
+    )
+    # An instance that keeps its processes to itself publishes the lineage alone.
+    from open_geo_service import config
+
+    original = config.get_config
+    monkeypatch.setattr(config, "get_config", lambda: {**original(), "publish_processes": False})
+    ingestion_services.rewrite_catalog()
+    [processor] = [
+        provider
+        for provider in client.get(f"/stac/rasters/{_DATASET}/collection.json").json()["providers"]
+        if "processor" in provider["roles"]
+    ]
+    assert "processing:expression" not in processor and "processing:lineage" in processor
+    monkeypatch.setattr(config, "get_config", original)
     # As a STAC checker reads it: this instance is the one host, last, and the processor; every link on this host,
     # the relative README and AGENTS among them, answers HEAD; `proj:code` is declared at v2.0.0;
     # and the Portolan profile is declared.

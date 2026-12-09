@@ -11,9 +11,17 @@ export type StacAsset = { href: string; roles?: string[] }
 
 export type StacLink = { rel: string; href: string }
 
+/** A provider, with the processing extension's fields this instance writes on its `processor` entry. */
+export type StacProvider = {
+    roles?: string[]
+    'processing:lineage'?: string
+    'processing:expression'?: { format: string; expression: unknown }
+}
+
 export type StacCollection = {
     assets?: Record<string, StacAsset>
     links?: StacLink[]
+    providers?: StacProvider[]
     renders?: Record<string, unknown>
     'table:row_count'?: number
 }
@@ -61,6 +69,24 @@ export function useStacThumbnail(path: string | undefined) {
         select: ({ url, document }) => {
             const asset = Object.values(document.assets ?? {}).find((a) => a.roles?.includes('thumbnail'))
             return asset ? new URL(asset.href, url).href : null
+        },
+    })
+}
+
+/**
+ * How a published dataset was computed, from its STAC collection's `processor` provider: the
+ * lineage sentence and the openEO process the job ran. Each is null when the collection has none.
+ */
+export function useStacProcessing(path: string | undefined) {
+    return useQuery({
+        ...collectionQuery(path),
+        select: ({ document }) => {
+            const processor = document.providers?.find((provider) => provider.roles?.includes('processor'))
+            const expression = processor?.['processing:expression']
+            return {
+                lineage: processor?.['processing:lineage'] ?? null,
+                process: expression?.format === 'openeo' ? expression.expression : null,
+            }
         },
     })
 }
