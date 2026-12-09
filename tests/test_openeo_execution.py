@@ -450,10 +450,7 @@ def test_result_assets_none_output_returns_empty() -> None:
 
 def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyPatch) -> None:
     # Unpublished: dataset + icechunk links, no STAC.
-    monkeypatch.setattr(
-        "open_geo_service.ingestions.services.latest_published_raster_artifacts_by_dataset",
-        lambda: {},
-    )
+    monkeypatch.setattr("open_geo_service.ingestions.services.latest_published_raster_artifact", lambda _: None)
     assets = _result_assets(_record("managed://my_aggregate"))
     assert assets["dataset"]["href"] == "/datasets/my_aggregate"
     assert assets["icechunk"]["href"] == "/icechunk/my_aggregate/"
@@ -465,8 +462,10 @@ def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyP
     from .test_stac import _artifact
 
     monkeypatch.setattr(
-        "open_geo_service.ingestions.services.latest_published_raster_artifacts_by_dataset",
-        lambda: {"my_aggregate": _artifact(artifact_id="a1", dataset_id="my_aggregate")},
+        "open_geo_service.ingestions.services.latest_published_raster_artifact",
+        lambda dataset_id: (
+            _artifact(artifact_id="a1", dataset_id="my_aggregate") if dataset_id == "my_aggregate" else None
+        ),
     )
     reads: list[str] = []
 

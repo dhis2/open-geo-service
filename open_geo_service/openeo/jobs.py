@@ -2315,7 +2315,7 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
         from open_geo_service.stac.services import collection_path
 
         try:
-            artifact = _ingestion_services.latest_published_raster_artifacts_by_dataset().get(dataset_id)
+            artifact = _ingestion_services.latest_published_raster_artifact(dataset_id)
         except Exception:
             logger.debug("Could not resolve STAC publication for managed dataset '%s'", dataset_id, exc_info=True)
             artifact = None
