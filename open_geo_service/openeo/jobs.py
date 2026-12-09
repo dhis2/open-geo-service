@@ -2202,7 +2202,7 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 }
             return export_assets
     if output_path.startswith("managed://"):
-        from open_geo_service.stac import hrefs
+        from open_geo_service.stac import links as stac_links
 
         dataset_id = output_path[len("managed://") :]
         assets: dict[str, Any] = {
@@ -2213,7 +2213,7 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 "roles": ["metadata"],
             },
             "icechunk": {
-                "href": f"/stac/{hrefs.raster_store(dataset_id)}",
+                "href": f"/stac/{stac_links.raster_store(dataset_id)}",
                 "type": "application/vnd.zarr+icechunk",
                 "title": "Icechunk repository",
                 "roles": ["data"],
