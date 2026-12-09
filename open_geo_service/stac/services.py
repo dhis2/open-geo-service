@@ -52,6 +52,7 @@ from open_geo_service.shared.time import (
 )
 from open_geo_service.shared.urls import absolute_base, absolute_url, path_segment, self_url
 from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
+from open_geo_service.stac.processing import processing_fields
 from open_geo_service.storage import layout
 from open_geo_service.storage.headers import MARKDOWN_MEDIA_TYPE
 
@@ -1080,6 +1081,7 @@ def _processor_provider(artifact: ArtifactRecord, request: Request) -> dict[str,
     }
     if artifact.provenance is not None and artifact.provenance.ogs_version is not None:
         provider["processing:software"] = {"open-geo-service": artifact.provenance.ogs_version}
+    provider.update(processing_fields(artifact))
     return provider
 
 
