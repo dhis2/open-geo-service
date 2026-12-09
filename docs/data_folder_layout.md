@@ -241,8 +241,9 @@ before it is published. `/stac` serves `catalog/` as a static host of it would, 
 difference: it answers 404 for every file in the folder of a dataset that is not published, an
 unpublished store included. A `collection.json` in the folder says it is published; without one
 the records decide, so a dataset the catalog could not describe is still served where openEO
-lists it. A published store is served whole, its write branch
-included, as Icechunk readers open the repository rather than one branch.
+lists it, and its documents answer 503 with `Retry-After` until the catalog describes it. A
+published store is served whole, its write branch included, as Icechunk readers open the
+repository rather than one branch.
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the
 unpublished datasets too, and a restricted dataset's files, which `/stac` serves only to its

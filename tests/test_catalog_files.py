@@ -955,10 +955,13 @@ def test_a_collection_that_cannot_be_described_leaves_no_link_to_it(
         assert "vectors/districts/" not in path.read_text(), path
         assert "vectors/catalog.json" not in path.read_text(), path
     assert [finding for finding in _rashid(catalog) if finding["severity"] == "error"] == []
-    # openEO lists it from the records, and its data answers where it says.
+    # openEO lists it from the records, and its data answers where it says; its document, which
+    # a finished job links to as well, is to be asked for again.
     client = TestClient(service)
     href = client.get("/collections/districts").json()["assets"]["data"]["href"]
     assert client.get(href.removeprefix(PUBLIC)).status_code == 200
+    document = client.get("/stac/vectors/districts/collection.json")
+    assert document.status_code == 503 and document.headers["retry-after"] == str(catalog_files.RETRY_INTERVAL_S)
 
 
 def test_a_dataset_derived_from_one_left_out_keeps_its_licence_and_sources(
