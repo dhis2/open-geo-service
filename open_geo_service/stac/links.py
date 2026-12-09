@@ -4,7 +4,7 @@ The builders name every document and data file by its key in `catalog/`, such as
 `rasters/rain/collection.json` or `vectors/districts/<file>.parquet`, and every route only
 GeoService serves by its path, such as `/datasets/rain`. A `Links` turns each into an href:
 
-- `WrittenLinks`, for the catalog written into `catalog/`: a key becomes a path relative to the
+- `CatalogLinks`, for the catalog written into `catalog/`: a key becomes a path relative to the
   document, so a copied folder is a complete catalog wherever it is hosted. A route becomes the
   instance's address only where a written document may name it, and only when
   `GEOSERVICE_BASE_URL` is set.
@@ -131,12 +131,12 @@ class WrittenCatalog:
     bucket_is_public: bool
     styled: Collection[str]
 
-    def at(self, key: str) -> WrittenLinks:
-        return WrittenLinks(self, key)
+    def at(self, key: str) -> CatalogLinks:
+        return CatalogLinks(self, key)
 
 
 @dataclass(frozen=True)
-class WrittenLinks:
+class CatalogLinks:
     """The hrefs of the written document at *key*: relative to it, as a static host serves the folder."""
 
     catalog: WrittenCatalog
