@@ -336,8 +336,6 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, w
 
     None for a table without a column representing the feature: its rows report on no collection.
     """
-    from open_geo_service.features.services import registered_collections
-
     collection, feature = declared.represented_by("collection_id"), declared.represented_by("feature_id")
     if collection is None or feature is None:
         return []
@@ -354,11 +352,11 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, w
     order = ", ".join(
         f"t.{_sql_identifier(name)}" for name in (feature, declared.represented_by("period_start")) if name
     )
+    # The published record, as the collection's own document names its file from it.
     published = services._eligible_artifacts_by_dataset()
-    collections = registered_collections()
     for collection_id in collection_ids:
-        record = collections.get(collection_id)
-        if collection_id not in published or record is None or record.features is None:
+        record = published.get(collection_id)
+        if record is None or record.features is None:
             continue
         features = _data_file(where, collection_id, record, f"/features/{path_segment(collection_id)}/data.parquet")
         id_column = _sql_identifier(record.features.id_property)
