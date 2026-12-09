@@ -280,7 +280,11 @@ def test_a_replaced_file_is_removed_once_the_grace_period_has_passed(
 def test_a_write_whose_record_fails_is_never_read(
     monkeypatch: pytest.MonkeyPatch, client: TestClient, stores: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Readers follow the record, not the folder: an unrecorded file is not part of the dataset."""
+    """Readers follow the record, not the folder: an unrecorded file is not part of the dataset.
+
+    Also: a write refused for a newer file names it by its catalog key, not its storage URL, and a
+    recorded file that has gone is left out of the listing with one warning, however often it is read.
+    """
     _write([_row("D1", 1.0)])
     files = _files()
     seen: list[list[float]] = []

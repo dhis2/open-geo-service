@@ -2633,7 +2633,11 @@ def _find_artifact_by_request_scope(
 
 
 _reported_stale: set[str] = set()
-"""Records already warned about by `_materialized_records`, which most lookups run."""
+"""Records already warned about by `_materialized_records`, which most lookups run.
+
+Never cleared: a file restored and lost again is not warned about twice in one process, which is
+acceptable since a restore restarts the instance (docs/instance_guide.md).
+"""
 
 
 def _materialized_records(records: list[ArtifactRecord]) -> list[ArtifactRecord]:
