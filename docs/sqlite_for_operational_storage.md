@@ -1,7 +1,7 @@
 # SQLite for operational state
 
-**Status:** in place (CLIM-927 and CLIM-1329), up to step 3 of the [plan](#plan). Indexed dataset
-lookups (step 4) and the [follow-ups](#follow-ups) remain.
+**Status:** in place (CLIM-927 and CLIM-1329), through step 4 of the [plan](#plan). The
+[follow-ups](#follow-ups) remain.
 
 Open Geo Service keeps all its operational state in one SQLite database,
 `<data_dir>/state.sqlite3`, instead of eleven separate files. A write changes only the rows
@@ -250,14 +250,16 @@ next start still needs the takeover setting until CLIM-2082.
 
     Then run ingest, sync, a batch job, a pipeline run and a restart, locally and on a bucket with
     the hosted S3 tests, and repeat the measurement.
-4. **Indexed dataset lookups.** Retire the CLIM-1748 cache once chunk reads match its baseline.
+4. **Indexed dataset lookups.** A lookup of one dataset, including a store route's on every
+    request, reads only that dataset's rows (`records_by_dataset`), and the CLIM-1748 cache is gone.
 
 ## Acceptance
 
 - [ ] A write killed part way leaves the previous state readable, on Windows too.
-- [ ] A job's progress write costs the same with 10 jobs as with 1,000 (done: 1.05 ms with 10,
+- [x] A job's progress write costs the same with 10 jobs as with 1,000 (done: 1.05 ms with 10,
   1,000 and 10,000 jobs, against 11, 49 and 487 ms on JSON). Listing a few hundred datasets is a
-  query (step 4).
+  query, and one dataset's detail reads only its rows: 1.6 ms with 301 records, against 46 to
+  69 ms reading them all (step 4).
 - [x] A reader reads while the writer writes. On a read-only mount with the writer
   stopped, it fails readiness with a clear reason.
 - [x] An existing instance upgrades without downloading data, and keeps its datasets, ids, URLs,
@@ -270,9 +272,11 @@ next start still needs the takeover setting until CLIM-2082.
 - [x] On a bucket, a writer stopped with SIGTERM restarts on its volume without the takeover
   setting and no bucket write lands after its release, and a writer on an empty volume is
   refused.
-- [ ] On a bucket, a volume snapshot taken during a write restores with the instance guide's
+- [x] On a bucket, a volume snapshot taken during a write restores with the instance guide's
   steps.
-- [ ] Chunk reads match the CLIM-1748 baseline before its cache is retired.
+- [x] Chunk reads match the CLIM-1748 baseline before its cache is retired (done: a store route
+  request for a dataset with 301 records, 2.6 to 2.8 ms, against 2.2 to 2.4 ms through the
+  cache; it reads and decodes the newest published record only).
 
 ## Alternatives considered
 
@@ -284,5 +288,7 @@ next start still needs the takeover setting until CLIM-2082.
 
 ## Follow-ups
 
+- Listing datasets: with 301 records it takes 0.1 to 0.2 s, about 80% of it looking up each
+  dataset's template (`registry_datasets.get_dataset`), not reading records.
 - Pruning job history, and after how long. It does not block this: once a progress write no
   longer grows with history, pruning is about the database's size, not write cost.

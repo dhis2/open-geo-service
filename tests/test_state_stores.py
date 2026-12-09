@@ -223,11 +223,14 @@ def test_records_keep_the_list_a_mutation_leaves(database: Path):
 
     expected = [a, b, c]
     for mutation, after in ((publish, [a, published, c]), (move_to_end, [published, c, a])):
-        version = records.records_version()
         records.mutate_records(mutation)
         mutation(expected)
         assert expected == after and records.load_records() == after
-        assert records.records_version() != version
+    # One dataset's records, or one record, are read without the rest.
+    assert records.dataset_records("b_data") == [published] and records.dataset_records("other") == []
+    assert list(records.published_newest_first("b_data")) == [published]
+    assert list(records.published_newest_first("a_data")) == [], "unpublished"
+    assert records.load_record("a") == a and records.load_record("other") is None
     # Paths are stored relative to the data root, and the queried columns follow the record.
     assert (
         db.connection().execute("SELECT record FROM records WHERE artifact_id = 'a'").fetchone()[0].count(str(database))
@@ -240,9 +243,9 @@ def test_records_keep_the_list_a_mutation_leaves(database: Path):
     ]
 
     # Writing nothing changes nothing, a failed mutation leaves the records as they were, and an id is stored once.
-    version = records.records_version()
+    changes = db.connection().total_changes
     assert records.mutate_records(lambda records: len(records)) == 3
-    assert records.records_version() == version
+    assert db.connection().total_changes == changes
 
     def fail(records: list[ArtifactRecord]) -> None:
         records.clear()

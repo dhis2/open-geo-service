@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urljoin
 
@@ -31,7 +30,7 @@ from open_geo_service.stac import links as stac_links
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import layout
 
-from .conftest import store_records
+from .conftest import store_records, stub_records
 
 DATACUBE_FIELDS = ("cube:dimensions", "cube:variables")
 ZARR_EXTENSION = "https://stac-extensions.github.io/zarr/v1.1.0/schema.json"
@@ -698,7 +697,7 @@ def test_the_raster_gate_is_unchanged_by_the_wider_stac_gate(
 ) -> None:
     raster = _raster()
     stored = ingestion_services._load_records()
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[*stored, raster]))
+    stub_records(monkeypatch, [*stored, raster])
 
     assert sorted(ingestion_services.stac_eligible_artifacts_by_dataset()) == [
         "chirps3_precipitation_daily",
@@ -715,7 +714,7 @@ def test_a_raster_collection_still_builds_with_its_datacube_fields(
 ) -> None:
     # In the data folder, so the written catalog holds its asset.
     raster = _raster().model_copy(update={"path": str(layout.raster_store("chirps3_precipitation_daily"))})
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[raster]))
+    stub_records(monkeypatch, [raster])
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
     monkeypatch.setattr(
         raster_collection,
@@ -875,8 +874,8 @@ def test_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
             "publication": ArtifactPublication(status=PublicationStatus.UNPUBLISHED),
         }
     )
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[older, newer]))
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
+    store_records([older, newer])
 
     assert list(ingestion_services.stac_eligible_artifacts_by_dataset()) == ["chirps3_precipitation_daily"]
     links = {link["rel"] for link in client.get("/datasets/chirps3_precipitation_daily").json()["links"]}
@@ -890,8 +889,8 @@ def test_dataset_links_stay_absent_when_nothing_is_published(
     unpublished = _raster().model_copy(
         update={"publication": ArtifactPublication(status=PublicationStatus.UNPUBLISHED)}
     )
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[unpublished]))
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
+    store_records([unpublished])
 
     assert ingestion_services.stac_eligible_artifacts_by_dataset() == {}
     links = {link["rel"] for link in client.get("/datasets/chirps3_precipitation_daily").json()["links"]}
@@ -909,7 +908,7 @@ def test_feature_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
             "publication": ArtifactPublication(status=PublicationStatus.UNPUBLISHED),
         }
     )
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[districts, newer]))
+    stub_records(monkeypatch, [districts, newer])
 
     assert list(ingestion_services.stac_eligible_artifacts_by_dataset()) == ["districts"]
     links = {link["rel"] for link in client.get("/datasets/districts").json()["links"]}
@@ -934,9 +933,7 @@ def test_the_asset_route_serves_the_artifact_stac_advertises(
             "publication": ArtifactPublication(status=PublicationStatus.UNPUBLISHED),
         }
     )
-    monkeypatch.setattr(
-        ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[districts, newer_unpublished])
-    )
+    stub_records(monkeypatch, [districts, newer_unpublished])
 
     doc = client.get("/stac/vectors/districts/collection.json").json()
     response = client.get(urljoin("/stac/vectors/districts/collection.json", doc["assets"]["data"]["href"]))

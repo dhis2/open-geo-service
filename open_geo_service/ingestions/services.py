@@ -132,6 +132,30 @@ def group_datasets() -> dict[str, list[ArtifactRecord]]:
     return grouped
 
 
+def dataset_artifacts(dataset_id: str) -> list[ArtifactRecord]:
+    """The artifacts `group_datasets` holds for one dataset, read by an indexed query; empty when it has none."""
+    if not access.readable(dataset_id):
+        return []
+    return _materialized_records(record_store.dataset_records(dataset_id))
+
+
+def _latest_published_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's newest published artifact whose storage exists, or None; each listing asks it per dataset.
+
+    In the order of `records.published_newest_first`, decoding and checking no more than the one it returns.
+    """
+    if not access.readable(dataset_id):
+        return None
+    return next(
+        (
+            artifact
+            for artifact in record_store.published_newest_first(dataset_id)
+            if _artifact_storage_exists(artifact)
+        ),
+        None,
+    )
+
+
 LOADABLE_RASTER_FORMATS = frozenset({ArtifactFormat.ICECHUNK})
 """Stored formats a raster reader can open as a datacube.
 
@@ -158,12 +182,10 @@ def _latest_published_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     correct catalogue representative.
     """
     result: dict[str, ArtifactRecord] = {}
-    for dataset_id, artifacts in group_datasets().items():
-        published = [artifact for artifact in artifacts if artifact.publication.status == PublicationStatus.PUBLISHED]
-        if not published:
-            continue
-        result[dataset_id] = max(published, key=lambda artifact: artifact.created_at)
-    return dict(sorted(result.items()))
+    for dataset_id in record_store.published_dataset_ids():
+        if (latest := _latest_published_artifact(dataset_id)) is not None:
+            result[dataset_id] = latest
+    return result
 
 
 def latest_published_raster_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
@@ -277,6 +299,18 @@ def openeo_collection_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     }
 
 
+def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `latest_published_raster_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in LOADABLE_RASTER_FORMATS else None
+
+
+def published_table_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `published_table_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format == ArtifactFormat.PARQUET else None
+
+
 def published_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     """Return the published table dataset for each dataset id, the record the rows API reads."""
     return {
@@ -313,10 +347,10 @@ def list_ingestions() -> IngestionListResponse:
 
 def get_artifact_or_404(artifact_id: str) -> ArtifactRecord:
     """Return a single artifact or raise 404."""
-    for record in access.readable_records(_materialized_records(_load_records())):
-        if record.artifact_id == artifact_id:
-            return record
-    raise HTTPException(status_code=404, detail=f"Artifact '{artifact_id}' not found")
+    record = record_store.load_record(artifact_id)
+    if record is None or not access.readable_records(_materialized_records([record])):
+        raise HTTPException(status_code=404, detail=f"Artifact '{artifact_id}' not found")
+    return record
 
 
 def get_dataset_for_artifact_or_404(artifact_id: str) -> DatasetDetailRecord:
@@ -329,8 +363,8 @@ def get_dataset_summary_for_artifact_or_404(artifact_id: str) -> DatasetRecord:
     """Return the managed dataset summary corresponding to an internal artifact id."""
     artifact = get_artifact_or_404(artifact_id)
     dataset_id = managed_dataset_id_for(artifact)
-    artifacts = group_datasets().get(dataset_id)
-    if artifacts is None:
+    artifacts = dataset_artifacts(dataset_id)
+    if not artifacts:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
     return _build_dataset_record(dataset_id, artifacts)
 
@@ -370,19 +404,18 @@ def unreadable_datasets(formats: Set[ArtifactFormat] | None = None) -> list[Rest
 
 def get_dataset_or_404(dataset_id: str) -> DatasetDetailRecord:
     """Return one managed dataset or raise 404."""
-    grouped = group_datasets()
-    artifacts = grouped.get(dataset_id)
-    if artifacts is None:
+    artifacts = dataset_artifacts(dataset_id)
+    if not artifacts:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
     return _build_dataset_detail_record(dataset_id, artifacts)
 
 
 def get_latest_artifact_for_dataset_or_404(dataset_id: str) -> ArtifactRecord:
-    """Return the latest artifact backing a managed dataset (`latest_artifacts_by_dataset`)."""
-    artifact = latest_artifacts_by_dataset().get(dataset_id)
-    if artifact is None:
+    """Return the latest artifact backing a managed dataset."""
+    artifacts = dataset_artifacts(dataset_id)
+    if not artifacts:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    return artifact
+    return max(artifacts, key=lambda artifact: artifact.created_at)
 
 
 def ensure_ingestable(dataset: dict[str, Any], *, check_plugin: bool = True) -> None:
