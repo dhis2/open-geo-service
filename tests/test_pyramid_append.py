@@ -278,7 +278,9 @@ def test_a_merge_writes_its_periods_in_place_and_after_the_end_and_matches_a_reb
     result = result.assign_coords(
         t=[t + np.timedelta64(14, "D") if i < 2 else t for i, t in enumerate(result.t.values)]
     )
-    downloader.merge_into_icechunk_store(result, merged, period_type="monthly", crs="EPSG:4326", commit_message="m")
+    downloader.merge_into_icechunk_store(
+        result, merged, period_type="monthly", variable="tg", crs="EPSG:4326", commit_message="m"
+    )
 
     downloader.write_to_icechunk_store(full, rebuilt, crs="EPSG:4326")
     if pyramid:
@@ -286,7 +288,7 @@ def test_a_merge_writes_its_periods_in_place_and_after_the_end_and_matches_a_reb
     else:
         a, b = _root(merged), _root(rebuilt)
         assert dict(a.attrs) == dict(b.attrs)
-        for name in ("tg", "t"):
+        for name in ("tg", "t", "summary"):
             assert np.array_equal(a[name][...], b[name][...], equal_nan=True), name
 
 

@@ -562,8 +562,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, request:
         source_dataset, request, _processor_provider(artifact, request)
     )
     _remove_helper_variables(collection_payload)
-    # No band `statistics`: STAC defines them over every value, and the recorded ones are
-    # measured from a sample of periods (CLIM-2086). They reach clients as `renders` rescale.
+    _add_band_statistics(collection_payload, artifact)
     _round_spatial_steps(collection_payload)
     # Prefer an explicit extents.temporal.resolution; fall back to the dataset's
     # period_type so openEO save_result outputs (which omit the extents block) still
@@ -1828,6 +1827,28 @@ def _sanitize_variable_attrs(collection: dict[str, Any]) -> None:
                 kept_attrs[cf_key] = value
                 variable[f"cf:{cf_key}"] = _cf_field(cf_key, value)
         variable["attrs"] = kept_attrs
+
+
+def _add_band_statistics(collection: dict[str, Any], artifact: ArtifactRecord) -> None:
+    """The artifact's recorded statistics on its variable's band, under STAC's names.
+
+    Added after the cached store metadata rather than inside it, because the startup backfill
+    records statistics on an existing artifact, which a cached payload would never show.
+    Percentiles have no STAC field, so they stay on the record.
+    """
+    recorded = artifact.statistics
+    if recorded is None:
+        return
+    statistics = {
+        name: value
+        for name, value in (("minimum", recorded.min), ("maximum", recorded.max), ("mean", recorded.mean))
+        if value is not None
+    }
+    if not statistics:
+        return
+    for band in collection.get("assets", {}).get("icechunk", {}).get("bands", []):
+        if band["name"] == artifact.variable:
+            band["statistics"] = statistics
 
 
 def _remove_helper_variables(collection: dict[str, Any]) -> None:

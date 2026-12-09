@@ -1788,7 +1788,7 @@ def test_maybe_build_pyramid_calls_write_to_icechunk_store(tmp_path: Path, monke
     assert len(written) == 1
     # One period per dask chunk, so topozarr keeps one period per time shard (CLIM-1765).
     # With `fetched_at`, which every other reader drops, so the rebuilt levels keep it (CLIM-931).
-    assert opened == [{"merge_time": False, "branch": "ingest", "with_fetched_at": True}]
+    assert opened == [{"merge_time": False, "branch": "ingest", "with_bookkeeping": True}]
     # One commit on the branch it read, in the same store: no copy beside it.
     assert written[0][1] == icechunk_path
     assert [path.name for path in tmp_path.glob("*.icechunk")] == ["dataset.icechunk"]

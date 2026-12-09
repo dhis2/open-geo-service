@@ -113,7 +113,7 @@ def _read_committed_periods_from_zarr(store_path: Path, period_type: str, *, tim
     _ = period_type
     if not store_path.exists():
         return set()
-    ds = xr.open_zarr(store_path, consolidated=None)
+    ds = xr.open_zarr(store_path, consolidated=False)
     try:
         if time_dim not in ds.coords:
             return set()
@@ -152,7 +152,7 @@ def test_orchestrator_uses_store_state_as_resume_truth(monkeypatch: pytest.Monke
 
     assert result.periods_written == 3
     assert store_path.exists()
-    first = xr.open_zarr(store_path, consolidated=None)
+    first = xr.open_zarr(store_path, consolidated=False)
     try:
         assert first["precip"].values[:, 0, 0].tolist() == [1.0, 2.0, 3.0]
     finally:
@@ -179,7 +179,7 @@ def test_orchestrator_uses_store_state_as_resume_truth(monkeypatch: pytest.Monke
         save_cursor=lambda cursor: cursor_saves.append(cursor),
     )
 
-    second = xr.open_zarr(store_path, consolidated=None)
+    second = xr.open_zarr(store_path, consolidated=False)
     try:
         assert second["precip"].values[:, 0, 0].tolist() == [1.0, 2.0, 3.0]
     finally:
@@ -263,7 +263,7 @@ def test_orchestrator_infers_grid_when_plugin_has_no_probe(monkeypatch: pytest.M
     )
 
     assert result.periods_written == 2
-    ds = xr.open_zarr(store_path, consolidated=None)
+    ds = xr.open_zarr(store_path, consolidated=False)
     try:
         assert ds["precip"].values[:, 0, 0].tolist() == [1.0, 2.0]
     finally:
@@ -371,7 +371,7 @@ def test_orchestrator_stamps_cf_attrs_from_template(monkeypatch: pytest.MonkeyPa
         period_type="daily",
     )
 
-    written = xr.open_zarr(store_path, consolidated=None)
+    written = xr.open_zarr(store_path, consolidated=False)
     try:
         attrs = written["precip"].attrs
         assert attrs.get("units") == "mm/d"  # template rate overrides source 'mm'
@@ -423,7 +423,7 @@ def test_orchestrator_stamps_the_template_on_its_variable_only(monkeypatch: pyte
         period_type="daily",
     )
 
-    written = xr.open_zarr(store_path, consolidated=None)
+    written = xr.open_zarr(store_path, consolidated=False)
     try:
         assert written["precip"].attrs.get("long_name") == "Precipitation rate"
         quality = written["quality"].attrs
@@ -529,7 +529,7 @@ def test_orchestrator_does_not_skip_uncommitted_gaps_before_cursor(
     )
 
     assert result.periods_written == 2
-    ds = xr.open_zarr(store_path, consolidated=None)
+    ds = xr.open_zarr(store_path, consolidated=False)
     try:
         assert {str(item)[:10] for item in ds["t"].values} == {"2026-01-01", "2026-01-02", "2026-01-03"}
     finally:
@@ -733,7 +733,7 @@ def test_sync_append_keeps_spatial_ref_a_coordinate(tmp_path: Path) -> None:
         icechunk.Repository.open(icechunk.local_filesystem_storage(str(store_path))).readonly_session("ingest").store
     )
     root = zarr.open_group(store, mode="r")
-    assert root.attrs.get("coordinates") == "spatial_ref"
+    assert sorted(str(root.attrs["coordinates"]).split()) == ["spatial_ref", "summary"]
     # GDAL's raster view finds a flat store's CRS only through its data array (CLIM-2127).
     assert root["t2m"].attrs.get("grid_mapping") == "spatial_ref"
     ds = xr.open_zarr(store, zarr_format=3)

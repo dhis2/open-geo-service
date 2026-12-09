@@ -26,6 +26,7 @@ from open_geo_service.shared.geozarr import (
 )
 from open_geo_service.shared.provisional import FETCHED_AT
 from open_geo_service.shared.raster_contract import prepare_for_publication
+from open_geo_service.shared.statistics import SUMMARY, ensure_summaries, record_summaries, summarise_stored
 from open_geo_service.storage import layout, writer_lease
 
 logger = logging.getLogger(__name__)
@@ -265,8 +266,12 @@ class _PyramidLevels:
         self.total = int(self.base_t.shape[0])
 
     def timed_arrays(self, group: zarr.Group) -> dict[str, zarr.Array]:
-        """Every array along time, the level's own time coordinate included."""
-        return {str(name): arr for name, arr in group.arrays() if _dimension_names(arr)[:1] == (self.t_dim,)}
+        """Every array along time, the level's own time coordinate included, but level 0's summary."""
+        return {
+            str(name): arr
+            for name, arr in group.arrays()
+            if _dimension_names(arr)[:1] == (self.t_dim,) and name != SUMMARY
+        }
 
     def add_missing_fetched_at(self) -> None:
         """Copy level 0's ``fetched_at`` to coarser levels of a store pyramided before it existed.
@@ -614,6 +619,7 @@ def write_to_icechunk_store(
     crs: str | None = None,
     pyramid_method: str = "mean",
     class_values: Collection[int] = (),
+    variable: str | None = None,
     commit_message: str = "Materialized dataset",
     before_commit: Callable[[], None] | None = None,
     branch: str = WRITE_BRANCH,
@@ -624,6 +630,11 @@ def write_to_icechunk_store(
 
     ``class_values`` are the codes a categorical dataset declares, which a ``mode`` pyramid's
     fill value must not take.
+
+    Each period of *variable* is summarised for the statistics (`shared.statistics`): *ds*'s own
+    ``summary`` rows when it carries them for *variable*, as a store reopened for a rebuild does,
+    or from the written data. *variable* defaults to the one the rows summarise, or the only
+    data variable on the grid.
 
     ``before_commit`` runs after every write and immediately before the single commit. If it
     raises, nothing is committed and the store keeps its previous state.
@@ -704,6 +715,11 @@ def write_to_icechunk_store(
     ds = ds.proj.assign_crs(spatial_ref=crs)
     ds = ds.rio.write_crs(crs)
     ds = ds.proj.assign_crs(spatial_ref=crs)
+    # Written to the full-resolution data alone, after it, so taken out of what is written.
+    carried = ds[SUMMARY] if SUMMARY in ds.variables else None
+    ds = ds.drop_vars(SUMMARY, errors="ignore")
+    if variable is None:
+        variable = _summarised_variable(ds, carried, x_dim=x_dim, y_dim=y_dim)
 
     from open_geo_service import storage
 
@@ -840,9 +856,25 @@ def write_to_icechunk_store(
         if geometry is not None:
             write_gdal_geotransform(root_flat, geometry["transform"])
 
+    if variable is not None:
+        group = "0" if _needs_pyramid(ds, x_dim, y_dim) else None
+        if carried is not None and carried.attrs.get("variable") == variable:
+            rows = np.asarray(carried.values).reshape(-1, carried.shape[-1])
+            record_summaries(session.store, group=group, time_dim=t_dim, variable=variable, rows=dict(enumerate(rows)))
+        else:
+            ensure_summaries(session.store, group=group, time_dim=t_dim, variable=variable)
+
     if before_commit is not None:
         before_commit()
     return str(_commit(session, commit_message, amend=amend, metadata=metadata))
+
+
+def _summarised_variable(ds: xr.Dataset, carried: xr.DataArray | None, *, x_dim: str, y_dim: str) -> str | None:
+    """The variable a write summarises when its caller names none: as *carried* rows do, or the only one on the grid."""
+    if carried is not None and carried.attrs.get("variable") in ds.data_vars:
+        return str(carried.attrs["variable"])
+    gridded = [str(name) for name, var in ds.data_vars.items() if {x_dim, y_dim} <= set(map(str, var.dims))]
+    return gridded[0] if len(gridded) == 1 else None
 
 
 def merge_into_icechunk_store(
@@ -852,6 +884,7 @@ def merge_into_icechunk_store(
     y_dim: str = "y",
     *,
     period_type: str,
+    variable: str,
     crs: str | None = None,
     pyramid_method: str = "mean",
     commit_message: str = "Merged periods",
@@ -865,9 +898,10 @@ def merge_into_icechunk_store(
     result's March dated the 15th is the store's March. A period the store holds is written
     in its place and keeps its stored date; a later one is appended. Both use the write a sync
     makes (`streaming.store.write_periods`); a pyramid's coarser levels follow those periods
-    only. The caller makes sure the new periods follow the store's last one with no gap
-    (`openeo.jobs._plan_merge`). One commit, with ``before_commit`` run just before it, as in
-    `write_to_icechunk_store`. Returns the committed snapshot id.
+    only, and so does the summary of *variable* (`shared.statistics`). The caller makes sure the
+    new periods follow the store's last one with no gap (`openeo.jobs._plan_merge`). One commit,
+    with ``before_commit`` run just before it, as in `write_to_icechunk_store`. Returns the
+    committed snapshot id.
 
     Raises ValueError, writing nothing, when *ds*'s grid or time-aligned variables differ from
     the store's, or the pyramid's levels cannot be updated in place: such a result needs a full
@@ -907,10 +941,14 @@ def merge_into_icechunk_store(
     for step, index in in_place:
         times[step] = stored_times[index]
     ds = ds.assign_coords({t_dim: ds[t_dim].copy(data=times)})
+    ensure_summaries(session.store, group=group, time_dim=t_dim, variable=variable)
     for step, index in in_place:
         write_periods(session.store, ds.isel({t_dim: [step]}), group=group, time_dim=t_dim, at=index)
     if appended:
         write_periods(session.store, ds.isel({t_dim: appended}), group=group, time_dim=t_dim)
+    written = [index for _, index in in_place] + list(range(len(stored_periods), len(stored_periods) + len(appended)))
+    rows = summarise_stored(session.store, group=group, time_dim=t_dim, variable=variable, indices=written)
+    record_summaries(session.store, group=group, time_dim=t_dim, variable=variable, rows=rows)
 
     if group is not None:
         pyramid = _open_pyramid_levels(

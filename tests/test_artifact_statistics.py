@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import dask.array as da
 import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+import zarr
 
-from open_geo_service.data_accessor.services import accessor
+from open_geo_service import storage
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.shared import statistics
 from open_geo_service.shared.statistics import measure_statistics, statistics_of
@@ -82,19 +82,6 @@ def test_statistics_are_measured_over_the_whole_stored_variable(
         assert (measured.min, measured.max, measured.mean) == pytest.approx(expected)
 
 
-def recording_opens(monkeypatch: pytest.MonkeyPatch) -> list[xr.Dataset]:
-    """Every dataset `open_icechunk_dataset` returns from here on, to see how it was chunked."""
-    opened: list[xr.Dataset] = []
-    real_open = accessor.open_icechunk_dataset
-
-    def recording_open(*args: Any, **kwargs: Any) -> xr.Dataset:
-        opened.append(real_open(*args, **kwargs))
-        return opened[-1]
-
-    monkeypatch.setattr(accessor, "open_icechunk_dataset", recording_open)
-    return opened
-
-
 def _bands_first() -> xr.Dataset:
     """`_daily` as an openEO publication stores a multi-band result: ``(bands, t, y, x)``."""
     precip = _daily()["precip"]
@@ -102,28 +89,24 @@ def _bands_first() -> xr.Dataset:
 
 
 @pytest.mark.parametrize("ds", [_daily(), _bands_first()], ids=["time-first", "bands-first"])
-def test_a_long_store_is_measured_from_a_sample_and_reads_nothing_else(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ds: xr.Dataset
-) -> None:
-    """With room for two of three periods, the one left out does not count, and one period per
-    chunk, so it is not read either (CLIM-2086). Sampled along time, wherever it is."""
-    monkeypatch.setattr(statistics, "SAMPLE_PERIODS", 2)
-    opened = recording_opens(monkeypatch)
-    sampled = statistics.sampled_periods(3)
+def test_statistics_are_merged_from_the_summary_rows_alone(tmp_path: Path, ds: xr.Dataset) -> None:
+    """Values overwritten behind the summary's back do not change them, so the data is not read.
+    A period's row covers every band, wherever time lies (CLIM-2087)."""
+    path = _store(tmp_path, ds, t_dim="t")
+    expected = statistics_of(ds["precip"].data)
+    session = storage.open_repository(path).writable_session("ingest")
+    zarr.open_array(session.store, path="precip", mode="r+")[:] = 1000.0
+    session.commit("values the summary does not know")
 
-    measured = measure_statistics(_store(tmp_path, ds, t_dim="t"), "precip")
+    measured = measure_statistics(path, "precip")
 
-    expected = statistics_of(ds["precip"].isel(t=sampled).data)
-    assert len(sampled) == 2
     assert measured is not None and expected is not None
-    # The exact three; the percentiles are merged per chunk, so they depend on the chunking.
     assert (measured.min, measured.max, measured.mean) == pytest.approx((expected.min, expected.max, expected.mean))
-    assert [ds["precip"].chunksizes["t"] for ds in opened] == [(1, 1, 1)]
 
 
 def test_a_sample_of_a_long_monthly_store_sees_every_season(tmp_path: Path) -> None:
-    """January 1981 to January 2012, dry but for every July: 32 months at an even stride are
-    all Januaries and put p98 at 0, which collapses a `[0, p98]` range."""
+    """January 1981 to January 2012, dry but for every July: a sample of 32 months at an even
+    stride was all Januaries and put p98 at 0, which collapses a `[0, p98]` range (CLIM-2086)."""
     months = pd.date_range("1981-01-01", "2012-01-01", freq="MS")
     rain = np.where(months.month == 7, 10.0, 0.0).astype("float32")
     ds = xr.Dataset(
@@ -135,20 +118,28 @@ def test_a_sample_of_a_long_monthly_store_sees_every_season(tmp_path: Path) -> N
 
     assert len(months) == 373
     assert measured is not None
-    assert measured.p98 == 10.0
+    # Exactly the minimum where dry months alone reach a percentile, not a step above it.
+    assert (measured.p2, measured.p50, measured.p98) == (0.0, 0.0, 10.0)
 
 
-def test_percentiles_stay_close_across_chunks_that_differ() -> None:
-    """Rural chunks of a few people a cell beside a city chunk with a long tail: the case where
-    merging per-chunk percentiles goes wrong. Merged from the seven alone, these are off by 1 to
-    95 people; from the dense grid, by under 0.01."""
+@pytest.mark.parametrize("merged", ["chunks", "periods"])
+def test_percentiles_stay_close_across_parts_that_differ(merged: str) -> None:
+    """Rural parts of a few people a cell beside a city part with a long tail: the case where
+    merging percentiles goes wrong. As dask chunks of one period, merged from the seven alone,
+    these were off by 1 to 95 people; from the dense grid, by under 0.01. As periods, each
+    summarised exactly and merged from its row, by under 0.01 too."""
     rng = np.random.default_rng(0)
     values = np.concatenate([rng.uniform(0.0, 5.0, 900_000), rng.lognormal(3.0, 1.0, 100_000)])
     values[::50] = np.nan
+    parts = np.split(values, 10)
 
-    measured = statistics_of(da.concatenate([da.from_array(chunk) for chunk in np.split(values, 10)]))
+    if merged == "chunks":
+        measured = statistics_of(da.concatenate([da.from_array(part) for part in parts]))
+    else:
+        measured = statistics.merge_summaries(np.stack([statistics.summarise(part) for part in parts]))
 
     assert measured is not None
+    assert measured.mean == pytest.approx(np.nanmean(values))
     for name in ("p2", "p5", "p25", "p50", "p75", "p95", "p98"):
         assert getattr(measured, name) == pytest.approx(np.nanpercentile(values, float(name[1:])), abs=0.01), name
 

@@ -1,10 +1,12 @@
 """Rolling source ingestion preserves committed history without refetching it."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
+import icechunk
 import numpy as np
 import pytest
 import xarray as xr
@@ -17,6 +19,7 @@ from open_geo_service.ingestions.schemas import ArtifactVersion, CoverageTempora
 from open_geo_service.openeo import execution as openeo_execution
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.provisional import FETCHED_AT
+from open_geo_service.shared.statistics import SUMMARY, SUMMARY_DIM
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period, orchestrator
 from open_geo_service.streaming.store import read_fetched_at
 
@@ -310,6 +313,29 @@ def _pipeline_runs(response: services.SyncResponse) -> list[list[tuple[str, str]
     ]
 
 
+def _min_max_mean() -> tuple[float | None, ...]:
+    """The statistics recorded on the dataset's newest record."""
+    measured = services._load_records()[-1].statistics
+    assert measured is not None
+    return measured.min, measured.max, measured.mean
+
+
+@contextmanager
+def _data_periods_read(monkeypatch: pytest.MonkeyPatch) -> Generator[set[int]]:
+    """The periods whose `precip` chunks are read from any Icechunk store meanwhile."""
+    read: set[int] = set()
+    real_get = icechunk.IcechunkStore.get
+
+    async def get(self: icechunk.IcechunkStore, key: str, *args: Any, **kwargs: Any) -> Any:
+        if key.startswith("precip/c/"):
+            read.add(int(key.split("/")[2]))
+        return await real_get(self, key, *args, **kwargs)
+
+    with monkeypatch.context() as spying:
+        spying.setattr(icechunk.IcechunkStore, "get", get)
+        yield read
+
+
 def _stored(store_path: Path) -> tuple[list[float], list[datetime | None]]:
     with open_icechunk_dataset(store_path) as stored:
         values = stored["precip"][:, 0, 0].values.tolist()
@@ -318,6 +344,7 @@ def _stored(store_path: Path) -> tuple[list[float], list[datetime | None]]:
 
 def test_a_preliminary_period_is_fetched_again_once_after_its_final_version_is_expected(
     refreshing_store: tuple[_RollingPlugin, dict[str, object], Path, dict[str, datetime]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plugin, dataset, store_path, clock = refreshing_store
     ingested_at = clock["now"]
@@ -363,6 +390,8 @@ def test_a_preliminary_period_is_fetched_again_once_after_its_final_version_is_e
     )
     assert _stored(store_path) == ([101.0, 2.0], [refreshed_at, ingested_at])
     assert response.dataset is not None
+    # The replaced day's statistics went with its values (CLIM-2087).
+    assert _min_max_mean() == (2.0, 101.0, 51.5)
     assert [p.period for p in response.dataset.provisional_periods] == ["2026-01-02"]
     # A pipeline following the dataset reruns the replaced day, so its final value reaches the destination.
     assert _pipeline_runs(response) == [[("2026-01-01", "2026-01-01")]]
@@ -399,8 +428,13 @@ def test_a_preliminary_period_is_fetched_again_once_after_its_final_version_is_e
     _sync("2026-01-13")
     clock["now"] = datetime(2026, 1, 22, 6, tzinfo=UTC)
     plugin.available.append("2026-01-14")
-    response = _sync("2026-01-14")
+    with _data_periods_read(monkeypatch) as read:
+        response = _sync("2026-01-14")
+    # Of the data, the new day alone, which the thumbnail draws: the statistics are merged from
+    # each day's summary, the two days written summarised as they were fetched (CLIM-2087).
+    assert read == {13}
     assert response.sync_detail is not None and response.dataset is not None
+    assert _min_max_mean() == (101.0, 114.0, 107.5)
     assert (response.sync_detail.refresh_start, response.sync_detail.refresh_end) == ("2026-01-11", "2026-01-11")
     assert [p.period for p in response.dataset.provisional_periods] == ["2026-01-12", "2026-01-13", "2026-01-14"]
     assert _pipeline_runs(response) == [[("2026-01-11", "2026-01-11"), ("2026-01-14", "2026-01-14")]]
@@ -416,15 +450,18 @@ def test_a_preliminary_period_is_fetched_again_once_after_its_final_version_is_e
     assert (event.data["coverage_start"], event.data["coverage_end"]) == ("2026-01-01", "2026-01-14")
 
 
-def test_a_store_written_before_fetched_at_gets_it_on_the_next_append(
+def test_a_store_written_before_fetched_at_and_summaries_gets_them_on_the_next_append(
     refreshing_store: tuple[_RollingPlugin, dict[str, object], Path, dict[str, datetime]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Earlier periods get NaT: unknown, so treated as final and never fetched again."""
+    """Earlier periods get NaT: unknown, so treated as final and never fetched again. They are
+    summarised once from the stored data, so the statistics cover them (CLIM-2087)."""
     plugin, dataset, store_path, clock = refreshing_store
     with monkeypatch.context() as legacy:
         legacy.setattr(orchestrator, "_stamp_fetched_at", lambda ds, **_: ds)
         legacy.setattr(orchestrator, "ensure_fetched_at", lambda *_, **__: None)
+        legacy.setattr(orchestrator, "_record_period_summaries", lambda *_, **__: None)
+        legacy.setattr(orchestrator, "ensure_summaries", lambda *_, **__: None)
         services.create_artifact(
             dataset=dataset,
             start="2026-01-01",
@@ -442,12 +479,14 @@ def test_a_store_written_before_fetched_at_gets_it_on_the_next_append(
 
     assert _stored(store_path) == ([1.0, 2.0, 3.0], [None, None, clock["now"]])
     assert plugin.fetched == ["2026-01-01", "2026-01-02", "2026-01-03"]
+    assert _min_max_mean() == (1.0, 3.0, 2.0)
     # A coordinate like any other written one, and kept from every reader but those asking for
     # it: openEO loads, aggregation, exports and STAC all open the store as openEO does (CLIM-923).
-    with open_icechunk_dataset(store_path, with_fetched_at=True) as stored:
-        assert FETCHED_AT in stored.coords
+    with open_icechunk_dataset(store_path, with_bookkeeping=True) as stored:
+        assert {FETCHED_AT, SUMMARY} <= set(stored.coords)
     with openeo_execution._open_artifact(services._load_records()[-1]) as cube:
-        assert FETCHED_AT not in cube.variables
+        assert not {FETCHED_AT, SUMMARY} & set(cube.variables)
+        assert SUMMARY_DIM not in cube.dims
 
 
 def test_append_record_failure_restores_existing_store(

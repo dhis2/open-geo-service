@@ -1809,6 +1809,7 @@ def _write_managed_zarr(
                     x_dim,
                     y_dim,
                     period_type=period_type,
+                    variable=variable,
                     crs=crs,
                     pyramid_method=downloader.resampling_method_from_template(template),
                     commit_message=commit_message,
@@ -1826,6 +1827,7 @@ def _write_managed_zarr(
                     crs=crs,
                     pyramid_method=downloader.resampling_method_from_template(template),
                     class_values=downloader.class_values_from_template(template),
+                    variable=variable,
                     commit_message=commit_message,
                     # The point of no return: a cancelled job stops here, before the commit, so
                     # the store keeps its previous state and nothing is published.

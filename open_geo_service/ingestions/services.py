@@ -1785,8 +1785,8 @@ def _maybe_build_pyramid(
         # so a shard several periods wide would be rewritten on every append (CLIM-879).
         # Splitting merged chunks afterwards instead made the build five times slower and
         # larger in memory, since every split re-reads its merged block (CLIM-1765).
-        # With `fetched_at`, so the rebuilt store keeps it on every level.
-        ds = open_icechunk_dataset(store_path, merge_time=False, branch=branch, with_fetched_at=True)
+        # With `fetched_at` and `summary`, so the rebuilt store keeps them.
+        ds = open_icechunk_dataset(store_path, merge_time=False, branch=branch, with_bookkeeping=True)
     except Exception:
         logger.warning("Could not open Icechunk store for GeoZarr write; skipping", exc_info=True)
         return _StoreNormalizationResult(completed=False)

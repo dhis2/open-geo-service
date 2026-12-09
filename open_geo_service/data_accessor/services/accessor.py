@@ -18,6 +18,7 @@ from ...shared.branches import WRITE_BRANCH
 from ...shared.crs import dataset_crs
 from ...shared.netcdf import write_netcdf
 from ...shared.provisional import FETCHED_AT
+from ...shared.statistics import SUMMARY
 from ...shared.time import numpy_datetime_to_period_string
 
 logger = logging.getLogger(__name__)
@@ -169,18 +170,20 @@ def _read_time_chunk(ds: xr.Dataset, t_dim: str) -> int | None:
     return min(steps, int(ds.sizes[t_dim]))
 
 
-def _open_zarr_group(store: Any, group: str | None, *, chunks: Any) -> xr.Dataset:
+def _open_zarr_group(store: Any, group: str | None, *, chunks: Any, drop: list[str] | None = None) -> xr.Dataset:
     """``xr.open_zarr`` on one group; ``chunks`` is typed Any because the stub allows only a string.
 
     Values stay numbers whatever their units: xarray would otherwise decode a day count with
     ``units: days`` (xclim's ``tx_days_above``, spells) to ``timedelta64`` (CLIM-1945). This is
     xarray's announced future default; GeoService stores hold no timedelta variables.
     """
-    return xr.open_zarr(store, group=group, zarr_format=3, chunks=chunks, decode_timedelta=False)  # type: ignore[no-any-return]
+    return xr.open_zarr(  # type: ignore[no-any-return]
+        store, group=group, zarr_format=3, chunks=chunks, decode_timedelta=False, drop_variables=drop
+    )
 
 
 def open_icechunk_dataset(
-    store_path: str | Path, *, merge_time: bool = True, branch: str | None = None, with_fetched_at: bool = False
+    store_path: str | Path, *, merge_time: bool = True, branch: str | None = None, with_bookkeeping: bool = False
 ) -> xr.Dataset:
     """Open an Icechunk-backed dataset through a readonly session pinned to the version it opened.
 
@@ -192,9 +195,11 @@ def open_icechunk_dataset(
     ``merge_time=False`` keeps the stored chunks along time as well, for a rewrite whose
     layout follows the source's chunks (a pyramid build, see ``_maybe_build_pyramid``).
 
-    The ``fetched_at`` coordinate, which records when each period was fetched for the sync
-    planner, is dropped unless ``with_fetched_at`` asks for it: it is bookkeeping, and every
-    consumer (aggregation, openEO, exports, STAC) would otherwise carry it along (CLIM-931).
+    The coordinates kept for the writer, ``fetched_at`` (when each period was fetched, for the
+    sync planner, CLIM-931) and ``summary`` (each period's summary, for the statistics,
+    CLIM-2087), are left out unless ``with_bookkeeping`` asks for them: every consumer
+    (aggregation, openEO, exports, STAC) would otherwise carry them along. Left out unread, so
+    a reader never depends on them.
     """
     path = Path(store_path)
     if not storage.repository_exists(path):
@@ -209,11 +214,13 @@ def open_icechunk_dataset(
     # Opened without dask first: it finds where the data lives (the root, or a pyramid's level
     # 0) and the stored chunk shape, before the dask chunks are chosen.
     group: str | None = None
-    probe = _open_zarr_group(session.store, None, chunks=None)
+    bookkeeping = [FETCHED_AT, SUMMARY]
+    drop = None if with_bookkeeping else bookkeeping
+    probe = _open_zarr_group(session.store, None, chunks=None, drop=bookkeeping)
     if not probe.data_vars:
         probe.close()
         try:
-            probe = _open_zarr_group(session.store, "0", chunks=None)
+            probe = _open_zarr_group(session.store, "0", chunks=None, drop=bookkeeping)
         except Exception as exc:
             raise ValueError(
                 f"Icechunk store at {path!r} has no data variables at the root "
@@ -228,9 +235,7 @@ def open_icechunk_dataset(
     probe.close()
     # ``{}`` keeps the stored chunks; "auto" would merge every dimension, space included.
     chunks = {t_dim: time_chunk} if time_chunk is not None and t_dim is not None else {}
-    ds = _open_zarr_group(session.store, group, chunks=chunks)
-    if not with_fetched_at and FETCHED_AT in ds.variables:
-        ds = ds.drop_vars(FETCHED_AT)
+    ds = _open_zarr_group(session.store, group, chunks=chunks, drop=drop)
     if t_dim is not None:
         ds = ds.sortby(t_dim)
     from open_geo_service.shared.provenance import record_snapshot
