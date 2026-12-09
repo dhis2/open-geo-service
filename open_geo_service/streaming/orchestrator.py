@@ -36,6 +36,7 @@ from open_geo_service.shared.raster_contract import TIME_ALIASES, prepare_for_pu
 from open_geo_service.shared.statistics import (
     fill_missing_summaries,
     record_summaries,
+    refuse_reserved_names,
     summarise_periods,
     summarise_stored,
 )
@@ -348,6 +349,7 @@ async def run_streaming_ingest(
                     ds, fallback_crs=fallback_crs, time_dim=time_dim, x_dim=x_dim, y_dim=y_dim
                 )
                 ds = prepared.dataset
+                refuse_reserved_names(ds)
                 # Infer the grid from the first fetched period, before _strip_cf_encoding
                 # so the nodata sentinel survives into the spec.
                 if spec is None:

@@ -144,30 +144,36 @@ def publish_snapshot(store_path: Path, snapshot_id: str | None = None) -> str | 
     return before
 
 
-def summarise_unsummarised(store_path: Path, variable: str) -> bool:
-    """Give the periods of *variable* on the write branch that have no summary row one; return whether any.
+_SUMMARISED = "Summarised the stored periods for the statistics"
+
+
+def summarise_unsummarised(store_path: Path, variable: str) -> str | None:
+    """Give the periods of *variable* on the write branch that have no summary row one.
 
     For a store written before periods were summarised, in a commit of its own, read from the stored
     data, so no sync has to. The commit is a complete version when the one it follows was, and
-    readers move to it when they were served that one: it adds rows, never changes a value. Call
-    holding the store lock.
+    readers move to it when they were served that one: it adds rows, never changes a value. A
+    commit whose readers were not moved, as when a call stopped between the two, has them moved
+    by the next call. Returns the snapshot readers were moved to, or None. Call holding the store
+    lock.
     """
     repo = storage.open_repository(store_path)
     tip = next(iter(repo.ancestry(branch=WRITE_BRANCH)))
+    served = published_snapshot(repo)
     group = committed_data_group(store_path, branch=WRITE_BRANCH)
     session = repo.writable_session(WRITE_BRANCH)
     time_dim = stored_time_dim(session.store, group=group, variable=variable)
     if not fill_missing_summaries(session.store, group=group, time_dim=time_dim, variable=variable):
-        return False
-    served = published_snapshot(repo) == str(tip.id)
+        if tip.message == _SUMMARISED and served is not None and served == tip.parent_id:
+            publish_snapshot(store_path)
+            return str(tip.id)
+        return None
     writer_lease.ensure_held()
-    session.commit(
-        "Summarised the stored periods for the statistics",
-        metadata=COMPLETE_VERSION if tip.metadata.get("ogs_complete") else None,
-    )
-    if served:
-        publish_snapshot(store_path)
-    return True
+    committed = session.commit(_SUMMARISED, metadata=COMPLETE_VERSION if tip.metadata.get("ogs_complete") else None)
+    if served != str(tip.id):
+        return None
+    publish_snapshot(store_path)
+    return str(committed)
 
 
 def committed_data_group(store_path: Path, *, branch: str = WRITE_BRANCH) -> str | None:

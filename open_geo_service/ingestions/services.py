@@ -2429,33 +2429,34 @@ def measure_missing_statistics(should_stop: Callable[[], bool] = lambda: False) 
         if not slots.acquire(should_stop):
             break
         try:
-            _summarise_unsummarised(Path(record.path), record.variable)
-            # A published record describes `main`, which a rollback leaves behind the write branch.
-            published = record.publication.status == PublicationStatus.PUBLISHED
-            statistics = measure_statistics(
-                record.path, record.variable, branch=PUBLISHED_BRANCH if published else WRITE_BRANCH
-            )
+            filled += _summarise_and_measure(record, Path(record.path), record.variable)
         finally:
             slots.release()
-        if statistics is not None and statistics != record.statistics and _fill_statistics(record, statistics):
-            filled += 1
     return filled
 
 
-def _summarise_unsummarised(store_path: Path, variable: str) -> bool:
-    """Summarise the periods of a store written before periods were summarised; return whether any.
+def _summarise_and_measure(record: ArtifactRecord, store_path: Path, variable: str) -> bool:
+    """Summarise *record*'s store if it needs it, then record its statistics if they differ; return whether recorded.
 
-    Skipped while another writer holds the store, which leaves it to the next start. Never raises:
-    a store that cannot be summarised keeps the statistics it has.
+    Under the store lock throughout, so it never reads a sync's commits that the sync may still
+    roll back; skipped while another writer holds the store, which leaves it to the next start.
+    Never raises: a store that cannot be summarised keeps the statistics it has.
     """
     lock = retention.store_lock(store_path)
     if not lock.acquire(blocking=False):
         return False
     try:
-        return summarise_unsummarised(store_path, variable)
-    except Exception:
-        logger.warning("Could not summarise the stored periods of '%s'", store_path, exc_info=True)
-        return False
+        try:
+            served = summarise_unsummarised(store_path, variable)
+        except Exception:
+            logger.warning("Could not summarise the stored periods of '%s'", store_path, exc_info=True)
+            served = None
+        # A published record describes `main`, which a rollback leaves behind the write branch.
+        published = record.publication.status == PublicationStatus.PUBLISHED
+        statistics = measure_statistics(store_path, variable, branch=PUBLISHED_BRANCH if published else WRITE_BRANCH)
+        if statistics is None or (statistics == record.statistics and served is None):
+            return False
+        return _fill_statistics(record, statistics, served=served if published else None)
     finally:
         lock.release()
 
@@ -2470,11 +2471,12 @@ def recorded_statistics(dataset_id: str, store_path: str | Path) -> ArtifactStat
     return max(records, key=lambda record: record.created_at).statistics if records else None
 
 
-def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics) -> bool:
+def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics, *, served: str | None = None) -> bool:
     """Record *statistics* on *measured* if its statistics and publication are as when it was measured.
 
     So statistics a rollback recorded meanwhile, for the version it published, are kept; a size
-    refresh in between is not a change.
+    refresh in between is not a change. With *served*, the snapshot `main` was moved to, which
+    the record then names as published.
     """
 
     def fill(records: list[ArtifactRecord]) -> bool:
@@ -2482,7 +2484,10 @@ def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics) -
             if current.artifact_id == measured.artifact_id and current.created_at == measured.created_at:
                 if current.statistics != measured.statistics or current.publication != measured.publication:
                     return False
-                records[index] = current.model_copy(update={"statistics": statistics})
+                publication = current.publication
+                if served is not None:
+                    publication = publication.model_copy(update={"snapshot_id": served})
+                records[index] = current.model_copy(update={"statistics": statistics, "publication": publication})
                 return True
         return False
 

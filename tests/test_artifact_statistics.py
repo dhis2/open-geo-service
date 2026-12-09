@@ -16,6 +16,8 @@ from open_geo_service.data_accessor.services import accessor
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.shared import statistics
 from open_geo_service.shared.statistics import measure_statistics, statistics_of
+from open_geo_service.streaming import BaseDatasetPlugin
+from open_geo_service.streaming.orchestrator import run_streaming_ingest_sync
 from open_geo_service.streaming.store import summarise_unsummarised
 
 
@@ -103,8 +105,27 @@ def test_statistics_are_measured_over_the_whole_stored_variable(
 
 
 def test_a_data_variable_cannot_take_the_summary_name(tmp_path: Path) -> None:
+    """Written beside it, the summary would take its place; refused by a full write and a stream alike."""
     with pytest.raises(ValueError, match="cannot be named 'summary'"):
         _store(tmp_path, _daily().rename({"precip": "summary"}), t_dim="t")
+
+    class Plugin(BaseDatasetPlugin):
+        async def periods(self, start: str, end: str) -> list[str]:
+            return ["2026-01-01"]
+
+        def fetch_period(self, period_id: str, bbox: list[float], **params: object) -> xr.Dataset:
+            return _daily().isel(t=[0]).rename({"precip": "summary"})
+
+    with pytest.raises(ValueError, match="cannot be named 'summary'"):
+        run_streaming_ingest_sync(
+            plugin=Plugin(),
+            params={},
+            bbox=[10.0, 0.0, 12.0, 2.0],
+            start="2026-01-01",
+            end="2026-01-01",
+            store_path=tmp_path / "streamed.icechunk",
+            period_type="daily",
+        )
 
 
 def _bands_first() -> xr.Dataset:
