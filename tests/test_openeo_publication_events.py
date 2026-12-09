@@ -290,12 +290,24 @@ def test_a_merge_writes_its_periods_into_the_dataset_and_its_update_lists_only_t
     assert event.data["changes"] == [{"start": "2026-03", "end": "2026-04"}]
     assert (event.data["coverage_start"], event.data["coverage_end"]) == ("2026-01", "2026-04")
 
-    head = _head()
-    _job("job-3", 9.0, monkeypatch, start="2026-06-01", periods=1, merge=True, freq="MS")
+    # One month dated the 15th: it replaces the stored March, whose date it keeps, and the
+    # dataset stays monthly though one period has no spacing to tell it from.
+    _job("job-3", 8.0, monkeypatch, start="2026-03-15", periods=1, merge=True)
     service._execute("job-3")
-    assert _record("job-3").status == OpenEOJobStatus.ERROR
-    assert "the store would have no 2026-05" in (_record("job-3").error_message or "")
-    assert _head() == head and received == [_record("job-1").events[0], event]
+    [artifact] = _artifacts()
+    assert artifact.period_type == "monthly"
+    with xr.open_zarr(_store_session(), zarr_format=3) as stored:
+        assert stored["precip"].mean(dim=("x", "y")).values.tolist() == [5.0, 5.0, 8.0, 7.0]
+        assert stored["t"].values[2] == np.datetime64("2026-03-01")
+    [replaced] = _record("job-3").events
+    assert replaced.data["changes"] == [{"start": "2026-03", "end": "2026-03"}]
+
+    head = _head()
+    _job("job-4", 9.0, monkeypatch, start="2026-06-01", periods=1, merge=True, freq="MS")
+    service._execute("job-4")
+    assert _record("job-4").status == OpenEOJobStatus.ERROR
+    assert "the store would have no 2026-05" in (_record("job-4").error_message or "")
+    assert _head() == head and received == [_record("job-1").events[0], event, replaced]
 
 
 def _store_session() -> Any:

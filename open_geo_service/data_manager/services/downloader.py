@@ -851,6 +851,7 @@ def merge_into_icechunk_store(
     x_dim: str = "x",
     y_dim: str = "y",
     *,
+    period_type: str,
     crs: str | None = None,
     pyramid_method: str = "mean",
     commit_message: str = "Merged periods",
@@ -860,11 +861,13 @@ def merge_into_icechunk_store(
 ) -> str:
     """Write *ds*'s periods into the existing store at *store_path*, leaving its other periods as they are.
 
-    A period the store holds is written in its place and a later one is appended, with the
-    write a sync makes (`streaming.store.write_periods`); a pyramid's coarser levels follow
-    those periods only. The caller makes sure the new periods follow the store's last one with
-    no gap (`openeo.jobs._plan_merge`). One commit, with ``before_commit`` run just before it,
-    as in `write_to_icechunk_store`. Returns the committed snapshot id.
+    Periods are matched as *period_type* periods, as ingestion and sync match them, so a
+    result's March dated the 15th is the store's March. A period the store holds is written
+    in its place and keeps its stored date; a later one is appended. Both use the write a sync
+    makes (`streaming.store.write_periods`); a pyramid's coarser levels follow those periods
+    only. The caller makes sure the new periods follow the store's last one with no gap
+    (`openeo.jobs._plan_merge`). One commit, with ``before_commit`` run just before it, as in
+    `write_to_icechunk_store`. Returns the committed snapshot id.
 
     Raises ValueError, writing nothing, when *ds*'s grid or time-aligned variables differ from
     the store's, or the pyramid's levels cannot be updated in place: such a result needs a full
@@ -872,6 +875,7 @@ def merge_into_icechunk_store(
     """
     import rioxarray as _rxr  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio accessor
 
+    from open_geo_service.shared.time import numpy_datetime_to_period_string
     from open_geo_service.streaming.store import assert_appendable_axes, committed_data_group, write_periods
 
     t_dim = "t"  # the published time axis, whatever *ds* names it
@@ -893,12 +897,20 @@ def merge_into_icechunk_store(
             f"Cannot merge into {store_path.name}: it holds {sorted(stored_timed)} along time, "
             f"the result {sorted(timed)}"
         )
-    positions = {value: index for index, value in enumerate(stored_times)}
-    in_place = [(step, positions[value]) for step, value in enumerate(ds[t_dim].values) if value in positions]
+    stored_periods = numpy_datetime_to_period_string(stored_times, period_type).tolist()
+    positions = {period: index for index, period in enumerate(stored_periods)}
+    periods = numpy_datetime_to_period_string(ds[t_dim].values, period_type).tolist()
+    in_place = [(step, positions[period]) for step, period in enumerate(periods) if period in positions]
+    appended = [step for step, period in enumerate(periods) if period not in positions]
+    # The coarser levels of a pyramid hold the same dates, so a replaced period keeps its own.
+    times = ds[t_dim].values.copy()
+    for step, index in in_place:
+        times[step] = stored_times[index]
+    ds = ds.assign_coords({t_dim: ds[t_dim].copy(data=times)})
     for step, index in in_place:
         write_periods(session.store, ds.isel({t_dim: [step]}), group=group, time_dim=t_dim, at=index)
-    if len(in_place) < len(ds[t_dim]):
-        write_periods(session.store, ds.isel({t_dim: slice(len(in_place), None)}), group=group, time_dim=t_dim)
+    if appended:
+        write_periods(session.store, ds.isel({t_dim: appended}), group=group, time_dim=t_dim)
 
     if group is not None:
         pyramid = _open_pyramid_levels(

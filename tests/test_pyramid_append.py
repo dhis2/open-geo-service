@@ -273,7 +273,12 @@ def test_a_merge_writes_its_periods_in_place_and_after_the_end_and_matches_a_reb
     stale["tg"][1] = 0.0
     downloader.write_to_icechunk_store(stale, merged, crs="EPSG:4326")
 
-    downloader.merge_into_icechunk_store(full.isel(t=slice(1, 5)), merged, crs="EPSG:4326", commit_message="m")
+    result = full.isel(t=slice(1, 5))
+    # Months the store holds, dated mid-month: matched as months, they keep their stored dates.
+    result = result.assign_coords(
+        t=[t + np.timedelta64(14, "D") if i < 2 else t for i, t in enumerate(result.t.values)]
+    )
+    downloader.merge_into_icechunk_store(result, merged, period_type="monthly", crs="EPSG:4326", commit_message="m")
 
     downloader.write_to_icechunk_store(full, rebuilt, crs="EPSG:4326")
     if pyramid:
