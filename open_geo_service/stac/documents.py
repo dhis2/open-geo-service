@@ -16,8 +16,8 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import path_segment
+from open_geo_service.stac import feature_collection, provenance, raster_collection, services, table_collection
 from open_geo_service.stac import links as stac_links
-from open_geo_service.stac import services
 from open_geo_service.storage import layout
 
 if TYPE_CHECKING:
@@ -125,9 +125,9 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
     if licence.url:
         licence_text = f"[{licence_text}]({licence.url})"
     description = (
-        services._collection_description(dataset_id, artifact, template)
+        raster_collection._collection_description(dataset_id, artifact, template)
         if raster
-        else services._feature_collection_description(dataset_id, artifact, template)
+        else feature_collection._feature_collection_description(dataset_id, artifact, template)
     )
     lines = [f"# {artifact.dataset_name}", "", description, "", "## Licence", "", licence_text]
     attribution = template.get("attribution")
@@ -180,7 +180,7 @@ def collection_agents(kind: layout.Kind, dataset_id: str, where: stac_links.Link
 def _providers(template: dict[str, Any], artifact: ArtifactRecord, where: stac_links.Links) -> list[str]:
     """The providers the STAC document publishes, this instance last as processor and host, so the two agree."""
     lines = []
-    for provider in services._published_providers(template, where, services._processor_provider(artifact, where)):
+    for provider in provenance._published_providers(template, where, provenance._processor_provider(artifact, where)):
         name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
         roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
         lines.append(f"- {name}{roles}")
@@ -203,7 +203,7 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.
     The Icechunk store is in the catalog folder beside this file.
     """
     # The same group the STAC `icechunk` asset names in its `xarray:open_kwargs`.
-    data_group = services.data_group(artifact)
+    data_group = raster_collection.data_group(artifact)
     icechunk_href = _data_file(where, dataset_id, artifact, f"/icechunk/{path_segment(dataset_id)}/")
     lines = [
         f"# Reading {artifact.dataset_name}",
@@ -295,9 +295,9 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
             lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
     lines += ["", "## Provenance", ""]
     lines += _providers(template, artifact, where)
-    for link in services._derived_from(artifact, where):
+    for link in provenance._derived_from(artifact, where):
         lines.append(f"- Computed from: [{link['title']}]({link['href']})")
-    for source_url in services._source_pages(dataset_id, template):
+    for source_url in provenance._source_pages(dataset_id, template):
         lines.append(f"- Source: {source_url}")
     lines.append(f"- Last updated: {artifact.created_at.isoformat()}")
 
@@ -310,7 +310,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         last = period_label(summary.last_period, artifact.period_type)
         lines.append(f"- {summary.row_count} rows. {period} from {first} to {last}.")
     lines += ["", "| Column | Type | Unit | Description |", "| --- | --- | --- | --- |"]
-    for column in services._table_dataset_columns(artifact):
+    for column in table_collection._table_dataset_columns(artifact):
         cells = (str(column["type"]), str(column.get("unit", "")), str(column.get("description", "")))
         lines.append(f"| `{column['name']}` | {' | '.join(cells)} |")
 

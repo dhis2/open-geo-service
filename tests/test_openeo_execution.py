@@ -460,7 +460,7 @@ def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyP
     assert "stac" not in assets
 
     # Published: STAC collection link is added, and a pyramid's asset names its data's level.
-    from open_geo_service.stac import services as stac_services
+    from open_geo_service.stac import raster_collection
 
     from .test_stac import _artifact
 
@@ -476,8 +476,8 @@ def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyP
             raise OSError("the bucket did not answer")
         return "application/vnd.zarr; version=3; profile=multiscales"
 
-    monkeypatch.setattr(stac_services, "zarr_media_type", pyramid_once_readable)
-    stac_services._clear_xstac_collection_cache()  # an earlier test may have described the same record
+    monkeypatch.setattr(raster_collection, "zarr_media_type", pyramid_once_readable)
+    raster_collection._clear_xstac_collection_cache()  # an earlier test may have described the same record
     # Not the empty root's arguments, when the root can't be read.
     with pytest.raises(HTTPException) as unreadable:
         _result_assets(_record("managed://my_aggregate"))

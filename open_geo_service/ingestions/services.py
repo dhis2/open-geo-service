@@ -205,7 +205,7 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
     Every published raster, feature collection and table dataset. Publication and recency are
     answered once, format-neutrally, by `_latest_published_artifacts_by_dataset`; this only
-    decides which formats the catalogue has a representation for. `stac/services.py` has one per
+    decides which formats the catalogue has a representation for. `stac/` has a builder per
     format — a datacube document for a raster, a table document for a collection or a table
     dataset — so admitting GEOPARQUET and PARQUET here never advertises a child the catalogue
     cannot serve.

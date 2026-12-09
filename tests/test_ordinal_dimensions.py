@@ -13,7 +13,7 @@ import pandas as pd
 import xarray as xr
 
 from open_geo_service import storage
-from open_geo_service.stac.services import _build_ordinal_dimensions
+from open_geo_service.stac.datacube import _build_ordinal_dimensions
 from open_geo_service.streaming.orchestrator import _strip_cf_encoding
 from open_geo_service.streaming.store import read_committed_period_ids
 

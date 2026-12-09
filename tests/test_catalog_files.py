@@ -50,8 +50,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.main import service
 from open_geo_service.shared import versions
-from open_geo_service.stac import catalog_files
-from open_geo_service.stac import services as stac_services
+from open_geo_service.stac import catalog_files, document_parts, raster_collection
 from open_geo_service.storage import bucket_policy, layout, writer_lease
 from open_geo_service.storage.s3 import S3Objects, S3Settings
 from open_geo_service.tables import store as table_store
@@ -105,7 +104,7 @@ def write_one_of_each(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A data folder with a raster, a feature collection and a table, written through the real paths."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: data)
     monkeypatch.setattr(
-        stac_services.registry_datasets, "get_dataset", lambda dataset_id: RAIN if dataset_id == "rain" else None
+        raster_collection.registry_datasets, "get_dataset", lambda dataset_id: RAIN if dataset_id == "rain" else None
     )
     monkeypatch.setattr(
         feature_templates, "get_feature_template", lambda dataset_id: DISTRICTS if dataset_id == "districts" else None
@@ -375,7 +374,7 @@ def test_the_style_follows_the_configured_address(
     assert written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
     # The colour scale stays, drawing the Icechunk asset the map viewer reads.
     assert written["renders"]["default"]["assets"] == ["icechunk"]
-    assert stac_services.RENDER_EXTENSION in written["stac_extensions"]
+    assert document_parts.RENDER_EXTENSION in written["stac_extensions"]
     assert [provider.get("url") for provider in written["providers"] if "host" in provider["roles"]] == [None]
     # The raster's AGENTS.md opens the store beside it, run in its folder as it says.
     agents = (collection.parent / "AGENTS.md").read_text()
