@@ -8,7 +8,7 @@ To ingest a built-in dataset for your configured extent, see the [API reference]
 
 ## ERA5-Land — temperature and precipitation
 
-ERA5-Land provides temperature and precipitation at daily and monthly resolution. Six data sources are available. Days and months run in UTC+0; the `utc_offset_hours` setting in `geoservice.yaml` is not applied to them yet.
+ERA5-Land provides temperature, precipitation, dewpoint and relative humidity at daily and monthly resolution. Days and months run in UTC+0; the `utc_offset_hours` setting in `geoservice.yaml` is not applied to them yet.
 
 See **[ERA5-Land datasets](era5_land_datasets.md)** for the full reference, including dataset IDs, coverage, lag times, and guidance on choosing the right dataset for your use case.
 
@@ -27,7 +27,9 @@ See **[ERA5-Land datasets](era5_land_datasets.md)** for the full reference, incl
 | **Record start**       | 1940-01-02                                                                                                       |
 | **Source**             | [CDS ERA5-Heat (derived-utci-historical)](https://cds.climate.copernicus.eu/datasets/derived-utci-historical?tab=overview) |
 
-The Universal Thermal Climate Index: how hot or cold the outdoors feels to the body, from air temperature, humidity, wind and radiation. The daily mean is averaged from the hourly values of the UTC calendar day. `era5heat_utci_daily_max` and `era5heat_utci_daily_min` are the same, with the daily maximum and minimum. It reads from the Copernicus Climate Data Store and needs `CDS_API_KEY` in `.env`, as the [ERA5-Land daily datasets](era5_land_datasets.md#copernicus-climate-data-store-daily-datasets) do.
+The Universal Thermal Climate Index: how hot or cold the outdoors feels to the body, from air temperature, humidity, wind and radiation. The daily mean is averaged from the hourly values of the UTC calendar day. `era5heat_utci_daily_max` and `era5heat_utci_daily_min` are the same, with the daily maximum and minimum.
+
+**Setup** — needs a free provider key: see [Data source credentials](credentials.md).
 
 **Sync behaviour** — new days are appended as the source publishes them, about five days behind. Recent days are the intermediate product, computed from ECMWF's preliminary ERA5T, and are replaced by the consolidated product from final ERA5 later. Each template declares `sync.refresh_after: P4M`, so a sync fetches a day again once, four months after it, when its final values are out. See [Preliminary periods](architecture.md#preliminary-periods). A store ingested before this existed takes its preliminary days as final; ingest it again to have them replaced.
 
@@ -150,9 +152,7 @@ System (LCCS) classes. This is a categorical dataset which uses categorical **mo
 resampling when building overviews rather than averaging the class codes. The no-data code (0) is
 stored as missing data.
 
-**Setup** — register for a Copernicus Climate Data Store account, set its key as `CDS_API_KEY` in
-`.env`, and accept the dataset licence in the browser before ingesting. See the
-[CDS setup instructions](era5_land_datasets.md#copernicus-climate-data-store-daily-datasets).
+**Setup** — needs a free provider key: see [Data source credentials](credentials.md).
 
 **Availability and sync** — the plugin discovers the allowed years from the CDS catalogue when
 listing available periods, so newly published years do not require a hardcoded plugin year limit.
@@ -180,8 +180,7 @@ country-sized extent; use the 30 m product where local detail matters.
 
 The datasets are static: they have no time axis, so each is ingested whole and shown without a time slider.
 
-It needs an [Earth Data Hub](https://earthdatahub.destine.eu) account, with its key set as
-`EDH_API_KEY` in `.env` as for [ERA5-Land](era5_land_datasets.md).
+**Setup** — needs a free provider key: see [Data source credentials](credentials.md).
 
 ---
 
@@ -210,16 +209,7 @@ The Normalized Difference Vegetation Index from the Copernicus Land Monitoring S
 
 > Generated using European Union's Copernicus Land Monitoring Service information; DOI: 10.2909/905223f4-2c3d-4cb6-ad8c-d6d065707465.
 
-It needs free Copernicus Data Space Ecosystem S3 keys:
-
-1. Create an account at [dataspace.copernicus.eu](https://dataspace.copernicus.eu/).
-2. Generate S3 keys at [eodata-s3keysmanager.dataspace.copernicus.eu](https://eodata-s3keysmanager.dataspace.copernicus.eu/). The secret key is shown only once.
-3. Set them in `.env`:
-
-```
-CDSE_S3_ACCESS_KEY=<your-access-key>
-CDSE_S3_SECRET_KEY=<your-secret-key>
-```
+**Setup** — needs a free provider key: see [Data source credentials](credentials.md).
 
 ---
 

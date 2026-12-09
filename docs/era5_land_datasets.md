@@ -1,31 +1,10 @@
 # ERA5-Land datasets
 
-ERA5-Land is a global reanalysis of land surface variables produced by ECMWF. It provides a consistent record from 1950 to the near-present at ~9 km resolution. The Open Geo Service ships six ERA5-Land data sources covering temperature and precipitation at daily and monthly resolution.
+ERA5-Land is a global reanalysis of land surface variables produced by ECMWF. It provides a consistent record from 1950 to the near-present at ~9 km resolution. The Open Geo Service ships ERA5-Land data sources covering temperature, precipitation, dewpoint and relative humidity at daily and monthly resolution, listed below.
 
 ## Setup
 
-ERA5-Land data is fetched from two sources depending on the dataset. Both are free but require registration.
-
-### Earth Data Hub (monthly datasets and daily normals)
-
-1. Create a free account at [earthdatahub.destine.eu](https://earthdatahub.destine.eu).
-2. Go to **Account settings → My API keys → Standard API keys** and generate a key.
-3. Set it in `.env`:
-
-```
-EDH_API_KEY=<your-standard-api-key>
-```
-
-### Copernicus Climate Data Store (daily datasets)
-
-1. Register at [cds.climate.copernicus.eu](https://cds.climate.copernicus.eu) and get your API key from your profile.
-2. Set it in `.env`:
-
-```
-CDS_API_KEY=<your-cds-api-key>
-```
-
-**Set up before this release?** Open Geo Service no longer reads `~/.netrc` or `~/.ecmwfdatastoresrc`; move both keys into `.env`. The daily datasets read from CDS, so they need the CDS key even where they once needed only Earth Data Hub.
+ERA5-Land data is fetched from providers that need a free account and key: see [Data source credentials](credentials.md).
 
 ### Ingest your first ERA5-Land dataset
 

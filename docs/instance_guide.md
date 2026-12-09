@@ -161,6 +161,9 @@ And a committed `.env.example` as a template:
 GEOSERVICE_CONFIG=/path/to/my-geoservice/geoservice.yaml
 ```
 
+Add the keys of the data sources you ingest to both, without their values in `.env.example`:
+see [Data source credentials](credentials.md).
+
 ## Step 5: Add a .gitignore
 
 ```
@@ -302,10 +305,13 @@ For production deployments, the same repository can be used directly on a server
 ```bash
 git clone https://github.com/your-org/my-geoservice.git
 cd my-geoservice
-cp .env.example .env   # fill in absolute paths and credentials
+cp .env.example .env   # fill in absolute paths and data source keys
 uv sync
 make run
 ```
+
+Set `GEOSERVICE_CONFIG` to an absolute path, and the keys the instance's data sources need: see
+[Data source credentials](credentials.md).
 
 For containerised deployment, the core open-geo-service repository ships a `Dockerfile`
 and a `compose.yml` that can serve as a starting point for packaging an instance. A
