@@ -232,8 +232,9 @@ readers. A public copy needs an export of the published datasets, which GeoServi
 yet. The documents of an instance that requires sign-in also name its
 sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. openEO's
 `/collections` are still built on request, from the same builders, with absolute links. Their
-assets name the same files, under `/stac` or `public_url`, so they can be read once the catalog
-has the dataset.
+assets name the same files: in the bucket (`public_url`) once the catalog's documents for the
+dataset are there, and under `/stac` before, which serves a published dataset's files whether or
+not the catalog describes it.
 
 ## Icechunk format version
 
