@@ -836,6 +836,8 @@ def test_a_collection_that_cannot_be_described_leaves_no_link_to_it(
     assert client.get(href.removeprefix(PUBLIC)).status_code == 200
     document = client.get("/stac/vectors/districts/collection.json")
     assert document.status_code == 503 and document.headers["retry-after"] == str(catalog_files.RETRY_INTERVAL_S)
+    # Any other file it lacks is absent, as a store reader probing for a key takes a 404.
+    assert client.get("/stac/vectors/districts/README.md").status_code == 404
 
 
 def test_a_dataset_derived_from_one_left_out_keeps_its_licence_and_sources(
