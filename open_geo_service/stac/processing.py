@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from open_geo_service import config
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
 
@@ -17,7 +18,9 @@ def processing_fields(artifact: ArtifactRecord) -> dict[str, Any]:
 
     The expression is the openEO process the job ran, which is self-contained for a derived dataset
     or a pipeline, since those run their workflow frozen with its arguments bound. The lineage
-    says the same in one sentence: the inputs read and the processes run.
+    says the same in one sentence: the inputs read and the processes run. The expression is left
+    out when the instance sets `publish_processes: false` (`config.publishes_processes`), and when
+    the process holds a URL, which may carry a token or name a private service, as `load_stac`'s does.
     """
     provenance = artifact.provenance
     if provenance is None:
@@ -33,7 +36,7 @@ def processing_fields(artifact: ArtifactRecord) -> dict[str, Any]:
     if steps:
         lineage += f", running {_join(steps)}"
     fields: dict[str, Any] = {"processing:lineage": f"{lineage}."}
-    if process is not None:
+    if process is not None and config.publishes_processes() and not _holds_url(process):
         fields["processing:expression"] = {"format": "openeo", "expression": process}
     return fields
 
@@ -47,6 +50,17 @@ def _processes(process: dict[str, Any] | None) -> list[str]:
         if isinstance(step, str) and step not in steps:
             steps.append(step)
     return steps
+
+
+def _holds_url(value: Any) -> bool:
+    """Whether *value*, a process or any part of it, holds a string that is a URL."""
+    if isinstance(value, str):
+        return value.lower().startswith(("http://", "https://"))
+    if isinstance(value, dict):
+        return any(_holds_url(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_holds_url(item) for item in value)
+    return False
 
 
 def _join(names: list[str]) -> str:
