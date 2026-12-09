@@ -487,6 +487,13 @@ class ArtifactProvenance(BaseModel):
             "(`sources`: collection, artifact, source dataset and input snapshot ids)."
         ),
     )
+    process: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "The openEO process the producing job ran, kept so the STAC collection can publish it as "
+            "`processing:expression` after the job is deleted."
+        ),
+    )
 
 
 class ArtifactStatistics(BaseModel):

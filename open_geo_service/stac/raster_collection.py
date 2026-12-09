@@ -172,7 +172,8 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
         source_dataset, where, provenance._processor_provider(artifact, where)
     )
     datacube._remove_helper_variables(collection_payload)
-    datacube._add_band_statistics(collection_payload, artifact)
+    # No band `statistics`: STAC defines them over every value, and the recorded ones are
+    # measured from a sample of periods (CLIM-2086). They reach clients as `renders` rescale.
     datacube._round_spatial_steps(collection_payload)
     # Prefer an explicit extents.temporal.resolution; fall back to the dataset's
     # period_type so openEO save_result outputs (which omit the extents block) still
