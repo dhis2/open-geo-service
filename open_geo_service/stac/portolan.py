@@ -39,7 +39,7 @@ def _without_shadowed_children(plan: writer.WritePlan, documents: Mapping[str, A
     """*plan* without the relative `child` links portolan-core adds beside a document's absolute one.
 
     While the bucket is open to public reads, a catalog names a restricted collection on
-    GeoService, which takes its readers' sign-in (`stac_links.WrittenLinks`). portolan-core keeps
+    GeoService, which takes its readers' sign-in (`stac_links.CatalogLinks`). portolan-core keeps
     that link and adds a relative one to every collection in the tree, which, read from the
     bucket, reaches a 403 that no sign-in opens. So the document's own link is the only one.
     """

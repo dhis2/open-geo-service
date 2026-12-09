@@ -1,6 +1,6 @@
 """The STAC catalog written as files into `catalog/`, which `/stac` serves and any static host can.
 
-The builders make each document for its place in the folder (`stac_links.WrittenLinks`): a link
+The builders make each document for its place in the folder (`stac_links.CatalogLinks`): a link
 between documents, and to a dataset's data beside its `collection.json`, is relative, and a link
 to a route only GeoService serves is left out, so a copied `catalog/` is a complete catalog
 wherever it is hosted. The instance's own address, as a provider, is written only when
