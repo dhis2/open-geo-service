@@ -291,7 +291,7 @@ def test_a_write_whose_record_fails_is_never_read(
         seen.append([row["value"] for row in rows])
         raise OSError("index unwritable")
 
-    monkeypatch.setattr(ingestion_services, "_upsert_artifact_record", fail)
+    monkeypatch.setattr(ingestion_services, "replace_artifact_record", fail)
     with pytest.raises(OSError):
         _write([_row("D1", 2.0)], written_at=LATER)
     assert seen == [[1.0]]

@@ -216,8 +216,8 @@ def write_rows(
                 # Published in the write that stores it, with what *on_stored* saves: a write that
                 # fails stores none of them. A later write keeps the record's publication.
                 record = publish_artifact(record)
-            registered = ingestion_services._upsert_artifact_record(
-                record, overwrite=True, on_stored=(lambda _: on_stored(merge.changed)) if on_stored else None
+            registered = ingestion_services.replace_artifact_record(
+                record, on_stored=(lambda _: on_stored(merge.changed)) if on_stored else None
             )
         except BaseException:
             # No record names the file, so no reader sees it; remove it rather than leave it.

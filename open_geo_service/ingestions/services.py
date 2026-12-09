@@ -2253,20 +2253,25 @@ def _store_artifact_record(record: ArtifactRecord) -> ArtifactRecord:
     return _mutate_records(mutate)
 
 
-def _upsert_artifact_record(
+def _upsert_artifact_record(record: ArtifactRecord, *, overwrite: bool, replace_store: bool = False) -> ArtifactRecord:
+    """Persist a new or replacement artifact record for the same logical request scope."""
+    if not overwrite:
+        return _store_artifact_record(record)
+    return replace_artifact_record(record, replace_store=replace_store)
+
+
+def replace_artifact_record(
     record: ArtifactRecord,
     *,
-    overwrite: bool,
     replace_store: bool = False,
     on_stored: Callable[[ArtifactRecord], None] | None = None,
 ) -> ArtifactRecord:
-    """Persist a new or replacement artifact record for the same logical request scope.
+    """Store *record* as it is, in place of the record of the same request, keeping that one's id and publication.
 
-    *on_stored* is called with the stored record inside the transaction that stores it, so a store
-    write it makes commits with the record, or not at all; only with *overwrite*.
+    Publishes nothing, unlike `register_artifact_record`. *on_stored* is called with the stored
+    record inside the transaction that stores it, so a store write it makes commits with the
+    record, or not at all.
     """
-    if not overwrite:
-        return _store_artifact_record(record)
     present = _present_copies(record)
 
     def mutate(records: list[ArtifactRecord]) -> ArtifactRecord:
