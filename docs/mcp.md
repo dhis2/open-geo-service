@@ -28,7 +28,76 @@ Give the client the instance's `/mcp` address:
 
 - **A cloud client** (claude.ai, ChatGPT) connects from the provider's servers, not from your computer, so it needs the instance at a public HTTPS address. An instance on a laptop needs a tunnel or a hosted deployment for these.
 
-`/mcp` is public. With [authentication](instance_guide.md#authentication) on, each tool runs with the token the client sends, so `get_timeseries` and `get_zonal_statistics`, which compute through `POST /result`, need a token of the authenticated tier, and with reads gated, every tool needs one.
+## Sign in
+
+`/mcp` is public. With [authentication](instance_guide.md#authentication) on, each tool runs as the caller, so `get_timeseries` and `get_zonal_statistics`, which compute through `POST /result`, need the authenticated tier, and with reads gated, every tool does.
+
+A client can send a [named token](instance_guide.md#authentication) as `Authorization: Bearer <secret>`. A person signs in through an OIDC provider whose `mcp_audience` is set. On an instance that gates reads, a client that calls without a token is refused with a pointer to `/.well-known/oauth-protected-resource/mcp`, which names the providers, and signs in there. Where reads are public, `/mcp` answers without signing in, so sign the client in from the start.
+
+A token the provider issued for `/mcp` is accepted there and nowhere else, and the tools call the API as its holder without passing it on.
+
+### Sign in with DHIS2 from Claude Code
+
+DHIS2 2.43 lets no MCP client register itself, so the client gets the id of one registered for it. The steps below use a DHIS2 at `https://dhis2.example.org` and an instance at `https://geo.example.org`; on a laptop, use their `http://localhost` addresses.
+
+1. **Register a client for MCP clients in DHIS2**, beside the instance's own client (see [the DHIS2 setup](instance_guide.md#authentication)). Its redirect URI is the loopback address Claude Code listens on; pick a free port:
+
+    ```bash
+    curl -u admin -H 'Content-Type: application/json' https://dhis2.example.org/api/oAuth2Clients -d '{
+      "name": "Open Geo Service MCP", "clientId": "open-geo-service-mcp",
+      "clientAuthenticationMethods": "none",
+      "authorizationGrantTypes": "authorization_code,refresh_token",
+      "redirectUris": "http://localhost:8767/callback", "scopes": "openid,profile"}'
+    ```
+
+2. **Turn MCP on and accept that client's tokens on `/mcp`.** In `geoservice.yaml`, `mcp` sits at the top level and `mcp_audience` on the provider:
+
+    ```yaml
+    mcp: true
+    authentication:
+      oidc:
+        - id: dhis2
+          # issuer, client_id and the rest as before
+          mcp_audience: [open-geo-service-mcp]
+    ```
+
+    Restart the instance. On an instance that gates reads, a call without a token now names where to sign in:
+
+    ```bash
+    curl -i -X POST https://geo.example.org/mcp -H 'Content-Type: application/json' -d '{}'
+    # 401, with: www-authenticate: Bearer resource_metadata="https://geo.example.org/.well-known/oauth-protected-resource/mcp"
+    ```
+
+3. **Add the server to Claude Code** with the client id and the port of its redirect URI:
+
+    ```bash
+    claude mcp add --transport http --client-id open-geo-service-mcp --callback-port 8767 \
+      geoservice https://geo.example.org/mcp
+    ```
+
+    Without `--scope user` the server is added for the current directory only, so run the next steps from the same one.
+
+4. **Sign in** from a terminal:
+
+    ```bash
+    claude mcp login geoservice
+    ```
+
+    The browser opens DHIS2's sign-in page. Sign in, and approve the consent page DHIS2 shows the first time. The browser then says the sign-in is done. The Claude Code extension for VS Code and other editors only checks the connection when it starts, so sign in from a terminal there too (the editor's own terminal works), then reconnect the server or reload the window.
+
+5. **Check and use it.** `claude mcp get geoservice` shows `Connected`. In a new Claude Code session, ask a question such as *"What was the mean rainfall per district in June 2024?"*. Claude Code asks before each tool call, and the values come back with the process graph that computed them.
+
+Claude Code renews the token with the refresh token DHIS2 issued. Once that expires too, `/mcp` refuses the client again; run `claude mcp login geoservice` again. `claude mcp logout geoservice` signs Claude Code out.
+
+If the sign-in fails:
+
+| What you see | Cause |
+|---|---|
+| DHIS2 shows an error instead of its sign-in page | The redirect URI does not match: `--callback-port` must be the port registered on the DHIS2 client |
+| `OAuth callback port 8767 is already in use` | An earlier `claude mcp login` is still waiting; stop it, or end it with Ctrl+C |
+| `Needs authentication` after signing in | The DHIS2 client is not in `mcp_audience`, or the instance was not restarted after adding it |
+| `error: missing required argument 'commandOrUrl'` | The URL after the server name is missing |
+| `No MCP server named "geoservice"` | Claude Code runs in another directory than the one the server was added in; change to it, or add the server with `--scope user` |
 
 ## What it offers
 

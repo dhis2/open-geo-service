@@ -410,6 +410,7 @@ authentication:
       openeo_grant_types: [authorization_code+pkce, refresh_token]
       operators: [admin, jane]                    # optional: subjects granted the operator tier
       sign_out_url: https://dhis2.example.org/dhis-web-commons-security/logout.action  # optional, see below
+      mcp_audience: [open-geo-service-mcp]        # optional: the audience /mcp accepts, see below
 ```
 
 Register `<public base URL>/sign-in/oidc/<id>/callback` as the client's sign-in redirect URI.
@@ -443,6 +444,13 @@ audience: the `audience` list when it is given, otherwise `client_id` and `opene
 token for any other application of the same provider is refused, and so is an ID token: what marks
 an access token apart differs by provider, so `access_tokens` names the rule.
 
+`/mcp` accepts a provider's token only when its audience is in `mcp_audience`, and the other routes
+never do, so an AI assistant's token reaches no more than the MCP tools. Without `mcp_audience` the
+provider signs no one in to `/mcp`. List `<public base URL>/mcp` for a provider that issues tokens
+for the resource a client asks for (RFC 8707). DHIS2 2.43 ignores that request and gives a token its
+client as audience, so register a client for MCP clients there and list its id. See
+[AI assistants (MCP)](mcp.md#sign-in).
+
 | `access_tokens` | Access token | For |
 | --- | --- | --- |
 | `rfc9068` (default) | header `typ` is `at+jwt` or `application/at+jwt`, with the claims RFC 9068 requires | a provider issuing RFC 9068 access tokens |
@@ -467,7 +475,10 @@ openEO client's bearer token give the same DHIS2 user the same id):
 - Register two clients at `POST /api/oAuth2Clients`, both with `clientAuthenticationMethods: none`,
   `authorizationGrantTypes: authorization_code,refresh_token` and `scopes: openid,profile`:
   `open-geo-service` with the redirect URI above, and `openeo` with the openEO client's loopback
-  redirect. DHIS2 asks each person to consent the first time.
+  redirect. DHIS2 asks each person to consent the first time. For `/mcp`, register a third,
+  `open-geo-service-mcp`, with the MCP client's loopback redirect, and list it in `mcp_audience`.
+  DHIS2 2.43 refuses to register a client for an MCP client that asks it to, so each MCP client is
+  given this client's id.
 - Its issuer ends in a slash (`https://dhis2.example.org/`), the subject is the username, and a
   token carries the client it was issued to as its audience.
 - DHIS2 2.43 allows only `authorization_code` and `refresh_token` on a client, so it has no device

@@ -54,6 +54,8 @@ class OidcProvider:
     """The subjects at this issuer granted the operator tier (`person_tier`)."""
     sign_out_url: str | None = None
     """Where to end a person's session at the provider, in place of the `end_session_endpoint` it advertises."""
+    mcp_audience: tuple[str, ...] = ()
+    """The audiences `/mcp` accepts from this provider, and no other route; empty when it signs no one in to `/mcp`."""
 
 
 @dataclass(frozen=True)
@@ -130,6 +132,7 @@ class _OidcConfig(BaseModel):
     openeo_grant_types: list[str] = ["authorization_code+pkce", "refresh_token"]
     operators: list[Annotated[str, Field(min_length=1)]] = []
     sign_out_url: str | None = None
+    mcp_audience: list[Annotated[str, Field(min_length=1)]] = []
 
     @field_validator("sign_out_url")
     @classmethod
@@ -280,6 +283,7 @@ def _providers(items: list[_OidcConfig]) -> tuple[OidcProvider, ...]:
                 client_secret=client_secret,
                 operators=frozenset(item.operators),
                 sign_out_url=item.sign_out_url,
+                mcp_audience=tuple(item.mcp_audience),
             )
         )
     return tuple(providers)
