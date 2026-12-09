@@ -1,8 +1,9 @@
 """Artifact records in the state database, one row each (docs/sqlite_for_operational_storage.md).
 
-`load_records`, and `mutate_records`, which hands a mutation the whole list. Only the rows the
-mutation changed are written, and each row's `seq` follows the list's order. The catalog rewrite
-after a write stays with the caller (`ingestions/services.py`).
+`load_records`, the indexed lookups `dataset_records` and `load_record`, and `mutate_records`,
+which hands a mutation the whole list. Only the rows the mutation changed are written, and each
+row's `seq` follows the list's order. The catalog rewrite after a write stays with the caller
+(`ingestions/services.py`).
 
 A record is stored with its paths relative to the data root.
 """
@@ -12,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, TypeVar
 
 from pydantic import ValidationError
@@ -23,8 +24,6 @@ from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.state import db
 
 _T = TypeVar("_T")
-
-VERSION_KEY = "records_version"
 
 
 def decode_record(item: dict[str, object]) -> ArtifactRecord:
@@ -53,6 +52,49 @@ def load_records() -> list[ArtifactRecord]:
     return [_decode(artifact_id, text) for artifact_id, text in rows]
 
 
+def dataset_records(dataset_id: str) -> list[ArtifactRecord]:
+    """The stored records of one dataset, in the order they were stored, by an indexed query."""
+    rows = (
+        db.connection()
+        .execute("SELECT artifact_id, record FROM records WHERE dataset_id = ? ORDER BY seq", (dataset_id,))
+        .fetchall()
+    )
+    return [_decode(artifact_id, text) for artifact_id, text in rows]
+
+
+_NEWEST_FIRST = "ORDER BY created_at DESC, seq"
+
+
+def published_newest_first(dataset_id: str) -> Iterator[ArtifactRecord]:
+    """One dataset's published records, newest first, the first stored first of those created at once.
+
+    The one ordering every lookup of a dataset's newest published record follows. The newest is
+    read on its own: a caller that stops there, as a store route does on every request, reads and
+    decodes no other.
+    """
+    published = "SELECT artifact_id, record FROM records WHERE dataset_id = ? AND published = 1"
+    newest = db.connection().execute(f"{published} {_NEWEST_FIRST} LIMIT 1", (dataset_id,)).fetchone()
+    if newest is None:
+        return
+    yield _decode(*newest)
+    # The rest by excluding the newest, not by position, so a write between the two reads skips no other.
+    rest = db.connection().execute(f"{published} AND artifact_id != ? {_NEWEST_FIRST}", (dataset_id, newest[0]))
+    for artifact_id, text in rest.fetchall():
+        yield _decode(artifact_id, text)
+
+
+def published_dataset_ids() -> list[str]:
+    """The datasets with a published record, sorted."""
+    query = "SELECT DISTINCT dataset_id FROM records WHERE published = 1 ORDER BY dataset_id"
+    return [dataset_id for (dataset_id,) in db.connection().execute(query)]
+
+
+def load_record(artifact_id: str) -> ArtifactRecord | None:
+    """The stored record with *artifact_id*, or None."""
+    row = db.connection().execute("SELECT record FROM records WHERE artifact_id = ?", (artifact_id,)).fetchone()
+    return _decode(artifact_id, row[0]) if row else None
+
+
 def mutate_records(mutation: Callable[[list[ArtifactRecord]], _T]) -> _T:
     """Apply *mutation* to the stored list and store the result, in one write transaction.
 
@@ -64,14 +106,8 @@ def mutate_records(mutation: Callable[[list[ArtifactRecord]], _T]) -> _T:
         stored = {artifact_id: (seq, text) for artifact_id, seq, text in rows}
         records = [_decode(artifact_id, text) for artifact_id, _, text in rows]
         result = mutation(records)
-        if _write(connection, stored, records):
-            db.bump_version(connection, VERSION_KEY)
+        _write(connection, stored, records)
     return result
-
-
-def records_version() -> str:
-    """A token that changes with every records write, by any process, for caches of what the records say."""
-    return db.version(VERSION_KEY)
 
 
 def records_digest() -> str:
@@ -95,8 +131,8 @@ def _digest(records: list[object], policies: dict[str, object]) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], records: list[ArtifactRecord]) -> bool:
-    """Write the rows *records* changed from *stored*; True when any was written.
+def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], records: list[ArtifactRecord]) -> None:
+    """Write the rows *records* changed from *stored*.
 
     A record keeps its `seq` while it stays after the one before it; one added or moved takes the
     next number past every row, so `seq` order is the list's order.
@@ -108,7 +144,6 @@ def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], r
     connection.executemany("DELETE FROM records WHERE artifact_id = ?", removed)
     next_seq = max((seq for seq, _ in stored.values()), default=-1) + 1
     previous = -1
-    written = bool(removed)
     for record in records:
         text = json.dumps(encode_record(record))
         seq, old_text = stored.get(record.artifact_id, (None, None))
@@ -118,7 +153,6 @@ def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], r
             previous = seq
             continue
         previous = seq
-        written = True
         artifact_id, dataset_id, published, created_at = columns(record)
         connection.execute(
             "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (artifact_id) DO UPDATE SET "
@@ -126,7 +160,6 @@ def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], r
             "created_at = excluded.created_at, record = excluded.record",
             (artifact_id, seq, dataset_id, published, created_at, text),
         )
-    return written
 
 
 def _decode(artifact_id: str, text: str) -> ArtifactRecord:

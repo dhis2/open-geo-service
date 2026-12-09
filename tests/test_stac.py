@@ -29,6 +29,8 @@ from open_geo_service.stac import datacube, document_parts, raster_collection
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import layout
 
+from .conftest import stub_records
+
 
 @pytest.fixture(autouse=True)
 def _clear_xstac_collection_cache() -> None:
@@ -183,11 +185,7 @@ def test_stac_landing_links_to_collections(client: TestClient) -> None:
 
 
 def test_catalog_excludes_unpublished(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_artifact(artifact_id="a1", status=PublicationStatus.UNPUBLISHED)]),
-    )
+    stub_records(monkeypatch, [_artifact(artifact_id="a1", status=PublicationStatus.UNPUBLISHED)])
 
     response = client.get("/stac/catalog.json")
 
@@ -208,11 +206,7 @@ def test_catalog_excludes_unpublished(client: TestClient, monkeypatch: pytest.Mo
 def test_collection_uses_xstac_and_adds_expected_fields(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, colormap: object, first: str, last: str
 ) -> None:
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_artifact(artifact_id="a1")]),
-    )
+    stub_records(monkeypatch, [_artifact(artifact_id="a1")])
     monkeypatch.setattr(
         raster_collection.registry_datasets,
         "get_dataset",
@@ -330,11 +324,7 @@ def test_collections_logs_skipped_dataset_failures(client: TestClient, monkeypat
 
 def test_collection_uses_configured_base_url(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://climate.example.org")
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_artifact(artifact_id="a1")]),
-    )
+    stub_records(monkeypatch, [_artifact(artifact_id="a1")])
     monkeypatch.setattr(
         raster_collection.registry_datasets,
         "get_dataset",
@@ -370,11 +360,7 @@ def test_collection_sets_hourly_step_to_pt1h(client: TestClient, monkeypatch: py
         temporal_start="2026-01-01T00",
         temporal_end="2026-01-01T12",
     )
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[hourly_artifact]),
-    )
+    stub_records(monkeypatch, [hourly_artifact])
     monkeypatch.setattr(
         raster_collection.registry_datasets,
         "get_dataset",
@@ -419,11 +405,7 @@ def test_collection_uses_root_href_for_icechunk_store(
     rescale: list[list[float]] | None,
 ) -> None:
     artifact = _artifact(artifact_id="a1", format=ArtifactFormat.ICECHUNK).model_copy(update={"statistics": statistics})
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[artifact]),
-    )
+    stub_records(monkeypatch, [artifact])
     monkeypatch.setattr(
         raster_collection.registry_datasets,
         "get_dataset",
@@ -557,11 +539,7 @@ def test_an_ingested_collection_publishes_nodata_and_its_measured_range(
 
 
 def test_collection_returns_404_for_unknown_dataset(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[]),
-    )
+    stub_records(monkeypatch, [])
 
     response = client.get("/collections/unknown-dataset")
 
@@ -580,11 +558,7 @@ def test_a_newer_unpublished_artifact_does_not_hide_the_published_one(monkeypatc
         status=PublicationStatus.UNPUBLISHED,
         created_at=datetime(2026, 1, 10, tzinfo=UTC),
     )
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[published, newer_unpublished]),
-    )
+    stub_records(monkeypatch, [published, newer_unpublished])
 
     gate = ingestion_services.latest_published_raster_artifacts_by_dataset()
 
@@ -601,7 +575,7 @@ def test_stac_and_openeo_gates_agree_on_rasters(monkeypatch: pytest.MonkeyPatch)
         managed_dataset_id="era5_land_t2m",
         status=PublicationStatus.UNPUBLISHED,
     )
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[published, unpublished]))
+    stub_records(monkeypatch, [published, unpublished])
 
     stac_gate = ingestion_services.stac_eligible_artifacts_by_dataset()
     raster_gate = ingestion_services.latest_published_raster_artifacts_by_dataset()
@@ -653,11 +627,7 @@ def test_collections_prefers_latest_artifact_per_managed_dataset(
 ) -> None:
     older = _artifact(artifact_id="a1", created_at=datetime(2026, 1, 9, tzinfo=UTC))
     newer = _artifact(artifact_id="a2", created_at=datetime(2026, 1, 10, tzinfo=UTC))
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[older, newer]),
-    )
+    stub_records(monkeypatch, [older, newer])
     monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
 
@@ -671,21 +641,18 @@ def test_collections_prefers_latest_artifact_per_managed_dataset(
 
 
 def test_collections_sorts_by_managed_dataset_id(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(
-            items=[
-                _artifact(artifact_id="a1", managed_dataset_id="worldpop_population_yearly"),
-                _artifact(
-                    artifact_id="a2",
-                    dataset_id="aa_dataset",
-                    dataset_name="AA Dataset",
-                    variable="value",
-                    managed_dataset_id="aa_dataset",
-                ),
-            ]
-        ),
+    stub_records(
+        monkeypatch,
+        [
+            _artifact(artifact_id="a1", managed_dataset_id="worldpop_population_yearly"),
+            _artifact(
+                artifact_id="a2",
+                dataset_id="aa_dataset",
+                dataset_name="AA Dataset",
+                variable="value",
+                managed_dataset_id="aa_dataset",
+            ),
+        ],
     )
     monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
@@ -765,11 +732,7 @@ def test_collection_reuses_cached_xstac_payload(
         template.extra_fields["cube:variables"] = {"precip": {"type": "data", "dimensions": ["time", "y", "x"]}}
         return template
 
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_artifact(artifact_id="a1")]),
-    )
+    stub_records(monkeypatch, [_artifact(artifact_id="a1")])
     monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(raster_collection, "open_icechunk_dataset", fake_open)
     monkeypatch.setattr(raster_collection, "get_x_y_dims", lambda _: ("x", "y"))
@@ -799,11 +762,7 @@ def test_collection_preserves_template_links_when_xstac_mutates_template(
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_artifact(artifact_id="a1")]),
-    )
+    stub_records(monkeypatch, [_artifact(artifact_id="a1")])
     monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(raster_collection, "open_icechunk_dataset", lambda _: DummyDataset())
     monkeypatch.setattr(raster_collection, "get_x_y_dims", lambda _: ("x", "y"))
@@ -835,7 +794,7 @@ def test_collection_returns_500_for_missing_artifact_store_metadata(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     artifact = _artifact(artifact_id="a1", path=None, asset_paths=[])
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
+    stub_records(monkeypatch, [artifact])
     monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
 
     response = client.get("/collections/chirps3_precipitation_daily")
@@ -850,11 +809,7 @@ def test_collection_returns_503_when_zarr_store_cannot_be_opened(
     def raise_file_not_found(_: str) -> None:
         raise FileNotFoundError("missing")
 
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_artifact(artifact_id="a1")]),
-    )
+    stub_records(monkeypatch, [_artifact(artifact_id="a1")])
     monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(
         raster_collection,
@@ -1136,9 +1091,9 @@ def test_build_collection_crs_render_hints_use_store_wkt(tmp_path: Path) -> None
 
 def _stub_collection_build(monkeypatch: pytest.MonkeyPatch, artifact: ArtifactRecord) -> None:
     """Stub out the store-reading parts of collection building, leaving the media type real."""
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
     monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    stub_records(monkeypatch, [artifact])
 
 
 def test_collection_opens_a_pyramid_at_its_full_resolution_level(
@@ -1223,19 +1178,11 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
     monkeypatch.setattr(raster_collection, "zarr_media_type", growing_media_type)
 
     same_path = str(layout.raster_store("chirps3_precipitation_daily"))
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_artifact(artifact_id="before", path=same_path)]),
-    )
+    stub_records(monkeypatch, [_artifact(artifact_id="before", path=same_path)])
     first = client.get("/collections/chirps3_precipitation_daily").json()
 
     # Same store path, new artifact record — as a re-ingest produces.
-    monkeypatch.setattr(
-        ingestion_services,
-        "list_artifacts",
-        lambda: SimpleNamespace(items=[_artifact(artifact_id="after", path=same_path)]),
-    )
+    stub_records(monkeypatch, [_artifact(artifact_id="after", path=same_path)])
     second = client.get("/collections/chirps3_precipitation_daily").json()
 
     assert "group" not in first["assets"]["icechunk"]["xarray:open_kwargs"]
@@ -1244,7 +1191,7 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
 
     # An overwrite keeps the artifact id while the store changes; its record is written anew.
     rewritten = _artifact(artifact_id="after", path=same_path, created_at=datetime(2026, 3, 1, tzinfo=UTC))
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[rewritten]))
+    stub_records(monkeypatch, [rewritten])
     client.get("/collections/chirps3_precipitation_daily")
     assert len(detections) == 3, "a store overwritten under the same artifact id is described again"
 
@@ -1252,7 +1199,7 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
     published = rewritten.model_copy(
         update={"publication": rewritten.publication.model_copy(update={"snapshot_id": "SNAPSHOT2"})}
     )
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[published]))
+    stub_records(monkeypatch, [published])
     client.get("/collections/chirps3_precipitation_daily")
     assert len(detections) == 4, "a newly published snapshot is described again"
 
@@ -1275,9 +1222,9 @@ def test_cf_extension_is_not_declared_when_no_cf_attrs_are_present(
 
 def _stub_with_template(monkeypatch: pytest.MonkeyPatch, artifact: ArtifactRecord, template: dict) -> None:
     """As `_stub_collection_build`, but with a template the test controls."""
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[artifact]))
     monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: template)
     monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    stub_records(monkeypatch, [artifact])
 
 
 def test_collection_publishes_an_spdx_licence(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

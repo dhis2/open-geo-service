@@ -74,6 +74,9 @@ class _TransactionRepo:
         return type("Summary", (), {"bytes_deleted": 0, "snapshots_deleted": 0})()
 
 
+_storage_exists = services._artifact_storage_exists
+
+
 @pytest.fixture(autouse=True)
 def materialized_artifacts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(services, "_artifact_storage_exists", lambda _: True)
@@ -199,6 +202,22 @@ def test_dataset_links_omit_catalogue_links_for_unpublished() -> None:
     assert all(link.rel != "stac" for link in links)
 
 
+def test_the_lookup_and_the_listings_pick_the_same_published_artifact(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past a newer unpublished record and one that outlived its store, to the first stored of two created at once."""
+    published = _artifact(artifact_id="published", created_at="2026-01-10T00:00:00+00:00")
+    twin = _artifact(artifact_id="twin", created_at="2026-01-10T00:00:00+00:00")
+    unpublished = _artifact(artifact_id="unpublished", created_at="2026-01-11T00:00:00+00:00")
+    unpublished.publication.status = PublicationStatus.UNPUBLISHED
+    gone = _artifact(artifact_id="gone", created_at="2026-01-12T00:00:00+00:00")
+    store_records([published, twin, unpublished, gone])
+    monkeypatch.setattr(services, "_artifact_storage_exists", lambda artifact: artifact.artifact_id != "gone")
+
+    latest = services.latest_published_raster_artifact("chirps3_precipitation_daily")
+    assert latest is not None and latest.artifact_id == "published"
+    listed = services.latest_published_raster_artifacts_by_dataset()["chirps3_precipitation_daily"]
+    assert listed.artifact_id == "published"
+
+
 def test_a_replace_refused_while_a_reader_holds_the_file_is_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -223,7 +242,7 @@ def test_list_ingestions_returns_most_recent_first(monkeypatch: pytest.MonkeyPat
         _artifact(artifact_id="a1", created_at="2026-01-10T00:00:00+00:00", end="2026-01-10"),
         _artifact(artifact_id="a2", created_at="2026-01-11T00:00:00+00:00", end="2026-01-11"),
     ]
-    monkeypatch.setattr(services, "_load_records", lambda: records)
+    store_records(records)
     monkeypatch.setattr(
         services.registry_datasets,
         "get_dataset",
