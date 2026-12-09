@@ -130,6 +130,14 @@ class OpenEOJobRecord(BaseModel):
     inputs: list[str] | None = Field(default=None, exclude=True)
 
 
+class OpenEOError(BaseModel):
+    """An openEO error: `code` and `message` for an openEO client, and `detail` as FastAPI's own errors have."""
+
+    code: str
+    message: str
+    detail: str
+
+
 class OpenEOJobCreate(BaseModel):
     """Request body for POST /jobs."""
 

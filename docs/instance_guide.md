@@ -320,6 +320,7 @@ laptop, so Open Geo Service bounds how much of it they take. The defaults are ch
 | --- | --- | --- |
 | `DASK_NUM_WORKERS` | half the cores | Threads for all dask computation in the process, shared by every job and request |
 | `GEOSERVICE_MAX_CONCURRENT_JOBS` | 2 | Ingestion, sync, feature refresh, export delivery and openEO batch jobs running at once, together |
+| `GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` | 2 | openEO batch jobs one caller may have queued or running, with authentication on ([Limits](authentication.md#limits)) |
 | `TOKIO_WORKER_THREADS` | cores | Worker threads of Icechunk's storage runtime |
 
 A job beyond the limit waits queued (`accepted` for ingestion jobs, with the message

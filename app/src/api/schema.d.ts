@@ -769,7 +769,7 @@ export interface paths {
         put?: never;
         /**
          * Start Job
-         * @description Queue a job for processing.
+         * @description Queue a job for processing; 429 when its owner has as many queued or running as one may.
          */
         post: operations["start_job_jobs__job_id__results_post"];
         /**
@@ -2926,6 +2926,18 @@ export interface components {
             methods: string[];
             /** Path */
             path: string;
+        };
+        /**
+         * OpenEOError
+         * @description An openEO error: `code` and `message` for an openEO client, and `detail` as FastAPI's own errors have.
+         */
+        OpenEOError: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Message */
+            message: string;
         };
         /**
          * OpenEOJobCreate
@@ -5190,6 +5202,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Its owner has as many batch jobs queued or running as one may; code `JobLimitReached`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenEOError"];
                 };
             };
         };
