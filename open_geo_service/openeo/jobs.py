@@ -1731,16 +1731,15 @@ def _write_managed_zarr(
     _reject_incompatible_template_units(ds, variable, cf_attrs)
     apply_cf_metadata(ds, cf_attrs, variable=variable, overwrite=True)
 
-    period_type: str | None = _derive_period_type(ds, options, source_template, t_dim)
-    # The dataset's own period type: a result of one period has no spacing to tell it from.
-    stored_type = template.get("period_type") or period_type
-    coverage = _period_coverage(_derive_coverage(ds, x_dim, y_dim, t_dim, crs), ds, t_dim, stored_type)
+    # The dataset's own period type first: a result of one period has no spacing to tell it from.
+    period_type: str | None = template.get("period_type") or _derive_period_type(ds, options, source_template, t_dim)
+    coverage = _period_coverage(_derive_coverage(ds, x_dim, y_dim, t_dim, crs), ds, t_dim, period_type)
     store_path = layout.raster_store(dataset_id)
     # The ranges a merge writes into the existing store; None replaces the store as a whole.
     changes: list[tuple[str, str]] | None = None
     merging = job_id is not None and (job := store_get_job(job_id)) is not None and job.merge_publication
     if merging and storage.repository_exists(store_path):
-        changes, coverage = _plan_merge(ds, dataset_id, store_path, t_dim, stored_type, coverage)
+        changes, coverage = _plan_merge(ds, dataset_id, store_path, t_dim, period_type, coverage)
 
     # Validate the complete record before crossing the store commit's point of no return.
     # Only its measured byte size depends on the committed store and is filled in afterwards.
@@ -1807,11 +1806,13 @@ def _write_managed_zarr(
             )
         try:
             if changes is not None:
+                assert period_type is not None  # checked by _plan_merge
                 snapshot_id = downloader.merge_into_icechunk_store(
                     _strip_non_serializable_attrs(ds),
                     store_path,
                     x_dim,
                     y_dim,
+                    period_type=period_type,
                     crs=crs,
                     pyramid_method=downloader.resampling_method_from_template(template),
                     commit_message=commit_message,
