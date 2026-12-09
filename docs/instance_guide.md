@@ -766,6 +766,26 @@ the CDN's copy of its folder once those five minutes have passed: `rasters/`, `v
 `tables/` and its id below the CDN's address, for example
 `aws cloudfront create-invalidation --distribution-id <id> --paths "/rasters/<dataset_id>/*"`.
 
+**Requests and cost.** Measured in December 2026 with a daily CHIRPS3 dataset over Africa
+(1460 x 1440 cells, a two-level pyramid) in an AWS bucket in `eu-west-2`:
+
+- **A one-day sync** makes about 60 PUT and LIST requests and a few hundred GETs. It writes
+  about 3 MB and reads about 5 MB.
+- **An ingest of 60 days** makes about 5,000 requests, half of them PUTs, and writes 240 MB.
+- **Time in the bucket** is at most about 20 s of a sync from a machine in the bucket's region,
+  and about 30 s from a laptop in Norway. Either way a sync takes about a minute in all; the
+  rest is the fetch from the data source and the processing. A writer in the bucket's region
+  saves about 10 s a sync and the egress below.
+- **The writer lease** is renewed every 20 s, about 130,000 PUTs a month.
+
+At AWS prices in `eu-west-2` (about $0.0053 per 1,000 PUT or LIST requests, $0.00042 per 1,000
+GETs, $0.024 per GB-month and $0.09 per GB sent out of AWS; check the current prices), an instance
+with 10 daily datasets syncing once a day pays about $0.20 a month for the sync requests and $0.70
+for the lease. Storage grows by about 1 GB a year for each daily dataset at this extent. A writer
+outside AWS also pays egress on what it reads, about 1.5 GB and $0.15 a month. The largest cost
+is usually what readers fetch, $0.09 for every GB sent to a client, whether it goes through
+GeoService or straight from the bucket; a CDN (above) can lower it.
+
 **Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
 volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
