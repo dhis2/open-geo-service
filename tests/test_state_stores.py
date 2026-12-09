@@ -1,5 +1,6 @@
 """The state database's stores (CLIM-927): what each keeps, and what a failed write leaves."""
 
+import contextlib
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -206,6 +207,19 @@ def _record(
         created_at=datetime(2026, 1, 11, tzinfo=UTC),
         publication=ArtifactPublication(status=PublicationStatus.UNPUBLISHED),
     )
+
+
+def test_a_write_inside_another_commits_with_it_and_undoes_itself_when_it_fails(database: Path):
+    """A store write inside another joins it; one that raises leaves nothing, though the outer write goes on."""
+    with db.store_write() as outer:
+        outer.execute("INSERT INTO state_meta VALUES ('outer', '1')")
+        with db.store_write() as inner:
+            inner.execute("INSERT INTO state_meta VALUES ('kept', '1')")
+        with contextlib.suppress(OSError), db.store_write() as inner:
+            inner.execute("INSERT INTO state_meta VALUES ('failed', '1')")
+            raise OSError("the inner write failed")
+    stored = {key for (key,) in db.connection().execute("SELECT key FROM state_meta")}
+    assert {"outer", "kept"} <= stored and "failed" not in stored
 
 
 def test_records_keep_the_list_a_mutation_leaves(database: Path):
