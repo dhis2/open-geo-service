@@ -32,12 +32,11 @@ from open_geo_service.auth.tokens import Principal, Tier  # noqa: E402
 from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset  # noqa: E402
 from open_geo_service.data_manager.services import downloader  # noqa: E402
 from open_geo_service.ingestions import access, services, sync_engine  # noqa: E402
-from open_geo_service.ingestions import records as record_store  # noqa: E402
 from open_geo_service.ingestions.access_policy import DatasetAccess  # noqa: E402
 from open_geo_service.ingestions.schemas import PublicationStatus  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.publications.services import managed_dataset_id_for  # noqa: E402
-from open_geo_service.state import migrate  # noqa: E402
+from open_geo_service.state import db, migrate  # noqa: E402
 from open_geo_service.storage import collection_markers, retention, writer_lease  # noqa: E402
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period  # noqa: E402
 from open_geo_service.streaming.store import published_snapshot  # noqa: E402
@@ -243,9 +242,9 @@ def test_retention_zero_keeps_only_the_current_version(store: dict[str, Any], mo
     assert collected.size_bytes is not None and replaced.size_bytes is not None
     assert collected.size_bytes < replaced.size_bytes
     assert _read(store["path"]) == (3, 2.0)
-    version = record_store.records_version()
+    changes = db.connection().total_changes
     services._refresh_recorded_size(store["path"])
-    assert record_store.records_version() == version, "an unchanged size leaves the records, and their caches, alone"
+    assert db.connection().total_changes == changes, "an unchanged size leaves the records alone"
 
     # A version older than the window is freed by the overwrite itself, and the size counts it gone.
     store["plugin"] = _ValuePlugin(3.0)

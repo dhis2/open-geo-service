@@ -78,7 +78,7 @@ def download_table(dataset_id: str) -> Response:
 
 
 def _published_table_or_404(dataset_id: str) -> ArtifactRecord:
-    record = ingestion_services.published_table_artifacts_by_dataset().get(dataset_id)
+    record = ingestion_services.published_table_artifact(dataset_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Table dataset '{dataset_id}' not found")
     return record

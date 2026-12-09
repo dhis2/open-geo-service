@@ -79,6 +79,9 @@ class _TransactionRepo:
         return type("Summary", (), {"bytes_deleted": 0, "snapshots_deleted": 0})()
 
 
+_storage_exists = services._artifact_storage_exists
+
+
 @pytest.fixture(autouse=True)
 def materialized_artifacts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(services, "_artifact_storage_exists", lambda _: True)
@@ -204,7 +207,7 @@ def test_dataset_links_omit_catalogue_links_for_unpublished() -> None:
     assert all(link.rel != "stac" for link in links)
 
 
-def test_icechunk_route_serves_the_published_artifact_when_a_newer_one_is_unpublished(
+def test_icechunk_route_serves_the_published_artifact_when_a_newer_one_is_unpublished_or_gone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store_path = layout.raster_store("published")
@@ -226,15 +229,26 @@ def test_icechunk_route_serves_the_published_artifact_when_a_newer_one_is_unpubl
     unpublished.publication.status = PublicationStatus.UNPUBLISHED
     unpublished.path = str(tmp_path / "missing-newer-store.icechunk")
     unpublished.asset_paths = [unpublished.path]
-    monkeypatch.setattr(
-        services,
-        "group_datasets",
-        lambda: {"chirps3_precipitation_daily": [published, unpublished]},
-    )
+    # A published record that outlived its store, as the listings skip it.
+    gone = _artifact(artifact_id="gone", created_at="2026-01-12T00:00:00+00:00")
+    gone.path = str(layout.raster_store("gone"))
+    gone.asset_paths = [gone.path]
+    # Published at the same instant, stored after it: the first stored is the newer of the two.
+    twin = _seeded_icechunk_store(layout.raster_store("twin"), "twin")
+    twin.created_at = published.created_at
+    store_records([published, twin, unpublished, gone])
+    monkeypatch.setattr(services, "_artifact_storage_exists", _storage_exists)
 
     response = services.serve_icechunk_file("chirps3_precipitation_daily", "repo")
 
     assert _served_store(response) == store_path
+    latest = services.latest_published_raster_artifact("chirps3_precipitation_daily")
+    assert latest is not None and latest.artifact_id == "published", "as the dataset's links pick it"
+    listed = services.latest_published_raster_artifacts_by_dataset()["chirps3_precipitation_daily"]
+    assert listed.artifact_id == "published", "as the listings pick it"
+    # A file missing from a store that is there is missing, not looked for in an older store.
+    with pytest.raises(services.HTTPException, match="store file not found"):
+        services.serve_icechunk_file("chirps3_precipitation_daily", "manifests/none")
 
 
 def _served_store(response: Response) -> Path:
@@ -257,30 +271,18 @@ def _seeded_icechunk_store(path: Path, source: str) -> ArtifactRecord:
     return artifact
 
 
-def test_icechunk_route_loads_records_only_when_they_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_icechunk_route_serves_a_record_write_at_the_next_request(tmp_path: Path) -> None:
     stores = {}
     for name in ("first", "second"):
         artifact = _seeded_icechunk_store(layout.raster_store(name), name)
         artifact.created_at = datetime.fromisoformat(f"2026-01-1{len(stores)}T00:00:00+00:00")
         stores[name] = artifact
     store_records([stores["first"]])
-    loads = 0
-    load_records = services._load_records
-
-    def counting_load_records() -> list[ArtifactRecord]:
-        nonlocal loads
-        loads += 1
-        return load_records()
-
-    monkeypatch.setattr(services, "_load_records", counting_load_records)
-
-    served = [_served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo")) for _ in range(3)]
+    before_write = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
     store_records([stores["first"], stores["second"]])
     after_write = _served_store(services.serve_icechunk_file("chirps3_precipitation_daily", "repo"))
 
-    assert served == [layout.raster_store("first")] * 3
-    assert after_write == layout.raster_store("second")
-    assert loads == 2
+    assert (before_write, after_write) == (layout.raster_store("first"), layout.raster_store("second"))
 
 
 def test_a_replace_refused_while_a_reader_holds_the_file_is_retried(
@@ -315,9 +317,7 @@ def _published_icechunk_store(
     artifact = _artifact(artifact_id="open-store")
     artifact.path = str(store_path)
     artifact.asset_paths = [str(store_path)]
-    monkeypatch.setattr(
-        services, "latest_published_raster_artifacts_by_dataset", lambda: {"chirps3_precipitation_daily": artifact}
-    )
+    store_records([artifact])
     return repo
 
 
@@ -345,7 +345,7 @@ def test_list_ingestions_returns_most_recent_first(monkeypatch: pytest.MonkeyPat
         _artifact(artifact_id="a1", created_at="2026-01-10T00:00:00+00:00", end="2026-01-10"),
         _artifact(artifact_id="a2", created_at="2026-01-11T00:00:00+00:00", end="2026-01-11"),
     ]
-    monkeypatch.setattr(services, "_load_records", lambda: records)
+    store_records(records)
     monkeypatch.setattr(
         services.registry_datasets,
         "get_dataset",
