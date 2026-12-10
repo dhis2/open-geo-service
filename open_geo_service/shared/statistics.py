@@ -1,7 +1,7 @@
 """The statistics of a stored raster, merged from a summary of each period (CLIM-1439, CLIM-2087).
 
 Every period is summarised when it is written, in the same commit, as one row of the store's
-`SUMMARY` coordinate: the count and sum of its finite values and its percentiles 0 to 100. The
+`SUMMARY` coordinate: the count and sum of its finite values and its percentiles at `_LEVELS`. The
 statistics recorded on the artifact are merged from those rows, so a sync reads them and none of
 the data however long the record has grown, and they describe every period: the minimum, maximum
 and mean exactly, the percentiles as the distribution the rows describe. A replaced period
@@ -37,8 +37,16 @@ subdatasets instead of opening the raster.
 SUMMARY_DIM = "summary_value"
 """The summary's own dimension, `SUMMARY_COLUMNS` for each period in turn."""
 
-_LEVELS = np.linspace(0.0, 100.0, 101)
+# Dense at both ends, where a display range is drawn (p2 to p98, say), and sparse between. On daily
+# rainfall, where the dry days and a long wet tail meet, merged percentiles from these are as close
+# to the exact ones as from every whole percentile, at an eighth of the size (CLIM-2087).
+_LEVELS = np.array(
+    [0, 1, 2, 3, 4, 5, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 95, 96, 97, 98, 99, 100], dtype="float64"
+)
 SUMMARY_COLUMNS = ("count", "sum", *(f"p{int(level)}" for level in _LEVELS))
+_COLUMNS_ATTR = " ".join(SUMMARY_COLUMNS)
+SUMMARY_DTYPE = "float32"
+"""Precise enough for a statistic of the data, which is float32 in most stores."""
 
 SUMMARY_ROWS_PER_CHUNK = 1024
 """Rows per stored chunk: ten years of daily periods are four objects to read."""
@@ -107,9 +115,9 @@ def merge_summaries(rows: np.ndarray) -> ArtifactStatistics | None:
         return None
     counts, quantiles = rows[:, 0], rows[:, 2:]
     low, high = float(quantiles[:, 0].min()), float(quantiles[:, -1].max())
-    # Each step between two neighbouring percentiles of a period holds a hundredth of its count.
+    # Each step between two neighbouring percentiles of a period holds its share of the period's count.
     starts, ends = quantiles[:, :-1].ravel(), quantiles[:, 1:].ravel()
-    mass = np.repeat(counts / 100.0, _LEVELS.size - 1)
+    mass = (counts[:, None] * np.diff(_LEVELS)[None, :] / 100.0).ravel()
     width = ends - starts
     spread = width > 0
 
@@ -146,32 +154,34 @@ def record_summaries(
 ) -> None:
     """Write *rows*, by period index, into the `SUMMARY` of a data group of an open store, uncommitted.
 
-    Creates the coordinate when the group has none or summarises another variable, and resizes it
-    to the group's time axis, which a write of periods has just extended. Rows not written stay
-    missing (NaN) until `fill_missing_summaries` fills them. A store without time axis, or with a
-    time coordinate without length, as a result reduced to one step keeps, has one row.
+    Creates the coordinate when the group has none, or one that summarises another variable or in
+    other columns, and resizes it to the group's time axis, which a write of periods has just
+    extended. Rows not written stay missing (NaN) until `fill_missing_summaries` fills them. A store
+    without time axis, or with a time coordinate without length, as a result reduced to one step
+    keeps, has one row. Raises ValueError, as `summary_of` does, rather than replace a raster
+    named `SUMMARY`.
     """
     import zarr
 
     target = zarr.open_group(store, path=group or "", mode="r+", use_consolidated=False)
     width = len(SUMMARY_COLUMNS)
     shape = (_periods(target, time_dim) * width,)
-    existing = target.get(SUMMARY)
-    if isinstance(existing, zarr.Array) and existing.attrs.get("variable") == variable:
+    existing = summary_of(target, variable)
+    if existing is not None:
         summary = existing
         if summary.shape != shape:
             summary.resize(shape)
     else:
-        if existing is not None:
+        if SUMMARY in target:
             del target[SUMMARY]
         summary = target.create_array(
             SUMMARY,
             shape=shape,
             chunks=(SUMMARY_ROWS_PER_CHUNK * width,),
-            dtype="float64",
+            dtype=SUMMARY_DTYPE,
             fill_value=np.nan,
             dimension_names=(SUMMARY_DIM,),
-            attributes={"variable": variable, "columns": " ".join(SUMMARY_COLUMNS)},
+            attributes={"variable": variable, "columns": _COLUMNS_ATTR},
         )
         # Named as a coordinate, so xarray reads it as one rather than as a data variable.
         coordinates = str(target.attrs.get("coordinates") or "").split()
@@ -179,6 +189,32 @@ def record_summaries(
             target.attrs["coordinates"] = " ".join([*coordinates, SUMMARY])
     for index, row in rows.items():
         summary[index * width : (index + 1) * width] = row
+
+
+def summary_of(group: Any, variable: str) -> Any:
+    """The `SUMMARY` array of an open zarr group holding rows of *variable*, or None.
+
+    None too when the rows summarise another variable or in other columns, as a store summarised
+    by an earlier release has them, so they are summarised again. Raises ValueError when
+    `SUMMARY` is not period summaries at all: a raster stored under that name by a write that
+    did not refuse it, which writing rows would replace.
+    """
+    import zarr
+
+    existing = group.get(SUMMARY)
+    if existing is None:
+        return None
+    if not isinstance(existing, zarr.Array) or not {"variable", "columns"} <= set(existing.attrs):
+        raise ValueError(
+            f"The store holds a '{SUMMARY}' that is not period summaries, so it cannot be summarised: "
+            "the name is kept for the period summaries. Rename that variable and ingest it again."
+        )
+    return existing if _summarises(existing.attrs, variable) else None
+
+
+def _summarises(attrs: Mapping[str, Any], variable: str) -> bool:
+    """Whether a summary's attributes say it holds rows of *variable* in this release's columns."""
+    return attrs.get("variable") == variable and attrs.get("columns") == _COLUMNS_ATTR
 
 
 def _periods(group: Any, time_dim: str | None) -> int:
@@ -220,9 +256,9 @@ def fill_missing_summaries(store: Any, *, group: str | None, time_dim: str | Non
     target = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False)
     if variable not in target:
         return 0
-    existing = target.get(SUMMARY)
+    existing = summary_of(target, variable)
     missing: list[int] | None = None  # every period
-    if isinstance(existing, zarr.Array) and existing.attrs.get("variable") == variable:
+    if existing is not None:
         counts = np.asarray(existing[...]).reshape(-1, len(SUMMARY_COLUMNS))[:, 0]
         missing = [
             index for index in range(_periods(target, time_dim)) if index >= counts.size or np.isnan(counts[index])
@@ -276,7 +312,7 @@ def summarise_full_write(store: Any, *, group: str | None, variable: str, carrie
     import zarr
 
     time_dim = stored_time_dim(store, group=group, variable=variable)
-    if carried is not None and carried.attrs.get("variable") == variable:
+    if carried is not None and _summarises(carried.attrs, variable):
         rows = np.asarray(carried.values).reshape(-1, len(SUMMARY_COLUMNS))
         target = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False)
         if len(rows) == _periods(target, time_dim):
@@ -303,10 +339,9 @@ def summary_rows(store_path: str | Path, variable: str, *, branch: str) -> np.nd
     from open_geo_service import storage
 
     root = zarr.open_group(storage.open_repository(store_path).readonly_session(branch).store, mode="r")
-    summary = root.get(SUMMARY)
-    if summary is None and isinstance(level0 := root.get("0"), zarr.Group):
-        summary = level0.get(SUMMARY)
-    if not isinstance(summary, zarr.Array) or summary.attrs.get("variable") != variable:
+    group = root.get("0") if SUMMARY not in root and isinstance(root.get("0"), zarr.Group) else root
+    summary = summary_of(group, variable)
+    if summary is None:
         return None
     rows = np.asarray(summary[...], dtype="float64").reshape(-1, len(SUMMARY_COLUMNS))
     return None if bool(np.isnan(rows[:, 0]).any()) else rows

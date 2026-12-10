@@ -17,7 +17,7 @@ from open_geo_service.data_manager.services import downloader
 from open_geo_service.shared import statistics
 from open_geo_service.shared.statistics import measure_statistics, statistics_of
 from open_geo_service.streaming import BaseDatasetPlugin
-from open_geo_service.streaming.orchestrator import run_streaming_ingest_sync
+from open_geo_service.streaming.orchestrator import run_static_ingest_sync, run_streaming_ingest_sync
 from open_geo_service.streaming.store import summarise_unsummarised
 
 
@@ -97,6 +97,16 @@ def test_statistics_are_measured_over_the_whole_stored_variable(
         assert measured is not None
         assert (measured.min, measured.max, measured.mean) == pytest.approx(expected)
     assert not summarise_unsummarised(path, variable)
+    if measured is not None:
+        # Rows in the columns of an earlier release are not read, and the startup pass replaces them.
+        session = storage.open_repository(path).writable_session("ingest")
+        pyramid = "0" in zarr.open_group(session.store, mode="r", use_consolidated=False)
+        summary = zarr.open_array(session.store, path="0/summary" if pyramid else "summary", mode="r+")
+        summary.attrs["columns"] = "count sum p0 p100"
+        session.commit("rows of an earlier release")
+        assert measure_statistics(path, variable) is None
+        summarise_unsummarised(path, variable)
+        assert measure_statistics(path, variable) == measured
     if t_dim in ds.coords and t_dim not in ds.dims:
         return  # the accessor cannot yet reopen a store whose `t` has no length
     with accessor.open_icechunk_dataset(path, branch="ingest", with_bookkeeping=True) as reopened:
@@ -105,9 +115,36 @@ def test_statistics_are_measured_over_the_whole_stored_variable(
 
 
 def test_a_data_variable_cannot_take_the_summary_name(tmp_path: Path) -> None:
-    """Written beside it, the summary would take its place; refused by a full write and a stream alike."""
+    """Written beside it, the summary would take its place; refused by a full write, a stream, a
+    static ingest of a second raster so named, and the startup pass over a store holding one."""
     with pytest.raises(ValueError, match="cannot be named 'summary'"):
         _store(tmp_path, _daily().rename({"precip": "summary"}), t_dim="t")
+
+    class Static:
+        def fetch(self, bbox: list[float], **params: object) -> xr.Dataset:
+            static = _daily().isel(t=0, drop=True)
+            return static.assign(summary=static["precip"] * 2)
+
+    with pytest.raises(ValueError, match="not period summaries"):
+        run_static_ingest_sync(
+            plugin=Static(),
+            params={},
+            dataset={"variable": "precip"},
+            bbox=[10.0, 0.0, 12.0, 2.0],
+            store_path=tmp_path / "static.icechunk",
+        )
+
+    # A store written before the name was kept, with a raster in its place.
+    path = _store(tmp_path, _daily(), t_dim="t")
+    session = storage.open_repository(path).writable_session("ingest")
+    root = zarr.open_group(session.store, mode="r+", use_consolidated=False)
+    del root["summary"]
+    root.create_array("summary", data=np.ones((2, 2), dtype="float32"), dimension_names=("y", "x"))
+    session.commit("a raster named summary")
+    with pytest.raises(ValueError, match="not period summaries"):
+        summarise_unsummarised(path, "precip")
+    raster = zarr.open_array(storage.open_repository(path).readonly_session("ingest").store, path="summary", mode="r")
+    assert raster.shape == (2, 2)
 
     class Plugin(BaseDatasetPlugin):
         async def periods(self, start: str, end: str) -> list[str]:
