@@ -26,15 +26,6 @@ stay up to date or delivered to the systems that use them.
 
     [:octicons-arrow-right-24: Workflows](workflows.md)
 
--   :material-thermometer-water:{ .lg .middle } **Climate indices**
-
-    ---
-
-    Peer-reviewed drought, heat and rainfall indices, such as SPI and SPEI, each ready to
-    run on the service's data.
-
-    [:octicons-arrow-right-24: Climate indices](climate_indices.md)
-
 -   :material-cube-outline:{ .lg .middle } **openEO**
 
     ---
@@ -43,6 +34,15 @@ stay up to date or delivered to the systems that use them.
     it, now or as a background job.
 
     [:octicons-arrow-right-24: openEO](openeo.md)
+
+-   :material-thermometer-water:{ .lg .middle } **Climate indices**
+
+    ---
+
+    Peer-reviewed drought, heat and rainfall indices, such as SPI and SPEI, each ready to
+    run on the service's data.
+
+    [:octicons-arrow-right-24: Climate indices](climate_indices.md)
 
 </div>
 

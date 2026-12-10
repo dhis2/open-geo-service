@@ -99,8 +99,8 @@ nav:
       - Overview: analyse.md
       - Processes: processes.md
       - Workflows: workflows.md
-      - Climate indices: climate_indices.md
       - openEO: openeo.md
+      - Climate indices: climate_indices.md
   - Automate:
       - Overview: automate.md
       - Scheduled sync: scheduled_sync.md
