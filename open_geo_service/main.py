@@ -16,7 +16,7 @@ from starlette.routing import Route
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from open_geo_service import config as api_config
 from open_geo_service import reader, storage
-from open_geo_service.auth import account
+from open_geo_service.auth import account, protected_resource
 from open_geo_service.auth import routes as auth_routes
 from open_geo_service.auth.middleware import AccessMiddleware
 from open_geo_service.auth.tokens import access_settings
@@ -451,6 +451,7 @@ def create_service() -> FastAPI:
     _service.include_router(system_routes.router, tags=["System"])
     _service.include_router(app_files.router)
     _service.include_router(auth_routes.router, tags=["System"])
+    _service.include_router(protected_resource.router)
     _service.include_router(account.router)
     _service.include_router(editor_page.router)
     _service.include_router(openeo_routes.capabilities_router, tags=["openEO"])

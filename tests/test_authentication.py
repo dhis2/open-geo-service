@@ -1105,6 +1105,8 @@ def test_enabled_without_a_credential_refuses_every_change(monkeypatch: pytest.M
         ("scopes", ["openid", "profile email"]),
         ("sign_out_url", "/logout"),
         ("sign_out_url", "javascript:alert(1)"),
+        # Accepted on the other routes already, as the instance's client is by default.
+        ("mcp_audience", [CLIENT_ID]),
     ],
 )
 def test_invalid_oidc_settings_refuse_startup(monkeypatch: pytest.MonkeyPatch, setting: str, value: Any) -> None:

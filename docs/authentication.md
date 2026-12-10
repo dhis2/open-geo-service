@@ -229,6 +229,17 @@ DHIS2 is an identity source, never a dependency. Open Geo Service runs without D
 DHIS2 never implies the right to operate the service: the operator tier comes only from the
 provider's `operators` list.
 
+### MCP clients
+
+`/mcp` is an OAuth protected resource. It publishes metadata naming the providers that issue
+tokens for it (RFC 9728), and a 401 from it points there, so an MCP client finds where to sign in.
+It accepts a token only for its own audience, `mcp_audience`, which the other routes do not accept,
+as the MCP specification requires. The tools call the API in-process as the principal `/mcp`
+authenticated, not with the token, so the token stays where it was issued for. DHIS2 2.43 ignores
+the RFC 8707 `resource` parameter, which would give a token `/mcp` as its audience, and refuses
+dynamic client registration, so on DHIS2 the audience is a client registered for MCP clients and
+each client is given its id. Setup is in [AI assistants (MCP)](mcp.md#sign-in).
+
 ## Apps inside DHIS2
 
 An app running inside DHIS2 can reach Open Geo Service through a
