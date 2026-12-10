@@ -427,7 +427,8 @@ raster, vector and table catalogs it links), as any STAC client would, so what t
 the catalog describes. A dataset anyone may read from the bucket, with `storage.public_url`
 set, is read from there, its collection and files alike, without GeoService
 ([instance guide](instance_guide.md)). Rasters are read from their Icechunk repositories at the
-`main` branch, and vector datasets from vector tiles. The browser reads a raster's chunks
+`main` branch, vector datasets from vector tiles, and table datasets from their Parquet file,
+read whole, their periods named from the period type in the collection. The browser reads a raster's chunks
 itself, fetching only those in view. It keeps the files Icechunk names by id (chunks, manifests,
 snapshots and transactions) in its cache, and checks the `repo` file, which changes when a
 branch moves, on every open.
