@@ -80,8 +80,8 @@ nav:
       - Instance guide: instance_guide.md
       - Data source credentials: credentials.md
       - Using the web interface: app.md
-      - AI assistants (MCP): mcp.md
       - Authentication: authentication.md
+      - AI assistants (MCP): mcp.md
   - Data:
       - Overview: data.md
       - Built-in data sources:
