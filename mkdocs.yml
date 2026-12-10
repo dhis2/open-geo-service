@@ -89,7 +89,6 @@ nav:
       - ERA5-Land datasets: era5_land_datasets.md
       - Processes: processes.md
       - Climate indices: climate_indices.md
-      - Workflows: workflows.md
       - Scheduled dataset synchronization: scheduled_sync.md
       - Dataset-update automation: workflow_automation.md
       - Import to DHIS2 and Chap: importing_to_dhis2.md
@@ -99,11 +98,12 @@ nav:
   - Extend:
       - Overview: extensibility.md
       - Raster data sources: adding_custom_datasets.md
-      - Derived datasets: derived_datasets.md
       - Vector data sources: vector_data_sources.md
       - Table data sources: table_data_sources.md
       - Processes: writing_processes.md
+      - Workflows: workflows.md
       - Exports: export_plugins.md
+      - Derived datasets: derived_datasets.md
       - Installable plugins: installable_plugins.md
   - Roadmap: roadmap.md
   - Team: team.md
