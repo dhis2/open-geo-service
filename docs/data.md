@@ -14,16 +14,7 @@ catalog, so any tool can read it, with or without the service.
     The sources the service can fetch out of the box: rainfall, temperature, heat stress,
     population, land cover, elevation, vegetation and administrative boundaries.
 
-    [:octicons-arrow-right-24: Built-in data sources](built_in_datasets.md)
-
--   :material-weather-partly-rainy:{ .lg .middle } **ERA5-Land**
-
-    ---
-
-    Temperature, precipitation and humidity from the ERA5-Land reanalysis, daily and
-    monthly, and how to choose between them.
-
-    [:octicons-arrow-right-24: ERA5-Land datasets](era5_land_datasets.md)
+    [:octicons-arrow-right-24: Built-in data sources](data_sources/index.md)
 
 -   :material-update:{ .lg .middle } **Derived datasets**
 

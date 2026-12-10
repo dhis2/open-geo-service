@@ -6,14 +6,14 @@ Some built-in data sources read from providers that need a free account and a ke
 
 | Data sources | Key |
 | --- | --- |
-| [ERA5-Land](era5_land_datasets.md) monthly (`era5land_*_monthly`), their monthly normals and anomalies | [`EDH_API_KEY`](#edh) |
+| [ERA5-Land](data_sources/era5.md#era5-land) monthly (`era5land_*_monthly`), their monthly normals and anomalies | [`EDH_API_KEY`](#edh) |
 | ERA5-Land daily normals (`era5land_*_daily_normal_1991_2020`) | [`EDH_API_KEY`](#edh) |
-| [Copernicus DEM](built_in_datasets.md#copernicus-elevation-static) (`copdem30_elevation_static`, `copdem90_elevation_static`) | [`EDH_API_KEY`](#edh) |
-| [ERA5-Land](era5_land_datasets.md) daily (`era5land_*_daily`, `_daily_min`, `_daily_max`) | [`CDS_API_KEY`](#cds) |
-| [ERA5-Heat](built_in_datasets.md#era5-heat-thermal-comfort-index-utci-daily) (`era5heat_utci_daily*`) | [`CDS_API_KEY`](#cds) |
-| [ESA CCI land cover](built_in_datasets.md#esa-cci-c3s-land-cover-class-yearly) (`esacci_landcover_class_yearly`) | [`CDS_API_KEY`](#cds) |
+| [Copernicus DEM](data_sources/copernicus_dem.md) (`copdem30_elevation_static`, `copdem90_elevation_static`) | [`EDH_API_KEY`](#edh) |
+| [ERA5-Land](data_sources/era5.md#era5-land) daily (`era5land_*_daily`, `_daily_min`, `_daily_max`) | [`CDS_API_KEY`](#cds) |
+| [ERA5-Heat](data_sources/era5.md#era5-heat-thermal-comfort-utci) (`era5heat_utci_daily*`) | [`CDS_API_KEY`](#cds) |
+| [ESA CCI land cover](data_sources/esa_cci_land_cover.md) (`esacci_landcover_class_yearly`) | [`CDS_API_KEY`](#cds) |
 | ERA5-Land daily anomalies (`era5land_*_daily_anomaly_1991_2020`, `_daily_relative_anomaly_1991_2020`) | [`EDH_API_KEY`](#edh) and [`CDS_API_KEY`](#cds): they combine a daily dataset with a daily normal |
-| [CLMS NDVI](built_in_datasets.md#copernicus-clms-vegetation-index-ndvi-v3-dekadal) (`clms_ndvi_v3_dekadal`) | [`CDSE_S3_ACCESS_KEY` and `CDSE_S3_SECRET_KEY`](#cdse) |
+| [CLMS NDVI](data_sources/clms_ndvi.md) (`clms_ndvi_v3_dekadal`) | [`CDSE_S3_ACCESS_KEY` and `CDSE_S3_SECRET_KEY`](#cdse) |
 
 ## Where the keys go
 

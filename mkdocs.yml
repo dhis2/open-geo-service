@@ -83,8 +83,16 @@ nav:
       - Authentication: authentication.md
   - Data:
       - Overview: data.md
-      - Built-in data sources: built_in_datasets.md
-      - ERA5-Land datasets: era5_land_datasets.md
+      - Built-in data sources:
+          - Overview: data_sources/index.md
+          - ERA5-Land and ERA5-HEAT: data_sources/era5.md
+          - CHIRPS v3: data_sources/chirps.md
+          - WorldPop: data_sources/worldpop.md
+          - ESA CCI land cover: data_sources/esa_cci_land_cover.md
+          - Copernicus DEM: data_sources/copernicus_dem.md
+          - Copernicus CLMS NDVI: data_sources/clms_ndvi.md
+          - Overture Maps: data_sources/overture_maps.md
+          - DHIS2 organisation units: data_sources/dhis2_org_units.md
       - Derived datasets: derived_datasets.md
   - Analyse:
       - Overview: analyse.md

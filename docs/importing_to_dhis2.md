@@ -114,7 +114,7 @@ For reusable destination mappings and pure rendering through `save_result`, see
 Pull the org unit boundaries as GeoJSON. Each feature's `id` is the org unit UID, which the workflow uses as the `orgUnit`.
 
 !!! tip
-    On a running instance, let Open Geo Service fetch and store them instead, with the built-in `dhis2` feature provider: see [DHIS2 organisation units](built_in_datasets.md#dhis2-organisation-units-feature-collection). A workflow then takes them as a `load_collection` node passed as `geometries`, or, in a pipeline, as `{from_features: districts}`. The collection id on its own is not geometry, so it cannot replace `org_units` in the example below.
+    On a running instance, let Open Geo Service fetch and store them instead, with the built-in `dhis2` feature provider: see [DHIS2 organisation units](data_sources/dhis2_org_units.md). A workflow then takes them as a `load_collection` node passed as `geometries`, or, in a pipeline, as `{from_features: districts}`. The collection id on its own is not geometry, so it cannot replace `org_units` in the example below.
 
 ```python
 from dhis2_client import DHIS2Client

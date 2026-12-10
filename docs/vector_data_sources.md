@@ -13,7 +13,7 @@ plugins/vectors/
 
 Two providers are built in: `dhis2` reads organisation units from a DHIS2 instance, and
 `overture` reads administrative divisions from Overture Maps. Both are described, with
-templates to copy, in [Built-in datasets](built_in_datasets.md). Write a provider for any other
+templates to copy, in [DHIS2 organisation units](data_sources/dhis2_org_units.md) and [Overture Maps](data_sources/overture_maps.md). Write a provider for any other
 source.
 
 ## Write a provider
