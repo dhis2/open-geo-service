@@ -385,8 +385,7 @@ geometries rather than its dataset, so its page does not.
 
 Data sources and Workflows together cover every data source registered on the instance:
 one that can be ingested is listed under Data sources, and one that a workflow writes is
-listed under that workflow (see [Templates that are produced, not
-ingested](adding_custom_datasets.md#templates-that-are-produced-not-ingested)).
+listed under that workflow (see [Derived datasets](adding_custom_datasets.md#derived-datasets)).
 
 ---
 

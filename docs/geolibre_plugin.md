@@ -19,7 +19,7 @@ Two options:
 
 - **From the GeoLibre plugin marketplace** — in GeoLibre go to **Settings → Manage Plugins**, find *Open Geo Service*, and install it.
 - **From a downloaded zip** — grab the latest `open-geo-service-<version>.zip` from the plugin's
-  [Releases](https://github.com/dhis2/open-geo-service-geolibre-plugin/releases) page, then in GeoLibre go to
+  [Releases](https://github.com/dhis2/geolibre-geoservice-plugin/releases) page, then in GeoLibre go to
   **Settings → Manage Plugins → Install from file** and select the zip.
 
 ## Use
@@ -36,5 +36,5 @@ Two options:
 
 ## Links
 
-- **Plugin repository:** <https://github.com/dhis2/open-geo-service-geolibre-plugin>
+- **Plugin repository:** <https://github.com/dhis2/geolibre-geoservice-plugin>
 - **GeoLibre:** <https://geolibre.app/>

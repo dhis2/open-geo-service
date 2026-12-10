@@ -114,9 +114,9 @@ the same on every instance. When the export declares `aggregation`, the workflow
 
 ### Example
 
-Mean monthly precipitation per district, as DHIS2 data values. The instance
-declares the `rainfall-monthly` export as shown in
-[Importing data to DHIS2](importing_to_dhis2.md#1-configure-a-named-export):
+Mean monthly precipitation per district, as DHIS2 data values, delivered by the
+`rainfall-monthly` pipeline created in
+[Importing data to DHIS2](importing_to_dhis2.md#1-create-a-pipeline):
 
 ```json
 {
