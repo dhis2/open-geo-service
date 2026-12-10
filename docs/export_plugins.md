@@ -123,7 +123,7 @@ exported.
 Producing the coarser data is openEO's job, not the export's. Publish a derived dataset
 (`load_collection`, `aggregate_temporal_period`, `save_result` as Zarr with a `dataset_id`) and
 point the pipeline at that dataset, which then needs no declaration at all; a
-[recipe](adding_custom_datasets.md#keep-a-derived-dataset-current-with-a-recipe) keeps it
+[recipe](derived_datasets.md#keep-a-derived-dataset-current-with-a-recipe) keeps it
 current. A pipeline's mapping has no `temporal_aggregation`, so the built-in org-unit workflows,
 given a dataset finer than the export's period, are refused.
 

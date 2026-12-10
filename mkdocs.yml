@@ -99,6 +99,7 @@ nav:
   - Extend:
       - Overview: extensibility.md
       - Raster data sources: adding_custom_datasets.md
+      - Derived datasets: derived_datasets.md
       - Vector data sources: vector_data_sources.md
       - Table data sources: table_data_sources.md
       - Processes: writing_processes.md

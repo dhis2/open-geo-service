@@ -6,7 +6,7 @@ Geo Service records a durable `dataset.updated` event. Two things act on it, eac
 - **Keep a derived dataset current.** An anomaly, a normal or another dataset a workflow
   produces is computed again when the dataset it derives from updates. Give its dataset
   template a recipe; see
-  [Keep a derived dataset current with a recipe](adding_custom_datasets.md#keep-a-derived-dataset-current-with-a-recipe).
+  [Keep a derived dataset current with a recipe](derived_datasets.md#keep-a-derived-dataset-current-with-a-recipe).
 - **Deliver with a pipeline.** A [pipeline](app.md#the-pipeline-pages-apppipelines) runs
   one workflow on its input dataset's updates, or by hand, and delivers the result to a
   destination such as DHIS2, with validation, a dry-run gate and run history; see
@@ -53,7 +53,7 @@ periods with final values lists those as a range of their own, so the periods be
 included; a new or rewritten store lists its whole coverage; a delivery to a table dataset lists
 the periods whose rows it added, revised or removed, consecutive ones as one range. Ranges never
 overlap, and two that touch are not joined. A pipeline runs each range, and so does a recipe
-(see [Keep a derived dataset current with a recipe](adding_custom_datasets.md#keep-a-derived-dataset-current-with-a-recipe)).
+(see [Keep a derived dataset current with a recipe](derived_datasets.md#keep-a-derived-dataset-current-with-a-recipe)).
 
 **Limitation: only the changed periods are recomputed.** Each range is passed to the workflow
 on its own, for pipelines and recipes alike. That is right for a workflow whose output periods
