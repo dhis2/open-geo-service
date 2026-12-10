@@ -363,7 +363,7 @@ def dry_spell_max_length(pr: xr.DataArray, thresh: str = "0.5 mm", freq: str = "
 
 Datacubes in Open Geo Service name their time dimension `t`, while xclim requires `time`. `call_with_ogs_time_dim` renames it on the way in and back on the result; calling xclim directly on a cube fails with `KeyError: 'time'`.
 
-See [Extensibility — Processes](extensibility.md#processes) for the full `@process` decorator reference.
+See [Writing processes](writing_processes.md) for the full `@process` decorator reference.
 
 ---
 

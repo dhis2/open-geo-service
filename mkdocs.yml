@@ -49,7 +49,14 @@ extra_css:
 markdown_extensions:
   - admonition
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.tabbed:
       alternate_style: true
   - pymdownx.highlight:
@@ -91,10 +98,14 @@ nav:
       - Import to DHIS2 and Chap: importing_to_dhis2.md
       - GeoLibre plugin: geolibre_plugin.md
       - AI assistants (MCP): mcp.md
-      - Adding custom datasets: adding_custom_datasets.md
-      - Extensibility: extensibility.md
-      - Installable plugins: installable_plugins.md
-      - Export plugins: export_plugins.md
       - API reference: managed_data_api_guide.md
+  - Extend:
+      - Overview: extensibility.md
+      - Raster data sources: adding_custom_datasets.md
+      - Vector data sources: vector_data_sources.md
+      - Table data sources: table_data_sources.md
+      - Processes: writing_processes.md
+      - Exports: export_plugins.md
+      - Installable plugins: installable_plugins.md
   - Roadmap: roadmap.md
   - Team: team.md

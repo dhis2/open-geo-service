@@ -5,7 +5,7 @@ collections to an instance, and they complement each other:
 
 - **`plugins_dir`** — drop files into the instance's local plugins folder. Ideal for
   instance-specific customisation, one-off datasets, or overriding a built-in. No packaging.
-  See [Extensibility](extensibility.md) and [Adding custom datasets](adding_custom_datasets.md).
+  See [Extend Open Geo Service](extensibility.md).
 - **Installable packages** — package a plugin and publish it, so any instance can `uv add` it
   and Open Geo Service discovers it automatically.
   Ideal for a **reusable** plugin shared across countries or organisations, versioned independently.

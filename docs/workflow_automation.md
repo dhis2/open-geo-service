@@ -173,7 +173,7 @@ pipeline has written values for the new boundaries. A refresh that fetched the s
 under the same template, keeps the current version and announces nothing.
 
 A table dataset keeps values for the current version only (see
-[Table schemas](managed_data_api_guide.md#table-schemas)): the first write for a new version
+[Table schemas](table_data_sources.md#table-schemas)): the first write for a new version
 removes the collection's rows of earlier versions, and a delivery computed for an earlier version
 is refused.
 
