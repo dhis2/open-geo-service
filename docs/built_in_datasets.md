@@ -2,7 +2,7 @@
 
 The Open Geo Service ships with built-in data sources for commonly requested climate and population data. Each one describes an upstream dataset and the rules for downloading, transforming, and syncing it. They are available in every instance.
 
-Many of them read from providers that need a free account and key, set as environment variables: see [Data source credentials](credentials.md). CHIRPS v3, WorldPop and Overture Maps work out of the box. The **Credentials** row of each data source's table says what it needs.
+CHIRPS v3, WorldPop and Overture Maps work out of the box. The others read from providers that need a free account and key, set as environment variables: see [Data source credentials](credentials.md). The **Credentials** row of each data source's table says whether it needs one.
 
 To ingest a built-in dataset for your configured extent, see the [API reference](managed_data_api_guide.md). To add datasets beyond these, see [Adding custom datasets](adding_custom_datasets.md).
 
