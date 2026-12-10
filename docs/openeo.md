@@ -338,7 +338,7 @@ curl -s -X POST http://127.0.0.1:9000/result \
 
 ## Custom processes (plugins)
 
-Processing plugins are Python functions registered via YAML that extend the process library. A plugin with the same `id` as a standard process shadows the built-in. See [Writing processes](writing_processes.md) for the plugin contract.
+Processing plugins are Python functions decorated with `@process` that extend the process library. A plugin with the same `id` as a standard process shadows the built-in. See [Processes](writing_processes.md) under Extend for the plugin contract.
 
 ---
 

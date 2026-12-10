@@ -1,6 +1,21 @@
-# Writing processes
+# Processes
 
-Custom processes are Python functions decorated with `@process` and placed in `plugins_dir/processes/`. They appear in `GET /processes` alongside standard openEO processes and are callable directly by `process_id` in any process graph.
+A process is one step of analysis: take the rainfall cube and sum it by month, compute a heat
+index from temperature and humidity, average a raster over each district. Processes are the
+building blocks of everything that analyses data on Open Geo Service: openEO process graphs,
+the openEO Web Editor, [workflows](workflows.md), [derived datasets](derived_datasets.md) and
+pipelines that deliver to DHIS2.
+
+Many come built in: the standard openEO processes, peer-reviewed climate indices
+([Climate indices](climate_indices.md)) and meteorological calculations. When the one you need
+is missing, such as a national drought index or a disease risk model, add it as a plugin. It is
+listed beside the built-in ones and can be used in the same way, by name.
+
+## Write a process
+
+A process is a Python function decorated with `@process`, in a file in `plugins_dir/processes/`
+or in an [installable package](installable_plugins.md). It takes and returns xarray data, and
+appears at `GET /processes`, callable by its `process_id` in any process graph.
 
 ```python
 # plugins/processes/indices.py
