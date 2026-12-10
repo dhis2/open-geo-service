@@ -48,8 +48,14 @@ _COLUMNS_ATTR = " ".join(SUMMARY_COLUMNS)
 SUMMARY_DTYPE = "float32"
 """Precise enough for a statistic of the data, which is float32 in most stores."""
 
-SUMMARY_ROWS_PER_CHUNK = 1024
-"""Rows per stored chunk: ten years of daily periods are four objects to read."""
+SUMMARY_ROWS_PER_CHUNK = 365
+"""Rows per stored chunk: a year of daily periods. A sync rewrites the last chunk, about 30 KB at
+most; a measurement reads them all, 30 objects for thirty years of daily periods."""
+
+_SUMMARISE_BATCH_BYTES = 64 * 2**20
+"""The most data `summarise_stored` loads at once, so periods of a small grid are summarised from
+memory in batches rather than one dask computation each, which took a minute and a half over
+thirty years of daily periods at 9 km."""
 
 _PERCENTILE_STATS = {name: float(name[1:]) for name in ArtifactStatistics.model_fields if name[0] == "p"}
 # A dask array's percentiles are merged from its chunks' own. Asked for the seven alone, that put
@@ -236,9 +242,12 @@ def summarise_stored(
 ) -> dict[int, np.ndarray]:
     """Rows for the periods at *indices* (by default every one) of *variable* as stored in an open store.
 
-    One period at a time, read in its stored chunks. The summary is left out, as a write of
+    Read in its stored chunks: as many periods at a time as fit in `_SUMMARISE_BATCH_BYTES`, or
+    one period at a time, lazily, when one alone is larger. The summary is left out, as a write of
     periods has extended the time axis but not yet it.
     """
+    import math
+
     import xarray as xr
 
     with xr.open_zarr(
@@ -247,8 +256,17 @@ def summarise_stored(
         values = ds[variable]
         if time_dim is None or time_dim not in values.dims:
             return {0: summarise(values.data)}
-        wanted = range(values.sizes[time_dim]) if indices is None else sorted(set(indices))
-        return {index: summarise(values.isel({time_dim: index}).data) for index in wanted}
+        wanted = list(range(values.sizes[time_dim])) if indices is None else sorted(set(indices))
+        period_bytes = values.dtype.itemsize * math.prod(n for dim, n in values.sizes.items() if dim != time_dim)
+        batch = _SUMMARISE_BATCH_BYTES // max(period_bytes, 1)
+        if batch <= 1:
+            return {index: summarise(values.isel({time_dim: index}).data) for index in wanted}
+        rows: dict[int, np.ndarray] = {}
+        for start in range(0, len(wanted), batch):
+            part = wanted[start : start + batch]
+            loaded = values.isel({time_dim: part}).transpose(time_dim, ...).values
+            rows.update({index: summarise(period) for index, period in zip(part, loaded, strict=True)})
+        return rows
 
 
 def fill_missing_summaries(store: Any, *, group: str | None, time_dim: str | None, variable: str) -> int:

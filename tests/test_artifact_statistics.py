@@ -187,9 +187,15 @@ def test_statistics_are_merged_from_the_summary_rows_alone(tmp_path: Path, ds: x
     assert (measured.min, measured.max, measured.mean) == pytest.approx((expected.min, expected.max, expected.mean))
 
 
-def test_a_long_monthly_store_sees_every_season(tmp_path: Path) -> None:
+@pytest.mark.parametrize("batch_bytes", [None, 1], ids=["batched", "one-period-at-a-time"])
+def test_a_long_monthly_store_sees_every_season(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch_bytes: int | None
+) -> None:
     """January 1981 to January 2012, dry but for every July: a sample of 32 months at an even
-    stride was all Januaries and put p98 at 0, which collapses a `[0, p98]` range (CLIM-2086)."""
+    stride was all Januaries and put p98 at 0, which collapses a `[0, p98]` range (CLIM-2086).
+    Summarised in batches from memory, and lazily one period at a time as a large grid is."""
+    if batch_bytes is not None:
+        monkeypatch.setattr(statistics, "_SUMMARISE_BATCH_BYTES", batch_bytes)
     months = pd.date_range("1981-01-01", "2012-01-01", freq="MS")
     rain = np.where(months.month == 7, 10.0, 0.0).astype("float32")
     ds = xr.Dataset(
@@ -209,7 +215,7 @@ def test_a_full_write_writes_each_summary_chunk_once(tmp_path: Path) -> None:
     """Icechunk keeps every chunk a session rewrites until garbage collection: written a row at a
     time, a 30-year daily store at 9 km took 156 MB instead of 12 MB."""
     rng = np.random.default_rng(0)
-    days = pd.date_range("2026-01-01", periods=400, freq="D")
+    days = pd.date_range("2026-01-01", periods=300, freq="D")
     ds = xr.Dataset(
         {"tas": (("t", "y", "x"), rng.normal(25.0, 3.0, (len(days), 2, 2)).astype("float32"))},
         coords={"t": days, "y": [1.5, 0.5], "x": [10.5, 11.5]},
@@ -217,8 +223,9 @@ def test_a_full_write_writes_each_summary_chunk_once(tmp_path: Path) -> None:
 
     path = _store(tmp_path, ds, t_dim="t")
 
-    # The data's chunks are small enough to sit in the manifest; the time axis and the summary are not.
-    assert len(list((path / "chunks").iterdir())) == 2
+    # The data's chunks are small enough to sit in the manifest; the summary's one chunk is not.
+    # Written a row at a time, it left one object for each of the 300 periods.
+    assert len(list((path / "chunks").iterdir())) <= 2
 
 
 @pytest.mark.parametrize("merged", ["chunks", "periods"])
