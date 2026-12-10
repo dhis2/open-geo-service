@@ -70,21 +70,14 @@ validation:
     anchors: warn
 
 nav:
-  - Home: index.md
-  - Quick start: setup_guide.md
-  - Concepts:
-      - Architecture: architecture.md
-      - Zarr and GeoZarr: zarr_and_geozarr.md
-      - Data folder layout: data_folder_layout.md
-      - Raster conventions: conventions.md
+  - Home:
+      - index.md
       - Project overview: project_description.md
-      - Authentication: authentication.md
-  - Guides:
-      - Instance guide: instance_guide.md
+      - Roadmap: roadmap.md
+      - Team: team.md
+  - Get started:
+      - Quick start: setup_guide.md
       - Using the web interface: app.md
-      - The web app: app_development.md
-      - AI assistants (MCP): mcp.md
-      - API reference: managed_data_api_guide.md
   - Data:
       - Overview: data.md
       - Built-in data sources: built_in_datasets.md
@@ -97,6 +90,7 @@ nav:
       - Processes: processes.md
       - Climate indices: climate_indices.md
       - Workflows: workflows.md
+      - AI assistants (MCP): mcp.md
   - Automate:
       - Overview: automate.md
       - Scheduled sync: scheduled_sync.md
@@ -112,5 +106,13 @@ nav:
       - Workflows: writing_workflows.md
       - Exports: export_plugins.md
       - Installable plugins: installable_plugins.md
-  - Roadmap: roadmap.md
-  - Team: team.md
+  - Operate:
+      - Instance guide: instance_guide.md
+      - Authentication: authentication.md
+  - Reference:
+      - API reference: managed_data_api_guide.md
+      - Architecture: architecture.md
+      - Zarr and GeoZarr: zarr_and_geozarr.md
+      - Raster conventions: conventions.md
+      - Data folder layout: data_folder_layout.md
+      - The web app: app_development.md
