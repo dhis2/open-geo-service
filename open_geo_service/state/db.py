@@ -109,14 +109,14 @@ def connection() -> sqlite3.Connection:
     not keep the writer from starting; before the database is set up, it raises
     :class:`StateDatabaseUnavailable`.
     """
-    path = database_path(api_config.get_data_root())
-    key = (path, api_config.is_reader())
+    key = (api_config.get_data_root(), api_config.is_reader())
     opened: tuple[tuple[Path, bool], sqlite3.Connection] | None = getattr(_local, "opened", None)
     if opened is not None and opened[0] == key:
         return opened[1]
     if opened is not None:
         opened[1].close()  # the configured instance changed, as between tests
         _local.opened = None
+    path = database_path(key[0])
     connection = connect_read_only(path) if key[1] else _connect_writer(path)
     _local.opened = (key, connection)
     return connection
@@ -226,7 +226,7 @@ def _open_write() -> tuple[Path, sqlite3.Connection] | None:
     opened: tuple[tuple[Path, bool], sqlite3.Connection] | None = getattr(_local, "opened", None)
     if opened is None or not opened[1].in_transaction:
         return None
-    return opened[0][0].parent, opened[1]  # the database is `database_path(data_root)`
+    return opened[0][0], opened[1]
 
 
 def bump_version(connection: sqlite3.Connection, key: str) -> None:

@@ -9,7 +9,8 @@ or when :data:`TAKE_OVER_ENV` is set.
 
 The writing server takes it at startup, and every write to a store or a record checks it
 (:func:`ensure_held`), so a script or notebook that writes without taking it first still cannot
-write beside the server. Both keep it until the process exits. A host command takes it for its
+write beside the server; inside a state database write it is only checked (:func:`require_held`).
+Both keep it until the process exits. A host command takes it for its
 run (:func:`hold`). A reader (`role: reader`) refuses every write (:func:`refuse_writes`).
 """
 
