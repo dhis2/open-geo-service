@@ -57,8 +57,8 @@ export function isMappable(meanings: Meanings): boolean {
 }
 
 /**
- * The periods in a table's rows, oldest first: `label` is the `period` the rows route adds
- * (`2026-01`), else the stored first day.
+ * The periods in a table's rows, oldest first: `label` is the `period` named from the dataset's
+ * period type (`2026-01`, `parquet.ts`), else the stored first day.
  */
 export function periodsOf(rows: Row[], meanings: Meanings): { start: Cell; label: string }[] {
     const labels = new Map<Cell, string>()

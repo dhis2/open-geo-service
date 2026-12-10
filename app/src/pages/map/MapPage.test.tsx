@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { FRAME, renderApp } from '../../test/render'
@@ -153,10 +154,17 @@ const catalog = {
         'table:columns': [
             { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
             { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
-            { name: 'month', 'ogs:represents': 'period_start', 'ogs:key': true },
-            { name: 'class', 'ogs:key': true },
+            {
+                name: 'month',
+                type: 'date32[day]',
+                'ogs:represents': 'period_start',
+                'ogs:key': true,
+                'ogs:period_type': 'monthly',
+            },
+            { name: 'class', type: 'int64', 'ogs:key': true },
             { name: 'share', 'ogs:represents': 'value', unit: '%' },
         ],
+        assets: { data: { href: './data.parquet', type: 'application/vnd.apache.parquet' } },
     },
     // Without a feature column there is nothing to draw it over, so it is not listed.
     'GET /stac/tables/national/collection.json': {
@@ -358,28 +366,37 @@ test('choosing a dataset draws it, and choosing none takes it down', async () =>
 })
 
 test("colours a table's features by their value, and recolours them for the class chosen", async () => {
-    const rows = [
-        { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 10, share: 20 },
-        { area: 'districts', district: 'D2', month: '2024-01-01', period: '2024-01', class: 10, share: 60 },
-        { area: 'districts', district: 'D1', month: '2024-01-01', period: '2024-01', class: 12, share: 80 },
-        { area: 'districts', district: 'D1', month: '2024-02-01', period: '2024-02', class: 10, share: 30 },
-    ]
-    renderApp('/map?dataset=cover_by_district', {
-        ...catalog,
-        'GET /tables/cover_by_district/rows': { dataset_id: 'cover_by_district', items: rows },
-        'GET /stac/rasters/landcover/collection.json': {
-            'cube:dimensions': {},
-            'cube:variables': { lc: {} },
-            assets: {
-                icechunk: {
-                    href: './icechunk/repo',
-                    'classification:classes': [
-                        { value: 10, description: 'Cropland' },
-                        { value: 12, description: 'Tree cover' },
-                    ],
-                },
+    // Read from the table's file, as GeoService writes it (zstd), with these rows: D1, D2 and D1 in
+    // January for classes 10, 10 and 12 (20, 60, 80 %), and D1 in February for class 10 (30 %).
+    const file = readFileSync('src/test/cover_by_district.parquet')
+    const landcover = {
+        'cube:dimensions': {},
+        'cube:variables': { lc: {} },
+        assets: {
+            icechunk: {
+                href: './icechunk/repo',
+                'classification:classes': [
+                    { value: 10, description: 'Cropland' },
+                    { value: 12, description: 'Tree cover' },
+                ],
             },
         },
+    }
+    const requests = renderApp('/map?dataset=cover_by_district', {
+        ...catalog,
+        // Public in the bucket, whose collection answers while its file still refuses: the file is
+        // read through GeoService instead.
+        'GET /datasets/cover_by_district': {
+            links: [
+                { rel: 'stac', href: 'https://bucket.example.org/catalog/tables/cover_by_district/collection.json' },
+            ],
+        },
+        'GET /catalog/tables/cover_by_district/collection.json':
+            catalog['GET /stac/tables/cover_by_district/collection.json'],
+        'GET /catalog/tables/cover_by_district/data.parquet': new Response(null, { status: 403 }),
+        'GET /stac/tables/cover_by_district/data.parquet': () => new Response(file),
+        'GET /catalog/rasters/landcover/collection.json': landcover,
+        'GET /stac/rasters/landcover/collection.json': landcover,
         'GET /stac/vectors/districts/collection.json': {
             id: 'vectors/districts',
             assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
@@ -414,4 +431,10 @@ test("colours a table's features by their value, and recolours them for the clas
     await waitFor(() => expect(screen.getAllByText('80')).toHaveLength(2))
     expect(document.querySelector('.feature-popup')).toBeNull()
     expect(fills().at(-1)?.[2]).toEqual(['match', ['to-string', ['get', 'code']], 'D1', '#ffffff', 'rgba(0, 0, 0, 0)'])
+    // Drawn from the catalog's files alone, so it draws from a bucket as well.
+    expect(requests.map(({ call }) => call).filter((call) => call.endsWith('.parquet'))).toEqual([
+        'GET /catalog/tables/cover_by_district/data.parquet',
+        'GET /stac/tables/cover_by_district/data.parquet',
+    ])
+    expect(requests.filter(({ call }) => call.startsWith('GET /tables/'))).toEqual([])
 })
