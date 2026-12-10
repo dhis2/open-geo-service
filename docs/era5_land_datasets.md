@@ -6,7 +6,9 @@ ERA5-Land is a global reanalysis of land surface variables produced by ECMWF. It
 
 ERA5-Land data comes from two providers, each with its own free key:
 
-- **Daily datasets** read from the Copernicus Climate Data Store and need `CDS_API_KEY` (see [Data source credentials](credentials.md#cds)), and the licence accepted on the [ERA5-Land download page](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=download): until it is, the CDS refuses the data.
+- **Daily datasets** read from the Copernicus Climate Data Store and need both:
+    1. `CDS_API_KEY` (see [Data source credentials](credentials.md#cds)).
+    2. The licence accepted on the [ERA5-Land download page](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=download): until it is, the CDS refuses the data.
 - **Monthly datasets** read from Earth Data Hub and need `EDH_API_KEY` (see [Data source credentials](credentials.md#edh)).
 
 ## Ingest your first ERA5-Land dataset
