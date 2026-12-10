@@ -2,7 +2,7 @@
 
 The Open Geo Service exposes the [xclim](https://xclim.readthedocs.io) climate indicators — 183 peer-reviewed, CF-compliant indices — as native openEO processes. Each appears automatically in `GET /processes` and is callable by name from any openEO process graph or client, with no additional configuration.
 
-Indicators that return more than one output (such as `cffwis` and `rain_season`) are left out, since a process returns one datacube. So are xclim's generic indicators, the anuclim, cf and icclim collections, which repeat the core indicators under other names, and most of its `convert` realm, whose humidity and vapour-pressure converters repeat the [earthkit-meteo processes](#derived-meteorological-variables-earthkit-meteo).
+Indicators that return more than one output (such as `cffwis` and `rain_season`) are left out, since a process returns one datacube. So are xclim's generic indicators, the anuclim, cf and icclim collections, which repeat the core indicators under other names, and most of its `convert` realm, whose humidity and vapour-pressure converters repeat the [earthkit-meteo processes](processes.md#meteorological-calculations-earthkit-meteo).
 
 ---
 
@@ -299,47 +299,11 @@ xclim 1.0 deprecated five indicators in favour of more general spell indicators,
 
 ---
 
-## Derived meteorological variables (earthkit-meteo)
+## Meteorological calculations
 
-Alongside the xclim indicators, the thermodynamic functions of ECMWF's [earthkit-meteo](https://earthkit.ecmwf.int) are auto-registered as processes. These are not indices but *derivations* — quantities computed from other quantities, useful as inputs to an index or a health model:
-
-| Process | Computes |
-|---|---|
-| `relative_humidity_from_dewpoint` | Relative humidity (%) from temperature and dewpoint |
-| `dewpoint_from_relative_humidity` | Dewpoint from temperature and relative humidity |
-| `specific_humidity_from_dewpoint` | Specific humidity from dewpoint and pressure |
-| `wet_bulb_temperature_from_dewpoint` | Wet-bulb temperature — a heat-stress input |
-| `saturation_vapour_pressure` | Saturation vapour pressure over water/ice/mixed phase |
-| `potential_temperature`, `virtual_temperature` | Thermodynamic temperatures |
-
-Relative humidity is the common case, since the ERA5-Land source carries temperature and dewpoint but not humidity directly:
-
-```python
-t2m = conn.load_collection("era5land_temperature_daily")
-d2m = conn.load_collection("era5land_dewpoint_daily")
-
-rh = t2m.process("relative_humidity_from_dewpoint", arguments={"t": t2m, "td": d2m})
-```
-
-Two things worth noting. Both cubes are passed **explicitly** — the collection you call
-`.process()` on is only the entry point, not an implicit first argument. And
-`era5land_dewpoint_daily` is **not a built-in**: the shipped ERA5-Land templates cover
-temperature (`t2m`) and precipitation (`tp`) only. Dewpoint needs a template of its own,
-which is a copy of the temperature one with `variable: d2m` — the same
-one-plugin-many-templates pattern described in
-[Architecture](architecture.md#streaming-plugin).
-
-Browse the full set in `GET /processes`; every function earthkit-meteo documents with a single cube output is registered.
-
-### Units are converted for you
-
-These functions expect ECMWF's native units — temperature in **K**, pressure in **Pa** — and do no checking of their own. Our stores are usually not in those units: ERA5-Land temperature is converted to `degC` at ingest. Passing `degC` where `K` is expected produces no error, just a wrong number.
-
-The registered processes therefore enforce units on the way in. A cube in a compatible unit is converted (`degC` → `K`, `hPa` → `Pa`); a cube whose `units` attribute is missing or incompatible is rejected with an explanatory error.
-
-So the call above needs no change on a `degC` store: `era5land_temperature_daily` and `era5land_dewpoint_daily` are both converted to `K` on the way in, and the answer is correct without a manual conversion step.
-
-If a cube is rejected for missing units, the fix is to declare `units` on the variable in its dataset template — that value is what gets CF-stamped at ingest.
+Humidity, dewpoint, wet-bulb temperature and other thermodynamic quantities are not indices but
+inputs to one. They are processes too; see
+[Meteorological calculations](processes.md#meteorological-calculations-earthkit-meteo).
 
 ---
 

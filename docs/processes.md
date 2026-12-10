@@ -19,7 +19,7 @@ growing-season indices, each a process. See [Climate indices](climate_indices.md
 
 **Meteorological calculations.** The thermodynamic functions of earthkit-meteo, such as
 relative humidity, dewpoint and wet-bulb temperature, with their units checked. See
-[Derived meteorological variables](climate_indices.md#derived-meteorological-variables-earthkit-meteo).
+[Meteorological calculations](#meteorological-calculations-earthkit-meteo) below.
 
 **Open Geo Service processes.** Steps openEO does not name, for working with health and
 administrative data:
@@ -37,6 +37,93 @@ administrative data:
 
 When the process you need is not here, add it: see [Processes](writing_processes.md) under
 Extend.
+
+## Meteorological calculations (earthkit-meteo)
+
+The thermodynamic functions of ECMWF's [earthkit-meteo](https://earthkit.ecmwf.int) are
+processes too: quantities computed from other quantities, useful as inputs to an index or a
+health model. All 36 that earthkit-meteo 1.3.0 documents with a single cube output are
+registered:
+
+#### Humidity and vapour pressure
+
+| Process | Computes |
+|---|---|
+| `dewpoint_from_relative_humidity` | Dewpoint temperature from relative humidity |
+| `dewpoint_from_specific_humidity` | Dewpoint temperature from specific humidity |
+| `mixing_ratio_from_dewpoint` | Mixing ratio from dewpoint |
+| `mixing_ratio_from_specific_humidity` | Mixing ratio from specific humidity |
+| `mixing_ratio_from_vapour_pressure` | Mixing ratio from vapour pressure |
+| `relative_humidity_from_dewpoint` | Relative humidity from dewpoint temperature |
+| `relative_humidity_from_specific_humidity` | Relative humidity from specific humidity |
+| `saturation_mixing_ratio` | Saturation mixing ratio from temperature with respect to a phase |
+| `saturation_mixing_ratio_slope` | Slope of saturation mixing ratio with respect to temperature |
+| `saturation_specific_humidity` | Saturation specific humidity from temperature with respect to a phase |
+| `saturation_specific_humidity_slope` | Slope of saturation specific humidity with respect to temperature |
+| `saturation_vapour_pressure` | Saturation vapour pressure from temperature with respect to a phase |
+| `saturation_vapour_pressure_slope` | Slope of saturation vapour pressure with respect to temperature |
+| `specific_humidity_from_dewpoint` | Specific humidity from dewpoint |
+| `specific_humidity_from_mixing_ratio` | Specific humidity from mixing ratio |
+| `specific_humidity_from_relative_humidity` | Specific humidity from relative humidity |
+| `specific_humidity_from_vapour_pressure` | Specific humidity from vapour pressure |
+| `vapour_pressure_from_mixing_ratio` | Vapour pressure from mixing ratio |
+| `vapour_pressure_from_specific_humidity` | Vapour pressure from specific humidity |
+
+#### Heat stress
+
+| Process | Computes |
+|---|---|
+| `wet_bulb_potential_temperature_from_dewpoint` | Pseudo-adiabatic wet bulb potential temperature from dewpoint |
+| `wet_bulb_potential_temperature_from_specific_humidity` | Pseudo-adiabatic wet bulb potential temperature from specific humidity |
+| `wet_bulb_temperature_from_dewpoint` | Pseudo-adiabatic wet bulb temperature from dewpoint |
+| `wet_bulb_temperature_from_specific_humidity` | Pseudo-adiabatic wet bulb temperature from specific humidity |
+
+#### Air temperature and stability
+
+| Process | Computes |
+|---|---|
+| `ept_from_dewpoint` | Equivalent potential temperature from dewpoint |
+| `ept_from_specific_humidity` | Equivalent potential temperature from specific humidity |
+| `lcl_temperature` | Lifting condensation level temperature from dewpoint |
+| `potential_temperature` | Potential temperature |
+| `pressure_on_dry_adiabat` | Pressure on a dry adiabat |
+| `saturation_ept` | Saturation equivalent potential temperature |
+| `specific_gas_constant` | Specific gas constant of moist air |
+| `temperature_from_potential_temperature` | Temperature from potential temperature |
+| `temperature_from_saturation_vapour_pressure` | Temperature from saturation vapour pressure |
+| `temperature_on_dry_adiabat` | Temperature on a dry adiabat |
+| `temperature_on_moist_adiabat` | Temperature on a moist adiabat (pseudoadiabat) |
+| `virtual_potential_temperature` | Virtual potential temperature from temperature and specific humidity |
+| `virtual_temperature` | Virtual temperature from temperature and specific humidity |
+
+Relative humidity is the common case, since the ERA5-Land source carries temperature and dewpoint but not humidity directly:
+
+```python
+t2m = conn.load_collection("era5land_temperature_daily")
+d2m = conn.load_collection("era5land_dewpoint_daily")
+
+rh = t2m.process("relative_humidity_from_dewpoint", arguments={"t": t2m, "td": d2m})
+```
+
+Two things worth noting. Both cubes are passed **explicitly** — the collection you call
+`.process()` on is only the entry point, not an implicit first argument. And
+`era5land_dewpoint_daily` is **not a built-in**: the shipped ERA5-Land templates cover
+temperature (`t2m`) and precipitation (`tp`) only. Dewpoint needs a template of its own,
+which is a copy of the temperature one with `variable: d2m` — the same
+one-plugin-many-templates pattern described in
+[Architecture](architecture.md#streaming-plugin).
+
+`GET /processes` lists them with their parameters, for the earthkit-meteo version installed.
+
+### Units are converted for you
+
+These functions expect ECMWF's native units — temperature in **K**, pressure in **Pa** — and do no checking of their own. Our stores are usually not in those units: ERA5-Land temperature is converted to `degC` at ingest. Passing `degC` where `K` is expected produces no error, just a wrong number.
+
+The registered processes therefore enforce units on the way in. A cube in a compatible unit is converted (`degC` → `K`, `hPa` → `Pa`); a cube whose `units` attribute is missing or incompatible is rejected with an explanatory error.
+
+So the call above needs no change on a `degC` store: `era5land_temperature_daily` and `era5land_dewpoint_daily` are both converted to `K` on the way in, and the answer is correct without a manual conversion step.
+
+If a cube is rejected for missing units, the fix is to declare `units` on the variable in its dataset template — that value is what gets CF-stamped at ingest.
 
 ## Use a process
 

@@ -21,8 +21,8 @@ stay up to date or delivered to DHIS2.
 
     ---
 
-    The steps of an analysis, from monthly totals to averages per district, and the
-    processes that ship with the service.
+    The steps of an analysis, from monthly totals and averages per district to
+    meteorological calculations such as relative humidity.
 
     [:octicons-arrow-right-24: Processes](processes.md)
 
@@ -30,8 +30,8 @@ stay up to date or delivered to DHIS2.
 
     ---
 
-    Peer-reviewed drought, heat and rainfall indices such as SPI and SPEI, and
-    meteorological calculations such as relative humidity.
+    Peer-reviewed drought, heat and rainfall indices, such as SPI and SPEI, each ready to
+    run on the service's data.
 
     [:octicons-arrow-right-24: Climate indices](climate_indices.md)
 
