@@ -51,7 +51,7 @@ stay up to date or delivered to the systems that use them.
 Analysis is available however you work:
 
 - **The web app**: view data and results on the [map viewer](app.md#the-map-viewer-appmap), and
-  set up [pipelines](app.md#the-pipeline-pages-apppipelines) that deliver results to other systems.
+  set up [pipelines](pipelines.md) that deliver results to other systems.
 - **The openEO Web Editor**, served by the instance at `/openeo/`: build and run a process
   graph without code (see [Connecting](openeo.md#connecting)).
 - **Python, R or JavaScript**: the openEO clients, and the [Python client](user_guide.md#the-python-client)

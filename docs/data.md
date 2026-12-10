@@ -87,7 +87,7 @@ Datasets come in three kinds:
 ## Where data is stored
 
 Every dataset lives in the instance's data folder, on a laptop, a server or a cloud bucket the
-country controls, as open file formats beside a catalog that describes them
+country controls, as open file formats beside a [catalog](catalog.md) that describes them
 ([STAC](https://stacspec.org), in the shape of a [Portolan](https://portolan.dev) catalog).
 Tools that read STAC, Zarr or GeoParquet read the data straight from the files, so moving the
 data is copying a folder. See [Data folder layout](data_folder_layout.md).

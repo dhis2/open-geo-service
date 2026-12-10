@@ -7,7 +7,7 @@ Geo Service records a durable `dataset.updated` event. Two things act on it, eac
   produces is computed again when the dataset it derives from updates. Give its dataset
   template a recipe; see
   [Keep a derived dataset current with a recipe](derived_datasets.md#keep-a-derived-dataset-current-with-a-recipe).
-- **Deliver with a pipeline.** A [pipeline](app.md#the-pipeline-pages-apppipelines) runs
+- **Deliver with a pipeline.** A [pipeline](pipelines.md) runs
   one workflow on its input dataset's updates, or by hand, and delivers the result to a
   destination such as DHIS2, with validation, a dry-run gate and run history; see
   [Importing to DHIS2](importing_to_dhis2.md).

@@ -1,7 +1,7 @@
 # Export plugins and named mappings
 
 A named export renders a computed aggregate through an export plugin, using a mapping. A
-[pipeline](app.md#the-pipeline-pages-apppipelines) owns one under its own id: its
+[pipeline](pipelines.md) owns one under its own id: its
 destination plugin compiles the destination settings into the mapping each time the pipeline
 validates. Named exports work with synchronous `POST /result` and batch jobs. Rendering does not
 contact DHIS2, resolve a credential, fetch organisation units, or run another aggregation.
@@ -215,7 +215,7 @@ Python code and must be trusted by the deployment.
 
 ## Act as a pipeline destination
 
-A [pipeline](app.md#the-pipeline-pages-apppipelines) delivers through an export
+A [pipeline](pipelines.md) delivers through an export
 plugin, and never interprets the destination's settings itself. A plugin becomes a pipeline
 destination by overriding these optional hooks of `BaseExportPlugin`:
 

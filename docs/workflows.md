@@ -18,7 +18,7 @@ Open Geo Service ships with ready-to-use workflows for aggregating **any publish
 |---|---|
 | `aggregate_to_dhis2_json` | DHIS2 `dataValueSet` JSON through a pipeline's [named export](export_plugins.md), with a delivery manifest |
 | `aggregate_to_chap_csv` | CHAP wide CSV (`time_period`, `location`, one column per variable) |
-| `aggregate_by_features` | The aggregated vector cube itself, saved by the caller; the workflow [pipelines](app.md#the-pipeline-pages-apppipelines) use |
+| `aggregate_by_features` | The aggregated vector cube itself, saved by the caller; the workflow [pipelines](pipelines.md) use |
 | `values_from_table` | A table dataset's stored values per feature and period, as the same vector cube, computed once already |
 
 `values_from_table` sends values a pipeline with the `table` destination stored, to DHIS2 for

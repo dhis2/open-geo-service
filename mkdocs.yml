@@ -85,8 +85,6 @@ nav:
       - Built-in data sources: built_in_datasets.md
       - ERA5-Land datasets: era5_land_datasets.md
       - Derived datasets: derived_datasets.md
-      - Accessing data: user_guide.md
-      - GeoLibre plugin: geolibre_plugin.md
   - Analyse:
       - Overview: analyse.md
       - openEO: openeo.md
@@ -97,8 +95,14 @@ nav:
   - Automate:
       - Overview: automate.md
       - Scheduled sync: scheduled_sync.md
-      - Import to DHIS2 and Chap: importing_to_dhis2.md
+      - Pipelines: pipelines.md
       - Dataset-update automation: workflow_automation.md
+  - Deliver:
+      - Overview: deliver.md
+      - The catalog: catalog.md
+      - Accessing data: user_guide.md
+      - GeoLibre plugin: geolibre_plugin.md
+      - Import to DHIS2 and Chap: importing_to_dhis2.md
   - Extend:
       - Overview: extensibility.md
       - Raster data sources: adding_custom_datasets.md
