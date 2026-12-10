@@ -187,8 +187,14 @@ def record_summaries(
         coordinates = str(target.attrs.get("coordinates") or "").split()
         if SUMMARY not in coordinates:
             target.attrs["coordinates"] = " ".join([*coordinates, SUMMARY])
-    for index, row in rows.items():
-        summary[index * width : (index + 1) * width] = row
+    # A run of consecutive periods in one assignment: each assignment rewrites the chunks it
+    # touches, and Icechunk keeps every rewritten chunk until garbage collection, so a row at a
+    # time left a copy of the chunk for each period of a full write.
+    indices = sorted(rows)
+    runs = np.split(np.asarray(indices), np.flatnonzero(np.diff(indices) != 1) + 1) if indices else []
+    for run in runs:
+        first, last = int(run[0]), int(run[-1])
+        summary[first * width : (last + 1) * width] = np.concatenate([rows[int(index)] for index in run])
 
 
 def summary_of(group: Any, variable: str) -> Any:

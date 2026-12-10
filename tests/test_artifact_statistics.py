@@ -205,6 +205,22 @@ def test_a_long_monthly_store_sees_every_season(tmp_path: Path) -> None:
     assert (measured.p2, measured.p50, measured.p98) == (0.0, 0.0, 10.0)
 
 
+def test_a_full_write_writes_each_summary_chunk_once(tmp_path: Path) -> None:
+    """Icechunk keeps every chunk a session rewrites until garbage collection: written a row at a
+    time, a 30-year daily store at 9 km took 156 MB instead of 12 MB."""
+    rng = np.random.default_rng(0)
+    days = pd.date_range("2026-01-01", periods=400, freq="D")
+    ds = xr.Dataset(
+        {"tas": (("t", "y", "x"), rng.normal(25.0, 3.0, (len(days), 2, 2)).astype("float32"))},
+        coords={"t": days, "y": [1.5, 0.5], "x": [10.5, 11.5]},
+    )
+
+    path = _store(tmp_path, ds, t_dim="t")
+
+    # The data's chunks are small enough to sit in the manifest; the time axis and the summary are not.
+    assert len(list((path / "chunks").iterdir())) == 2
+
+
 @pytest.mark.parametrize("merged", ["chunks", "periods"])
 def test_percentiles_stay_close_across_parts_that_differ(merged: str) -> None:
     """Rural parts of a few people a cell beside a city part with a long tail: the case where
