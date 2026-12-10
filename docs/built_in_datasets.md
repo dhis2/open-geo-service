@@ -26,7 +26,7 @@ See **[ERA5-Land datasets](era5_land_datasets.md)** for the full reference, incl
 | **Spatial resolution** | 0.25° (~28 km)                                                                                                   |
 | **Record start**       | 1940-01-02                                                                                                       |
 | **Source**             | [CDS ERA5-Heat (derived-utci-historical)](https://cds.climate.copernicus.eu/datasets/derived-utci-historical?tab=overview) |
-| **Credentials**        | Free provider key, see [Data source credentials](credentials.md) |
+| **Credentials**        | 1. Free provider key, see [Data source credentials](credentials.md)<br>2. Accept the dataset's licence on its CDS page, linked under **Source** |
 
 The Universal Thermal Climate Index: how hot or cold the outdoors feels to the body, from air temperature, humidity, wind and radiation. The daily mean is averaged from the hourly values of the UTC calendar day. `era5heat_utci_daily_max` and `era5heat_utci_daily_min` are the same, with the daily maximum and minimum.
 
@@ -149,7 +149,7 @@ WorldPop Global2 provides gridded population estimates and projections at 100 m 
 | **Record start**       | 1992                                                                  |
 | **Record end**         | Currently 2022; available years are discovered from the CDS catalogue |
 | **Source**             | [ESA CCI / C3S land cover](https://cds.climate.copernicus.eu/datasets/satellite-land-cover) |
-| **Credentials**        | Free provider key, see [Data source credentials](credentials.md) |
+| **Credentials**        | 1. Free provider key, see [Data source credentials](credentials.md)<br>2. Accept the dataset's licence on its CDS page, linked under **Source** |
 
 Each yearly raster contains the ESA CCI / C3S land-cover map in its 37 Land Cover Classification
 System (LCCS) classes. This is a categorical dataset which uses categorical **mode**

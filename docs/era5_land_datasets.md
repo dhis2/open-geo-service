@@ -2,9 +2,18 @@
 
 ERA5-Land is a global reanalysis of land surface variables produced by ECMWF. It provides a consistent record from 1950 to the near-present at ~9 km resolution. The Open Geo Service ships ERA5-Land data sources covering temperature, precipitation, dewpoint and relative humidity at daily and monthly resolution, listed below.
 
+## Credentials
+
+ERA5-Land data comes from two providers, each with its own free key:
+
+- **Daily datasets** read from the Copernicus Climate Data Store and need `CDS_API_KEY`. Accept the licence on the [ERA5-Land CDS page](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=download) too, or every read is refused.
+- **Monthly datasets** read from Earth Data Hub and need `EDH_API_KEY`.
+
+See [Data source credentials](credentials.md) for how to get both. The **Credentials** row of each table below says what that data source needs.
+
 ## Ingest your first ERA5-Land dataset
 
-With the provider key set (see **Credentials** in each table below), ingest ERA5-Land daily temperature:
+With `CDS_API_KEY` set and the licence accepted, ingest ERA5-Land daily temperature:
 
 ```bash
 curl -s -X POST http://127.0.0.1:9000/ingestions \
@@ -42,7 +51,7 @@ A store ingested before this existed records no fetch times, so its preliminary 
 | **Coverage** | Global, 1950–present |
 | **Resolution** | ~9 km |
 | **Source** | [CDS ERA5-Land analysis-ready data](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=analysis_ready_data) |
-| **Credentials** | Free provider key, see [Data source credentials](credentials.md) |
+| **Credentials** | 1. Free provider key, see [Data source credentials](credentials.md)<br>2. Accept the dataset's licence on its CDS page, linked under **Source** |
 | **Lag** | ~5 days |
 
 Daily mean temperature, averaged from the 24 hourly values of the **UTC calendar day** (00:00–23:59 UTC).
@@ -84,7 +93,7 @@ Precipitation values represent **total precipitation reaching the surface**, inc
 | **Coverage** | Global, 1950–present |
 | **Resolution** | ~9 km |
 | **Source** | [CDS ERA5-Land analysis-ready data](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=analysis_ready_data) |
-| **Credentials** | Free provider key, see [Data source credentials](credentials.md) |
+| **Credentials** | 1. Free provider key, see [Data source credentials](credentials.md)<br>2. Accept the dataset's licence on its CDS page, linked under **Source** |
 | **Lag** | ~6 days |
 
 Total precipitation for the **UTC calendar day**, summed from the 24 hourly values of that day.
@@ -124,7 +133,7 @@ Total precipitation for the calendar month, summed from the Earth Data Hub daily
 | **Coverage** | Global, 1950–present |
 | **Resolution** | ~9 km |
 | **Source** | [CDS ERA5-Land analysis-ready data](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=analysis_ready_data) |
-| **Credentials** | Free provider key, see [Data source credentials](credentials.md) |
+| **Credentials** | 1. Free provider key, see [Data source credentials](credentials.md)<br>2. Accept the dataset's licence on its CDS page, linked under **Source** |
 | **Lag** | ~5 days |
 
 Daily mean 2 m dewpoint temperature, averaged from the 24 hourly values of the **UTC calendar day**. Dewpoint is the temperature at which water vapor will start condensing as dew.
@@ -144,7 +153,7 @@ Together with `era5land_temperature_daily`, it can be used as input to the [`rel
 | **Coverage** | Global, 1950–present |
 | **Resolution** | ~9 km |
 | **Source** | [CDS ERA5-Land analysis-ready data](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=analysis_ready_data) |
-| **Credentials** | Free provider key, see [Data source credentials](credentials.md) |
+| **Credentials** | 1. Free provider key, see [Data source credentials](credentials.md)<br>2. Accept the dataset's licence on its CDS page, linked under **Source** |
 | **Lag** | ~5 days |
 
 Daily mean 2 m relative humidity for the **UTC calendar day**. It is computed for each hour from the hourly temperature and dewpoint, then averaged. Computing it from daily means instead underestimates it, most where days are hot and nights cool, because saturation vapour pressure rises exponentially with temperature. Ingesting it reads both hourly variables.
