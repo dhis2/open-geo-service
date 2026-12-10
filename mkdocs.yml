@@ -83,15 +83,17 @@ nav:
       - Instance guide: instance_guide.md
       - Using the web interface: app.md
       - The web app: app_development.md
-      - Accessing data: user_guide.md
-      - Built-in datasets: built_in_datasets.md
-      - ERA5-Land datasets: era5_land_datasets.md
-      - Scheduled dataset synchronization: scheduled_sync.md
       - Dataset-update automation: workflow_automation.md
       - Import to DHIS2 and Chap: importing_to_dhis2.md
-      - GeoLibre plugin: geolibre_plugin.md
       - AI assistants (MCP): mcp.md
       - API reference: managed_data_api_guide.md
+  - Data:
+      - Overview: data.md
+      - Built-in data sources: built_in_datasets.md
+      - ERA5-Land datasets: era5_land_datasets.md
+      - Keeping data up to date: scheduled_sync.md
+      - Accessing data: user_guide.md
+      - GeoLibre plugin: geolibre_plugin.md
   - Analyse:
       - Overview: analyse.md
       - openEO: openeo.md
