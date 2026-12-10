@@ -80,6 +80,7 @@ nav:
       - Instance guide: instance_guide.md
       - Data source credentials: credentials.md
       - Using the web interface: app.md
+      - AI assistants (MCP): mcp.md
       - Authentication: authentication.md
   - Data:
       - Overview: data.md
@@ -100,7 +101,6 @@ nav:
       - Processes: processes.md
       - Climate indices: climate_indices.md
       - Workflows: workflows.md
-      - AI assistants (MCP): mcp.md
   - Automate:
       - Overview: automate.md
       - Scheduled sync: scheduled_sync.md
