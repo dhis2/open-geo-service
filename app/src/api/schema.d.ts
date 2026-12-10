@@ -186,7 +186,9 @@ export interface paths {
          * @description Return the available data sources from the registry, each flagged `ingestable`.
          *
          *     Raster data sources come first, then feature collection data sources, each marked with
-         *     `itemType` (`coverage` or `feature`), as datasets are on `GET /datasets`.
+         *     `itemType` (`coverage` or `feature`), as datasets are on `GET /datasets`. A derived one,
+         *     which declares `produced_by`, has `status`: whether its page can create it now, and if not
+         *     why (`derivation_statuses`).
          */
         get: operations["list_data_sources_data_sources_get"];
         put?: never;
