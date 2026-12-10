@@ -106,6 +106,21 @@ def ensure_held(role: str = "a script or notebook") -> None:
     _check_bucket(data_root)  # also on taking it: a slow first write of the lease may have let it lapse
 
 
+def require_held(data_root: Path) -> None:
+    """Raise :class:`WriterLeaseHeld` unless this process holds the writer lease of *data_root*; never take it.
+
+    For a check inside a state database write that has begun, as before its commit, on the data
+    folder the write opened: taking the lease reads the records under the database's write lock,
+    which that write already holds, while a thread taking the lease holds it and waits for the
+    write lock. A lease released while the write ran, as tests release it between instances,
+    refuses the write instead.
+    """
+    # Read without `_held_mutex`, which a thread taking the lease holds while it waits for this write.
+    if data_root not in _held:
+        raise WriterLeaseHeld(f"This process no longer holds the writer lease of {data_root}; the write is refused.")
+    _check_bucket(data_root)
+
+
 def dataset_lock(dataset_id: str) -> threading.Lock:
     """The lock that serializes writes to one feature collection or table dataset, in this process.
 

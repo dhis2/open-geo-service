@@ -24,6 +24,7 @@ from open_geo_service.features.services import refresh_feature_collection
 from open_geo_service.ingestions import records as record_store
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.processes import execute_ingestion
+from open_geo_service.ingestions.schemas import PublicationStatus
 from open_geo_service.jobs import store as job_store
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.jobs.service import reset_job_service
@@ -37,7 +38,8 @@ from open_geo_service.storage import s3_lease, writer_lease
 from open_geo_service.storage.writer_lease import WriterLeaseHeld
 from open_geo_service.tables.store import write_rows
 
-from .conftest import CONNECT_WRITER
+from .conftest import CONNECT_WRITER, store_records
+from .test_state_database import _record  # pyright: ignore[reportPrivateUsage]
 
 _HOLD = """
 import sys
@@ -218,6 +220,80 @@ sys.stdin.read()
 """
 
 _QUICK_LEASE = {"RENEW_SECONDS": 0.5, "STOP_SECONDS": 2.0}
+
+
+@pytest.mark.parametrize("next_instance", ["same", "another"])
+def test_a_write_whose_lease_is_released_while_it_runs_is_refused_and_blocks_no_one(
+    next_instance: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write never takes the lease inside itself, which would deadlock with a thread taking it (CLIM-2179).
+
+    As between tests: a thread a test left running is mid-write when the lease is released, and
+    the next test's first write takes the lease, of the same data folder or of another one. Either
+    way the write checks the lease of the folder it opened, and is refused.
+    """
+    store_records([_record("rain-1", "rain", PublicationStatus.PUBLISHED)])
+    before = record_store.load_records()
+    inside, finish = threading.Event(), threading.Event()
+    refused: list[BaseException] = []
+    joined: list[BaseException] = []
+
+    def paused_mutation(records: list[ingestion_services.ArtifactRecord]) -> None:
+        inside.set()
+        finish.wait(10)
+        try:
+            with db.store_write():  # a write joining this one
+                pass
+        except WriterLeaseHeld as exc:
+            joined.append(exc)
+        records.clear()
+
+    def write_in_flight() -> None:
+        try:
+            record_store.mutate_records(paused_mutation)
+        except BaseException as exc:  # noqa: BLE001 - whatever ends it is what the test checks
+            refused.append(exc)
+
+    taken: list[BaseException | None] = []
+
+    def take_the_lease() -> None:
+        try:
+            writer_lease.ensure_held()
+            taken.append(None)
+        except BaseException as exc:  # noqa: BLE001
+            taken.append(exc)
+
+    writing = threading.Thread(target=write_in_flight)
+    taking = threading.Thread(target=take_the_lease)
+    with monkeypatch.context() as patched:
+        try:
+            writing.start()
+            assert inside.wait(10), "the write reached its records"
+            writer_lease.release_all()
+            if next_instance == "another":
+                patched.setattr(api_config, "get_data_root", lambda: tmp_path)
+            taking.start()
+            if next_instance == "another":
+                taking.join(timeout=10)  # another folder's database, so nothing the write holds stops it
+            deadline = time.monotonic() + 5
+            while (
+                taking.is_alive()
+                and not writer_lease._held_mutex.locked()  # pyright: ignore[reportPrivateUsage]
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            started = time.monotonic()
+            finish.set()
+            taking.join(timeout=db.BUSY_TIMEOUT_SECONDS + 5)
+        finally:
+            finish.set()
+            for thread in (writing, taking):
+                if thread.ident is not None:
+                    thread.join(timeout=10)
+    assert not writing.is_alive() and not taking.is_alive()
+    assert taken == [None] and time.monotonic() - started < db.BUSY_TIMEOUT_SECONDS
+    assert len(joined) == 1 and [type(exc) for exc in refused] == [WriterLeaseHeld]
+    assert record_store.load_records() == before, "the refused write was rolled back"
 
 
 def test_one_writer_holds_a_bucket_across_machines(
