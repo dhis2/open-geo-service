@@ -1,6 +1,6 @@
 # The web app
 
-The web interface (see [Using the web interface](app.md)) is a React app that uses only the public API, built with the [DHIS2 UI](https://ui.dhis2.nu) components. The server renders one page itself: the sign-in page, so a browser can sign in whether or not the app is built.
+The web interface (see [Using the web interface](app.md)) is a React app that uses only the public API, built with the [DHIS2 UI](https://developers.dhis2.org/docs/ui/webcomponents) components. The server renders one page itself: the sign-in page, so a browser can sign in whether or not the app is built.
 
 ## How it is served
 

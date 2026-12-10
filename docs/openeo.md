@@ -379,7 +379,7 @@ openEO is an additional access layer on top of the existing dataset store — th
 | Resource                                 | Link                                               |
 | ---------------------------------------- | -------------------------------------------------- |
 | openEO.org — overview and use cases      | <https://openeo.org>                               |
-| API specification (v1.2.0)               | <https://openeo.org/documentation/1.0/api/>        |
+| API specification (v1.2.0)               | <https://api.openeo.org/>                          |
 | Standard process catalogue               | <https://processes.openeo.org>                     |
 | Python client documentation              | <https://open-eo.github.io/openeo-python-client/>  |
 | Web editor (source; served at `/openeo/`) | <https://github.com/Open-EO/openeo-web-editor>     |

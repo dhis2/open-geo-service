@@ -70,7 +70,7 @@ As a process graph:
 
 ### Why totals
 
-Totals are what users expect, what reporting products and the Climate App use, and how [WMO-No. 1203](https://www.ncei.noaa.gov/pub/data/normals/WMO/Guidelines%20for%20the%20Calculation%20of%20Climate%20Normals.WMO%20No1203_en.pdf) treats precipitation: a sum parameter, where the monthly value is the month's total and the monthly normal is the mean of the monthly totals. One stored copy serves both needs, since rates come from `amount2rate`.
+Totals are what users expect, what reporting products and the Climate App use, and how [WMO-No. 1203](https://library.wmo.int/records/item/55797-wmo-guidelines-on-the-calculation-of-climate-normals) treats precipitation: a sum parameter, where the monthly value is the month's total and the monthly normal is the mean of the monthly totals. One stored copy serves both needs, since rates come from `amount2rate`.
 
 ### Limitations
 
@@ -173,7 +173,7 @@ SPI values are standardised: `0` = climatological median, `±1` = moderate anoma
 
 By default xclim fits a two-parameter gamma distribution (`loc` fixed at 0) by maximum likelihood, and gives windows without rain their own probability rather than fitting them. Pass `dist`, `method` and `fitkwargs` to fit otherwise, for example `method: "APP"` with `fitkwargs: {"floc": 0}` for L-moments; `GET /processes` lists the options. The examples above pass that default explicitly, `dist: "gamma"` with `fitkwargs: {"floc": 0}`: left out, the fit is the same, but xclim logs a warning that its default changed in xclim 1.0.1.
 
-The result carries the fit's counts of dry and valid values per month, `number_of_zeros` and `number_of_notnull`, as extra coordinates. They are stored with a published result, which makes its store larger, and stop a result too large for a flat store (over 1024×1024 cells) from being published ([CLIM-2041](https://dhis2.atlassian.net/browse/CLIM-2041)).
+The result carries the fit's counts of dry and valid values per month, `number_of_zeros` and `number_of_notnull`, as extra coordinates. They are stored with a published result, which makes its store larger, and stop a result too large for a flat store (over 1024×1024 cells) from being published.
 
 ---
 

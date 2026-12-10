@@ -104,13 +104,13 @@ So `plugins_dir` always wins on an id conflict — an operator can drop a datase
 
 ## Naming convention
 
-- **Distribution name:** `osc-<name>-plugin`
-- **Import package:** `osc_<name>_plugin`
+- **Distribution name:** `<name>-geoservice-plugin`
+- **Import package:** `<name>_geoservice_plugin`
 
-For example, `osc-senorge-plugin` / `osc_senorge_plugin`.
+For example, `senorge-geoservice-plugin` / `senorge_geoservice_plugin`.
 
 ## Reference implementation
 
-The [seNorge plugin](https://github.com/MasterMaps/osc-senorge-plugin) is the reference
+The [seNorge plugin](https://github.com/MasterMaps/senorge-geoservice-plugin) is the reference
 implementation: it ships the seNorge 2018 datasets (source + derived) and the ingestion plugin, and
 is consumed by the Norway instance via `uv add`.
