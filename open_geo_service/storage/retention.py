@@ -116,23 +116,25 @@ def clean_up_interrupted_ingest(store_path: Path) -> bool:
     the write branch replaced, from being collected. A collection left pending by an earlier ingest runs here too,
     once its retention window has passed.
 
-    Call with the store's write lock held. Returns True when it removed a branch.
+    Call with the store's write lock held. Returns True when it removed a branch or ran a
+    collection, either of which calls for measuring the store again.
     """
     if not repository_exists(store_path):
         return False
-    removed = False
+    changed = False
     try:
         repo = open_or_create_repository(store_path)
         stale = [branch for branch in repo.list_branches() if branch.startswith(INGEST_BRANCH_PREFIX)]
         deleted = [branch for branch in stale if delete_branch(repo, branch, store_path)]
         if deleted:
-            removed = True
+            changed = True
             logger.warning("Removed %d branch(es) of an interrupted ingest from '%s'", len(deleted), store_path)
             collect_replaced_versions(store_path)
-        collect_pending_garbage(store_path)
+        if collect_pending_garbage(store_path):
+            changed = True
     except Exception:
         logger.warning("Could not clean up an interrupted ingest in '%s'", store_path, exc_info=True)
-    return removed
+    return changed
 
 
 def expire_replaced_versions(store_path: Path) -> bool:
@@ -299,8 +301,9 @@ def collect_pending_garbage(store_path: Path) -> bool:
 
     Call with the store's write lock held. Everything the marked rollback or replacement left
     unreachable was committed before the marker's time, so a collection at least
-    :data:`GC_RETENTION` later frees all of it; the marker is then removed. The recorded size
-    counts only what a branch reaches, so it does not change. Returns True when a collection ran.
+    :data:`GC_RETENTION` later frees all of it; the marker is then removed. Returns True when a
+    collection ran, after which the caller measures the store again: a sync that only appended
+    adds to the recorded size, which can run ahead of the store until a collection.
     """
     dataset_id = dataset_of(store_path)
     marked = collection_markers.marked_at(dataset_id)

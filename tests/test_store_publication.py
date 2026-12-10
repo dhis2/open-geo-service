@@ -279,7 +279,9 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     # collection, so the sum may run ahead of the store.
     _ingest(store, overwrite=False, end=DAYS[0], publish=True)
     # A size that could not be read is recorded as 0, which is no base to add to: measured in full.
+    # (Without the first ingest's pending collection, which would measure it first.)
     unreadable[0], measured[:] = False, []
+    collection_markers.clear("tg")
     remeasured = _ingest(store, overwrite=False, end=DAYS[1])
     assert (measured, remeasured.size_bytes) == ([store["path"]], sizes[-1])
     collected_before, measured[:] = len(collections), []
@@ -302,6 +304,11 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     assert services.collect_pending_garbage_everywhere() == 1
     newest = max(services.list_artifacts().items, key=lambda r: r.created_at)
     assert (measured, newest.size_bytes) == ([store["path"]], sizes[-1])
+    # So does a sync that reaches a due collection before the sweep, in its cleanup.
+    collection_markers.mark("tg", datetime.now(UTC))
+    measured[:] = []
+    _ingest(store, overwrite=False, end=DAYS[2])
+    assert (measured, collection_markers.marked_at("tg")) == ([store["path"]], None)
     # Once the week has passed, expiry is collected again and the size measured in full.
     monkeypatch.setattr(retention, "EXPIRY_COLLECTION_INTERVAL", timedelta(0))
     _ingest(store, overwrite=False, end=DAYS[3])
