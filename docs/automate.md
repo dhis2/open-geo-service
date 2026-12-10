@@ -1,23 +1,22 @@
 # Automate
 
-Set it up once, and Open Geo Service keeps going on its own: it checks each source for new
-data, fetches it, computes the results that depend on it and delivers them to the systems that
-use them. Nobody has to remember to run anything, and a failure is reported rather than
-silently missed.
+Open Geo Service can run work on its own instead of waiting for someone to start it. Two
+mechanisms do this: **scheduled sync** keeps datasets up to date with their sources, and
+**pipelines** run a workflow and deliver its result to another system. Both report failures,
+retry, and pick up where they stopped after a restart.
 
-## How one update travels
+## What starts what
 
-1. **A schedule checks the source.** At the time you choose, daily, weekly or monthly, the
-   service asks the source what it has published since the last sync, and fetches only that.
-2. **Derived datasets follow.** A dataset computed from the one that changed, such as a
-   rainfall anomaly, is computed again for the periods that changed.
-3. **Pipelines deliver.** A pipeline on any of those datasets runs its workflow over the new
-   periods and delivers the result, such as rainfall per district each month, to its
-   destination.
+| Trigger | What runs | Set up in |
+| --- | --- | --- |
+| A **schedule**, daily, weekly or monthly at the time you choose | A sync of one dataset: the service asks the source what is new since the last sync and fetches only that | [Scheduled sync](scheduled_sync.md) |
+| A **dataset update**: a sync, an ingestion or a delivery changed stored data | Every pipeline that takes that dataset as input, over the periods that changed | [Pipelines](app.md#the-pipeline-pages-apppipelines) |
+| **By hand**, from the web interface or the API | A sync or a pipeline run | [Scheduled sync](scheduled_sync.md), [Pipelines](app.md#the-pipeline-pages-apppipelines) |
 
-Each step starts the next, so a new month of rainfall becomes an updated anomaly and a delivery
-without anyone pressing a button. If a step fails, the service can post an alert to a webhook,
-and again when it recovers.
+The two chain: a schedule syncs monthly rainfall, the sync records an update, and the update
+runs the pipeline that delivers rainfall per district. A derived dataset can follow its source
+the same way, through a recipe (see
+[Derived datasets](derived_datasets.md#keep-a-derived-dataset-current-with-a-recipe)).
 
 <div class="grid cards" markdown>
 
@@ -25,19 +24,10 @@ and again when it recovers.
 
     ---
 
-    When to check each source, how many times to retry, and alerts when a check keeps
-    failing.
+    When to check each source, how many times to retry, and alerts to a webhook when a
+    check keeps failing.
 
     [:octicons-arrow-right-24: Scheduled sync](scheduled_sync.md)
-
--   :material-update:{ .lg .middle } **Derived datasets**
-
-    ---
-
-    Results such as normals and anomalies, stored as datasets and computed again when
-    their source updates.
-
-    [:octicons-arrow-right-24: Derived datasets](derived_datasets.md)
 
 -   :material-pipe:{ .lg .middle } **Pipelines**
 
@@ -57,7 +47,12 @@ and again when it recovers.
 
     [:octicons-arrow-right-24: Dataset-update automation](workflow_automation.md)
 
-</div>
+-   :material-export:{ .lg .middle } **Deliver to DHIS2 and Chap**
 
-For a step-by-step setup of a pipeline that delivers values per district, see
-[Import to DHIS2 and Chap](importing_to_dhis2.md).
+    ---
+
+    A step-by-step setup of a pipeline that delivers values per district.
+
+    [:octicons-arrow-right-24: Import to DHIS2 and Chap](importing_to_dhis2.md)
+
+</div>

@@ -25,6 +25,15 @@ catalog, so any tool can read it, with or without the service.
 
     [:octicons-arrow-right-24: ERA5-Land datasets](era5_land_datasets.md)
 
+-   :material-update:{ .lg .middle } **Derived datasets**
+
+    ---
+
+    Datasets computed from others by a workflow, such as a rainfall anomaly or a climate
+    normal: computed once, or kept current with their source.
+
+    [:octicons-arrow-right-24: Derived datasets](derived_datasets.md)
+
 -   :material-calendar-sync:{ .lg .middle } **Keeping data up to date**
 
     ---

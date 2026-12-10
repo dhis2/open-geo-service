@@ -84,6 +84,7 @@ nav:
       - Overview: data.md
       - Built-in data sources: built_in_datasets.md
       - ERA5-Land datasets: era5_land_datasets.md
+      - Derived datasets: derived_datasets.md
       - Accessing data: user_guide.md
       - GeoLibre plugin: geolibre_plugin.md
   - Analyse:
@@ -96,7 +97,6 @@ nav:
   - Automate:
       - Overview: automate.md
       - Scheduled sync: scheduled_sync.md
-      - Derived datasets: derived_datasets.md
       - Import to DHIS2 and Chap: importing_to_dhis2.md
       - Dataset-update automation: workflow_automation.md
   - Extend:

@@ -44,15 +44,6 @@ stay up to date or delivered to the systems that use them.
 
     [:octicons-arrow-right-24: Workflows](workflows.md)
 
--   :material-update:{ .lg .middle } **Derived datasets**
-
-    ---
-
-    Results stored as datasets of their own, such as a rainfall anomaly, and computed
-    again whenever their source updates.
-
-    [:octicons-arrow-right-24: Derived datasets](derived_datasets.md)
-
 </div>
 
 ## Ways in
