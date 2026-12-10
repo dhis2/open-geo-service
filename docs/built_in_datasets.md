@@ -1,6 +1,8 @@
 # Built-in datasets
 
-The Open Geo Service ships with built-in data sources for commonly requested climate and population data. Each one describes an upstream dataset and the rules for downloading, transforming, and syncing it. They are available in every instance without any additional configuration.
+The Open Geo Service ships with built-in data sources for commonly requested climate and population data. Each one describes an upstream dataset and the rules for downloading, transforming, and syncing it. They are available in every instance.
+
+Many of them read from providers that need a free account and key, set as environment variables: see [Data source credentials](credentials.md). CHIRPS v3, WorldPop and Overture Maps work out of the box. The **Credentials** row of each data source's table says what it needs.
 
 To ingest a built-in dataset for your configured extent, see the [API reference](managed_data_api_guide.md). To add datasets beyond these, see [Adding custom datasets](adding_custom_datasets.md).
 
@@ -10,7 +12,7 @@ To ingest a built-in dataset for your configured extent, see the [API reference]
 
 ERA5-Land provides temperature, precipitation, dewpoint and relative humidity at daily and monthly resolution. Days and months run in UTC+0; the `utc_offset_hours` setting in `geoservice.yaml` is not applied to them yet.
 
-See **[ERA5-Land datasets](era5_land_datasets.md)** for the full reference, including dataset IDs, coverage, lag times, and guidance on choosing the right dataset for your use case.
+See **[ERA5-Land datasets](era5_land_datasets.md)** for the full reference, including dataset IDs, coverage, lag times, credentials, and guidance on choosing the right dataset for your use case.
 
 ---
 
