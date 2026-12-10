@@ -71,7 +71,7 @@ its spatial extent.
 
 ## Table templates
 
-Data that arrives already aggregated, such as station series per district, DHIS2 data values or
+Data that arrives already aggregated, such as station series per district, health facility reports or
 model outputs, comes in through a table template, as rasters and vectors do through theirs. Table
 templates are YAML lists in a `tables/` folder, read from core, then installed plugin packages,
 then the instance `plugins_dir`; a later template with the same id replaces an earlier one. They

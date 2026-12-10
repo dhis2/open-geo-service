@@ -5,7 +5,7 @@ indices, meteorological calculations and its own (see [Processes](processes.md) 
 When the one you need is missing, such as a national drought index or a disease risk model,
 add it as a plugin. It is listed beside the built-in ones and used the same way, by name, in
 openEO, the openEO Web Editor, [workflows](writing_workflows.md),
-[derived datasets](derived_datasets.md) and pipelines that deliver to DHIS2.
+[derived datasets](derived_datasets.md) and pipelines that deliver results to other systems.
 
 ## Write a process
 

@@ -3,7 +3,7 @@
 A **workflow** is a series of analysis steps saved under a name, such as "monthly rainfall per
 district" or "climate anomaly". Instead of building the same chain of processes every time,
 you run the workflow by name with your own dataset and dates, from any openEO client, the
-openEO Web Editor, or a pipeline that delivers the result to DHIS2.
+openEO Web Editor, or a pipeline that delivers the result to another system.
 
 This page describes the workflows that ship with Open Geo Service and how to run them. To
 write your own, see [Workflows](writing_workflows.md) under Extend.

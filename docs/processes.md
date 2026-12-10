@@ -4,7 +4,7 @@ A process is one step of analysis: sum daily rainfall by month, compute a heat i
 temperature and humidity, average a raster over each district. Chained together in a process
 graph, processes are how everything on Open Geo Service is analysed: from the openEO Web
 Editor, an openEO client in Python, R or JavaScript, a [workflow](workflows.md), a
-[derived dataset](derived_datasets.md) or a pipeline that delivers to DHIS2. Every process
+[derived dataset](derived_datasets.md) or a pipeline that delivers results to another system. Every process
 below is listed at `GET /processes` and called by its id.
 
 ## What ships

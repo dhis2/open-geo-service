@@ -4,7 +4,7 @@ Turn the data on Open Geo Service into the figures a health programme needs: rai
 district and month, temperature anomalies against a 30-year normal, drought and heat indices,
 the population living in each land-cover class. Analysis runs on the service, next to the
 data, so nothing has to be downloaded first, and results can be stored as new datasets that
-stay up to date or delivered to DHIS2.
+stay up to date or delivered to the systems that use them.
 
 <div class="grid cards" markdown>
 
@@ -39,7 +39,7 @@ stay up to date or delivered to DHIS2.
 
     ---
 
-    Ready-made analyses run by name: values per district for DHIS2 or Chap, climate
+    Ready-made analyses run by name: values per district for a health information system or a model, climate
     normals and anomalies, change between two periods.
 
     [:octicons-arrow-right-24: Workflows](workflows.md)
@@ -60,7 +60,7 @@ stay up to date or delivered to DHIS2.
 Analysis is available however you work:
 
 - **The web app**: view data and results on the [map viewer](app.md#the-map-viewer-appmap), and
-  set up [pipelines](app.md#the-pipeline-pages-apppipelines) that deliver to DHIS2.
+  set up [pipelines](app.md#the-pipeline-pages-apppipelines) that deliver results to other systems.
 - **The openEO Web Editor**, served by the instance at `/openeo/`: build and run a process
   graph without code (see [Connecting](openeo.md#connecting)).
 - **Python, R or JavaScript**: the openEO clients, and the [Python client](user_guide.md#the-python-client)
