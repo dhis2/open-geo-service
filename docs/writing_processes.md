@@ -1,15 +1,11 @@
 # Processes
 
-A process is one step of analysis: take the rainfall cube and sum it by month, compute a heat
-index from temperature and humidity, average a raster over each district. Processes are the
-building blocks of everything that analyses data on Open Geo Service: openEO process graphs,
-the openEO Web Editor, [workflows](workflows.md), [derived datasets](derived_datasets.md) and
-pipelines that deliver to DHIS2.
-
-Many come built in: the standard openEO processes, peer-reviewed climate indices
-([Climate indices](climate_indices.md)) and meteorological calculations. When the one you need
-is missing, such as a national drought index or a disease risk model, add it as a plugin. It is
-listed beside the built-in ones and can be used in the same way, by name.
+Open Geo Service ships with a large library of processes: the standard openEO ones, climate
+indices, meteorological calculations and its own (see [Processes](processes.md) under Analyse).
+When the one you need is missing, such as a national drought index or a disease risk model,
+add it as a plugin. It is listed beside the built-in ones and used the same way, by name, in
+openEO, the openEO Web Editor, [workflows](writing_workflows.md),
+[derived datasets](derived_datasets.md) and pipelines that deliver to DHIS2.
 
 ## Write a process
 

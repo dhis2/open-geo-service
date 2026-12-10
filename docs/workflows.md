@@ -1,65 +1,12 @@
 # Workflows
 
-A **workflow** is a reusable, named openEO process graph stored on the server. Instead of repeating the same chain of processes every time, you define it once, give it a name and parameters, and call it by name from any openEO client in any language.
+A **workflow** is a series of analysis steps saved under a name, such as "monthly rainfall per
+district" or "climate anomaly". Instead of building the same chain of processes every time,
+you run the workflow by name with your own dataset and dates, from any openEO client, the
+openEO Web Editor, or a pipeline that delivers the result to DHIS2.
 
-Workflows appear in `GET /process_graphs` and are callable directly by `process_id` in a process graph — exactly like any standard openEO process.
-
----
-
-## Anatomy of a workflow
-
-A workflow is a JSON file with an `id`, a list of `parameters`, and a `process_graph`:
-
-```json
-{
-  "id": "monthly_precipitation",
-  "summary": "Aggregate daily precipitation to monthly totals",
-  "parameters": [
-    {
-      "name": "collection_id",
-      "description": "Dataset id to load",
-      "schema": { "type": "string" }
-    }
-  ],
-  "process_graph": {
-    "load": {
-      "process_id": "load_collection",
-      "arguments": { "id": { "from_parameter": "collection_id" } }
-    },
-    "aggregate": {
-      "process_id": "aggregate_temporal_period",
-      "arguments": {
-        "data": { "from_node": "load" },
-        "period": "month",
-        "reducer": {
-          "process_graph": {
-            "sum": {
-              "process_id": "sum",
-              "arguments": { "data": { "from_parameter": "data" } },
-              "result": true
-            }
-          }
-        }
-      },
-      "result": true
-    }
-  }
-}
-```
-
-Calling it from a process graph is a single node:
-
-```json
-{
-  "process_graph": {
-    "1": {
-      "process_id": "monthly_precipitation",
-      "arguments": { "collection_id": "chirps3_precipitation_daily" },
-      "result": true
-    }
-  }
-}
-```
+This page describes the workflows that ship with Open Geo Service and how to run them. To
+write your own, see [Workflows](writing_workflows.md) under Extend.
 
 ---
 
@@ -377,51 +324,6 @@ day-weighted aggregate from an observation. A partially covered period at either
 record is computed from the dekads that exist rather than returning empty, and a dekad missing
 over part of the grid is dropped from the weights *there* and the remainder renormalised.
 
-## Three sources of workflows
-
-Workflows are loaded from three places, each overriding the previous on id collision:
-
-| Source | Location | Loaded |
-|---|---|---|
-| Built-in | `open_geo_service/plugins/workflows/` | At startup |
-| Instance plugin | `plugins_dir/workflows/` | On each request |
-| Runtime-registered | `PUT /process_graphs/{id}` | Immediately |
-
-**Instance plugin workflows** (files in `plugins_dir/workflows/`) are re-read on every `GET /process_graphs` call — no restart needed to pick up changes.
-
-**Runtime-registered workflows** are created via the `PUT /process_graphs/{id}` API and stored in the instance data directory. They disappear if the data directory is wiped.
-
----
-
-## Creating a workflow
-
-### Via file (recommended for instance repos)
-
-Add a `.json` file to your instance `plugins/workflows/` directory:
-
-```
-my-instance/
-└── plugins/
-    └── workflows/
-        └── aggregate_for_dhis2.json
-```
-
-Configure `plugins_dir` in `geoservice.yaml`:
-
-```yaml
-plugins_dir: ./plugins/
-```
-
-The workflow appears in `GET /process_graphs` immediately on the next request — no restart required.
-
-### Via API
-
-```bash
-curl -X PUT http://127.0.0.1:9000/process_graphs/monthly_precipitation \
-  -H "Content-Type: application/json" \
-  -d @monthly_precipitation.json
-```
-
 ---
 
 ## Using a workflow
@@ -430,6 +332,11 @@ curl -X PUT http://127.0.0.1:9000/process_graphs/monthly_precipitation \
 > password or other credential in a process argument, and reference a large or restricted feature
 > collection by id (`load_features`, or `{"from_features": id}` in a pipeline) rather than inline.
 > See [what is published](workflow_automation.md#updates-from-derived-datasets).
+
+Call a workflow by its id, with its parameters, like any openEO process. Each built-in
+workflow above has its own example; the client examples below call `monthly_precipitation`,
+the example workflow under [Extend](writing_workflows.md#anatomy-of-a-workflow), and a built-in
+one is called the same way.
 
 ### Python (openEO client)
 
@@ -476,16 +383,3 @@ GET /process_graphs
 ```
 
 Returns all available workflows: built-ins, instance plugins, and runtime-registered, merged together.
-
----
-
-## API reference
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/process_graphs` | List all workflows |
-| `GET` | `/process_graphs/{id}` | Get one workflow |
-| `PUT` | `/process_graphs/{id}` | Create or replace a workflow; the body must include a non-empty `process_graph` |
-| `DELETE` | `/process_graphs/{id}` | Delete a runtime-registered workflow |
-
-> Note: `DELETE` only removes runtime-registered workflows. Built-in and plugin workflows are read from their files, and deleting one through the API returns `403`; remove the file instead. Deleting a runtime-registered workflow that replaces a built-in or plugin workflow brings that one back.

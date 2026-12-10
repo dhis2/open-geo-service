@@ -1,0 +1,71 @@
+# Analyse data
+
+Turn the data on Open Geo Service into the figures a health programme needs: rainfall per
+district and month, temperature anomalies against a 30-year normal, drought and heat indices,
+the population living in each land-cover class. Analysis runs on the service, next to the
+data, so nothing has to be downloaded first, and results can be stored as new datasets that
+stay up to date or delivered to DHIS2.
+
+<div class="grid cards" markdown>
+
+-   :material-cube-outline:{ .lg .middle } **openEO**
+
+    ---
+
+    The open standard all analysis runs on: connect a client, build a process graph and run
+    it, now or as a background job.
+
+    [:octicons-arrow-right-24: openEO](openeo.md)
+
+-   :material-function-variant:{ .lg .middle } **Processes**
+
+    ---
+
+    The steps of an analysis, from monthly totals to averages per district, and the
+    processes that ship with the service.
+
+    [:octicons-arrow-right-24: Processes](processes.md)
+
+-   :material-thermometer-water:{ .lg .middle } **Climate indices**
+
+    ---
+
+    Peer-reviewed drought, heat and rainfall indices such as SPI and SPEI, and
+    meteorological calculations such as relative humidity.
+
+    [:octicons-arrow-right-24: Climate indices](climate_indices.md)
+
+-   :material-graph-outline:{ .lg .middle } **Workflows**
+
+    ---
+
+    Ready-made analyses run by name: values per district for DHIS2 or Chap, climate
+    normals and anomalies, change between two periods.
+
+    [:octicons-arrow-right-24: Workflows](workflows.md)
+
+-   :material-update:{ .lg .middle } **Derived datasets**
+
+    ---
+
+    Results stored as datasets of their own, such as a rainfall anomaly, and computed
+    again whenever their source updates.
+
+    [:octicons-arrow-right-24: Derived datasets](derived_datasets.md)
+
+</div>
+
+## Ways in
+
+Analysis is available however you work:
+
+- **The web app**: view data and results on the [map viewer](app.md#the-map-viewer-appmap), and
+  set up [pipelines](app.md#the-pipeline-pages-apppipelines) that deliver to DHIS2.
+- **The openEO Web Editor**, served by the instance at `/openeo/`: build and run a process
+  graph without code (see [Connecting](openeo.md#connecting)).
+- **Python, R or JavaScript**: the openEO clients, and the [Python client](user_guide.md#the-python-client)
+  for reading datasets with xarray.
+- **AI assistants**: ask in plain language for values at a place or per district, over time,
+  through [MCP](mcp.md).
+
+To add a process or workflow of your own, see [Extend](extensibility.md).

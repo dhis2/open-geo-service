@@ -60,7 +60,7 @@ No fork, no changes to the core, no waiting for a release.
     A series of steps saved under a name, such as monthly rainfall per district, that
     anyone can run again in one go.
 
-    [:octicons-arrow-right-24: Workflows](workflows.md#creating-a-workflow)
+    [:octicons-arrow-right-24: Workflows](writing_workflows.md)
 
 -   ![A chart sent to another system](assets/extend/exports.svg){ .extend-card__img .extend-card__img--exports }
 

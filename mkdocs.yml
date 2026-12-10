@@ -84,26 +84,29 @@ nav:
       - Using the web interface: app.md
       - The web app: app_development.md
       - Accessing data: user_guide.md
-      - openEO: openeo.md
       - Built-in datasets: built_in_datasets.md
       - ERA5-Land datasets: era5_land_datasets.md
-      - Processes: processes.md
-      - Climate indices: climate_indices.md
       - Scheduled dataset synchronization: scheduled_sync.md
       - Dataset-update automation: workflow_automation.md
       - Import to DHIS2 and Chap: importing_to_dhis2.md
       - GeoLibre plugin: geolibre_plugin.md
       - AI assistants (MCP): mcp.md
       - API reference: managed_data_api_guide.md
+  - Analyse:
+      - Overview: analyse.md
+      - openEO: openeo.md
+      - Processes: processes.md
+      - Climate indices: climate_indices.md
+      - Workflows: workflows.md
+      - Derived datasets: derived_datasets.md
   - Extend:
       - Overview: extensibility.md
       - Raster data sources: adding_custom_datasets.md
       - Vector data sources: vector_data_sources.md
       - Table data sources: table_data_sources.md
       - Processes: writing_processes.md
-      - Workflows: workflows.md
+      - Workflows: writing_workflows.md
       - Exports: export_plugins.md
-      - Derived datasets: derived_datasets.md
       - Installable plugins: installable_plugins.md
   - Roadmap: roadmap.md
   - Team: team.md
