@@ -258,5 +258,6 @@ class ERA5LandCDSDailyRelHumPlugin(BaseDatasetPlugin):
 
 
 def _open_cds_zarr(url: str) -> xr.Dataset:
-    ds: xr.Dataset = xr.open_zarr(url, consolidated=True, storage_options={"headers": cds.auth_headers()})
+    with cds.permission_errors():
+        ds: xr.Dataset = xr.open_zarr(url, consolidated=True, storage_options={"headers": cds.auth_headers()})
     return ds

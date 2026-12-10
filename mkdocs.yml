@@ -78,6 +78,7 @@ nav:
   - Operate:
       - Quick start: setup_guide.md
       - Instance guide: instance_guide.md
+      - Data source credentials: credentials.md
       - Using the web interface: app.md
       - Authentication: authentication.md
   - Data:
