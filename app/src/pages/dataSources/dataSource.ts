@@ -77,6 +77,8 @@ export type DataSource = {
     produced_by?: string | { workflow?: string }
     ingest?: IngestForm
     recipe?: Recipe
+    // On the list, for a derived template: whether its page can create it now, and if not why.
+    status?: 'ready' | 'waiting_for_input' | 'missing_recipe' | 'missing_workflow'
     // A feature template.
     provider?: string
     attribution?: string
@@ -106,6 +108,31 @@ export function isOffered(source: DataSource): boolean {
 /** Whether a data source is computed from other datasets by a workflow, rather than fetched. */
 export function isDerived(source: Pick<DataSource, 'produced_by'>): boolean {
     return producingWorkflow(source) !== null
+}
+
+/**
+ * The data sources among `sources` that a derived one's recipe reads, in the order its arguments
+ * name them: each argument value, however nested, that is one of their ids. None without a recipe.
+ */
+export function derivedFrom(source: Pick<DataSource, 'produced_by'>, sources: DataSource[]): DataSource[] {
+    const producedBy = source.produced_by
+    if (typeof producedBy !== 'object' || !producedBy) {
+        return []
+    }
+    const byId = new Map(sources.map((s) => [s.id, s]))
+    const found = new Map<string, DataSource>()
+    const visit = (value: unknown) => {
+        if (typeof value === 'string') {
+            const named = byId.get(value)
+            if (named) found.set(value, named)
+        } else if (Array.isArray(value)) {
+            value.forEach(visit)
+        } else if (value && typeof value === 'object') {
+            Object.values(value).forEach(visit)
+        }
+    }
+    visit((producedBy as { arguments?: unknown }).arguments)
+    return [...found.values()]
 }
 
 /** Who provides the data: the provider's name, or a feature template's provider plugin. */

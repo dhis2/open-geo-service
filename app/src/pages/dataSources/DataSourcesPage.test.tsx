@@ -21,7 +21,11 @@ const sources = [
         period_type: 'daily',
         itemType: 'coverage',
         ingestable: false,
-        produced_by: 'precipitation_anomaly',
+        status: 'ready',
+        produced_by: {
+            workflow: 'climate_anomaly',
+            arguments: { observed_dataset_id: 'chirps3_precipitation_daily', variable: 'precip' },
+        },
         license: { label: null, url: null, obligations: [] },
     },
     {
@@ -70,20 +74,30 @@ const datasets = {
 test('lists what can be fetched or derived, of every kind, and marks what is ingested', async () => {
     renderApp('/data-sources', { ...FRAME, 'GET /data-sources': sources, 'GET /datasets': datasets })
     await screen.findByText('Precipitation (CHIRPS3, daily)')
-    // A derived dataset is listed and marked; a plugin that fails to load is listed, to say why.
-    expect(screen.getByText('Precipitation anomaly').closest('a')?.textContent).toContain('derived')
-    expect(screen.getByText('Showing 1–5 of 5')).toBeTruthy()
+    // Two tabs, each counted: a plugin that fails to load is listed among the fetched, to say why.
+    expect(screen.getByText('Fetched (4)')).toBeTruthy()
+    expect(screen.getByText('Derived (1)')).toBeTruthy()
+    expect(screen.getByText('Showing 1–4 of 4')).toBeTruthy()
+    expect(screen.queryByText('Precipitation anomaly')).toBeNull()
     expect(screen.getByText('Precipitation (CHIRPS3, daily)').closest('a')?.getAttribute('href')).toBe(
         '/data-sources/chirps3_precipitation_daily',
     )
     expect(screen.getByText('county')).toBeTruthy()
     expect(screen.getByText('ODbL-1.0')).toBeTruthy()
-    expect(screen.getAllByText('Unknown provider')).toHaveLength(2) // the plugin that fails, and the derived one
-    expect(await screen.findByText('ingested')).toBeTruthy()
+    expect(screen.getByText('Unknown provider')).toBeTruthy()
+    expect(await screen.findByText('Ingested')).toBeTruthy()
 
+    // A derived dataset says what it is computed from in place of a provider, and whether it can be created.
+    fireEvent.click(screen.getByText('Derived (1)'))
+    const anomaly = screen.getByText('Precipitation anomaly').closest('a')?.textContent
+    expect(anomaly).toContain('From Precipitation (CHIRPS3, daily)')
+    expect(anomaly).toContain('Ready')
+
+    // The search filters both tabs and their counts; one left empty says so.
     fireEvent.change(screen.getByPlaceholderText('Name, provider or variable'), { target: { value: 'chirps v3' } })
-    expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
-    expect(screen.queryByText('Rainfall by district')).toBeNull()
+    expect(screen.getByText('Fetched (1)')).toBeTruthy()
+    expect(screen.getByText('Derived (0)')).toBeTruthy()
+    expect(screen.getByText('No derived data sources match.')).toBeTruthy()
 })
 
 test('filters by type from the address, and shows the list view', async () => {
@@ -93,11 +107,4 @@ test('filters by type from the address, and shows the list view', async () => {
     fireEvent.click(screen.getByText('List'))
     expect(screen.getByRole('table')).toBeTruthy()
     expect(screen.getByText('Ministry')).toBeTruthy()
-})
-
-test('filters fetched or derived data sources from the address', async () => {
-    renderApp('/data-sources?origin=derived', { ...FRAME, 'GET /data-sources': sources, 'GET /datasets': datasets })
-    await screen.findByText('Precipitation anomaly')
-    expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
-    expect(screen.queryByText('Precipitation (CHIRPS3, daily)')).toBeNull()
 })

@@ -76,12 +76,20 @@ def list_data_sources() -> list[dict[str, Any]]:
     """Return the available data sources from the registry, each flagged `ingestable`.
 
     Raster data sources come first, then feature collection data sources, each marked with
-    `itemType` (`coverage` or `feature`), as datasets are on `GET /datasets`.
+    `itemType` (`coverage` or `feature`), as datasets are on `GET /datasets`. A derived one,
+    which declares `produced_by`, has `status`: whether its page can create it now, and if not
+    why (`derivation_statuses`).
     """
+    from open_geo_service.derivations.recipe_view import derivation_statuses
     from open_geo_service.features import providers as feature_providers
     from open_geo_service.features.services import usable_feature_templates
 
-    rasters = [_with_ingestability(dataset) for dataset in datasets.list_datasets()]
+    templates = datasets.list_datasets()
+    statuses = derivation_statuses(templates)
+    rasters = [
+        {**_with_ingestability(dataset), **({"status": statuses[dataset["id"]]} if dataset["id"] in statuses else {})}
+        for dataset in templates
+    ]
     providers = feature_providers.load_feature_providers()
     features = [_feature_template_view(template, providers) for template in usable_feature_templates()]
     from open_geo_service.tables.templates import list_table_templates

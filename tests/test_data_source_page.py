@@ -200,7 +200,16 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     assert values["method"] == ("absolute", "default")
     assert "output_dataset_id" not in values
 
+    def status() -> str:
+        """`status` on the list, for every derived data source, and nothing on a fetched one."""
+        listed = {s["id"]: s for s in client.get("/data-sources").json()}
+        assert "status" not in listed[observed]
+        assert listed[normal]["status"] == "missing_recipe"  # its template names only its workflow
+        return listed["era5land_precipitation_monthly_anomaly_1991_2020"]["status"]
+
+    assert status() == "waiting_for_input"
     held[observed] = [SimpleNamespace()]  # a draft: held, but not what a workflow loads
     assert recipe()["missing"] == {"absent": [normal], "drafts": [observed]}
     published.update({observed: SimpleNamespace(), normal: SimpleNamespace()})
     assert recipe()["missing"] == {"absent": [], "drafts": []}
+    assert status() == "ready"

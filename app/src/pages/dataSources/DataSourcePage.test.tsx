@@ -291,7 +291,8 @@ test('a derived data source without a recipe names its workflow and offers nothi
             recipe: { workflow: 'climate_normal', registered: true },
         },
     })
-    expect(await screen.findByText(/Its template holds no recipe yet/)).toBeTruthy()
+    expect(await screen.findByText('No recipe')).toBeTruthy()
+    expect(screen.getByText('openEO editor', { selector: 'main a' }).getAttribute('href')).toBe('/openeo/')
     expect(screen.getByText('derived')).toBeTruthy()
     expect(screen.getByText('climate_normal').closest('a')?.getAttribute('href')).toBe('/workflows/climate_normal')
     expect(screen.queryByRole('button')).toBeNull()
@@ -313,15 +314,16 @@ test('a derived data source shows its recipe, and what to publish before it can 
     })
     await screen.findByRole('heading', { name: 'Precipitation anomaly' })
     expect(screen.getByText('derived')).toBeTruthy()
-    // Inputs link to their data sources; the range is the input's, as far as it is published.
-    expect(screen.getByText('rain_normal', { selector: 'dd a' }).getAttribute('href')).toBe('/data-sources/rain_normal')
+    // An input held links to its dataset; the range is the input's, as far as it is published.
+    expect((await screen.findByText('rain', { selector: 'dd a' })).getAttribute('href')).toBe('/datasets/rain')
     expect(screen.getByText('All of rain')).toBeTruthy()
     expect(screen.getByText(/absolute/).textContent).toBe('absolute (default)')
-    expect(screen.getByText(/computed again each time rain is updated/)).toBeTruthy()
-    // What POST /ingestions would refuse it for, in place of the button.
-    expect(screen.getByText(/which this instance does not hold yet/)).toBeTruthy()
-    expect(screen.getByText(/held only as a draft/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Create dataset' })).toBeNull()
+    expect(screen.getByText(/Recomputed each time rain updates/)).toBeTruthy()
+    // What POST /ingestions would refuse it for, marked on each input, and the button disabled.
+    expect(screen.getByText(/No dataset yet/).textContent).toBe(' No dataset yet. Create it first.')
+    expect(screen.getByText('Create it').getAttribute('href')).toBe('/data-sources/rain_normal')
+    expect(screen.getByText('Publish it').getAttribute('href')).toBe('/data-sources/rain')
+    expect(screen.getByRole('button', { name: 'Create dataset' }).hasAttribute('disabled')).toBe(true)
 })
 
 test('a derived data source is created as an openEO job, followed until it is published', async () => {

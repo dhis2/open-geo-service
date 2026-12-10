@@ -28,7 +28,7 @@ entry is a page of its own, an address that can be bookmarked and shared.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, data sources and workflows, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds, with temporal coverage and publication status                                                        |
-| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, and the datasets it derives from them, marked *derived*; titled by dataset with the provider beneath |
+| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, and the datasets it derives from them, in two tabs, *Fetched* and *Derived*, each with its count; titled by dataset with the provider beneath, or for a derived one what it is computed from. A pill above the title says *Ingested* or *Created*, and for a derived one not created yet *Ready*, *Waiting for input*, *Missing recipe* or *Missing workflow* |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
 | **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file                                                         |
 | **Processes** (`/app/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
@@ -60,21 +60,21 @@ page; when ingestion finishes the page links to the new dataset, and an error is
 always fetched for the instance's configured extent. The form is not shown on a reader
 server or when no extent is configured.
 
-A **derived data source** (marked *derived* in the list), such as an anomaly, is computed from
+A **derived data source** (under *Derived* in the list), such as an anomaly, is computed from
 other datasets by a workflow rather than fetched. Its page shows the recipe instead of the ingest
 form: the workflow, linked, and its parameters. The fixed ones, which define the dataset (the
-input, the normal it is compared with, the method), are read-only, and each input links to its own
-data source. The time range is the input's whole coverage, which the page shows; a recipe with a
-fixed range, such as a 1991–2020 normal, shows that range instead. The page notes that the recipe
-is predefined in the template, and that creating its dataset is optional. **Create dataset** runs
+input, the normal it is compared with, the method), are read-only, and each input links to its
+dataset. The time range is the input's whole coverage, which the page shows; a recipe with a
+fixed range, such as a 1991–2020 normal, shows that range instead. **Create dataset** runs
 the workflow over that whole range as an openEO job, which replaces what the dataset held and
 publishes it, and follows the job on the page; when it finishes the page links to the dataset, and
 a failed run shows its error in place. Once the dataset exists the button reads **Rerun**. From then
-on each update of the input computes it again. The button is offered once every data source the
-recipe reads is published, the normal as well as the input for an anomaly; until then the page
-lists the ones to ingest or create first, and those held only as a draft, to publish first. It is
-not shown on a reader server. A derived data source whose template names only its workflow, with
-no recipe, cannot be created from its page, and the page says to run the workflow instead.
+on each update of the input computes it again. The button is enabled once every data source the
+recipe reads is published, the normal as well as the input for an anomaly; until then each input
+with no dataset, or not published, is marked with a warning beside it and a link to its data
+source page, to create or publish it there first. The button is not shown on a reader server. A derived data source whose template names only its workflow, with
+no recipe, cannot be created from its page, and the page says to run the workflow directly through
+the API or the openEO editor instead.
 
 A **feature collection template** (boundaries or points, labelled *Features* in the list) has a
 page of its own: the provider, the pinned release, any filters such as the administrative level,

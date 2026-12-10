@@ -36,6 +36,38 @@
     margin: 0;
     font-size: 13px;
 }
+.recipe {
+    margin: var(--spacers-dp16) 0 var(--spacers-dp24);
+}
+/* Beside an input the workflow cannot read yet: a pill in the colours of a warning notice box. */
+.blocker {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    gap: var(--spacers-dp4);
+    margin-top: var(--spacers-dp4);
+    padding: 2px var(--spacers-dp8);
+    border: 1px solid var(--colors-yellow200);
+    border-radius: 12px;
+    background: var(--colors-yellow050);
+    color: var(--colors-yellow900);
+    font-size: 13px;
+    line-height: 18px;
+}
+.blocker a {
+    color: inherit;
+}
+.blocker svg,
+.waiting svg {
+    flex: none;
+    fill: var(--colors-yellow700);
+}
+.formActions .waiting {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacers-dp4);
+    color: var(--colors-yellow900);
+}
 .progress {
     margin-top: var(--spacers-dp12);
 }

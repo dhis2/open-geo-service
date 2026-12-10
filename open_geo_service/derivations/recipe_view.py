@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from open_geo_service.data_registry import recipes
 
@@ -53,3 +53,41 @@ def recipe_view(template: dict[str, Any]) -> dict[str, Any] | None:
         "parameters": parameters,
         "missing": {"absent": missing.absent, "drafts": missing.drafts},
     }
+
+
+DerivationStatus = Literal["ready", "waiting_for_input", "missing_recipe", "missing_workflow"]
+
+
+def derivation_statuses(templates: list[dict[str, Any]]) -> dict[str, DerivationStatus]:
+    """Whether each derived template in *templates* can be created now, and if not why, by id.
+
+    In the order its page checks them: ``missing_workflow`` when this instance does not have
+    its workflow, ``missing_recipe`` when its template names only the workflow,
+    ``waiting_for_input`` while a data source it reads is not published (`missing_inputs`),
+    otherwise ``ready``, when its page enables **Create dataset**. What is published is read
+    once for the whole list.
+    """
+    from open_geo_service.derivations.service import missing_inputs
+    from open_geo_service.ingestions.services import latest_published_raster_artifacts_by_dataset
+    from open_geo_service.openeo.workflows import get_workflow
+
+    published = latest_published_raster_artifacts_by_dataset()
+    known = {str(template["id"]) for template in templates}
+    statuses: dict[str, DerivationStatus] = {}
+    for template in templates:
+        workflow_id = recipes.producing_workflow(template)
+        if workflow_id is None:
+            continue
+        recipe = recipes.recipe(template)
+        status: DerivationStatus
+        if get_workflow(workflow_id) is None:
+            status = "missing_workflow"
+        elif recipe is None:
+            status = "missing_recipe"
+        # Absent and draft inputs both wait, so which is which does not matter here.
+        elif missing_inputs(recipe, known, published, held=()):
+            status = "waiting_for_input"
+        else:
+            status = "ready"
+        statuses[str(template["id"])] = status
+    return statuses

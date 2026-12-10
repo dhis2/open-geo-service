@@ -1,10 +1,11 @@
-import { Button, CircularLoader, NoticeBox } from '@dhis2/ui'
+import { Button, CircularLoader, IconWarning16, NoticeBox } from '@dhis2/ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { jobIdFrom } from '../../api/jobs'
 import { hasEnded, useOpenEOJob, useOpenEOJobError } from '../../api/openeoJobs'
+import { instanceUrl } from '../../app/config'
 import { Actions } from '../../components/Actions'
 import { Facts } from '../../components/Page'
 import { periodRange } from '../../format'
@@ -33,75 +34,45 @@ export function RecipeSection({
     const workflow = <Link to={workflowPath(recipe.workflow)}>{recipe.workflow}</Link>
     if (!recipe.registered) {
         return (
-            <p className={styles.note}>
+            <NoticeBox warning title="Workflow not available">
                 This dataset is derived by the <strong>{recipe.workflow}</strong> workflow, which this instance does not
                 have, so it cannot be created here.
-            </p>
+            </NoticeBox>
         )
     }
     if (!recipe.parameters || !recipe.missing) {
         return (
-            <p className={styles.note}>
-                This dataset is derived by the {workflow} workflow. Its template holds no recipe yet, so it cannot be
-                created from this page: run the workflow to create it.
-            </p>
+            <NoticeBox warning title="No recipe">
+                Its template holds no recipe, so it cannot be created here. Run the {workflow} workflow directly through
+                the API or the <a href={instanceUrl('/openeo/')}>openEO editor</a> instead.
+            </NoticeBox>
         )
     }
     const created = ingestedFrom(datasets, source.id)
     const { absent, drafts } = recipe.missing
+    const blocked = absent.length > 0 || drafts.length > 0
     return (
         <>
             <p className={styles.note}>
-                Computed by the {workflow} workflow from a recipe predefined in this data source&apos;s template.
-                Creating its dataset is optional.
+                Computed by the {workflow} workflow.{' '}
+                {recipe.input ? `Recomputed each time ${recipe.input} updates.` : 'Fixed range.'}
             </p>
-            <Facts
-                rows={recipe.parameters.map((parameter) => [
-                    parameter.name,
-                    <ParameterValue key={parameter.name} parameter={parameter} recipe={recipe} datasets={datasets} />,
-                ])}
-            />
-            <p className={styles.note}>
-                {recipe.input
-                    ? `Once created, it is computed again each time ${recipe.input} is updated.`
-                    : 'Its range is fixed, so it is computed only when it is run from here.'}
-            </p>
-            {absent.length > 0 || drafts.length > 0 ? (
-                <p className={styles.note}>
-                    It cannot be created yet. It is computed from{' '}
-                    {absent.length > 0 && (
-                        <>
-                            <Sources ids={absent} />, which this instance does not hold yet: ingest or create{' '}
-                            {absent.length === 1 ? 'it' : 'them'} first
-                        </>
-                    )}
-                    {absent.length > 0 && drafts.length > 0 && '; and from '}
-                    {drafts.length > 0 && (
-                        <>
-                            <Sources ids={drafts} />, held only as a draft, which the workflow cannot read: publish{' '}
-                            {drafts.length === 1 ? 'it' : 'them'} first
-                        </>
-                    )}
-                    .
-                </p>
-            ) : (
-                <Actions action="create datasets here">
-                    <DeriveForm sourceId={source.id} created={Boolean(created)} />
-                </Actions>
-            )}
-        </>
-    )
-}
-
-function Sources({ ids }: { ids: string[] }) {
-    return (
-        <>
-            {ids.map((id, index) => (
-                <span key={id}>
-                    {index > 0 && ', '}
-                    <Link to={sourcePath(id)}>{id}</Link>
-                </span>
-            ))}
+            <div className={styles.recipe}>
+                <Facts
+                    rows={recipe.parameters.map((parameter) => [
+                        parameter.name,
+                        <ParameterValue
+                            key={parameter.name}
+                            parameter={parameter}
+                            recipe={recipe}
+                            datasets={datasets}
+                        />,
+                    ])}
+                />
+            </div>
+            <Actions action="create datasets here">
+                <DeriveForm sourceId={source.id} created={Boolean(created)} blocked={blocked} />
+            </Actions>
         </>
     )
 }
@@ -122,21 +93,50 @@ function ParameterValue({
         return `All of ${input}${coverage ? `, ${coverage}` : ''}`
     }
     const value = parameter.value
+    if (typeof value === 'string' && recipe.reads?.includes(value)) {
+        return <InputDataset id={value} recipe={recipe} datasets={datasets} />
+    }
     const shown =
-        typeof value === 'string' && recipe.reads?.includes(value) ? (
-            <Link to={sourcePath(value)}>{value}</Link>
-        ) : Array.isArray(value) && value.length === 2 && value.every((end) => typeof end === 'string') ? (
-            `${value[0]} – ${value[1]}`
-        ) : typeof value === 'string' ? (
-            value
-        ) : (
-            JSON.stringify(value)
-        )
+        Array.isArray(value) && value.length === 2 && value.every((end) => typeof end === 'string')
+            ? `${value[0]} – ${value[1]}`
+            : typeof value === 'string'
+              ? value
+              : JSON.stringify(value)
     return parameter.source === 'default' ? <>{shown} (default)</> : shown
 }
 
+/**
+ * A dataset the recipe reads, linked to the dataset itself, and marked when the workflow cannot read
+ * it yet, with a link to its data source page, where it is ingested or created and published.
+ */
+function InputDataset({ id, recipe, datasets }: { id: string; recipe: Recipe; datasets: Datasets }) {
+    const held = ingestedFrom(datasets, id)
+    const name = held ? <Link to={datasetPath(held.dataset_id)}>{id}</Link> : id
+    if (recipe.missing?.absent.includes(id)) {
+        return (
+            <>
+                {name}
+                <span className={styles.blocker}>
+                    <IconWarning16 /> No dataset yet. <Link to={sourcePath(id)}>Create it</Link> first.
+                </span>
+            </>
+        )
+    }
+    if (held && recipe.missing?.drafts.includes(id)) {
+        return (
+            <>
+                {name}
+                <span className={styles.blocker}>
+                    <IconWarning16 /> Not published. <Link to={sourcePath(id)}>Publish it</Link> first.
+                </span>
+            </>
+        )
+    }
+    return name
+}
+
 /** Runs the recipe as an openEO job and follows it until it ends. */
-function DeriveForm({ sourceId, created }: { sourceId: string; created: boolean }) {
+function DeriveForm({ sourceId, created, blocked }: { sourceId: string; created: boolean; blocked: boolean }) {
     const queryClient = useQueryClient()
     const [jobId, setJobId] = useState<string | null>(null)
     const job = useOpenEOJob(jobId)
@@ -164,12 +164,18 @@ function DeriveForm({ sourceId, created }: { sourceId: string; created: boolean 
             }}
         >
             <div className={styles.formActions}>
-                <Button primary type="submit" disabled={running}>
+                <Button primary type="submit" disabled={blocked || running}>
                     {created ? 'Rerun' : 'Create dataset'}
                 </Button>
-                <span className={styles.note}>
-                    Computed over its whole range, replacing what it held, and published. This may take several minutes.
-                </span>
+                {blocked ? (
+                    <span className={`${styles.note} ${styles.waiting}`}>
+                        <IconWarning16 /> Waiting for the inputs marked above.
+                    </span>
+                ) : (
+                    <span className={styles.note}>
+                        Replaces the dataset and publishes it. May take several minutes.
+                    </span>
+                )}
             </div>
             {run.isError && (
                 <NoticeBox error title="The dataset could not be computed">
