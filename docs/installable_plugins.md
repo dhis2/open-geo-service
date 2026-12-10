@@ -109,10 +109,10 @@ So `plugins_dir` always wins on an id conflict — an operator can drop a datase
 
 For example, `senorge-geoservice-plugin` / `senorge_geoservice_plugin`.
 
-## Reference implementation
+## Example implementation
 
-[open-geo-service-plugins](https://github.com/dhis2-chap/open-geo-service-plugins) is the
-reference implementation: one package of dataset templates, ingestion plugins, processes and
+[open-geo-service-plugins](https://github.com/dhis2-chap/open-geo-service-plugins) is an
+example implementation: one package of dataset templates, ingestion plugins, processes and
 workflows, found through the `open_geo_service.plugins` entry point. Its plugins are experimental and
 for testing: they follow `main` and can change without notice, so they are not meant for a
 production instance.

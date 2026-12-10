@@ -654,5 +654,5 @@ The `plugins_dir` above is ideal for instance-specific customisation. To make a 
 [Installable plugins](installable_plugins.md) guide. The layout mirrors `plugins_dir`, so migrating
 is mostly moving the files into a package and declaring one entry point.
 
-[open-geo-service-plugins](https://github.com/dhis2-chap/open-geo-service-plugins) is the
-reference implementation.
+[open-geo-service-plugins](https://github.com/dhis2-chap/open-geo-service-plugins) is an
+example implementation.
