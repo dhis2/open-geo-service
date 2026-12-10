@@ -111,6 +111,8 @@ For example, `senorge-geoservice-plugin` / `senorge_geoservice_plugin`.
 
 ## Reference implementation
 
-The [seNorge plugin](https://github.com/MasterMaps/senorge-geoservice-plugin) is the reference
-implementation: it ships the seNorge 2018 datasets (source + derived) and the ingestion plugin, and
-is consumed by the Norway instance via `uv add`.
+[open-geo-service-plugins](https://github.com/dhis2-chap/open-geo-service-plugins) is the
+reference implementation: one package of dataset templates, ingestion plugins, processes and
+workflows, found through the `open_geo_service.plugins` entry point. Its plugins are experimental and
+for testing: they follow `main` and can change without notice, so they are not meant for a
+production instance.
