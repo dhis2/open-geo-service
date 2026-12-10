@@ -166,7 +166,7 @@ Daily mean 2 m relative humidity for the **UTC calendar day**. It is computed fo
 | --- | --- |
 | Daily health modelling | `era5land_temperature_daily` / `era5land_precipitation_daily` |
 | Monthly climate–health modelling | `era5land_temperature_monthly` / `era5land_precipitation_monthly` |
-| CHAP integration (South Sudan, East Africa) | `era5land_precipitation_monthly` |
+| Chap integration (South Sudan, East Africa) | `era5land_precipitation_monthly` |
 
 ## ERA5-HEAT: thermal comfort (UTCI)
 

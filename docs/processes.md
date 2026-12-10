@@ -137,25 +137,29 @@ connecting a client and running one. The example below is the most common first 
 
 ## Temporal resampling
 
-Temporal resampling (e.g. daily → monthly, hourly → daily) is handled by the standard openEO `aggregate_temporal_period` process:
+Temporal resampling, such as daily to monthly, is done with the standard openEO
+`aggregate_temporal_period` process. This graph turns daily precipitation into monthly totals:
 
 ```json
 {
   "process_graph": {
     "load": {
       "process_id": "load_collection",
-      "arguments": { "id": "era5land_temperature_hourly" }
+      "arguments": { "id": "era5land_precipitation_daily" }
     },
-    "resample": {
+    "monthly": {
       "process_id": "aggregate_temporal_period",
       "arguments": {
         "data": { "from_node": "load" },
-        "period": "day",
+        "period": "month",
         "reducer": {
           "process_graph": {
-            "mean": {
-              "process_id": "mean",
-              "arguments": { "data": { "from_parameter": "data" } },
+            "total": {
+              "process_id": "sum",
+              "arguments": {
+                "data": { "from_parameter": "data" },
+                "ignore_nodata": false
+              },
               "result": true
             }
           }
@@ -166,5 +170,11 @@ Temporal resampling (e.g. daily → monthly, hourly → daily) is handled by the
   }
 }
 ```
+
+Use `mean` for temperature and `sum` for precipitation: every precipitation dataset holds each
+period's total in mm, so the sum of the days is the month's total in mm. Set `ignore_nodata` to
+`false` with `sum`. By default it skips missing values, so a cell with no data in any day, such
+as one over the sea, sums to 0 instead of staying missing. Where a monthly dataset exists, such
+as `era5land_precipitation_monthly`, read it instead: it is far smaller than the daily one.
 
 See the [openEO guide](openeo.md) and the [openEO process specification](https://processes.openeo.org/#aggregate_temporal_period) for the full parameter reference.

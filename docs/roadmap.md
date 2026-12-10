@@ -1,9 +1,9 @@
 # Roadmap
 
-The Open Geo Service has delivered its foundation. An instance can ingest climate
-and Earth Observation data, keep it current, store it as cloud-native GeoZarr, make it
-discoverable through STAC, derive new products from it through openEO processes
-(including climate indices), and chain those steps into reusable workflows.
+The Open Geo Service has delivered its foundation. An instance fetches climate, Earth
+Observation, population and boundary data for a country, keeps it current, stores it as open
+files with a catalog any tool can read, computes new data from it with openEO processes and
+workflows, and delivers the results to DHIS2 and Chap, on a schedule or when the data changes.
 
 The focus now shifts from building the core platform to **integrating it with the DHIS2
 ecosystem, hardening it for production, and broadening the data and analysis it offers.**
@@ -12,35 +12,51 @@ ecosystem, hardening it for production, and broadening the data and analysis it 
 
 ## Delivered
 
-**Data ingestion and sync**
+**Data**
 
-- Ingest climate and Earth Observation datasets for a configured spatial extent
-- Keep datasets current — append new periods and rematerialise releases on sync
-- Built-in dataset catalogue (CHIRPS, ERA5 / ERA5-Land, WorldPop)
+- Built-in data sources: CHIRPS v3, ERA5-Land, ERA5-HEAT, WorldPop, ESA CCI land cover,
+  Copernicus DEM, Copernicus CLMS NDVI, Overture Maps divisions and DHIS2 organisation units
+- Three kinds of dataset: rasters, feature collections (boundaries and points) and tables
+  (values per area and period)
+- Keep datasets current: append new periods, and fetch preliminary periods again once they are
+  final
+- Add data sources, processes, workflows and exports as plugins, without forking
 
-**GeoZarr storage and discovery**
+**Storage and catalog**
 
-- All datasets stored as cloud-native GeoZarr, with multiscale pyramids for efficient
-  browser-based rendering
-- Local filesystem storage; S3-compatible and self-hosted (sovereign) object storage for
-  cloud and country deployments
-- STAC catalogue plus raw Zarr access — direct `xarray` / `stackstac` use without API
-  knowledge
+- Rasters as Zarr in Icechunk repositories, with multiscale pyramids for large areas; feature
+  collections as GeoParquet, tables as Parquet
+- A STAC catalog of every published dataset, written as a Portolan catalog, readable without
+  the service
+- The same data folder on a laptop, a server or an S3-compatible bucket
+- Operational state (records, jobs, schedules, pipelines) in one SQLite database
 
 **Processing and analysis**
 
-- openEO adopted as the process execution and chaining standard, with both synchronous
-  and batch execution, backed by openeo-pg-parser-networkx and openeo-processes-dask
-  (120+ standard processes)
-- Custom processes, including climate indices
-- Derived datasets materialised back into managed GeoZarr stores
-  (e.g. change between two periods, population-weighted exposure)
+- openEO for running and chaining processes, synchronously or as batch jobs, with the openEO
+  Web Editor served by the instance
+- Climate indices, the earthkit-meteo calculations, and Open Geo Service's own processes for
+  aggregation to areas, normals and anomalies
+- Named, reusable workflows, and derived datasets that are computed again when their input
+  updates
 
-**Workflows**
+**Automation and delivery**
 
-- Named, reusable workflows that chain processes end to end — e.g. aggregate to org-unit
-  boundaries, population-weighted aggregation, and change between periods
-- Workflow outputs published as managed datasets, discoverable like any other
+- Scheduled sync, with retries and alerts
+- Pipelines that run a workflow on each update and deliver the result to DHIS2 or a table
+  dataset, with a dry run before going live and a history of every run
+
+**Ways in**
+
+- A web app with a map viewer, and pages to ingest, sync, schedule and deliver
+- The Python client, openEO clients and an MCP server for AI assistants
+- The GeoLibre plugin
+
+**Access**
+
+- Optional sign-in: named tokens for systems, and people through an OIDC provider, including
+  DHIS2
+- Datasets restricted to named readers in the same catalog as public ones
 
 ---
 
@@ -52,44 +68,37 @@ are largely parallel rather than strictly sequential.
 
 ### DHIS2 integration
 
-The highest-value next step is direct integration with the DHIS2 ecosystem so that climate
-and EO data flows into the tools country teams already use:
-
+- **DHIS2 Maps App** — render Open Geo Service layers and import aggregated values
 - **DHIS2 Climate App** — consume Open Geo Service datasets and aggregation directly
-- **DHIS2 Maps App** — render GeoZarr layers and import aggregated values
-- **CHAP Modelling Platform** — supply harmonised climate inputs to models
-- Push aggregated values into DHIS2 data elements against org-unit hierarchies
+- **Chap Modelling Platform** — supply harmonised climate inputs to models
+- DHIS2 apps that read Open Geo Service through a DHIS2 route
 
 ### Stability
 
-- Harden ingestion, sync, and job execution against partial failures and stale jobs
-- Replace the interim JSON-backed artifact store with a proper transactional store
+- Harden ingestion, sync and job execution against partial failures
 - Broaden automated test coverage, including integration tests against running instances
+- Upgrades without manual steps on every kind of host
 
 ### Security and authentication
 
-- Authentication and authorisation for the API
-- Per-instance access control for write and admin operations
-- Secure handling of upstream provider credentials
+- Limits for anonymous callers and on the size of synchronous requests
+- Results computed from restricted datasets kept restricted to the same readers
 
 ### Performance and scalability
 
 - Faster ingestion and processing for large extents and long time ranges
-- Tune chunking, pyramids, and Dask execution for concurrent, long-running jobs
-- Scale-out execution for batch jobs
+- Scale-out execution for batch jobs, rather than a bigger machine
 
-### Automation and scheduling
+### Automation
 
-- Scheduled sync and recurring derived-product updates (e.g. monthly normals, weekly
-  anomaly refreshes)
-- Event-driven cascades — a sync that updates a base dataset triggers downstream derived
-  products automatically
+- Recompute what a workflow needs beyond the periods that changed, such as normals, months
+  from dekads and drought indices
+- Save a workflow run so its dataset can be run again and kept current
 
 ### More datasets, processing and workflows
 
-- Expand the built-in dataset catalogue — more sources, variables, and resolutions
-- More built-in analysis: climate normals, anomalies, exposure indices, and additional
-  climate indices
+- Expand the built-in data sources: more sources, variables and resolutions
+- More built-in analysis: exposure indices, standardised anomalies and drought indices
 - More reusable workflows for common climate-and-health use cases
 
 ### Building competence and partnerships

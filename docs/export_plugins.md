@@ -38,7 +38,7 @@ accepts; fields no pipeline setting fills (`org_unit_field`, `period_field`,
 keep their defaults.
 
 `org_unit_field: feature_id`, the default, reads each value's organisation unit from the
-feature ids a spatial aggregation keeps beside its geometries. CHAP CSV's `location_field`
+feature ids a spatial aggregation keeps beside its geometries. Chap CSV's `location_field`
 defaults to `feature_id` too. Geometries are never used as ids: a result that has shapes but
 no `feature_id` is refused, so give each GeoJSON Feature an `id`.
 Pass the prepared aggregate to `save_result`:

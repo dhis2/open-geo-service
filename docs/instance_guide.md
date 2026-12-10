@@ -109,10 +109,20 @@ help: ## Show this help
 install: ## Install dependencies with uv
 	uv sync
 
-run: ## Start the API with uvicorn
+run: ## Start the API, restarting when a template or the config changes
 	set -a && . ./.env && set +a && \
 		uv run uvicorn open_geo_service.main:service --reload --reload-include "*.yaml" --reload-include "*.yml" --port 9000
+
+serve: ## Start the API without restarting, for an instance that holds data
+	set -a && . ./.env && set +a && \
+		uv run uvicorn open_geo_service.main:service --port 9000
 ```
+
+`make run` suits setting an instance up: it restarts the server when you edit a template or
+`geoservice.yaml`. The restart watches every file under the directory, data folder included, so
+once the instance holds data, use `make serve`. On an instance with hundreds of thousands of
+chunk files, the watcher alone takes most of a core, and each restart it triggers interrupts the
+jobs that are running.
 
 ## Step 4: Configure the instance
 
@@ -301,7 +311,7 @@ For production deployments, the same repository can be used directly on a server
 git clone https://github.com/your-org/my-geoservice.git
 cd my-geoservice
 uv sync
-make run
+make serve
 ```
 
 `.env` is not in the repository, so create it on the server first, as in

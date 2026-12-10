@@ -17,7 +17,7 @@ Open Geo Service ships with ready-to-use workflows for aggregating **any publish
 | Workflow | Output |
 |---|---|
 | `aggregate_to_dhis2_json` | DHIS2 `dataValueSet` JSON through a pipeline's [named export](export_plugins.md), with a delivery manifest |
-| `aggregate_to_chap_csv` | CHAP wide CSV (`time_period`, `location`, one column per variable) |
+| `aggregate_to_chap_csv` | Chap wide CSV (`time_period`, `location`, one column per variable) |
 | `aggregate_by_features` | The aggregated vector cube itself, saved by the caller; the workflow [pipelines](pipelines.md) use |
 | `values_from_table` | A table dataset's stored values per feature and period, as the same vector cube, computed once already |
 
@@ -34,7 +34,7 @@ its policy, as for `load_collection`. A pipeline on the table runs after each de
 over the periods that changed ([Dataset-update automation](workflow_automation.md)). A value that
 leaves the table is not deleted in DHIS2.
 
-The first two run `load_collection → aggregate_spatial_weighted → save_result`, and `aggregate_by_features` stops before `save_result`, so a pipeline or a process graph decides the format: they load the dataset over a time range, compute a spatial statistic of the variable within each feature, with each cell weighted by the share of it the feature covers, and emit one value per feature per time step. Each value comes with its `coverage`, the share of the feature, from 0 to 1, with valid cells; a feature without valid cells has no value, for `sum` too, never 0. Each feature's GeoJSON `id` becomes the DHIS2 `orgUnit` (CHAP `location`), and each time step becomes the DHIS2 `period` (CHAP `time_period`).
+The first two run `load_collection → aggregate_spatial_weighted → save_result`, and `aggregate_by_features` stops before `save_result`, so a pipeline or a process graph decides the format: they load the dataset over a time range, compute a spatial statistic of the variable within each feature, with each cell weighted by the share of it the feature covers, and emit one value per feature per time step. Each value comes with its `coverage`, the share of the feature, from 0 to 1, with valid cells; a feature without valid cells has no value, for `sum` too, never 0. Each feature's GeoJSON `id` becomes the DHIS2 `orgUnit` (Chap `location`), and each time step becomes the DHIS2 `period` (Chap `time_period`).
 
 ### Parameters
 
@@ -45,7 +45,7 @@ The first two run `load_collection → aggregate_spatial_weighted → save_resul
 | `geometries` | both | — | GeoJSON `FeatureCollection`; each feature's `id` is the org unit / location |
 | `export` | DHIS2 only | — | ID of a pipeline whose destination is DHIS2; its named export is used |
 | `method` | both | `mean` | Spatial aggregation method: `mean`, `min`, `max`, `sum`, or `median` |
-| `period_type` | CHAP only | `month` | Period type used to format each time step: `day`, `week`, `month`, `quarter`, `year` |
+| `period_type` | Chap only | `month` | Period type used to format each time step: `day`, `week`, `month`, `quarter`, `year` |
 
 The DHIS2 workflow takes no data element or period type. The pipeline's named export supplies
 the data element mapping, period type, and DHIS2 connection, so the workflow stays
@@ -87,7 +87,7 @@ Mean monthly precipitation per district, as DHIS2 data values, delivered by the
 
 Submit it to `POST /result` to get the `dataValueSet` back directly. Submit it to
 `POST /jobs` for a saved result with a delivery manifest, which can then be delivered
-through `POST /exports/{export_id}`. For CHAP CSV, call `aggregate_to_chap_csv` with
+through `POST /exports/{export_id}`. For Chap CSV, call `aggregate_to_chap_csv` with
 `period_type` in place of `export`.
 
 To render a DHIS2 payload without a named export, write the graph yourself and pass

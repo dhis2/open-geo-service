@@ -1,4 +1,4 @@
-# Open Geo Service Managed Data Guide
+# API reference
 
 This guide describes the current native FastAPI surface for Open Geo Service and how datasets are published as STAC collections.
 
@@ -522,7 +522,7 @@ What this means:
   store directory is not an inbox, and there is no reconciliation step in which disk and index
   can disagree.
 - `id_property` names the property each feature is identified by. That value becomes the
-  location column of a DHIS2 or CHAP export, so it must identify exactly one feature — a
+  location column of a DHIS2 or Chap export, so it must identify exactly one feature — a
   duplicate is not a dropped feature, it is two features pushing values against one org unit.
 - `crs` is the CRS the geometry is actually stored in, and is never assumed. A collection in a
   projected CRS reports its own extent under `extent.spatial` and the WGS 84 one under

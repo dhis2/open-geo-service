@@ -274,7 +274,7 @@ an org unit covers. openEO's standard `aggregate_spatial`, with a reducer proces
 experiments and one-off imports. The payload
 is downloadable but has no delivery manifest, so Open Geo Service cannot deliver it.
 
-## Producing a CHAP CSV instead
+## Producing a Chap CSV instead
 
 To feed the [Chap Modeling Platform](https://chap.dhis2.org/chap-modeling-platform/) rather than DHIS2 data values, use the companion [`aggregate_to_chap_csv`](workflows.md#built-in-workflows) workflow — same call, but pass `period_type` instead of `export`; it needs no named export and returns a Chap-ready CSV instead of a `dataValueSet`. Pass `path=` to write it to disk:
 

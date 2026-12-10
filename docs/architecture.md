@@ -359,7 +359,7 @@ Each instance is configured for one place. This keeps the data model simple (no 
 
 ### Temporal gaps are not allowed
 
-Ingest and sync enumerate the complete source-valid union before writing. A forward request fills any intervening periods, while an earlier or already-gapped shape is rematerialized in ascending order. This is a deliberate constraint: downstream consumers (DHIS2, CHAP) depend on continuous, monotonic time series and should not receive data with silent gaps.
+Ingest and sync enumerate the complete source-valid union before writing. A forward request fills any intervening periods, while an earlier or already-gapped shape is rematerialized in ascending order. This is a deliberate constraint: downstream consumers (DHIS2, Chap) depend on continuous, monotonic time series and should not receive data with silent gaps.
 
 ### The append execution mode avoids re-downloading history
 

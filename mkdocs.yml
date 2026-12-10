@@ -127,4 +127,5 @@ nav:
       - Zarr and GeoZarr: zarr_and_geozarr.md
       - Raster conventions: conventions.md
       - Data folder layout: data_folder_layout.md
+      - Operational state (SQLite): sqlite_for_operational_storage.md
       - The web app: app_development.md

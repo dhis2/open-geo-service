@@ -1,4 +1,4 @@
-# User Guide
+# Accessing data
 
 This guide shows how to discover and access data from a running Open Geo Service instance. It assumes the API is running locally at `http://127.0.0.1:9000` and that at least one dataset has been ingested and published.
 

@@ -195,7 +195,7 @@ sign-in. A person gets the authenticated tier, or the operator tier when the pro
 whenever one of their batch jobs runs, so removing a subject takes effect at the next restart, for
 a job recovered then too. A provider's role or authority claims grant nothing: the DHIS2 2.43 tokens we
 tested carry none, and an explicit list is the simplest rule an operator can check. The id is opaque to
-callers; CHAP should agree on the same form before either service stores OIDC owners.
+callers; Chap should agree on the same form before either service stores OIDC owners.
 
 Signing out ends the provider's session too. Signing in here started it, and left open, the next
 sign-in in the same browser goes through as the same person without a password, which on a
@@ -267,7 +267,7 @@ A route is not the general way into Open Geo Service:
 So tiles and chunks are read directly from Open Geo Service unless a deployment runs a version
 with the range fix and has measured the load. Route support will be built when the first DHIS2
 app names the operations it needs, and scoped to those operations. Until then, a deployment that
-only DHIS2 calls can keep Open Geo Service on the internal network, as CHAP does.
+only DHIS2 calls can keep Open Geo Service on the internal network, as Chap does.
 
 When it is built:
 

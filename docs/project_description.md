@@ -20,9 +20,9 @@ The platform is being developed in close collaboration with HISP groups in the c
 
 ## 2. Overview
 
-The Open Geo Service is a data integration platform that enables earth observation (EO) and climate data from multiple upstream sources to be downloaded, processed, harmonised, and loaded into DHIS2 and the CHAP Modelling Platform.
+The Open Geo Service is a data integration platform that enables earth observation (EO) and climate data from multiple upstream sources to be downloaded, processed, harmonised, and loaded into DHIS2 and the Chap Modelling Platform.
 
-The platform is built as a Python-based REST API (FastAPI) and exposes native REST endpoints together with a STAC catalogue for discovery. Data is stored in cloud-native GeoZarr format and can be consumed by the DHIS2 Climate App, the DHIS2 Maps App, DHIS2 Climate Tools, the CHAP Modelling Platform, and third-party tools such as QGIS.
+The platform is built as a Python-based REST API (FastAPI) and exposes native REST endpoints together with a STAC catalogue for discovery. Data is stored in cloud-native GeoZarr format and can be consumed by the DHIS2 Climate App, the DHIS2 Maps App, DHIS2 Climate Tools, the Chap Modelling Platform, and third-party tools such as QGIS.
 
 The Open Geo Service is envisioned as the shared data infrastructure layer for the DHIS2 climate and health ecosystem — a single, well-defined source of spatiotemporal raster data that any DHIS2 application or external tool can build on.
 
@@ -42,7 +42,7 @@ The Open Geo Service aims to:
 
 - Provide a unified API through which EO and climate data can be requested, downloaded, processed, and uploaded to DHIS2 — with all complexity handled behind the scenes.
 - Serve as a no-code alternative to DHIS2 Climate Tools for standard data integration workflows, built on the same underlying libraries.
-- Allow DHIS2 Climate/Maps app and CHAP to act as frontends consuming the Open Geo Service.
+- Allow DHIS2 Climate/Maps app and Chap to act as frontends consuming the Open Geo Service.
 - Support custom orchestration — users can build pipelines with pre- and post-processing steps.
 - Work independently of a DHIS2 instance.
 - Follow the requirements for being a Digital Public Good (DPG) and adhere to the FAIR principles (Findable, Accessible, Interoperable, Reusable).
@@ -94,7 +94,7 @@ Internally, the Open Geo Service distinguishes between data sources and publishe
 - **Data sources** — upstream datasets, each described by a dataset template: YAML with the source, variable, period type and processing steps. They are listed at `GET /data-sources` and act as blueprints for ingestion.
 - **Published datasets** — actualised, ingested datasets for a specific extent and time range, exposed under `/datasets` and `/stac`. These are what end users and client applications discover and consume.
 
-This mirrors the approach used in the CHAP Modelling Platform, where generic model template YAMLs are distinguished from specific initialised instances.
+This mirrors the approach used in the Chap Modelling Platform, where generic model template YAMLs are distinguished from specific initialised instances.
 
 ---
 
@@ -259,6 +259,6 @@ The storage backend is meant to be configured, so the same Docker image can be d
 | --------------------------- | --------------------------------------------- |
 | Open Geo Service GitHub | https://github.com/dhis2/open-geo-service |
 | DHIS2 climate data          | https://dhis2.org/climate/climate-data/       |
-| CHAP Modelling Platform     | https://chap.dhis2.org/                       |
+| Chap Modelling Platform     | https://chap.dhis2.org/                       |
 | dhis2-python-client         | https://github.com/dhis2/dhis2-python-client  |
 | GeoZarr roadmap             | https://geozarr.org/roadmap.html              |
