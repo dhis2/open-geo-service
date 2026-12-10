@@ -6,6 +6,10 @@ from contextlib import contextmanager
 from open_geo_service.plugins.rasters.providers import credentials_url, require_env
 from open_geo_service.shared.upstream_errors import http_failure
 
+_MISSING_KEY_HINT = (
+    "Set the CDS_API_KEY environment variable to the API key on your CDS profile, "
+    "and accept the dataset's licence on its CDS page."
+)
 _REFUSALS = {
     401: "The CDS refused CDS_API_KEY (HTTP 401): the key is wrong or revoked. Set it to the API key on your "
     "CDS profile.",
@@ -15,11 +19,7 @@ _REFUSALS = {
 
 def api_key() -> str:
     """The CDS API key, which both the retrieve API and the ARCO stores accept."""
-    hint = (
-        "Set the CDS_API_KEY environment variable to the API key on your CDS profile, "
-        "and accept the dataset's licence on its CDS page."
-    )
-    return require_env("CDS_API_KEY", hint=hint, anchor="cds")
+    return require_env("CDS_API_KEY", hint=_MISSING_KEY_HINT, anchor="cds")
 
 
 def auth_headers() -> dict[str, str]:

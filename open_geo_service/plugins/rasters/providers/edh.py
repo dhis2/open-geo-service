@@ -7,6 +7,9 @@ from contextlib import contextmanager
 from open_geo_service.plugins.rasters.providers import credentials_url, require_env
 from open_geo_service.shared.upstream_errors import http_failure
 
+_MISSING_KEY_HINT = (
+    "Set the EDH_API_KEY environment variable to your Earth Data Hub personal access token (Quota & API keys)."
+)
 # What each refusal means, from EDH's troubleshooting page
 # (https://earthdatahub.destine.eu/docs/help/troubleshooting.html).
 _REFUSALS = {
@@ -24,8 +27,7 @@ _REFUSALS = {
 
 def api_key() -> str:
     """The EDH personal access token."""
-    hint = "Set the EDH_API_KEY environment variable to your Earth Data Hub personal access token (Quota & API keys)."
-    return require_env("EDH_API_KEY", hint=hint, anchor="edh")
+    return require_env("EDH_API_KEY", hint=_MISSING_KEY_HINT, anchor="edh")
 
 
 def auth_headers() -> dict[str, str]:
