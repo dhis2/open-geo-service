@@ -11,8 +11,8 @@ No fork, no changes to the core, no waiting for a release.
 
     ---
 
-    Gridded data over time: rainfall, temperature, vegetation, population. Write
-    `periods()` and `fetch_period()` and the service does the rest.
+    Maps that change over time, such as rainfall, temperature, vegetation or population.
+    Describe where the data comes from, and the service downloads and updates it.
 
     [:octicons-arrow-right-24: Raster data sources](adding_custom_datasets.md)
 
@@ -20,8 +20,8 @@ No fork, no changes to the core, no waiting for a release.
 
     ---
 
-    Boundaries and points: districts, health facilities, settlements. One function
-    returns GeoJSON, stored as GeoParquet.
+    Boundaries and places, such as districts, health facilities or settlements, from a
+    health information system, a registry or any other source.
 
     [:octicons-arrow-right-24: Vector data sources](vector_data_sources.md)
 
@@ -29,8 +29,8 @@ No fork, no changes to the core, no waiting for a release.
 
     ---
 
-    Data that arrives already counted: station series per district, survey results,
-    model outputs. Declare the columns, map a file or an API onto them.
+    Figures that are already summarised, such as station readings, survey results or
+    model outputs. Often a spreadsheet is enough, with no code.
 
     [:octicons-arrow-right-24: Table data sources](table_data_sources.md)
 
@@ -38,8 +38,8 @@ No fork, no changes to the core, no waiting for a release.
 
     ---
 
-    Your own calculation as one Python function, callable from openEO, the openEO Web
-    Editor and any process graph.
+    Your own calculations, such as a health risk index, available to everyone who
+    analyses data on the service.
 
     [:octicons-arrow-right-24: Processes](writing_processes.md)
 
@@ -47,8 +47,8 @@ No fork, no changes to the core, no waiting for a release.
 
     ---
 
-    A chain of processes saved under a name, such as monthly rainfall per district, and
-    reused by anyone with one call.
+    A series of steps saved under a name, such as monthly rainfall per district, that
+    anyone can run again in one go.
 
     [:octicons-arrow-right-24: Workflows](workflows.md#creating-a-workflow)
 
@@ -56,8 +56,8 @@ No fork, no changes to the core, no waiting for a release.
 
     ---
 
-    Results in the format another system reads. DHIS2 is built in; add your own
-    renderer and destination.
+    Results delivered to the systems that use them. DHIS2 is built in, and other
+    systems can be added.
 
     [:octicons-arrow-right-24: Exports](export_plugins.md)
 
@@ -65,31 +65,36 @@ No fork, no changes to the core, no waiting for a release.
 
 ## Where each plugin fits
 
-Data source plugins bring data in. Processes and workflows compute on it. Exports take the
-results out. Everything in between, including storage, versioning, the catalog, scheduled
-updates and access, is the service's job.
+Data source plugins bring data in. Processes and workflows analyse it. Exports deliver the
+results. Everything in between, such as storage, versions, the catalog, regular updates and
+who may see what, is handled by the service.
 
 ```mermaid
 flowchart LR
-    src[(Upstream<br/>sources)] --> ds[Rasters<br/>Vectors<br/>Tables]
+    src[(Data<br/>providers)] --> ds[Data<br/>sources]
     ds --> cat[(Catalog)]
-    cat --> calc[Processes<br/>Workflows]
+    cat --> calc[Analysis]
     calc --> ex[Exports]
     ex --> out[DHIS2 and<br/>other systems]
 ```
 
 ## Two ways to add a plugin
 
-=== "A folder on the instance"
+**In a folder on your instance.** Put the plugin's files in your instance's plugins folder. This
+suits a plugin made for one country, or a change to a built-in data source.
 
-    Put files in the matching subfolder of the instance's `plugins_dir` and restart the
-    service; workflows are read on each request and need no restart. This is the way for a
-    plugin that serves one instance, or to override a built-in.
+**As a package to install.** Publish the plugin as a package, and any instance can install it
+with one command. This suits a plugin shared across countries or organisations. See
+[Installable plugins](installable_plugins.md).
 
-    ```yaml
-    # geoservice.yaml
-    plugins_dir: ./plugins/
-    ```
+A plugin can also replace a built-in one with the same name, so an instance can adjust what
+ships with the service without changing it.
+
+??? note "Folder layout for developers"
+
+    Set `plugins_dir` in `geoservice.yaml` and put each kind of plugin in its own subfolder,
+    then restart the service (workflows are read on each request). An installable package
+    uses the same subfolders.
 
     ```
     plugins/
@@ -101,19 +106,8 @@ flowchart LR
     └── exports/      # .py renderers, each exposing `plugin`
     ```
 
-=== "An installable package"
-
-    Package the same folders as a Python package and `uv add` it. Every instance that
-    installs it gets the plugins, versioned on their own. This is the way to share a
-    plugin across countries or organisations. See [Installable plugins](installable_plugins.md).
-
-    ```bash
-    uv add my-geoservice-plugin
-    ```
-
-Built-ins load first, then installed packages, then `plugins_dir`. A plugin with the same id
-as an earlier one replaces it, so an instance can adjust a built-in data source or process
-without touching the package.
+    Built-ins load first, then installed packages, then `plugins_dir`; a later plugin with
+    the same id replaces an earlier one.
 
 ## Share it
 
