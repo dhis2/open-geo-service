@@ -356,9 +356,15 @@ to its readers without them.
 
 ## Limits
 
-Authentication alone does not protect a shared server. The design also calls for a size limit on
-`POST /result`, a cap on concurrent batch jobs per principal, and a rate limit on ingestion. These
-apply per IP address to anonymous callers and per principal once identity exists.
+Authentication alone does not protect a shared server. A principal may have at most
+`GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` batch jobs (by default `GEOSERVICE_MAX_CONCURRENT_JOBS`, as
+many as an instance runs at once) queued or running, a retry's wait included, so one caller can fill an idle instance but
+not queue work ahead of everyone else. A start over the cap is answered `429` with the openEO
+code `JobLimitReached`, and the job stays as it was, to start again once one of the others has
+finished.
+Operators are held to it too. Jobs that pipelines and derived datasets start are not counted, and
+nothing is capped while authentication is off. The design also calls for a size limit on
+`POST /result` and limits for anonymous callers (CLIM-864), and a rate limit on ingestion.
 
 ## Order of delivery
 

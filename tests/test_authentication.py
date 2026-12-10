@@ -9,6 +9,7 @@ import re
 import secrets
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from http.cookiejar import DefaultCookiePolicy
@@ -30,6 +31,7 @@ from open_geo_service.auth.tokens import Tier, configured_tokens
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.main import service
+from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
 from open_geo_service.stac import catalog_files
@@ -428,6 +430,52 @@ def test_a_job_is_reached_only_by_its_owner_and_operators(
     # The plain job runs, and fails only because a number is no result a job can save.
     assert "Unsupported result type" in (service.get_job_or_404(queued[0]).error_message or "")
     assert "needs the operator tier" in (service.get_job_or_404(queued[1]).error_message or "")
+
+
+def test_a_principal_has_no_more_batch_jobs_queued_or_running_than_the_cap(
+    people: People, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start over the cap is refused and leaves the job created; other principals start theirs (CLIM-2074)."""
+    service = get_openeo_job_service()
+    monkeypatch.setattr(service, "_enqueue", lambda job_id: None)  # started jobs stay queued
+    graph = {"add": {"process_id": "add", "arguments": {"x": 1, "y": 2}, "result": True}}
+
+    def created(headers: dict[str, str]) -> str:
+        return str(client.post("/jobs", json={"process": {"process_graph": graph}}, headers=headers).json()["id"])
+
+    def start(job_id: str, headers: dict[str, str] = people.mine) -> int:
+        return client.post(f"/jobs/{job_id}/results", headers=headers).status_code
+
+    first, second, third = created(people.mine), created(people.mine), created(people.mine)
+    assert [start(first), start(second)] == [202, 202]
+    refused = client.post(f"/jobs/{third}/results", headers=people.mine)
+    assert refused.status_code == 429 and refused.json()["code"] == "JobLimitReached"
+    assert "2 batch jobs queued or running" in refused.json()["message"]
+    assert client.get(f"/jobs/{third}", headers=people.mine).json()["status"] == "created"
+    assert start(created(people.other), people.other) == 202
+
+    # Two starts racing for the place a finished job frees: one takes it, however slowly each counts.
+    store_update_job(first, lambda record: record.model_copy(update={"status": OpenEOJobStatus.FINISHED}))
+    counted = openeo_jobs.store_count_active
+
+    def slowly(owner: str, *, excluding: str) -> int:
+        active = counted(owner, excluding=excluding)
+        time.sleep(0.2)
+        return active
+
+    monkeypatch.setattr(openeo_jobs, "store_count_active", slowly)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        codes = sorted(pool.map(start, (third, created(people.mine))))
+    assert codes == [202, 429]
+
+    # Unset, the cap follows the jobs the instance runs at once: a third place with a third slot.
+    monkeypatch.setenv("GEOSERVICE_MAX_CONCURRENT_JOBS", "3")
+    assert [start(created(people.mine)), start(created(people.mine))] == [202, 429]
+
+    # With authentication turned off nothing is capped, an owner's jobs from before included.
+    later = created(people.mine)
+    monkeypatch.setattr(api_config, "_cache", {**api_config.get_config(), "authentication": {}})
+    assert start(later, {}) == 202
 
 
 def test_a_stored_workflow_is_reached_only_by_its_owner_and_operators(people: People, client: TestClient) -> None:

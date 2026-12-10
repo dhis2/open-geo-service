@@ -9,7 +9,7 @@ import json
 import sqlite3
 from collections.abc import Callable
 
-from open_geo_service.openeo.schemas import OpenEOJobRecord
+from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 from open_geo_service.state import db
 
 # A new job goes last, as it was appended to the file.
@@ -48,6 +48,19 @@ def store_get_job(job_id: str) -> OpenEOJobRecord | None:
     """Return one job record, or None if not found."""
     row = db.connection().execute("SELECT record FROM openeo_jobs WHERE job_id = ?", (job_id,)).fetchone()
     return None if row is None else _decode(row[0])
+
+
+def store_count_active(owner: str, *, excluding: str) -> int:
+    """How many jobs *owner* has queued or running, besides *excluding*; inside a store write, as of that write."""
+    row = (
+        db.connection()
+        .execute(
+            "SELECT count(*) FROM openeo_jobs WHERE owner = ? AND status IN (?, ?) AND job_id != ?",
+            (owner, OpenEOJobStatus.QUEUED.value, OpenEOJobStatus.RUNNING.value, excluding),
+        )
+        .fetchone()
+    )
+    return int(row[0])
 
 
 def store_create_job(record: OpenEOJobRecord) -> OpenEOJobRecord:
