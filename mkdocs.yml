@@ -77,8 +77,8 @@ nav:
       - Team: team.md
   - Operate:
       - Quick start: setup_guide.md
-      - Using the web interface: app.md
       - Instance guide: instance_guide.md
+      - Using the web interface: app.md
       - Authentication: authentication.md
   - Data:
       - Overview: data.md
