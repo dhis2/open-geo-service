@@ -554,3 +554,14 @@
 [data-md-color-scheme="slate"] .extend-card__img--processes { background: rgba(79, 70, 229, 0.15); }
 [data-md-color-scheme="slate"] .extend-card__img--workflows { background: rgba(234, 88, 12, 0.15); }
 [data-md-color-scheme="slate"] .extend-card__img--exports   { background: rgba(147, 51, 234, 0.15); }
+
+/* ── Extend overview: plugin diagram ─────────────────────────────────── */
+
+.extend-diagram-wrap { margin: 1.2rem 0; }
+.extend-diagram { display: block; width: 100%; height: auto; font-family: var(--md-text-font-family); }
+.extend-diagram .ed-text { fill: var(--md-default-fg-color); }
+.extend-diagram .ed-neutral { fill: none; stroke: var(--md-default-fg-color--lighter); stroke-width: 1.5; }
+.extend-diagram .ed-core { fill: var(--dhis2-blue-light); stroke: var(--dhis2-blue); stroke-width: 1.5; }
+.extend-diagram .ed-chip { fill: var(--md-default-bg-color); stroke: var(--dhis2-blue); stroke-opacity: 0.4; }
+.extend-diagram .ed-line { fill: none; stroke: var(--md-default-fg-color--light); stroke-width: 1.5; }
+.extend-diagram .ed-head { fill: var(--md-default-fg-color--light); }
