@@ -1034,7 +1034,12 @@ snapshot that is not a complete, kept version of the store is refused.
 
 **Size.** A raster's recorded size is what Icechunk reports for the chunks any branch reaches,
 so it includes the versions kept for the retention period: a daily dataset grows by about a
-retention period's worth of syncs compared with keeping only the latest version.
+retention period's worth of syncs compared with keeping only the latest version. Measuring it
+reads every kept version, so a sync that only appended adds the chunks it wrote to the previous
+size instead, and the size is measured in full after each collection. In between it can run
+slightly ahead of the store, by chunks rewritten in place whose old versions have expired, or
+slightly behind, by the small chunks Icechunk keeps inside each version's metadata (about 0.01%
+of a store a sync).
 
 **Collection.** A rolled-back append, an abandoned replacement and an expired snapshot leave data that no branch
 reaches, and Icechunk keeps it until collected. Only data that no branch or tag reaches is
@@ -1042,10 +1047,14 @@ removed. Data committed in the last hour is kept as well, so a client that opene
 before it became unreachable can finish; one still reading it after that can fail with "object
 not found" and has to reopen the dataset.
 
-Collection runs right after a rollback or a replacement, and when the next ingest finds the
-branches of a killed one. What the hour kept is marked in the state database and collected once
-the hour has passed: at the next ingest of that store, at startup, and every 15 minutes on a
-writable instance.
+Collection runs right after a rollback, a replacement or a pyramid rebuild, and when the next
+ingest finds the branches of a killed one. Expiry alone, which on a dataset that only appends
+leaves a few small metadata files, is collected at most once a week per store, as collecting
+reads every kept version and lists every file of the store. A week after the last collection it
+runs whether or not another sync comes, so the data of a replaced version is freed at most a week
+after the version expires. What the hour kept is marked in the
+state database and collected once the hour has passed: at the next ingest of that store, at
+startup, and every 15 minutes on a writable instance.
 
 Where these timestamps come from:
 

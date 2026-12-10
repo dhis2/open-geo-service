@@ -562,15 +562,17 @@ def _require_stored_file(dataset_id: str) -> None:
         return
     [recorded] = max(records, key=lambda record: record.created_at).asset_paths
     newer = [path for path in storage.files(_dataset_root(dataset_id), ".parquet") if path.name > Path(recorded).name]
+    # Named by key, under the data folder or the bucket's prefix alike: the job status that shows
+    # the refusal is readable by the dataset's readers, who are not told where the data is kept.
     if newer:
         raise ValueError(
-            f"table dataset '{dataset_id}' is recorded in {recorded}, but its folder holds newer files: "
-            f"{', '.join(map(str, newer))}; put the file with the table's latest values under the recorded "
-            "name and remove the others before writing to the dataset (instance guide, Restoring)"
+            f"table dataset '{dataset_id}' is recorded in {storage.key(recorded)}, but its folder holds newer "
+            f"files: {', '.join(map(storage.key, newer))}; put the file with the table's latest values under "
+            "the recorded name and remove the others before writing to the dataset (instance guide, Restoring)"
         )
     if not storage.exists(recorded):
         raise ValueError(
-            f"table dataset '{dataset_id}' is recorded in {recorded}, which is missing; "
+            f"table dataset '{dataset_id}' is recorded in {storage.key(recorded)}, which is missing; "
             "restore the file before writing to the dataset"
         )
 

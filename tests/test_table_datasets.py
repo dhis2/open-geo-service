@@ -278,9 +278,13 @@ def test_a_replaced_file_is_removed_once_the_grace_period_has_passed(
 
 
 def test_a_write_whose_record_fails_is_never_read(
-    monkeypatch: pytest.MonkeyPatch, client: TestClient, stores: Path
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, stores: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Readers follow the record, not the folder: an unrecorded file is not part of the dataset."""
+    """Readers follow the record, not the folder: an unrecorded file is not part of the dataset.
+
+    Also: a write refused for a newer file names it by its catalog key, not its storage URL, and a
+    recorded file that has gone is left out of the listing with one warning, however often it is read.
+    """
     _write([_row("D1", 1.0)])
     files = _files()
     seen: list[list[float]] = []
@@ -297,6 +301,28 @@ def test_a_write_whose_record_fails_is_never_read(
     assert seen == [[1.0]]
     assert [row["value"] for row in client.get("/tables/precip_districts/rows").json()["items"]] == [1.0]
     assert _files() == files
+
+    # As after restoring older records: a file newer than the recorded one refuses a write, which
+    # names both by key, as they are found under the data folder or the bucket's prefix.
+    latest = store.latest_record("precip_districts")
+    assert latest is not None
+    [recorded] = latest.asset_paths
+    newer = stores / "precip_districts" / "99991231T000000000000Z-newer.parquet"
+    staged = tmp_path / "staged.parquet"
+    staged.write_bytes(storage.read(recorded))
+    storage.write_file(newer, staged)
+    with pytest.raises(ValueError, match="holds newer files") as refused:
+        _write([_row("D1", 3.0)], written_at=LATER)
+    named = "catalog/tables/precip_districts"
+    assert f"recorded in {named}/{Path(recorded).name}, but its folder holds newer files: {named}/{newer.name};" in str(
+        refused.value
+    )
+    # With its file gone the record is left out, and said so once, however often it is looked up.
+    storage.remove(Path(recorded))
+    with caplog.at_level("WARNING", logger=ingestion_services.__name__):
+        for _ in range(3):
+            assert client.get("/datasets").status_code == 200
+    assert len([record for record in caplog.records if "stale artifact" in record.getMessage()]) == 1
 
 
 def test_a_first_write_that_fails_to_store_its_published_record_leaves_no_record_and_no_file(

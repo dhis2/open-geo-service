@@ -1572,7 +1572,13 @@ def _create_streaming_artifact(
             path=os.path.abspath(store_path),
             asset_paths=[os.path.abspath(store_path)],
             # After the write branch has moved, like the thumbnail: the size and statistics of the new version.
-            size_bytes=stored_bytes(store_path),
+            size_bytes=_size_after_update(
+                str(dataset["id"]),
+                store_path,
+                appended_since=rollback_snapshot
+                if wrote_this_run and replacement_branch is None and not rewritten and not amended_periods
+                else None,
+            ),
             statistics=measure_statistics(
                 store_path,
                 str(dataset["variable"]),
@@ -1633,14 +1639,20 @@ def _create_streaming_artifact(
                     retention.delete_branch(repo, branch, store_path)
             expired = rollback_error is None and repo is not None and retention.expire_replaced_versions(store_path)
             collected = rollback_error is None and (
-                rolled_back or replacement_branch is not None or rewritten or expired or amended_periods
+                rolled_back
+                or replacement_branch is not None
+                or rewritten
+                or amended_periods
+                or (expired and retention.collection_due_after_expiry(store_path))
             )
             if collected:
                 # Still under the store lock, so nothing is mid-write. Only when something became
-                # unreachable: what this ingest replaced, abandoned or expired, or the periods it
-                # amended away. Once the retention window is full, a daily sync expires a
-                # snapshot a day, so this runs on most of them: 8 s on a 21 GB store of 415,000 files.
+                # unreachable: what this ingest replaced or abandoned, or the periods it amended
+                # away, at once; what expiry alone left, at most weekly, as a daily sync expires a
+                # version a day once the retention window is full.
                 retention.collect_replaced_versions(store_path)
+            elif expired:
+                retention.defer_expiry_collection(store_path)
             kept_partial_append = (
                 not store_committed and not ingest_completed and replacement_branch is None and repo is not None
             )
@@ -1677,6 +1689,15 @@ def _recorded_provisional_periods(store_path: Path, dataset: dict[str, object]) 
         ProvisionalPeriod(period=found.period, fetched_at=found.fetched_at, final_after=found.final_after)
         for found in provisional_periods(period_ids, fetched_at, period_type, window)
     ]
+
+
+def collect_pending_garbage_everywhere() -> int:
+    """Run every due collection (`retention`) and record each collected store's size; return how many ran.
+
+    A sync that only appended adds to the recorded size and relies on the next collection to
+    measure it in full, which this may be (`_size_after_update`).
+    """
+    return retention.collect_pending_garbage_everywhere(on_collected=_refresh_recorded_size)
 
 
 def clean_up_interrupted_ingests() -> int:
@@ -2366,6 +2387,31 @@ def replace_artifact_record(
     return _mutate_records(mutate_and_tell)
 
 
+def _size_after_update(dataset_id: str, store_path: Path, *, appended_since: str | None) -> int:
+    """The size to record for *store_path* after an update.
+
+    An update that only appended to the write branch since *appended_since* adds what it wrote to
+    the size of the dataset's newest record, without reading every kept version as `stored_bytes`
+    does (CLIM-2181); anything else, or a previous size of 0, is measured in full. The sum can
+    drift from the store until the next collection measures it ("Size" in
+    `docs/managed_data_api_guide.md`).
+    """
+    if appended_since is not None:
+        path = os.path.abspath(store_path)
+        previous = max(
+            (record for record in record_store.dataset_records(dataset_id) if record.path == path),
+            key=lambda record: record.created_at,
+            default=None,
+        )
+        # 0 is what `stored_bytes` records for a store it could not read; a store written to is never empty.
+        if previous is not None and previous.size_bytes:
+            try:
+                return previous.size_bytes + storage.added_chunk_bytes(store_path, appended_since, WRITE_BRANCH)
+            except Exception:
+                logger.warning("Could not add up what '%s' wrote; measuring it in full", store_path, exc_info=True)
+    return stored_bytes(store_path)
+
+
 def _refresh_recorded_size(store_path: Path) -> None:
     """Re-measure *store_path* and record it on the newest record for that path, if there is one.
 
@@ -2386,7 +2432,6 @@ def _refresh_recorded_size(store_path: Path) -> None:
             if index is not None:
                 records[index] = records[index].model_copy(update={"size_bytes": size})
 
-        # Rewriting the index empties every dataset's cached repositories and sessions.
         current = _load_records()
         index = newest(current)
         if index is not None and current[index].size_bytes != size:
@@ -2718,14 +2763,24 @@ def _find_artifact_by_request_scope(
     return None
 
 
+_reported_stale: set[str] = set()
+"""Records already warned about by `_materialized_records`, which most lookups run.
+
+Never cleared: a file restored and lost again is not warned about twice in one process, which is
+acceptable since a restore restarts the instance (docs/instance_guide.md).
+"""
+
+
 def _materialized_records(records: list[ArtifactRecord]) -> list[ArtifactRecord]:
-    """Return only artifact records whose backing storage still exists."""
+    """Return only artifact records whose backing storage still exists, warning once per process about each other."""
     materialized: list[ArtifactRecord] = []
     for record in records:
         if _artifact_storage_exists(record):
             materialized.append(record)
             continue
-        logger.warning("Ignoring stale artifact '%s' because backing storage is missing", record.artifact_id)
+        if record.artifact_id not in _reported_stale:
+            _reported_stale.add(record.artifact_id)
+            logger.warning("Ignoring stale artifact '%s' because backing storage is missing", record.artifact_id)
     return materialized
 
 
