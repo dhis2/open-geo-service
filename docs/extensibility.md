@@ -7,7 +7,9 @@ No fork, no changes to the core, no waiting for a release.
 
 <div class="grid cards" markdown>
 
--   :material-grid:{ .lg .middle } **Raster data sources**
+-   ![Rainfall maps for three periods](assets/extend/raster.svg){ .extend-card__img .extend-card__img--raster }
+
+    **Raster data sources**
 
     ---
 
@@ -16,7 +18,9 @@ No fork, no changes to the core, no waiting for a release.
 
     [:octicons-arrow-right-24: Raster data sources](adding_custom_datasets.md)
 
--   :material-vector-polygon:{ .lg .middle } **Vector data sources**
+-   ![District boundaries with health facilities](assets/extend/vector.svg){ .extend-card__img .extend-card__img--vector }
+
+    **Vector data sources**
 
     ---
 
@@ -25,7 +29,9 @@ No fork, no changes to the core, no waiting for a release.
 
     [:octicons-arrow-right-24: Vector data sources](vector_data_sources.md)
 
--   :material-table:{ .lg .middle } **Table data sources**
+-   ![A table with a value per row](assets/extend/table.svg){ .extend-card__img .extend-card__img--table }
+
+    **Table data sources**
 
     ---
 
@@ -34,7 +40,9 @@ No fork, no changes to the core, no waiting for a release.
 
     [:octicons-arrow-right-24: Table data sources](table_data_sources.md)
 
--   :material-function-variant:{ .lg .middle } **Processes**
+-   ![A map turned into a new map by a function](assets/extend/processes.svg){ .extend-card__img .extend-card__img--processes }
+
+    **Processes**
 
     ---
 
@@ -43,7 +51,9 @@ No fork, no changes to the core, no waiting for a release.
 
     [:octicons-arrow-right-24: Processes](writing_processes.md)
 
--   :material-graph-outline:{ .lg .middle } **Workflows**
+-   ![Four steps in a row](assets/extend/workflows.svg){ .extend-card__img .extend-card__img--workflows }
+
+    **Workflows**
 
     ---
 
@@ -52,7 +62,9 @@ No fork, no changes to the core, no waiting for a release.
 
     [:octicons-arrow-right-24: Workflows](workflows.md#creating-a-workflow)
 
--   :material-export-variant:{ .lg .middle } **Exports**
+-   ![A chart sent to another system](assets/extend/exports.svg){ .extend-card__img .extend-card__img--exports }
+
+    **Exports**
 
     ---
 
@@ -90,24 +102,24 @@ with one command. This suits a plugin shared across countries or organisations. 
 A plugin can also replace a built-in one with the same name, so an instance can adjust what
 ships with the service without changing it.
 
-??? note "Folder layout for developers"
+### Folder layout
 
-    Set `plugins_dir` in `geoservice.yaml` and put each kind of plugin in its own subfolder,
-    then restart the service (workflows are read on each request). An installable package
-    uses the same subfolders.
+Set `plugins_dir` in `geoservice.yaml` and put each kind of plugin in its own subfolder,
+then restart the service (workflows are read on each request). An installable package
+uses the same subfolders.
 
-    ```
-    plugins/
-    ├── rasters/      # .yaml templates + .py plugin classes
-    ├── vectors/      # .yaml templates + .py @feature_provider functions
-    ├── tables/       # .yaml templates (+ .py), schemas/ for columns
-    ├── processes/    # .py @process functions
-    ├── workflows/    # .json process graphs
-    └── exports/      # .py renderers, each exposing `plugin`
-    ```
+```
+plugins/
+├── rasters/      # .yaml templates + .py plugin classes
+├── vectors/      # .yaml templates + .py @feature_provider functions
+├── tables/       # .yaml templates (+ .py), schemas/ for columns
+├── processes/    # .py @process functions
+├── workflows/    # .json process graphs
+└── exports/      # .py renderers, each exposing `plugin`
+```
 
-    Built-ins load first, then installed packages, then `plugins_dir`; a later plugin with
-    the same id replaces an earlier one.
+Built-ins load first, then installed packages, then `plugins_dir`; a later plugin with
+the same id replaces an earlier one.
 
 ## Share it
 
