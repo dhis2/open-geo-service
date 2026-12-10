@@ -8,15 +8,6 @@ stay up to date or delivered to the systems that use them.
 
 <div class="grid cards" markdown>
 
--   :material-cube-outline:{ .lg .middle } **openEO**
-
-    ---
-
-    The open standard all analysis runs on: connect a client, build a process graph and run
-    it, now or as a background job.
-
-    [:octicons-arrow-right-24: openEO](openeo.md)
-
 -   :material-function-variant:{ .lg .middle } **Processes**
 
     ---
@@ -25,6 +16,15 @@ stay up to date or delivered to the systems that use them.
     meteorological calculations such as relative humidity.
 
     [:octicons-arrow-right-24: Processes](processes.md)
+
+-   :material-graph-outline:{ .lg .middle } **Workflows**
+
+    ---
+
+    Ready-made analyses run by name: values per district for a health information system or a model, climate
+    normals and anomalies, change between two periods.
+
+    [:octicons-arrow-right-24: Workflows](workflows.md)
 
 -   :material-thermometer-water:{ .lg .middle } **Climate indices**
 
@@ -35,14 +35,14 @@ stay up to date or delivered to the systems that use them.
 
     [:octicons-arrow-right-24: Climate indices](climate_indices.md)
 
--   :material-graph-outline:{ .lg .middle } **Workflows**
+-   :material-cube-outline:{ .lg .middle } **openEO**
 
     ---
 
-    Ready-made analyses run by name: values per district for a health information system or a model, climate
-    normals and anomalies, change between two periods.
+    The open standard all analysis runs on: connect a client, build a process graph and run
+    it, now or as a background job.
 
-    [:octicons-arrow-right-24: Workflows](workflows.md)
+    [:octicons-arrow-right-24: openEO](openeo.md)
 
 </div>
 

@@ -97,10 +97,10 @@ nav:
       - Derived datasets: derived_datasets.md
   - Analyse:
       - Overview: analyse.md
-      - openEO: openeo.md
       - Processes: processes.md
-      - Climate indices: climate_indices.md
       - Workflows: workflows.md
+      - Climate indices: climate_indices.md
+      - openEO: openeo.md
   - Automate:
       - Overview: automate.md
       - Scheduled sync: scheduled_sync.md
