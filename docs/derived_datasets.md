@@ -1,8 +1,8 @@
 # Derived datasets
 
 A derived dataset is computed from other datasets by a workflow rather than fetched from a
-source: a rainfall anomaly, a climate normal, the change between two periods. Roughly half the
-built-in catalogue is derived. Its template has no `ingestion.plugin`, unlike an
+source: a rainfall anomaly, a climate normal, the change between two periods. Many built-in data
+sources are derived. A derived dataset's template has no `ingestion.plugin`, unlike an
 [ingested one](adding_custom_datasets.md#ingestable-datasets), since there is nothing upstream
 to fetch: the workflow writes the data with `save_result`, and the template names that
 workflow with `produced_by`:

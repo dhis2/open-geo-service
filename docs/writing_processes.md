@@ -35,7 +35,31 @@ The `@process` decorator derives the process id (function name), summary, parame
 def precip_anomaly(pr: xr.DataArray, baseline: float = 0.0) -> xr.DataArray: ...
 ```
 
-A plugin process with the same id as an existing process overrides it. The server must be restarted to pick up new process files. For built-in climate indices, see [Climate indices](climate_indices.md).
+A plugin process with the same id as an existing process overrides it. Restart the service to pick up new or changed process files. For built-in climate indices, see [Climate indices](climate_indices.md), and to change one, [Customise a climate index](#customise-a-climate-index).
+
+## Customise a climate index
+
+The xclim climate indices are registered as processes automatically. To change one's defaults
+or documentation on your instance, put a `@process` function with the same id in
+`plugins_dir/processes/`; it replaces the built-in one.
+
+```python
+# plugins/processes/climate_indices.py
+import xarray as xr
+import xclim.compute
+from open_geo_service.openeo.xclim_processes import call_with_ogs_time_dim
+from open_geo_service.process import process
+
+
+@process(summary="Dry spell maximum length (Rwanda threshold)")
+def dry_spell_max_length(pr: xr.DataArray, thresh: str = "0.5 mm", freq: str = "MS") -> xr.DataArray:
+    """Longest run of dry days, with a lower threshold suited to Rwanda's dry season definition."""
+    return call_with_ogs_time_dim(xclim.compute.dry_spell_max_length, pr, thresh=thresh, window=1, freq=freq)
+```
+
+Open Geo Service names a cube's time dimension `t`, while xclim requires `time`.
+`call_with_ogs_time_dim` renames it on the way in and back on the result; calling xclim directly
+on a cube fails with `KeyError: 'time'`.
 
 ## Scientific libraries available to your process
 
@@ -45,15 +69,15 @@ These are declared dependencies of the server, so you can import them in a plugi
 |---|---|
 | [xarray](https://docs.xarray.dev) | The cube type every process takes and returns |
 | [numpy](https://numpy.org), [pandas](https://pandas.pydata.org) | Array and time-series primitives |
-| [xclim](https://xclim.readthedocs.io) | Peer-reviewed climate indices — 179 indicators, already exposed as processes (see [Climate indices](climate_indices.md)) |
+| [xclim](https://xclim.readthedocs.io) | Peer-reviewed climate indices, already exposed as processes (see [Climate indices](climate_indices.md)) |
 | [earthkit](https://earthkit.ecmwf.int) | ECMWF's toolkit: `earthkit.transforms` (climatologies, anomalies, deaccumulation), `earthkit.meteo` (thermodynamics) |
 | [rioxarray](https://vylor.github.io/rioxarray/), [metpy](https://unidata.github.io/MetPy) | Raster/CRS operations and meteorological calculations |
 
-Anything outside this list belongs in your own instance's dependencies — the plugin that ships the import owns it. Note that plugin modules are imported **lazily, when a process runs or an ingest starts**, so a missing dependency will not show up at startup: the API boots cleanly and the dataset still lists in `/collections`, then the run fails. Declaring it is the only reliable fix.
+Anything outside this list belongs in your own instance's dependencies — the plugin that ships the import owns it. A missing library does not stop the service from starting. If the module imports it at the top of the file, the module fails to load: the error is logged and its processes are missing from `GET /processes`. If the function imports it, the process is listed at `GET /processes` and fails when it runs. Declaring the dependency is the only reliable fix.
 
 ## Choosing between a standard process and a library
 
-Reach for the standard openEO process first. Roughly 130 are available out of the box, and they are what every openEO client, tutorial and process graph already speaks — a locally named equivalent fragments that vocabulary.
+Reach for the standard openEO process first. They are available out of the box, and they are what every openEO client, tutorial and process graph already speaks — a locally named equivalent fragments that vocabulary.
 
 - **openEO names it** → use it. Temporal and spatial aggregation, reductions, resampling, and the `mean`/`median`/`sd`/`quantiles` reducers are all standard: `aggregate_temporal`, `aggregate_temporal_period`, `aggregate_spatial`, `reduce_dimension`, `resample_cube_temporal`.
 - **openEO does not name it** → wrap a library in a `@process` function. Climatological normals, anomalies and deaccumulation have no standard equivalent, which is why they exist here as named processes.

@@ -8,7 +8,7 @@ which answers JSON.
 
 | Page           | URL       | What it does                                                                       |
 | -------------- | --------- | ---------------------------------------------------------------------------------- |
-| Overview       | `/app/`   | Instance overview, the datasets it holds, the templates and workflows it offers |
+| Overview       | `/app/`   | Instance overview, the datasets it holds, the data sources and workflows it offers |
 | **Map viewer** | `/app/map` | View published datasets on an interactive map                                    |
 | openEO editor  | `/openeo/` | The openEO Web Editor, served by the instance and connected to it                 |
 | API docs       | `/docs`   | Interactive Swagger documentation for the REST API                                 |
@@ -28,7 +28,7 @@ entry is a page of its own, an address that can be bookmarked and shared.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, data sources and workflows, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds, with temporal coverage and publication status                                                        |
-| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, titled by dataset with the provider beneath |
+| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters, feature collections and tables, titled by dataset with the provider beneath |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
 | **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file                                                         |
 | **Processes** (`/app/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
@@ -60,12 +60,17 @@ page; when ingestion finishes the page links to the new dataset, and an error is
 always fetched for the instance's configured extent. The form is not shown on a reader
 server or when no extent is configured.
 
-A **feature collection template** (boundaries or points, labelled *Features* in the list) has a
+A **feature collection** data source (boundaries or points, labelled *Features* in the list) has a
 page of its own: the provider, the pinned release, any filters such as the administrative level,
 and the licence with what it requires when the data is served. Its form has no date range, since
 a collection has no time axis: **Fetch** runs the provider and opens the collection when it
-finishes, and fetching again replaces it. A template whose provider this instance lacks is not
+finishes, and fetching again replaces it. A data source whose provider this instance lacks is not
 listed.
+
+A **table** data source shows its table schema and the feature collection its rows report on.
+Its ingest form takes a start and an optional end period; a blank start begins at the first period
+the source has. It has no overwrite option: ingesting again replaces the rows of the periods it
+fetches and keeps the rest.
 
 ### The API page (`/app/api`)
 
@@ -110,13 +115,13 @@ started by hand. Each box shows its latest run and links to its page. The app dr
 diagram from `GET /automation/graph`, the whole instance's lineage, keeping the part that feeds
 the pipeline.
 
-Schedule results come from the process that runs the scheduler and reset when it restarts. On
-a deployment where a separate process runs the schedules, the public instance shows no runs
-yet.
+A pipeline's page shows its workflow, inputs and destination, its checks, its dry run and the
+history of its runs, with the action each run needs. What a pipeline is and how its runs are
+started, retried and delivered is described in [Pipelines](pipelines.md).
 
 ### The Schedules page (`/app/schedules`)
 
-The Schedules page lists everything on the instance's clock. Today that is one kind, a sync
+The Schedules page lists everything on the instance's clock. It holds one kind, a sync
 schedule: at each check time Open Geo Service submits a sync job, which adds new source data if any is
 available. Each row names its kind in the first column, so the list can carry other kinds later.
 
@@ -135,18 +140,13 @@ dataset cannot take a schedule, and the API refuses it with the reason.
 Each row shows a readable check time (or cron for a custom schedule) and timezone,
 its status (scheduled, paused, or unable to run
 with the reason), the next check and the last one. Check
-results are kept in the data directory, so they survive a restart and show on every process
+results are kept in the state database, so they survive a restart and show on every process
 that shares it; the sync jobs a check submits are linked from the row. The timezone is the
 instance's `scheduler.timezone`. When the clock runs in another process, such as a private
 worker beside a public reader, the page says so. When no process runs it,
 schedules can still be saved and are listed, and the page explains that an operator
 enables checks by setting `enabled: true` under `scheduler:` in `geoservice.yaml` and
 restarting Open Geo Service. If a change cannot be applied, the page shows why.
-### The pipeline pages (`/app/pipelines`)
-
-A pipeline's page shows its workflow, inputs and destination, its checks, its dry run and the
-history of its runs, with the action each run needs. What a pipeline is and how its runs are
-started, retried and delivered is described in [Pipelines](pipelines.md).
 
 ### The dataset page (`/app/datasets/{dataset_id}`)
 
@@ -182,6 +182,8 @@ There is no separate console: data is added from the page of the thing it concer
   start. The page follows the job's progress and links to the dataset when it finishes.
 - **Fetch** a feature collection from its data source page: choose whether to publish and start.
   The page follows the job's progress and links to the collection when it finishes.
+- **Ingest** a table from its data source page the same way as a raster, with periods rather
+  than dates; ingesting again replaces the rows of the periods it fetches.
 - **Sync** from a dataset page (`/app/datasets/{dataset_id}`): the page shows what the source
   has published since the last sync, and **Start sync** fetches it, optionally only up to a
   cutoff date. The page reloads with the new coverage when it finishes. A sync keeps the
@@ -248,8 +250,8 @@ branch moves, on every open.
 The viewer sits under the same header and navigation as the other pages. To link to one
 dataset, use `/app/map?dataset={dataset_id}`: the viewer opens with that dataset selected, and
 choosing another dataset updates the address, so what is in the address bar can always be
-shared. A dataset page's **Open in map viewer** button uses the same link. The former address, `/map`,
-leads here.
+shared. A dataset page's **Open in map viewer** button uses the same link. The address `/map`
+leads here too.
 
 If a dataset doesn't show up, confirm it was ingested with **Publish** enabled — only
 published datasets are listed.

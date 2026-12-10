@@ -152,6 +152,8 @@ def test_an_enabled_instance_answers_as_an_mcp_server(mcp: TestClient) -> None:
     ]
     assert all(tool["annotations"]["readOnlyHint"] for tool in listed)
     assert all("outputSchema" in tool for tool in listed)
+    resources = _rpc(mcp, "resources/list")["result"]["resources"]
+    assert [resource["uri"] for resource in resources] == ["geoservice://catalogue"]
 
 
 @pytest.fixture

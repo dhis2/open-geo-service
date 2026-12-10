@@ -10,7 +10,7 @@ The platform has four first-class concepts. Understanding the distinction betwee
 
 ### Data source
 
-A **data source** is an upstream dataset this instance can fetch. It is described by a **dataset template**, a YAML blueprint: raster templates in `rasters/`, vector templates in `vectors/`. Built-ins live in `open_geo_service/plugins/rasters/` and `open_geo_service/plugins/vectors/` inside the package (loaded via `importlib.resources`). Custom ones live in `{plugins_dir}/rasters/` and `{plugins_dir}/vectors/`, where `plugins_dir` is set in `geoservice.yaml`. A data source has no state — it describes what _could_ be ingested, not what _has been_ ingested.
+A **data source** is an upstream dataset this instance can fetch. It is described by a **dataset template**, a YAML blueprint: raster templates in `rasters/`, vector templates in `vectors/`, table templates in `tables/`. Built-ins live in `open_geo_service/plugins/rasters/`, `open_geo_service/plugins/vectors/` and `open_geo_service/plugins/tables/` inside the package (loaded via `importlib.resources`). Custom ones live in the same folders under `plugins_dir`, set in `geoservice.yaml`, or come from an [installed plugin package](installable_plugins.md). A data source has no state — it describes what _could_ be ingested, not what _has been_ ingested.
 
 A raster dataset template defines:
 
@@ -20,7 +20,7 @@ A raster dataset template defines:
 - any data transformations applied inside the plugin before returning
 - what sync strategy to use (`sync.kind`, `sync.execution`)
 
-A vector dataset template names a `provider` (a `@feature_provider` function) and its `params` instead, and is fetched with `POST /features/{id}/refresh` rather than `POST /ingestions`.
+A vector dataset template names a `provider` (a `@feature_provider` function) and its `params` instead, and is fetched with `POST /features/{id}/refresh` rather than `POST /ingestions`. A table template names a table plugin and a schema, the columns its rows have, and is ingested with `POST /ingestions` like a raster (see [Table data sources](table_data_sources.md)).
 
 Templates are config, not code. If a template needs custom logic, the logic goes into a Python function referenced by dotted path from the YAML.
 
@@ -36,11 +36,11 @@ An **artifact** is the internal record of a completed data ingestion. It is the 
 
 - what data source it came from
 - the exact spatial extent and time range that was materialized
-- where the data lives on disk (path to the zarr store or netCDF files)
+- where the data lives, and its format: `icechunk` for a raster's Icechunk repository, `geoparquet` for a feature collection, `parquet` for a table
 - when it was created
 - whether it has been published
 
-Multiple artifacts can exist for the same data source if data was ingested at different times (they form the version history). The most recent artifact for a given `dataset_id` is what the public API serves.
+Multiple artifacts can exist for the same data source if data was ingested at different times (they form the version history). `/datasets` describes the newest artifact for a given `dataset_id`, published or not; the routes that serve published data (`/stac`, `/features`, `/tables`) serve the newest published one.
 
 Artifacts are stored in the state database, `{data_dir}/state.sqlite3`, where `data_dir` is the path configured in `geoservice.yaml` (see [Data folder layout](data_folder_layout.md#the-state-database)). This is an internal implementation detail — consumers should never depend on artifact IDs or artifact paths directly.
 
@@ -63,8 +63,8 @@ This is a deliberate design constraint: each instance serves one place. A Sierra
 ## Operational ownership and access
 
 Open Geo Service owns its operational capabilities, policy, and state. An instance must remain
-operable without DHIS2. The DHIS2 Climate App is an optional client of the Open Geo Service API:
-it may provide DHIS2-specific presentation, mappings, and interaction flows, but
+operable on its own. Apps in other systems are optional clients of the Open Geo Service API:
+they may provide their own presentation, mappings, and interaction flows, but
 must not duplicate Open Geo Service lifecycle rules or maintain a parallel copy of operational
 state.
 
@@ -77,8 +77,8 @@ than implement separate lifecycle rules. External clients use the HTTP API.
 Open Geo Service owns two web surfaces with distinct purposes:
 
 - **The web interface (`/app/`) provides public discovery.** It presents the instance,
-  published data, available templates, exploration tools, and documentation, and
-  must remain useful without DHIS2. It is a separate app on the public API; the API answers
+  published data, available data sources, exploration tools, and documentation, and
+  must remain useful on its own. It is a separate app on the public API; the API answers
   JSON only, and the root URL sends a browser on to `/app/`.
 - **The same pages provide operator administration** to an operator: ingestion,
   synchronization, schedules and pipelines, through the same API any client uses (see
@@ -100,7 +100,7 @@ Network-exposed operator reads and writes are protected by built-in authenticati
 named tokens and OIDC sign-in, with every route in one table of tiers (public,
 authenticated, operator). Operational diagnostics such as job errors must not be
 treated as public merely because reading them does not mutate state. See
-[Authentication](instance_guide.md#authentication) for configuring it, and
+[Authentication](authentication.md) for configuring it, and
 [Authentication and authorization](authentication.md) for the design.
 
 Schedule definitions are kept in the state database, saved through the web interface or API. The instance-wide
@@ -130,9 +130,10 @@ it would have at startup. The operating system releases the job's lease when its
 exits, and a store's lock lives in the writer's memory, so a crash never leaves a store or job
 locked.
 
-Job, artifact and scheduler records are whole-file JSON without transactions. They rely on
-one writer per instance, which the writer lease enforces: every write to a store or a record
-takes or checks it, so a process that is not the writer is refused. See
+Job, artifact and schedule records are rows of the state database, `{data_dir}/state.sqlite3`,
+and each write is one transaction (see [Operational state (SQLite)](sqlite_for_operational_storage.md)).
+They rely on one writer per instance, which the writer lease enforces: every write to a store or
+a record takes or checks it, so a process that is not the writer is refused. See
 [One writer per instance](instance_guide.md#one-writer-per-instance).
 
 ---
@@ -142,12 +143,14 @@ takes or checks it, so a process that is not the writer is refused. See
 ```
 Template (YAML)
     │
-    │  POST /ingestions  (or  POST /sync)
+    │  POST /ingestions  (or  POST /sync; POST /features/{id}/refresh for a vector)
     ▼
 Ingestion
     │    enumerate periods
     │    fetch missing periods (grid inferred from the first)
-    │    append each period directly to Icechunk-backed Zarr v3
+    │    raster: append each period to an Icechunk-backed Zarr v3 store
+    │    vector: write the collection as GeoParquet
+    │    table:  merge the rows into the table's Parquet file
     │
     │  compute coverage (spatial + temporal extent of actual data)
     ▼
@@ -157,7 +160,9 @@ Artifact (internal record)
     ▼
 Managed dataset (public API)
     ├── /datasets/{id}         — native metadata
-    ├── /icechunk/{id}/        — the Icechunk repository
+    ├── /icechunk/{id}/        — a raster's Icechunk repository
+    ├── /features/{id}         — a feature collection
+    ├── /tables/{id}/rows      — a table's rows
     └── /stac/{kind}/{id}/collection.json — STAC discovery
 ```
 
@@ -247,7 +252,18 @@ Jobs provide:
 
 ## The plugin contract
 
-The platform has three plugin types. Each has a narrow contract — the framework handles everything else automatically.
+Each kind of plugin has a narrow contract, and the framework handles everything else. The Extend pages describe each one:
+
+| Plugin | What it adds | Guide |
+| --- | --- | --- |
+| Raster data source plugin | A `BaseDatasetPlugin` subclass that lists a source's periods and fetches one at a time | [Raster data sources](adding_custom_datasets.md) |
+| Feature provider | A `@feature_provider` function that returns a feature collection as GeoJSON | [Vector data sources](vector_data_sources.md) |
+| Table plugin and schema | A `BaseTablePlugin` subclass that fetches rows, and a schema that declares their columns | [Table data sources](table_data_sources.md) |
+| Process | A `@process` function, callable in any openEO process graph | [Processes](writing_processes.md) |
+| Workflow | A saved openEO process graph with parameters, run by id | [Workflows](writing_workflows.md) |
+| Export | A plugin that renders a result for another system, and can deliver it as a pipeline destination | [Exports](export_plugins.md) |
+
+Plugins live in `plugins_dir` or in an [installable plugin package](installable_plugins.md). The two below are the contracts the framework relies on most.
 
 ### Streaming plugin
 
@@ -330,7 +346,7 @@ The artifact store keeps the full history of records for sync deduplication and 
 
 ## What the framework guarantees
 
-Plugin code (streaming plugins, `@process` functions) can rely on the following being handled automatically by the framework:
+Plugin code (raster data source plugins, `@process` functions) can rely on the following being handled automatically by the framework:
 
 | Concern                                                       | Where handled                                    |
 | ------------------------------------------------------------- | ------------------------------------------------ |
@@ -344,8 +360,7 @@ Plugin code (streaming plugins, `@process` functions) can rely on the following 
 | Artifact coverage computation                                 | `_coverage_from_dataset`                         |
 | Artifact record persistence                                   | `_store_artifact_record`                         |
 | STAC publication                                              | `publish_artifact_record` if `publish=true`      |
-| STAC collection generation                                    | Dynamic from the artifact record                 |
-| Media type advertising a pyramid (`profile=multiscales`)      | `zarr_media_type`                                |
+| STAC catalog, written to `catalog/` on each records write     | `write_catalog_after_change`                     |
 
 Plugin code only needs to produce data. Everything else is the framework's responsibility.
 

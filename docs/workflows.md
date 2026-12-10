@@ -12,7 +12,7 @@ write your own, see [Workflows](writing_workflows.md) under Extend.
 
 ## Built-in workflows
 
-Open Geo Service ships with ready-to-use workflows for aggregating **any published GeoZarr dataset** to a set of **GeoJSON features** (typically DHIS2 organisation units) and exporting DHIS2-ready output:
+Open Geo Service ships with ready-to-use workflows for aggregating **any published GeoZarr dataset** to a set of **GeoJSON features**, such as districts or health facility catchment areas, and sending the values on:
 
 | Workflow | Output |
 |---|---|
@@ -21,18 +21,10 @@ Open Geo Service ships with ready-to-use workflows for aggregating **any publish
 | `aggregate_by_features` | The aggregated vector cube itself, saved by the caller; the workflow [pipelines](pipelines.md) use |
 | `values_from_table` | A table dataset's stored values per feature and period, as the same vector cube, computed once already |
 
-`values_from_table` sends values a pipeline with the `table` destination stored, to DHIS2 for
-example, without aggregating again. It calls `load_table`, which reads a published table dataset
-over a range of periods and returns the vector cube an aggregation returns, over the feature
-collection the table reports on; a table with more than one value per feature and period (per
-class, say) is refused. `load_features` names the collection and version it read in the GeoJSON it
-returns (a `collection` member), so `load_table` refuses geometries from another registered
-collection than the one the table reports on, and reads only the values for the version read.
-Inline GeoJSON is matched by feature id, against the collection's current version.
-A table restricted to named readers is read only by them, and a result made from it is held to
-its policy, as for `load_collection`. A pipeline on the table runs after each delivery that changed its rows,
-over the periods that changed ([Dataset-update automation](workflow_automation.md)). A value that
-leaves the table is not deleted in DHIS2.
+`values_from_table` reads the values a table dataset already stores per feature and period,
+through `load_table`, so a pipeline can send them on, to DHIS2 for example, without aggregating
+again. See [Table data sources](table_data_sources.md) for what a table holds and how it is kept
+current.
 
 The first two run `load_collection → aggregate_spatial_weighted → save_result`, and `aggregate_by_features` stops before `save_result`, so a pipeline or a process graph decides the format: they load the dataset over a time range, compute a spatial statistic of the variable within each feature, with each cell weighted by the share of it the feature covers, and emit one value per feature per time step. Each value comes with its `coverage`, the share of the feature, from 0 to 1, with valid cells; a feature without valid cells has no value, for `sum` too, never 0. Each feature's GeoJSON `id` becomes the DHIS2 `orgUnit` (Chap `location`), and each time step becomes the DHIS2 `period` (Chap `time_period`).
 
@@ -40,12 +32,12 @@ The first two run `load_collection → aggregate_spatial_weighted → save_resul
 
 | Name | Workflows | Default | Description |
 |---|---|---|---|
-| `dataset_id` | both | — | Published GeoZarr collection to aggregate (see `/datasets`) |
-| `temporal_extent` | both | — | `[start, end]` ISO-8601 dates |
-| `geometries` | both | — | GeoJSON `FeatureCollection`; each feature's `id` is the org unit / location |
-| `export` | DHIS2 only | — | ID of a pipeline whose destination is DHIS2; its named export is used |
-| `method` | both | `mean` | Spatial aggregation method: `mean`, `min`, `max`, `sum`, or `median` |
-| `period_type` | Chap only | `month` | Period type used to format each time step: `day`, `week`, `month`, `quarter`, `year` |
+| `dataset_id` | all four | — | Published collection to read (see `/datasets`); a table dataset for `values_from_table` |
+| `temporal_extent` | all four | — | `[start, end]` ISO-8601 dates |
+| `geometries` | all four | — | GeoJSON `FeatureCollection`; each feature's `id` is the org unit / location |
+| `export` | `aggregate_to_dhis2_json` | — | ID of a pipeline whose destination is DHIS2; its named export is used |
+| `method` | `aggregate_to_dhis2_json`, `aggregate_to_chap_csv`, `aggregate_by_features` | `mean` | Spatial aggregation method: `mean`, `min`, `max`, `sum`, or `median` |
+| `period_type` | `aggregate_to_chap_csv` | `month` | Period type used to format each time step: `day`, `week`, `month`, `quarter`, `year` |
 
 The DHIS2 workflow takes no data element or period type. The pipeline's named export supplies
 the data element mapping, period type, and DHIS2 connection, so the workflow stays
@@ -56,14 +48,13 @@ the same on every instance. When the export declares `aggregation`, the workflow
 > time, and neither do these workflows. The dataset must already be at the period you export:
 > a daily dataset behind a monthly export is refused, not resampled. Derive the monthly dataset
 > first, with `aggregate_temporal_period` in a graph that publishes it, or write a graph of your
-> own with that step before `save_result`. See
-> [the export's period must be reachable](export_plugins.md#the-exports-period-must-be-reachable-from-the-datasets-cadence).
+> own with that step before `save_result`.
 
 ### Example
 
 Mean monthly precipitation per district, as DHIS2 data values, delivered by the
 `rainfall-monthly` pipeline created in
-[Importing data to DHIS2](importing_to_dhis2.md#1-create-a-pipeline):
+[Import to DHIS2 and Chap](importing_to_dhis2.md#1-create-a-pipeline):
 
 ```json
 {
@@ -107,11 +98,11 @@ It runs `load_collection → reduce_dimension → save_result`, reducing the tim
 | Name | Description |
 |---|---|
 | `dataset_id` | Published GeoZarr collection to load (see `/datasets`) |
-| `output_dataset_id` | Id of the change dataset to publish (needs a dataset template — see below) |
+| `output_dataset_id` | Id of the change dataset to publish (auto-registered if missing — see below) |
 | `variable` | Variable/band name carried through to the published dataset |
 | `temporal_extent` | `[start, end]` ISO-8601 dates; the change is `value(last) − value(first)` within this range |
 
-The `output_dataset_id` must have a **dataset template** registered on the instance, in the built-in `plugins/rasters/` folder (or an instance's `plugins_dir/rasters/`) with `sync: {kind: static}` and a `display` block. No ingestion plugin (`.py`) is needed — the data is produced by the workflow, not ingested. Open Geo Service bundles `worldpop_population_change` (a second entry in `worldpop.yaml`) for the population example below:
+When no dataset template exists for `output_dataset_id`, the first run registers one, a static template (`sync: {kind: static}`) with its metadata taken from the result and the source dataset. To control the name, units or colours instead, write the template first, in the built-in `plugins/rasters/` folder or an instance's `plugins_dir/rasters/`, with `sync: {kind: static}` and a `display` block. No ingestion plugin (`.py`) is needed: the data is produced by the workflow, not ingested. Open Geo Service bundles `worldpop_population_change` (a second entry in `worldpop.yaml`) for the population example below:
 
 ```yaml
 - id: worldpop_population_change
@@ -169,7 +160,7 @@ A variable that adds up over time, declared with `cell_methods: "time: sum"` (pr
 | `frequency` | `dayofyear` (1–366, default) or `month` (1–12) |
 | `smoothing_window` | Circular day-of-year smoothing window in days (0 disables, default 31; ignored for `month`) |
 
-The `output_dataset_id` needs a **static dataset template** (`sync: {kind: static}`, `period_type: climatology`, a `display` block; no ingestion plugin) — auto-registered from the result and source metadata if none exists. Open Geo Service bundles the from-store monthly templates (`era5land_temperature_monthly_normal_1991_2020`, …) plus EDH-direct **day-of-year** ERA5-Land normals (`era5land_*_daily_normal_1991_2020`) that read the reference period straight from Earth Data Hub — no 30-year ingest needed.
+The `output_dataset_id` needs a **static dataset template** (`sync: {kind: static}`, `period_type: climatology`, a `display` block; no ingestion plugin) — auto-registered from the result and source metadata if none exists. Open Geo Service bundles the from-store monthly templates (`era5land_temperature_monthly_normal_1991_2020`, …) plus EDH-direct **day-of-year** ERA5-Land normals (`era5land_*_daily_normal_1991_2020`) that read the reference period straight from Earth Data Hub — no 30-year ingest needed. A template can record the run that makes its normal as a [recipe](derived_datasets.md#keep-a-derived-dataset-current-with-a-recipe).
 
 ### Example
 
@@ -221,6 +212,10 @@ An auto-registered template takes its units from the computed result, so it is c
 
 The observed and normal cubes must be on the **same grid** — same cell count, same spacing, same positions — otherwise the anomaly is refused.
 
+To keep an anomaly current as the observed dataset syncs, give its template a
+[recipe](derived_datasets.md#keep-a-derived-dataset-current-with-a-recipe) with `refresh_on`, as
+the shipped anomaly templates do.
+
 ### Example
 
 ```json
@@ -262,7 +257,7 @@ Relative humidity from daily means is an estimate. Saturation vapour pressure is
 | `variable` | Variable/band name of the published dataset, e.g. `rh` |
 | `temporal_extent` | Range `[start, end]` |
 
-Both inputs must be on the same grid and time axis, and their data sources must declare temperature units: they are converted to Kelvin from the declared units, and an input without units is refused. The output dataset is auto-registered on the first run, taking `%` from the result and the rest of its metadata from the dewpoint dataset. Each run replaces the whole published dataset, so keep it current by re-running the workflow over the full range, from the original start to the new end, after the inputs sync.
+Both inputs must be on the same grid and time axis, and their data sources must declare temperature units: they are converted to Kelvin from the declared units, and an input without units is refused. The output dataset is auto-registered on the first run, taking `%` from the result and the rest of its metadata from the dewpoint dataset. A run by hand replaces the whole published dataset. To keep it current as the inputs sync, give its template a [recipe](derived_datasets.md#keep-a-derived-dataset-current-with-a-recipe), or re-run the workflow over the full range, from the original start to the new end.
 
 ### Example
 
@@ -324,38 +319,76 @@ day-weighted aggregate from an observation. A partially covered period at either
 record is computed from the dekads that exist rather than returning empty, and a dekad missing
 over part of the grid is dropped from the weights *there* and the remainder renormalised.
 
+### Parameters
+
+| Name | Description |
+|---|---|
+| `dataset_id` | Published dekadal collection to load; its time steps must fall on the 1st, 11th and 21st |
+| `output_dataset_id` | Id of the aggregated dataset to publish (auto-registered if missing) |
+| `variable` | Variable/band name carried through to the published dataset |
+| `temporal_extent` | Range of dekads `[start, end]` |
+| `period` | `month` (default) or `week` |
+| `method` | `mean` (default) or `sum`, as above |
+
+### Example
+
+Monthly NDVI from the dekadal CLMS product, submitted as a batch job since it publishes a
+dataset. `clms_ndvi_v3_monthly` is a new id here, registered by the first run:
+
+```json
+{
+  "process": {
+    "process_graph": {
+      "monthly": {
+        "process_id": "aggregate_dekads_to_period",
+        "arguments": {
+          "dataset_id": "clms_ndvi_v3_dekadal",
+          "output_dataset_id": "clms_ndvi_v3_monthly",
+          "variable": "ndvi",
+          "temporal_extent": ["2025-01-01", "2025-12-31"],
+          "period": "month",
+          "method": "mean"
+        },
+        "result": true
+      }
+    }
+  }
+}
+```
+
 ---
 
 ## Using a workflow
 
-> A process that writes a dataset is published with it, in its STAC collection. Never put a token,
-> password or other credential in a process argument, and reference a large or restricted feature
-> collection by id (`load_features`, or `{"from_features": id}` in a pipeline) rather than inline.
-> See [what is published](workflow_automation.md#updates-from-derived-datasets).
+Call a workflow by its id, with its parameters, like any openEO process. A workflow that
+publishes a dataset (`temporal_change`, `climate_normal`, `climate_anomaly`,
+`relative_humidity_from_daily_dewpoint`, `aggregate_dekads_to_period`) runs as a batch job, and
+when authentication is on it needs the operator tier (see
+[Authentication](authentication.md#turning-it-on)). Never put a credential in a
+workflow argument; see [what a process graph publishes](openeo.md#what-a-process-graph-publishes).
 
-Call a workflow by its id, with its parameters, like any openEO process. Each built-in
-workflow above has its own example; the client examples below call `monthly_precipitation`,
-the example workflow under [Extend](writing_workflows.md#anatomy-of-a-workflow), and a built-in
-one is called the same way.
+The examples below call the built-in `aggregate_to_chap_csv` over the districts of a registered
+feature collection. A workflow of your own, such as `monthly_precipitation` under
+[Extend](writing_workflows.md#anatomy-of-a-workflow), is called the same way once it is stored
+on the instance.
 
 ### Python (openEO client)
 
 ```python
-from openeo import connect
+import openeo
 
-conn = connect("http://127.0.0.1:9000")
+conn = openeo.connect("http://127.0.0.1:9000")
 
-result = conn.execute(
-    {
-        "process_graph": {
-            "1": {
-                "process_id": "monthly_precipitation",
-                "arguments": {"collection_id": "chirps3_precipitation_daily"},
-                "result": True,
-            }
-        }
-    }
+districts = conn.datacube_from_process("load_features", id="overture_divisions")
+rainfall = conn.datacube_from_process(
+    "aggregate_to_chap_csv",
+    dataset_id="chirps3_precipitation_monthly",
+    temporal_extent=["2025-01-01", "2025-12-31"],
+    geometries=districts,
+    method="mean",
+    period_type="month",
 )
+conn.download(rainfall, "rainfall.csv")
 ```
 
 ### JavaScript (openEO JS client)
@@ -365,14 +398,21 @@ import { OpenEO } from "@openeo/js-client";
 
 const conn = await OpenEO.connect("http://127.0.0.1:9000");
 
-const process = await conn.buildProcess((builder) =>
-  builder.monthly_precipitation("chirps3_precipitation_daily")
-);
+const process = await conn.buildProcess((builder) => {
+  const districts = builder.load_features("overture_divisions");
+  return builder.aggregate_to_chap_csv(
+    "chirps3_precipitation_monthly",
+    ["2025-01-01", "2025-12-31"],
+    districts,
+    "mean",
+    "month",
+  );
+});
 
 const result = await conn.computeResult(process);
 ```
 
-The JS client discovers available workflows via `GET /process_graphs` automatically — `monthly_precipitation` appears alongside standard openEO processes.
+The JS client discovers available workflows via `GET /process_graphs` automatically, so they appear alongside standard openEO processes.
 
 ---
 

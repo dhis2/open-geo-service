@@ -44,7 +44,7 @@ CI runs all three checks and builds the app.
 
 ## Writing a page
 
-The stack follows Chap's frontend (CLIM-1694), so components can move between the two: TypeScript, [TanStack Query](https://tanstack.com/query) for the API, react-router for the pages, `@dhis2/ui` for components, react-hook-form with zod for forms.
+The stack follows Chap's frontend, so components can move between the two: TypeScript, [TanStack Query](https://tanstack.com/query) for the API, react-router for the pages, `@dhis2/ui` for components, react-hook-form with zod for forms.
 
 - **Files.** One folder per area under `src/pages/` (`datasets/`, `pipelines/`), holding its pages, their CSS modules, the query hooks only it uses, and its tests. Shared parts are in `src/components/` (page frame, actions gate, job progress), `src/api/` (client and shared hooks) and `src/format.ts`.
 - **The API.** `api.GET('/datasets/{dataset_id}', { params: { path: { dataset_id } } })` is typed from `app/openapi.json`. Wrap it in `unwrap()` inside a `useQuery`, so a refused request reaches the page as an error with the server's reason. After a route changes, run `make app-api-types`: a test fails while `app/openapi.json` is behind the API.

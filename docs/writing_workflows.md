@@ -88,7 +88,7 @@ Configure `plugins_dir` in `geoservice.yaml`:
 plugins_dir: ./plugins/
 ```
 
-The workflow appears in `GET /process_graphs` immediately on the next request — no restart required.
+The workflow appears in `GET /process_graphs` on the next request, with no restart.
 
 ### Via API
 
@@ -98,21 +98,27 @@ curl -X PUT http://127.0.0.1:9000/process_graphs/monthly_precipitation \
   -d @monthly_precipitation.json
 ```
 
+A workflow stored this way is owned by whoever stored it. `PUT` refuses an id a predefined
+process already uses (`400`), and, unless you are an operator, the id of a built-in or plugin
+workflow or of another user's stored workflow (`403`).
+
 ---
 
-## Three sources of workflows
+## Four sources of workflows
 
-Workflows are loaded from three places, each overriding the previous on id collision:
+Workflows come from four places. Each overrides the ones before it when two have the same id:
 
-| Source | Location | Loaded |
+| Source | Location | Read |
 |---|---|---|
-| Built-in | `open_geo_service/plugins/workflows/` | At startup |
+| Built-in | `open_geo_service/plugins/workflows/` | On each request |
+| Installed package | `workflows/` in a package with an `open_geo_service.plugins` entry point (see [Installable plugins](installable_plugins.md)) | On each request; a newly installed package after a restart |
 | Instance plugin | `plugins_dir/workflows/` | On each request |
-| Runtime-registered | `PUT /process_graphs/{id}` | Immediately |
+| Stored | `PUT /process_graphs/{id}` | Immediately |
 
-**Instance plugin workflows** (files in `plugins_dir/workflows/`) are re-read on every `GET /process_graphs` call — no restart needed to pick up changes.
+Workflow files are read on every request, so a changed or added file needs no restart.
 
-**Runtime-registered workflows** are created via the `PUT /process_graphs/{id}` API and stored in the instance data directory. They disappear if the data directory is wiped.
+**Stored workflows** are kept in the instance's state database. A stored workflow is listed to its
+owner and to operators; built-in, package and instance plugin workflows are listed to everyone.
 
 ---
 
@@ -120,9 +126,9 @@ Workflows are loaded from three places, each overriding the previous on id colli
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/process_graphs` | List all workflows |
+| `GET` | `/process_graphs` | List the workflows you may see |
 | `GET` | `/process_graphs/{id}` | Get one workflow |
 | `PUT` | `/process_graphs/{id}` | Create or replace a workflow; the body must include a non-empty `process_graph` |
-| `DELETE` | `/process_graphs/{id}` | Delete a runtime-registered workflow |
+| `DELETE` | `/process_graphs/{id}` | Delete a stored workflow you own |
 
-> Note: `DELETE` only removes runtime-registered workflows. Built-in and plugin workflows are read from their files, and deleting one through the API returns `403`; remove the file instead. Deleting a runtime-registered workflow that replaces a built-in or plugin workflow brings that one back.
+> Note: `DELETE` removes only a stored workflow you own; an operator can remove any stored workflow. Built-in and plugin workflows are read from their files, and deleting one through the API returns `403`; remove the file instead. Deleting a stored workflow that replaces a built-in or plugin workflow brings that one back.

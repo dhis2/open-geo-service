@@ -301,7 +301,7 @@ def check_rows(
     refused, and so is a dataset id a raster or feature collection already holds, so the two never
     share a listing.
 
-    What the schema's columns represent adds rules (docs/managed_data_api_guide.md, Table schemas):
+    What the schema's columns represent adds rules (docs/table_data_sources.md, Table schemas):
 
     - `dataset` and `collection` are filled from *dataset_id* and *collection_id*; a row naming others is refused.
     - `collection_version` is filled with the collection's current version, its record's

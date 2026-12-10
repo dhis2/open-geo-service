@@ -42,7 +42,7 @@ Extend.
 
 The thermodynamic functions of ECMWF's [earthkit-meteo](https://earthkit.ecmwf.int) are
 processes too: quantities computed from other quantities, useful as inputs to an index or a
-health model. All 36 that earthkit-meteo 1.3.0 documents with a single cube output are
+health model. Every function earthkit-meteo documents with a single cube output is
 registered:
 
 #### Humidity and vapour pressure
@@ -96,7 +96,7 @@ registered:
 | `virtual_potential_temperature` | Virtual potential temperature from temperature and specific humidity |
 | `virtual_temperature` | Virtual temperature from temperature and specific humidity |
 
-Relative humidity is the common case, since the ERA5-Land source carries temperature and dewpoint but not humidity directly:
+Relative humidity from temperature and dewpoint is the common case:
 
 ```python
 t2m = conn.load_collection("era5land_temperature_daily")
@@ -105,13 +105,11 @@ d2m = conn.load_collection("era5land_dewpoint_daily")
 rh = t2m.process("relative_humidity_from_dewpoint", arguments={"t": t2m, "td": d2m})
 ```
 
-Two things worth noting. Both cubes are passed **explicitly** — the collection you call
-`.process()` on is only the entry point, not an implicit first argument. And
-`era5land_dewpoint_daily` is **not a built-in**: the shipped ERA5-Land templates cover
-temperature (`t2m`) and precipitation (`tp`) only. Dewpoint needs a template of its own,
-which is a copy of the temperature one with `variable: d2m` — the same
-one-plugin-many-templates pattern described in
-[Architecture](architecture.md#streaming-plugin).
+Both cubes are passed explicitly: the collection you call `.process()` on is only the entry
+point, not an implicit first argument. Where you only need relative humidity, read
+`era5land_relative_humidity_daily` instead: it is computed from hourly values, which is more
+accurate than an estimate from daily means (see
+[Relative humidity from daily dewpoint](workflows.md#relative-humidity-from-daily-dewpoint)).
 
 `GET /processes` lists them with their parameters, for the earthkit-meteo version installed.
 
@@ -127,13 +125,10 @@ If a cube is rejected for missing units, the fix is to declare `units` on the va
 
 ## Use a process
 
-> A process that writes a dataset is published with it, in its STAC collection. Never put a token,
-> password or other credential in a process argument, and reference a large or restricted feature
-> collection by id (`load_features`, or `{"from_features": id}` in a pipeline) rather than inline.
-> See [what is published](workflow_automation.md#updates-from-derived-datasets).
-
 Processes run in a process graph, synchronously or as a batch job; see [openEO](openeo.md) for
-connecting a client and running one. The example below is the most common first step.
+connecting a client and running one, and for
+[what never to put in a process argument](openeo.md#what-a-process-graph-publishes). The
+example below is the most common first step.
 
 ## Temporal resampling
 

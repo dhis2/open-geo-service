@@ -60,8 +60,8 @@ on its own, for pipelines and recipes alike. That is right for a workflow whose 
 depend only on input inside them, such as an anomaly against a fixed normal or an aggregation
 over areas, which is every shipped pipeline and recipe. A workflow that aggregates over time,
 uses a window, or reads the whole history (SPI, monthly totals from dekads, normals) computes
-wrong values from a range alone. Until workflows can say how far a change reaches (CLIM-2052),
-do not trigger such a workflow from updates: run it by hand over the full range instead.
+wrong values from a range alone. Workflows cannot yet say how far a change reaches, so do not
+trigger such a workflow from updates: run it by hand over the full range instead.
 
 ## Updates from derived datasets
 
@@ -112,22 +112,8 @@ derived dataset needs nothing special.
   whose process is not published, shows the digest. The inputs' producers made the data, so
   the collection has a `via` link to each input's source page (its template's `source_url`).
 
-The job records its intent before writing, marks the publication `committing` at the
-cancellation gate just before the commit, and writes the outcome and event together after
-registration. A restart that finds it `committing` searches the store history above the
-attempt's starting snapshot for the commit message naming the job and attempt: found, it
-completes the publication with that snapshot; not found, nothing was published and the job runs
-again, whoever submitted it. A job that recorded its event but stopped before finishing is
-finished at restart and its event dispatched; one that finished but stopped before dispatching
-is found by startup replay. Cancellation before the gate publishes nothing; after it, and while
-a commit is unresolved, cancellation is refused.
-
-An ordinary error after the gate (registering the artifact, publishing it, recording the
-outcome) never loses a commit that landed. The failing attempt completes the publication if it
-can, and the job finishes. If it cannot, the publication stays `committing`: a retry completes
-it from the existing commit rather than computing and committing again. Startup recovery keeps
-watching a pending final attempt while its dataset lock or another transient dependency is
-unavailable; once completion succeeds, the job is marked finished and its one event is emitted.
+How such a job recovers its publication after a restart or an error is in
+[Automation internals](automation_reference.md#derived-dataset-publications).
 
 ## Feature collections in workflow arguments
 
@@ -180,46 +166,14 @@ is refused.
 ## Jobs, retries and restarts
 
 A pipeline run and a derived dataset refresh each run as an openEO batch job, visible under
-`GET /jobs` and sharing the job pool with jobs submitted directly; there is no separate
-automation queue or concurrency limit. Each job's id is derived from the event it answers and
-its owner, so replaying an event at startup finds the existing job instead of creating another.
-If Open Geo Service stopped after creating a job but before queueing it, startup queues that existing job.
-
-Such a job runs up to 3 times, the first attempt included, under the same job id.
-
-- **A failure while the workflow runs is retried after a backoff** of 1, 2, then 4 minutes.
-  This covers an unreachable source, a timeout, a server error, a store another writer is
-  busy with, and also errors such as a truncated remote response, which look like invalid
-  input but may not repeat. While it waits the job is `queued`, holding no worker, and no
-  process runs it before its backoff has passed. An invalid argument discovered only while
-  the graph runs may therefore use the full attempt budget; only graph validation and known
-  save-result configuration errors can be classified as permanent before execution.
-- **A permanent error is not retried**, because it fails the same way on every attempt: an
-  invalid process graph, a request a process refuses (an unknown collection, for example),
-  or invalid configuration found while saving the result, such as an unknown export or a
-  units mismatch.
-- **A restart during an attempt** requeues the job if it has attempts left. The interruption
-  counts as an attempt, so a job that keeps crashing the server still stops.
-- **A job still backing off at shutdown** waits out the rest of its backoff after the next
-  start.
-- **Cancelling during a backoff** takes effect at once, and the attempt history records it.
-  Re-running a cancelled job with `POST /jobs/{job_id}/results` runs it; the earlier
-  cancellation does not carry over.
-
-When the attempts run out, the job stays `error`. Its error names the attempt, for example
-`OSError: connection reset (attempt 3 of 3)`, and `GET /jobs/{job_id}/results` answers with it.
-The job's `logs` field, and `GET /jobs/{job_id}/logs`, list every attempt with its time and
-outcome. Re-running a failed job
-with `POST /jobs/{job_id}/results` starts a fresh attempt budget.
-
-Jobs submitted directly run once. A job still running in another Open Geo Service process, for example one
-that has not finished shutting down, is not marked failed at startup: it is left to that
-process, and taken over if the process exits without finishing it.
+`GET /jobs`. Such a job runs up to 3 times, the first attempt included, and a restart picks up
+where it stopped; how attempts, backoff and restarts work is in
+[Automation internals](automation_reference.md#automation-jobs-retries-and-restarts).
 
 ## Current boundary
 
 Automation dispatches workflows owned by the same Open Geo Service instance. It does not provide
 cross-service retries or distributed event consumption. A failing scheduled sync or pipeline
-can post to a webhook (see [Scheduled sync](scheduled_sync.md)). Exactly one writable Open Geo Service
-process should perform automation until the stores and leadership model become shared and
-transactional.
+can post to a webhook (see [Failure alerts](scheduled_sync.md#failure-alerts)). Only the one
+writer process of an instance runs automation (see
+[One writer per instance](instance_guide.md#one-writer-per-instance)).

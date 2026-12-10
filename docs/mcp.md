@@ -30,9 +30,9 @@ Give the client the instance's `/mcp` address:
 
 ## Sign in
 
-`/mcp` is public. With [authentication](instance_guide.md#authentication) on, each tool runs as the caller, so `get_timeseries` and `get_zonal_statistics`, which compute through `POST /result`, need the authenticated tier, and with reads gated, every tool does.
+`/mcp` is public. With [authentication](authentication.md) on, each tool runs as the caller, so `get_timeseries` and `get_zonal_statistics`, which compute through `POST /result`, need the authenticated tier, and with reads gated, every tool does.
 
-A client can send a [named token](instance_guide.md#authentication) as `Authorization: Bearer <secret>`. A person signs in through an OIDC provider whose `mcp_audience` is set. On an instance that gates reads, a client that calls without a token is refused with a pointer to `/.well-known/oauth-protected-resource/mcp`, which names the providers, and signs in there. Where reads are public, `/mcp` answers without signing in, so sign the client in from the start.
+A client can send a [named token](authentication.md#machine-clients-named-tokens) as `Authorization: Bearer <secret>`. A person signs in through an OIDC provider whose `mcp_audience` is set. On an instance that gates reads, a client that calls without a token is refused with a pointer to `/.well-known/oauth-protected-resource/mcp`, which names the providers, and signs in there. Where reads are public, `/mcp` answers without signing in, so sign the client in from the start.
 
 A token the provider issued for `/mcp` is accepted there and nowhere else, and the tools call the API as its holder without passing it on.
 
@@ -40,7 +40,7 @@ A token the provider issued for `/mcp` is accepted there and nowhere else, and t
 
 DHIS2 2.43 lets no MCP client register itself, so the client gets the id of one registered for it. The steps below use a DHIS2 at `https://dhis2.example.org` and an instance at `https://geo.example.org`; on a laptop, use their `http://localhost` addresses.
 
-1. **Register a client for MCP clients in DHIS2**, beside the instance's own client (see [the DHIS2 setup](instance_guide.md#authentication)). Its redirect URI is the loopback address Claude Code listens on; pick a free port:
+1. **Register a client for MCP clients in DHIS2**, beside the instance's own client (see [DHIS2 as the provider](authentication.md#dhis2-as-the-provider)). Its redirect URI is the loopback address Claude Code listens on; pick a free port:
 
     ```bash
     curl -u admin -H 'Content-Type: application/json' https://dhis2.example.org/api/oAuth2Clients -d '{
@@ -108,7 +108,7 @@ If the sign-in fails:
 | `get_timeseries` | Values of a raster at one location over time: the grid cell the point falls in, or the cell to its north-east for a point on a cell edge |
 | `get_zonal_statistics` | A statistic (mean, sum, min, max or median) of a raster over each area, per period. Area-weighted |
 
-The catalogue is also available as the resource `ocs://catalogue`.
+The catalogue is also available as the resource `geoservice://catalogue`.
 
 To answer a question about a place, the assistant lists the areas of a collection, picks one by name and passes its id to `get_zonal_statistics`. An instance needs an area collection for that, such as [Overture Maps divisions](data_sources/overture_maps.md) or [DHIS2 org units](data_sources/dhis2_org_units.md). Only a feature collection of polygons counts as one; collections holding points or lines are not listed yet.
 

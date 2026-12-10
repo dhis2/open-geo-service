@@ -14,7 +14,7 @@ stored as missing data.
 | **Spatial coverage**   | Global                                                                |
 | **Spatial resolution** | 300 m                                                                 |
 | **Record start**       | 1992                                                                  |
-| **Record end**         | Currently 2022; available years are discovered from the CDS catalogue |
+| **Record end**         | The latest year in the CDS catalogue, discovered when periods are listed |
 | **Source**             | [ESA CCI / C3S land cover](https://cds.climate.copernicus.eu/datasets/satellite-land-cover) |
 | **Credentials**        | 1. Free provider key, see [Data source credentials](../credentials.md)<br>2. Accept the licence on the [dataset's download page](https://cds.climate.copernicus.eu/datasets/satellite-land-cover?tab=download) |
 

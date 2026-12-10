@@ -1,402 +1,327 @@
-# Authentication and authorization
+# Authentication
 
-This note records how Open Geo Service authenticates callers and decides what they may do. The first four steps
-of the [order of delivery](#order-of-delivery) are in place, with operator grants from the fifth:
-named tokens, tiers and the route table, web interface sign-in, optional gating of reads, and
-OIDC sign-in, configured as described in [Authentication](instance_guide.md#authentication). The
-rest is design.
+This page is for the operator of an instance that people other than the operator can reach. It
+explains how to turn on sign-in, give machine clients and people credentials, gate reads, restrict
+a dataset to named readers, and what limits apply. How it is designed, and what is still to come,
+is in [Authentication design](authentication_design.md).
 
-## The principle
+Open Geo Service never stores a password. Identity comes from outside: named tokens for machine
+clients, and an OpenID Connect (OIDC) provider for people. What a caller may do is decided inside
+Open Geo Service.
 
-Open Geo Service is a resource server, not an identity provider. It never stores a password. Identity comes
-from outside: named tokens for machine clients, an OIDC provider for people, and, when a DHIS2
-app needs it, a trusted DHIS2 route. Authorization, ownership and audit stay inside Open Geo Service, decided
-once, in one middleware, over one table of routes.
+## Turning it on
 
-Authentication stays optional. It is on when at least one token or OIDC provider is configured,
-or with `authentication.enabled: true`, and off otherwise:
+Authentication is off by default, which is right for a laptop: no credential is checked and every
+caller may do everything. It is on when at least one token or OIDC provider is listed in the
+`authentication` block of `geoservice.yaml`, or with `enabled: true` in the block.
 
-- **Off:** no credential is checked and tiers are not enforced. Every request runs as `anonymous`,
-  which only labels records. This is right for a laptop.
-- **On:** a request without a valid credential is `anonymous` and gets the public tier only.
-
-## Who calls Open Geo Service
-
-Identity and permission are separate. A **principal** says who is calling; a **tier** says what
-that principal may do. Every principal is granted exactly one tier.
-
-| Caller | Credential | Principal id |
-| --- | --- | --- |
-| Anyone | none | `anonymous` |
-| Machine client: CAPS, a script, a cron job | a named static token | `token:<id>` |
-| Person, in the web interface or an openEO client | an OIDC token, or a session after sign-in | a local id mapped from the provider's issuer and subject |
-| App inside DHIS2, when one needs it | a DHIS2 route's secret | `route:<id>` |
-| The scheduler and pipeline runner | none; they run inside Open Geo Service | `service:scheduler`, `service:pipeline-runner` |
-
-Usernames and email addresses are never principal ids: they change, and they are not unique
-across providers.
-
-## Tiers and the route table
-
-Every method and path belongs to exactly one tier, listed in one table in the code.
+With authentication on, every route belongs to one of three tiers, and each caller is granted one:
 
 | Tier | Covers |
 | --- | --- |
 | public | STAC, Zarr and Icechunk reads, PMTiles, thumbnails, `GET /datasets`, data sources, features, processes, workflows (`GET /process_graphs`), openEO capabilities, `/credentials/*`, the HTML pages, the API reference |
 | authenticated | `POST /result`, batch jobs (`POST /jobs`, starting, listing and deleting them), storing and deleting workflows (`PUT` and `DELETE /process_graphs`) |
-| operator | ingestion, sync, feature refresh, schedules, pipelines, export delivery |
+| operator | ingestion, sync, feature refresh, schedules, pipelines, export delivery, and a batch job that publishes to a dataset (`save_result` with a `dataset_id`) |
 
-Built-in and plugin workflows stay visible to everyone. A workflow stored through the API belongs
-to its owner and is listed only to its owner and to operators. A stored workflow cannot take the id
-of a built-in or plugin workflow unless an operator stores it. Such a workflow then replaces the
-built-in for operators and for the pipelines that run it; other callers still reach the built-in.
+A caller without a valid credential gets the public tier. A missing or invalid credential is
+answered `401`, a caller without the tier `403`. A route the table does not list, such as a new
+plugin route, gets the operator tier.
 
-A batch job whose `save_result` names a `dataset_id` writes into a managed dataset and publishes it,
-so it needs an operator token like ingestion does. The route table cannot see an option inside the
-job body, so the managed write checks the job owner's tier.
+A public instance that hands out no credentials turns authentication on without any:
 
-The table fails closed. A route the application serves that the table does not list, such as a
-new plugin route or form endpoint, gets the operator tier, and a test over every route the
-application serves fails until it is listed. The test covers routes left out of the OpenAPI
-document, such as the pipeline form's lookups. A path no route serves is answered `404`.
+```yaml
+authentication:
+  enabled: true
+```
 
-The tiers are the only access policy. A public instance turns authentication on and hands out no
-operator credential, with `enabled: true` when it hands out none at all. `POST /result` keeps the
-authenticated tier there too: it is the costliest route, and no limit bounds it yet (CLIM-863,
-CLIM-864), so the openEO Web Editor signs in with a token to compute.
+Anyone can then browse the catalog, the data and the map, and nothing can be changed or
+computed, through MCP either. `POST /result` stays at the authenticated tier, as it is the
+costliest route. Add a token or provider for the operators and for those who compute, such as a
+token with the `authenticated` tier for each organisation using the openEO Web Editor.
 
-A reader server (`role: reader`) serves a data folder another process writes. After the tier
-check it answers every route above public with `503`, except `POST /result`, since it cannot
-write; it never changes a route's tier. This is the server's role, not an access policy.
-
-Reads stay public by default. A private deployment gates them with `authentication.require_for_read`:
-every public route then needs the authenticated tier, except the few a client needs to find out
-how to sign in (openEO discovery, `/credentials/*`, the API reference, `/health`, `/ready`, `/me`,
-`/account` and sign-in itself). A browser opening a page of the web interface
-(`/app/...`) without signing in is sent to the sign-in page. The table's tiers do not change, so a reader, which reads
-them, still serves reads to a token.
-
-Responses to a signed-in caller, and every response while reads are gated, are marked
-`Cache-Control: private`, added in front of any caching a route sets itself. A browser still keeps
-what the route allows, and a caching proxy in front does not serve one caller's answer, such as
-their own stored workflows, to another.
-
-Whether reads are gated or not, a signed-out browser asking for a page it cannot open is sent to
-sign in and brought back, rather than shown the JSON refusal a client gets.
-
-The STAC catalog and collections then declare their schemes with the STAC Authentication
-extension (v1.2.0), and mark the links and assets on this instance with `auth:refs`: `bearer`
-always, `basic` when named tokens are configured, and an `openIdConnect` scheme for each OIDC
-provider, pointing at its discovery document. Basic carries the token id and secret, which QGIS,
-GDAL and STAC Browser can send; bearer carries a token's secret or a provider's access token.
-STAC Browser offers a sign-in from its own `authConfig`, not from the catalog's schemes, so it is
-deployed with `authConfig` set to http basic or to the provider's `openIdConnect` scheme. The
-web interface and its map viewer read with the session cookie, since their requests are
-same-origin. Advertising a scheme does not make every reader send the credential: until signed
-links exist (see [Private data](#private-data)), a reader that cannot send a header cannot load
-the Zarr, PMTiles and GeoParquet assets.
-
-## Where it is enforced
-
-One ASGI middleware decides every request before the application reads the request body. It
-finds the credential, resolves the principal, compares the principal's tier with the route's,
-and on a reader refuses what only the writer does. A missing or invalid credential gets `401` with
-`WWW-Authenticate: Bearer`, and a principal without the tier gets `403`. An OIDC token whose
-provider cannot be reached to check it gets `503`, so a client keeps the token and retries. Routes never check
-credentials themselves.
-
-The middleware sits inside CORS, so a `401` or `403` still carries the headers a browser needs to
-read it, and it lets `OPTIONS` preflights through. A middleware is used rather than a FastAPI
-dependency because a dependency runs after the body has been read: an unauthenticated client
-could upload a large payload before its `401`, and a route added later would be unprotected
-unless someone remembered the dependency.
-
-Checks that depend on who owns a record, such as deleting a job, run in the service layer.
+On a [reader](instance_guide.md#a-reader-beside-the-writer), the tiers are the same; after the
+check, the reader answers every route above public with `503`, except `POST /result`.
 
 ## Machine clients: named tokens
 
-Each machine client gets its own token, listed in `geoservice.yaml` with the secret in the
-environment, the same way `dhis2_connections` holds DHIS2 tokens:
+Give each machine client its own token, with its secret in an environment variable:
 
 ```yaml
 authentication:
   tokens:
-    - id: caps
-      token_env: GEOSERVICE_CAPS_TOKEN
+    - id: delivery
+      token_env: GEOSERVICE_DELIVERY_TOKEN
       tier: operator
-    - id: national-sync
-      token_env: GEOSERVICE_SYNC_TOKEN
-      tier: operator
+    - id: analyst-notebook
+      token_env: GEOSERVICE_NOTEBOOK_TOKEN
+      tier: authenticated
 ```
 
-A client sends `Authorization: Bearer <secret>`. The token id is stable and not secret, and it is
-written to every record the client creates, so CAPS and a script are told apart in job and
-delivery history. Secrets are compared in constant time and never logged. Open Geo Service refuses to start
-when two ids or two secrets repeat, or when a secret is shorter than 32 characters. The principal
-appears in audit records and in structured request logs, and repeated authentication failures
-are logged at a limited rate.
+Open Geo Service refuses to start when a variable is unset, a secret is shorter than 32
+characters, or an id or secret repeats; `openssl rand -hex 32` makes a suitable secret. The block
+does not take `${...}` interpolation. The token id is not secret: it is written to every record the
+client creates, so two clients are told apart in job and delivery history. Secrets are never
+logged.
 
-openEO clients use `GET /credentials/basic`, with the token id as the username and the secret as
-the password. Open Geo Service checks the pair and returns the same secret as `access_token`; it mints no
-second token and keeps no session. The client then sends `Authorization: Bearer basic//<secret>`,
-which Open Geo Service maps to the same `token:<id>` principal as a bare `Bearer <secret>`. The openEO Python
-client and Web Editor work unchanged.
+A client sends the secret as `Authorization: Bearer <secret>`. An openEO client signs in with the
+token id as the username and the secret as the password:
 
-Named tokens are permanent. They remain the credential for machine clients after OIDC ships.
+```python
+connection = openeo.connect("https://geoservice.example.org").authenticate_basic("analyst-notebook", secret)
+```
+
+`GET /me` reports who a request ran as, and `GET /account` what the caller may do. Each token sees
+and changes only the batch jobs and stored process graphs it created; an `operator` token reaches
+all of them. A workflow stored through the API is listed only to its owner and to operators;
+built-in and plugin workflows are visible to everyone.
 
 ## The web interface
 
-A browser cannot add a bearer header to the pages it opens, so the web interface has a sign-in
-page. It takes a token once and sets a session cookie marked `HttpOnly`, `Secure` and
-`SameSite=Lax` that holds a random session id, never the secret. Sessions are kept in memory, so a
-restart signs everyone out; a session also ends after 8 hours, at sign-out, or when its token is
-removed or given a new secret. An expired or unknown cookie counts as no credential and is
-cleared, rather than refused, so it cannot lock the browser out of the pages.
+**Sign in** in the header takes a token and opens a session, held in a cookie that carries a
+random id, never the secret. The session lasts 8 hours, until **Sign out**, until its token is
+removed or given a new secret, or until the instance restarts, since sessions are kept in memory.
+Signed out, or signed in with an `authenticated` token, the pages stay readable and their forms say
+they need an operator's sign-in.
 
-Sign-in is offered only over HTTPS or on `localhost`, where the token does not travel in clear.
-A write made with the cookie must come from the instance's own pages: its `Origin`, scheme, host
-and port, must be the one the request addressed or `GEOSERVICE_BASE_URL`'s, or, without `Origin`,
-`Sec-Fetch-Site` must say `same-origin`. The middleware checks this before reading the body, which a CSRF token in the
-form would need. `GET /credentials/basic` answers only a `Basic` credential, so a signed-in page
-cannot read the secret back.
+Sign-in is offered only over HTTPS or on `localhost`, so a token is never sent in clear; over
+plain HTTP from another machine the page says so instead of showing the form. A write made with the
+cookie must come from the instance's own pages. Behind a proxy that terminates TLS or rewrites the
+`Host` header, set `GEOSERVICE_BASE_URL` to the public origin, so the pages' origin is recognised;
+without it, sign-in is refused as coming from another site.
 
-Signed out, or signed in below the operator tier, the pages stay readable and their action panels
-say they need an operator's sign-in.
+The cookie serves only the web interface on the instance's own origin. A browser app on another
+origin sends a bearer token.
 
-The cookie serves only the Open Geo Service interface on its own origin. A client on another origin, such as a
-browser app, sends a bearer token. Cross-site cookies, which would need `SameSite=None`, wait until a
-real client needs them.
-
-The openEO Web Editor at `/openeo/` is served from the instance's own origin and signs in through
-the session. Someone signed in to the web interface opens the editor signed in: its settings
-script (`/openeo/instance.js`) tells it so, and it sends `Bearer session//`, which carries no
-secret and asks the instance to take the caller from the session cookie. Without a live session
-that header is refused with 401, so sign-out, or the end of the session's 8 hours, ends what the
-editor may do at once, though it shows the person as signed in until the page is reloaded. Its
-writes are held to the instance's own pages, as the cookie's are. Another site cannot send the
-header together with the cookie, because the instance's CORS settings do not allow credentials.
-
-The editor never shows its own sign-in. Someone not signed in opens it as a guest, who can browse
-collections and processes. Its Login leads to the instance's sign-in page, which comes back to the
-editor, and its Logout is the instance's sign-out. With authentication off there is no Logout.
+The openEO Web Editor at `/openeo/` signs in through the same session: someone signed in to the web
+interface opens the editor signed in, and sign-out ends what the editor may do at once, though it
+shows the person as signed in until the page is reloaded. Someone not signed in opens it as a
+guest, who can browse collections and processes; its Login leads to the instance's sign-in page and
+its Logout is the instance's sign-out.
 
 ## People: OIDC
 
-Providers are listed in configuration and advertised at `/credentials/oidc`, so openEO clients
-discover them. Open Geo Service validates each token's signature against the provider's published keys, along
-with the issuer, the audience, the expiry and the token type; it accepts JWT access tokens, not
-opaque ones. Since providers mark an access token apart from an ID token in different ways, each
-provider names its rule: RFC 9068 by default, or the shape Keycloak or DHIS2 2.43 gives its tokens.
-A person is the principal `oidc:<issuer>#<subject>`, the same whether they arrive with a bearer
-token or sign in to the web interface, where the authorization code flow with PKCE, tied to the
-browser that started it by a short-lived cookie, ends in the same session cookie as a token's
-sign-in. A person gets the authenticated tier, or the operator tier when the provider's
-`operators` lists their subject. The list is read at startup and checked on every request and
-whenever one of their batch jobs runs, so removing a subject takes effect at the next restart, for
-a job recovered then too. A provider's role or authority claims grant nothing: the DHIS2 2.43 tokens we
-tested carry none, and an explicit list is the simplest rule an operator can check. The id is opaque to
-callers; Chap should agree on the same form before either service stores OIDC owners.
+People can sign in with an account they already have, through an OIDC provider: DHIS2 2.42 or
+later, Keycloak, Microsoft Entra ID, or any other that speaks OpenID Connect. A directory such as
+LDAP or Active Directory is reached through a provider in front of it (Keycloak, ADFS, Entra ID);
+Open Geo Service never talks to it directly.
 
-Signing out ends the provider's session too. Signing in here started it, and left open, the next
-sign-in in the same browser goes through as the same person without a password, which on a
-shared computer makes the next person the previous one. The session keeps the ID token from
-sign-in, and sign-out sends the browser to the provider's `end_session_endpoint` with it (OpenID
-Connect RP-Initiated Logout), using the provider entry the person signed in through, whose client
-the token was issued to. A provider's `sign_out_url` replaces the advertised endpoint. Use
-it when the provider's endpoint fails, as in DHIS2 2.43.2. The browser goes to the configured
-URL as written, without the ID token.
-A provider with neither endpoint keeps its session. Ending the provider session also signs the
-person out in their other tabs on that provider. Setup is in the
-[instance guide](instance_guide.md#authentication). [DHIS2-22635](https://dhis2.atlassian.net/browse/DHIS2-22635)
+```yaml
+authentication:
+  oidc:
+    - id: dhis2
+      title: DHIS2
+      issuer: https://dhis2.example.org/          # exactly as the provider's discovery document gives it
+      client_id: open-geo-service
+      client_secret_env: GEOSERVICE_OIDC_SECRET   # omit for a public client; PKCE is always used
+      access_tokens: dhis2                        # rfc9068 (the default), keycloak or dhis2
+      scopes: [openid, profile]                   # optional; shown with its default
+      openeo_client_id: openeo                    # optional: the client openEO clients sign in with
+      openeo_grant_types: [authorization_code+pkce, refresh_token]
+      operators: [admin, jane]                    # optional: subjects granted the operator tier
+      sign_out_url: https://dhis2.example.org/dhis-web-commons-security/logout.action  # optional, see below
+      mcp_audience: [open-geo-service-mcp]        # optional: the audience /mcp accepts, see below
+```
 
-| Deployment | Identity |
-| --- | --- |
-| Laptop | none; authentication off |
-| Small team, scripts, CAPS | named tokens |
-| DHIS2 2.42 or later | DHIS2 as the OIDC provider, or a shared institutional provider |
-| DHIS2 already behind a national provider | that provider directly |
-| No DHIS2, or cloud | any OIDC provider |
+Register `<public base URL>/sign-in/oidc/<id>/callback` as the client's sign-in redirect URI.
+For a provider that supports OIDC logout, also register `<public base URL>/` as the post-logout
+redirect URI. Include any deployment prefix in the public base URL. **Sign in** then offers *Sign
+in with DHIS2*, and the person comes back signed in for the same 8 hours as with a token.
 
-DHIS2 from 2.42 is a full OIDC provider. Without a configured keystore it generates a new signing
-key at every start, which invalidates every token, so a production DHIS2 used this way needs a
-persistent keystore.
+**Tiers.** People who sign in get the authenticated tier. Subjects listed in `operators` get the
+operator tier, in the web interface, with a bearer token and in their batch jobs. A provider's role
+or authority claims grant nothing. `GET /me` returns a display name and a user ID of the form
+`oidc:<issuer>#<subject>`; for `operators`, use the part after `#`, which is the username on DHIS2.
+The list is read at startup, so a change takes effect at the next restart. Remove a person from
+`operators` when their account is removed or renamed: for DHIS2 the subject is the username, so a
+new account that later takes the same username would otherwise be an operator. Their batch jobs
+and stored process graphs are theirs and the operators', as a token's are.
 
-DHIS2 2.43 allows only the authorization code and refresh token flows on a client, so a headless
-openEO client cannot sign in against it with the device flow; scripts keep using named tokens, or
-a provider with the device flow.
+**Scopes.** `scopes` sets what Open Geo Service requests at browser sign-in and advertises to
+openEO clients. Include `openid` in any explicit list and register the requested scopes on both
+clients at the provider. Request `email` only if the integration needs it: some DHIS2 versions fail
+to issue a token when `email` is requested for a user without an email address.
 
-DHIS2 is an identity source, never a dependency. Open Geo Service runs without DHIS2, and signing in through
-DHIS2 never implies the right to operate the service: the operator tier comes only from the
-provider's `operators` list.
+**Tokens from programs.** Programs send the provider's access token as `Authorization: Bearer
+<token>`, or, from an openEO client, as `Bearer oidc/<id>/<token>`. Open Geo Service accepts a JWT
+signed with the provider's published keys, from its issuer exactly, not expired, with a subject,
+and issued to an accepted audience: the `audience` list when it is given, otherwise `client_id`
+and `openeo_client_id`. A token for any other application of the same provider is refused, and so
+is an ID token. What marks an access token apart differs by provider, so `access_tokens` names the
+rule:
+
+| `access_tokens` | Access token | For |
+| --- | --- | --- |
+| `rfc9068` (default) | header `typ` is `at+jwt` or `application/at+jwt`, with the claims RFC 9068 requires | a provider issuing RFC 9068 access tokens |
+| `keycloak` | the claim `typ` is `Bearer` (an ID token's is `ID`) | Keycloak |
+| `dhis2` | carries `scope` and no `azp` or `nonce` (an ID token carries `azp` and no `scope`) | DHIS2 2.43 |
+
+An OIDC token whose provider cannot be reached to check it is answered `503`, so a client keeps the
+token and retries.
+
+**openEO clients.** `GET /credentials/oidc` lists the providers. With `openeo_client_id` set to a
+public client registered for openEO clients, and `openeo_grant_types` to the flows it allows, an
+openEO client signs in without a client id of its own. Which flow depends on the provider: with
+DHIS2, call `connection.authenticate_oidc_authorization_code(provider_id="dhis2")`, and register
+the exact loopback redirect the client listens on, for example `http://localhost:8765/callback`
+with `server_address=("localhost", 8765)`. The generic `authenticate_oidc()` falls back to the
+device flow, which DHIS2 does not offer.
+
+**Sign-out.** Signing out ends the provider's session too, so the next person on a shared computer
+is not signed in as the previous one. Sign-out sends the browser to the provider's advertised
+logout endpoint with the ID token from sign-in, using the provider the person signed in through. A
+provider's `sign_out_url` replaces the advertised endpoint; the browser goes to it as written,
+without the ID token. A provider with neither keeps its session. Ending the provider session also
+signs the person out in their other tabs on that provider.
+
+### DHIS2 as the provider
+
+DHIS2 2.43, checked on a local instance (an Open Geo Service browser session and the openEO
+client's bearer token give the same DHIS2 user the same id):
+
+- In `dhis.conf`, set `server.base.url` to its public address, `oauth2.server.enabled = on`, and a
+  persistent signing key through `oauth2.server.jwt.keystore.path`, `.password`, `.alias` and
+  `.key-password` (a PKCS12 file made with `keytool -genkeypair -keyalg RSA`). Without a
+  persistent key, every restart invalidates the tokens it issued.
+- Register two clients at `POST /api/oAuth2Clients`, both with `clientAuthenticationMethods: none`,
+  `authorizationGrantTypes: authorization_code,refresh_token` and `scopes: openid,profile`:
+  `open-geo-service` with the redirect URI above, and `openeo` with the openEO client's loopback
+  redirect. DHIS2 asks each person to consent the first time. For `/mcp`, register a third,
+  `open-geo-service-mcp`, with the MCP client's loopback redirect, and list it in `mcp_audience`.
+  DHIS2 2.43 refuses to register a client for an MCP client that asks it to, so each MCP client is
+  given this client's id.
+- Its issuer ends in a slash (`https://dhis2.example.org/`), the subject is the username, and a
+  token carries the client it was issued to as its audience.
+- DHIS2 2.43 allows only `authorization_code` and `refresh_token` on a client, so it has no device
+  flow: a script or headless openEO client keeps using a named token.
+- DHIS2 2.43.2 advertises `/connect/logout`, but it answers 400 and keeps the session, even with
+  the post-logout redirect URI registered (`postLogoutRedirectUris` on the client). So set
+  `sign_out_url` to `<DHIS2 address>/dhis-web-commons-security/logout.action`. That ends the DHIS2
+  session and shows DHIS2's sign-in page rather than returning to Open Geo Service
+  ([DHIS2-22635](https://dhis2.atlassian.net/browse/DHIS2-22635)).
+
+Signing in through DHIS2 never implies the right to operate the service: the operator tier comes
+only from the provider's `operators` list.
 
 ### MCP clients
 
-`/mcp` is an OAuth protected resource. It publishes metadata naming the providers that issue
-tokens for it (RFC 9728), and a 401 from it points there, so an MCP client finds where to sign in.
-It accepts a token only for its own audience, `mcp_audience`, which the other routes do not accept,
-as the MCP specification requires. The tools call the API in-process as the principal `/mcp`
-authenticated, not with the token, so the token stays where it was issued for. DHIS2 2.43 ignores
-the RFC 8707 `resource` parameter, which would give a token `/mcp` as its audience, and refuses
-dynamic client registration, so on DHIS2 the audience is a client registered for MCP clients and
-each client is given its id. Setup is in [AI assistants (MCP)](mcp.md#sign-in).
+`/mcp` accepts a provider's token only when its audience is in `mcp_audience`, and the other routes
+never do, so an AI assistant's token reaches no more than the MCP tools. Startup refuses an
+`mcp_audience` the other routes accept too, such as `client_id`. Without `mcp_audience` the
+provider signs no one in to `/mcp`. List `<public base URL>/mcp` for a provider that issues tokens
+for the resource a client asks for (RFC 8707). DHIS2 2.43 ignores that request and gives a token its
+client as audience, so register a client for MCP clients there and list its id.
 
-## Apps inside DHIS2
+`/mcp` publishes metadata naming the providers that issue tokens for it (RFC 9728), and a `401`
+from it points there, so an MCP client finds where to sign in. Setup for a client is in
+[AI assistants (MCP)](mcp.md#sign-in).
 
-An app running inside DHIS2 can reach Open Geo Service through a
-[DHIS2 route](https://docs.dhis2.org/en/develop/using-the-api/dhis-core-version-master/route.html)
-(`/api/routes/{id}/run/**`) without a second login. The call stays on the DHIS2 origin, so it
-needs no CORS setup, and Open Geo Service can stay on an internal network.
+## Gating reads
 
-A route is not the general way into Open Geo Service:
+A private instance can gate reads too:
 
-- **Methods.** From 2.41, `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `HEAD`; 2.40 only `GET`
-  and `POST`.
-- **Timeouts.** A call fails when the upstream sends nothing for 5 seconds, or at most 60 with the
-  route's `responseTimeoutSeconds` (from 2.40.10 and 2.41.6). The limit applies to every pause in
-  the response, the body included, and a transfer is capped at 5 minutes. Synchronous sync, large
-  `POST /result` requests, most of openEO and data delivery cannot be assumed to work through it.
-- **Range requests.** `Range`, `Content-Range`, `Accept-Ranges` and `Content-Length` pass through
-  from 2.42.8, 2.43.4 and 2.44.0. Earlier patches on those branches, and all of 2.41 and 2.40,
-  return the whole file with status 200 and no size, which the Zarr, PMTiles, GeoParquet and
-  Icechunk readers in the map clients cannot use.
-- **Query strings.** Versions before 2.41.12, 2.42.8, 2.43.4 and 2.44.0 decode the query string
-  before forwarding it, so an encoded `+`, `&` or `#` in a value changes the request.
-- **Cost.** Each call holds a DHIS2 request thread until Open Geo Service answers, and writes an
-  audit entry in DHIS2. A map view reads tens to hundreds of tiles or chunks.
+```yaml
+authentication:
+  require_for_read: true
+  tokens: [...]
+```
 
-So tiles and chunks are read directly from Open Geo Service unless a deployment runs a version
-with the range fix and has measured the load. Route support will be built when the first DHIS2
-app names the operations it needs, and scoped to those operations. Until then, a deployment that
-only DHIS2 calls can keep Open Geo Service on the internal network, as Chap does.
+Then every read (the pages, STAC, Zarr, Icechunk, GeoParquet, PMTiles, thumbnails, `/datasets`,
+`/features`, `/processes`) needs a token of either tier, and a signed-out browser is sent to the
+sign-in page. What a client needs to find out how to sign in stays public: openEO capabilities at
+`GET /` with `Accept: application/json`, `/.well-known/openeo`, `/credentials/*`, the API
+reference, `/health`, `/ready`, `/me`, `/account` and sign-in itself. Open Geo Service refuses to
+start with `require_for_read` and neither a token nor a provider.
 
-When it is built:
+Every response while reads are gated, and every response to a signed-in caller, is marked
+`Cache-Control: private`, so a caching proxy in front does not serve one caller's answer to
+another.
 
-- The route adds a secret header through its `api-headers` authentication, and a custom DHIS2
-  authority controls who may run it.
-- The secret identifies the principal `route:<id>`, whose tier is set in Open Geo Service.
-- DHIS2 sets `X-Forwarded-User` to the signed-in user and drops one sent by the client. Open Geo
-  Service records it as the acting person for audit, but only after the secret matches: on its
-  own the header is trivially forged and is ignored.
-- Records created through a route belong to `route:<id>`, never to the forwarded username.
-- Links in STAC documents and dataset responses must lead back through the route. They are
-  absolute URLs today, and DHIS2 sends no `X-Forwarded-Prefix`, so either Open Geo Service emits
-  links relative to the request path or the app rewrites the base URL.
+**Reading from other tools.** The STAC catalog and collections declare how to sign in with the
+STAC Authentication extension: `bearer`, `basic` when tokens are configured, and an
+`openIdConnect` scheme for each OIDC provider. A client may send `Basic` with the token id as the
+username and the secret as the password, which is what QGIS, GDAL (`GDAL_HTTP_USERPWD`) and STAC
+Browser can send. A reader that cannot send a header at all cannot load the Zarr, PMTiles and
+GeoParquet assets of a gated instance. The web interface and its map viewer read with the session
+cookie.
 
-## Ownership and audit
+**STAC Browser** does not offer a sign-in from the catalog's schemes, so deploy it with one in
+`authConfig`: `{type: "http", scheme: "basic"}` for tokens, or, for people, the provider's scheme
+as the catalog declares it:
 
-Batch jobs and stored process graphs record the principal that created them. Listing, reading
-and changing them is limited to the owner unless the caller has the operator tier, and so is
-running a stored process graph by id; another principal's records are answered `404`, as if they
-did not exist. A job's result files follow the same rule: they are the owner's, not anyone's
-with the link. Pipeline runs and derived datasets, which no client starts, can run every stored
-process graph. Records from before owners were recorded, or stored while authentication was
-off, have none, and only operators reach them. `GET /me` reports the caller, and `GET /account`
-what the caller may do: their tier, and whether actions are closed to them and why (this server is a
-reader, or they are not signed in).
+```js
+historyMode: 'history',  // STAC Browser's OpenID Connect sign-in needs it
+authConfig: {
+  type: 'openIdConnect',
+  openIdConnectUrl: 'https://id.example.org/realms/ogs/.well-known/openid-configuration',
+  oidcConfig: {client_id: 'stac-browser'},  // its default
+},
+```
 
-Pipeline runs, delivery records and dataset updates are reached only with the operator tier, so
-ownership does not limit them. A run records who started it, as `started_by`: the caller of a run
-by hand or a retry, or `service:pipeline-runner` for a dataset update. Only operators see it; a
-run's status stays readable wherever reads are. A person who starts a run is recorded by name
-too, as `started_by_name`, which the runs table shows. How a caller authenticated will follow for
-audit.
+Register that client at the provider as a public client with PKCE and the redirect URI
+`<STAC Browser base URL>/auth`, the base URL including any path STAC Browser is served under
+(`https://example.org/browser/auth`). Then have its access tokens accepted. With Keycloak, give
+the client an audience mapper that adds this instance's `client_id`. Otherwise, list every
+accepted audience: an explicit `audience` replaces the default of `client_id` and
+`openeo_client_id`, so leaving one out refuses its tokens.
 
-The scheduler and the pipeline runner act as service principals, so an unattended delivery is as
-attributable as one started by hand. The credentials Open Geo Service uses for upstream sources and DHIS2
-connections are unchanged.
+```yaml
+      audience: [open-geo-service, openeo, stac-browser]
+```
+
+STAC Browser 3.3.4 then signs in through the provider and sends the access token as `Bearer`. Its
+catalog page loads thumbnails as plain images, which carry no credential, so they stay blank; a
+collection's own page shows its thumbnail. A STAC Browser on the instance's own origin sends the
+session cookie instead.
 
 ## Private data
 
-An operator can restrict any dataset, a raster, a feature collection or a table, to named readers
-(`PUT /datasets/{id}/access`). Operators always read it; the readers are principal ids as `GET /me`
-gives them. Anyone else sees only its id and title, in the catalog and in the `restricted` list of
-`/datasets` and `/features`, and is refused everything else: `401` before signing in, `403` after.
-So a restricted dataset's id and title are public; choose them accordingly. The policy belongs
-to the dataset id, so every version, sync and republish keeps it, and it can be set before
-anything is ingested under the id, so the first version is never public. It lives beside the
-records, in the state database (`state.sqlite3`). Reads stay gated for the whole instance as before
-(`require_for_read`); a restriction narrows them further for one dataset.
+An operator can restrict any dataset, a raster, a feature collection or a table, to named readers.
+Set it before the first ingestion, so no version is ever public:
 
-One check, `refusal` in `ingestions/access.py`, a function of the caller and a dataset id, decides
-every read, so a proxy's check endpoint or a bucket credential issuer (CLIM-2054) can ask it too.
-It is asked of the reader of the work being done:
+```bash
+curl -X PUT https://geoservice.example.org/datasets/facility_cases/access \
+  -H "Authorization: Bearer $OPERATOR_TOKEN" -H "Content-Type: application/json" \
+  -d '{"mode": "restricted", "readers": ["oidc:https://dhis2.example.org/#jane", "token:delivery"]}'
+```
 
-- a request is read as its caller: every route that names a dataset in its path (`/datasets`,
-  `/icechunk`, `/features`, `/tables`, openEO `/collections`), the dataset's folder under
-  `/stac`, `load_collection` and `load_features`, and MCP, whose tools call those routes. The openEO
-  `/collections` listing leaves out what the caller may not read, since an openEO collection has no
-  id-and-title form. An ingestion or sync job's details (`/ingestions/jobs/{id}`) are checked
-  against the dataset it writes;
-- a batch job is read as its owner, with the owner's current grants, so a job recovered after its
-  owner lost access can no longer read the dataset;
-- the instance's own work (the scheduler, the pipeline runner, the catalog writer) reads everything.
+- **Readers** are the ids `GET /me` reports. Operators always read the dataset. An empty list leaves
+  it to operators; `{"mode": "unrestricted"}` lifts the restriction, and `GET /datasets/{id}/access`
+  shows it. Remove a reader when their account is removed or renamed: for DHIS2 the id ends in the
+  username, so a new account that later takes the same username would otherwise read the dataset.
+- **Everyone else** sees its id and title, in the catalog and in the `restricted` list of
+  `/datasets` and `/features`, and gets `401` or `403` for everything else. So do not put anything
+  sensitive in a restricted dataset's id or title.
+- **It belongs to the dataset id**, so every version, sync and republish keeps it. It is kept in
+  the state database (`state.sqlite3`), beside the records. With reads gated for the whole
+  instance, a restriction narrows them further for one dataset.
+- **Results keep the restriction.** Results computed from a restricted dataset are held to its
+  readers, as they are now, including results made before it was restricted. They cannot be
+  published to another dataset, or delivered through an export or a pipeline, for operators
+  either. So a derived dataset whose `produced_by` recipe loads a restricted dataset fails on every
+  sync, even when it is restricted to the same readers.
+- **It needs a way to sign in.** A restriction is refused without a token or OIDC provider for its
+  readers, and an instance with restricted datasets will not start without one.
+- **Serve `catalog/` only through Open Geo Service** while any dataset is restricted, never from a
+  static host or bucket, which would serve its files to anyone. With `catalog/` in an S3 bucket,
+  keep the bucket private and its credentials with the writer alone: anyone who can read the
+  bucket reads a restricted dataset's files past these checks. Public reads from a bucket leave
+  restricted datasets out ([Run on an S3 bucket](s3_bucket.md)).
 
-A result keeps the restrictions of the data it was made from, as they are now. A job notes every
-dataset it loads (`load_collection`, `load_features`), and its results are served only to a
-caller who may read every one of them under their current policies, so restricting an input
-later, or removing a reader, withdraws the results already held. Carrying such data to others is
-refused while any input is restricted, for operators too (`refuse_carrying`): publishing a result
-to a dataset, rendering an export, delivering a saved export, and a pipeline's dry run, which
-stops before rendering, so the destination receives nothing. A stored dry run records what it
-loaded, failed or not, and shows more than whether it passed (its values, periods, sample,
-destination report and error message) only to who may read every one of them. A job or dry run that recorded no inputs, from before they were noted, is held to every
-restricted dataset. Delivery to an outside system comes with
-the first one that needs it, with a decision per pipeline and connection, and an output's readers
-no wider than its inputs'.
+The written catalog lists every published dataset, restricted ones included: a restricted one is
+marked with the STAC Authentication extension, and its folder is served through the check only.
 
-The written catalog stays one set of files for every reader, and lists every published dataset.
-A restricted one is marked with the STAC Authentication extension: its `child` link and its
-collection's links and assets carry `auth:refs`, and its README entry says it is restricted. Its
-folder, `catalog/{kind}/{id}/`, is served through the check only. Answers to signed-in
-callers are marked `Cache-Control: private`, as [Tiers and the route table](#tiers-and-the-route-table) says.
-
-A restriction would admit everyone while authentication is off, since every caller then has the
-operator tier, and would admit no one with authentication on through `enabled` alone. So setting
-one needs a token or OIDC provider, and an instance with restricted datasets refuses to start
-without one. A reader started before the writer has set up the state database starts, and answers
-`503` until it can read the restrictions; if it then finds some with no token or OIDC provider
-configured, it answers `503` to every read that consults them, and `GET /ready` fails.
-
-Browser map readers and object storage come later. Signed links work in QGIS, Python and browser
-readers alike, where a cookie serves only the Open Geo Service web interface: a Zarr store gets one
-signed path prefix, carried in the path because Zarr clients build chunk URLs by appending to the
-store path and drop a query string, and PMTiles, GeoParquet and thumbnails get short-lived signed
-URLs. A bucket gets the prefix-scoped credentials described in CLIM-2054. A STAC Browser on the
-instance's own origin sends the session cookie, so it shows a restricted collection's thumbnail
-to its readers without them.
+To copy the restrictions out of the state database, as a backup, run
+`python -m open_geo_service.restrictions export restrictions.json`; `restore` puts a copy back
+before the writer starts.
 
 ## Limits
 
-Authentication alone does not protect a shared server. A principal may have at most
-`GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` batch jobs (by default `GEOSERVICE_MAX_CONCURRENT_JOBS`, as
-many as an instance runs at once) queued or running, a retry's wait included, so one caller can fill an idle instance but
-not queue work ahead of everyone else. A start over the cap is answered `429` with the openEO
-code `JobLimitReached`, and the job stays as it was, to start again once one of the others has
-finished.
-Operators are held to it too. Jobs that pipelines and derived datasets start are not counted, and
-nothing is capped while authentication is off. The design also calls for a size limit on
-`POST /result` and limits for anonymous callers (CLIM-864), and a rate limit on ingestion.
-
-## Order of delivery
-
-Each step ships on its own and is useful alone; no later step redoes an earlier one.
-
-1. Principals and tiers, the route table, the middleware, named tokens, the openEO basic exchange,
-   and owners on jobs and stored process graphs.
-2. Web interface sign-in with a session cookie and an origin check on its writes.
-3. Optional gating of reads, advertised in STAC.
-4. OIDC and per-person ownership. Signing in through the provider and validating its tokens
-   use an established library, such as Authlib, rather than code of our own; the session
-   handling from step 2 is reconsidered then, to keep one mechanism.
-5. Operator grants for people, then per-principal quotas (CLIM-2074).
-6. Per-dataset access: restricted reads and private results, then signed links.
-7. DHIS2 routes, for the operations the first DHIS2 app names.
-
-## Open questions
-
-- Whether a provider's role or authority claims should grant the operator tier too, once a
-  deployment's provider carries them.
-- Which DHIS2 versions the target countries run.
-- Whether a DHIS2 app should read tiles and chunks through a route once it runs a version with
-  the range fix, or keep reading them directly.
-- Whether any kind of deployment should gate reads by default.
+Authentication alone does not protect a shared server. A caller may have at most
+`GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` batch jobs queued or running, a retry's wait included (by
+default `GEOSERVICE_MAX_CONCURRENT_JOBS`, as many as an instance runs at once), so one caller can
+fill an idle instance but not queue work ahead of everyone else. A start over the cap is answered
+`429` with the openEO code `JobLimitReached`, and the job stays as it was, to start again once one
+of the others has finished. Operators are held to it too. Jobs that pipelines and derived datasets
+start are not counted, and nothing is capped while authentication is off. `POST /result` has no
+size limit yet, which is why it needs the authenticated tier. See
+[Compute limits](instance_guide.md#compute-limits) for the instance-wide settings.

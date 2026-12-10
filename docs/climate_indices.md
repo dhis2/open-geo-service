@@ -1,6 +1,6 @@
 # Climate indices
 
-The Open Geo Service exposes the [xclim](https://xclim.readthedocs.io) climate indicators — 183 peer-reviewed, CF-compliant indices — as native openEO processes. Each appears automatically in `GET /processes` and is callable by name from any openEO process graph or client, with no additional configuration.
+The Open Geo Service exposes the [xclim](https://xclim.readthedocs.io) climate indicators, about 180 peer-reviewed, CF-compliant indices, as native openEO processes. Each appears automatically in `GET /processes` and is callable by name from any openEO process graph or client, with no additional configuration.
 
 Indicators that return more than one output (such as `cffwis` and `rain_season`) are left out, since a process returns one datacube. So are xclim's generic indicators, the anuclim, cf and icclim collections, which repeat the core indicators under other names, and most of its `convert` realm, whose humidity and vapour-pressure converters repeat the [earthkit-meteo processes](processes.md#meteorological-calculations-earthkit-meteo).
 
@@ -309,25 +309,8 @@ inputs to one. They are processes too; see
 
 ## Customising an index
 
-The auto-registered xclim processes can be overridden per-instance by placing a `@process`-decorated function with the same id in `plugins_dir/processes/`. This is useful for adjusting default parameters or adding domain-specific documentation without modifying shared code.
-
-```python
-# plugins/processes/climate_indices.py
-import xarray as xr
-import xclim.compute
-from open_geo_service.openeo.xclim_processes import call_with_ogs_time_dim
-from open_geo_service.process import process
-
-
-@process(summary="Dry spell maximum length (Rwanda threshold)")
-def dry_spell_max_length(pr: xr.DataArray, thresh: str = "0.5 mm", freq: str = "MS") -> xr.DataArray:
-    """Longest run of dry days, with a lower threshold suited to Rwanda's dry season definition."""
-    return call_with_ogs_time_dim(xclim.compute.dry_spell_max_length, pr, thresh=thresh, window=1, freq=freq)
-```
-
-Datacubes in Open Geo Service name their time dimension `t`, while xclim requires `time`. `call_with_ogs_time_dim` renames it on the way in and back on the result; calling xclim directly on a cube fails with `KeyError: 'time'`.
-
-See [Processes](writing_processes.md) for the full `@process` decorator reference.
+To change an index's defaults or replace it on one instance, see
+[Processes](writing_processes.md) under Extend.
 
 ---
 

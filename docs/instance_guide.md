@@ -1,5 +1,8 @@
 # Instance guide
 
+This page is for whoever sets up and runs an Open Geo Service instance for a country, a region or
+an organisation.
+
 An **instance repository** packages the configuration and plugins for a specific operational context — a country, a region, or an organisation — and references open-geo-service as a versioned dependency rather than including it directly.
 
 This keeps the core service separate from context-specific concerns, and means your configuration lives in its own repository that can be versioned, shared, and deployed independently.
@@ -26,7 +29,7 @@ my-geoservice/
 ├── pyproject.toml          # declares open-geo-service as a dependency
 ├── uv.lock                 # locked dependency tree for reproducible installs
 ├── Makefile                # install / run shortcuts
-├── geoservice.yaml        # instance config: extent, CRS, data_dir, plugins_dir
+├── geoservice.yaml        # instance config: extent, data_dir, plugins_dir
 ├── .env                    # gitignored — environment variables, data source keys among them
 ├── .gitignore
 ├── plugins/
@@ -149,7 +152,8 @@ plugins_dir: ./plugins/
 | `extent.name` | No | Human-readable label shown in API responses |
 | `extent.country_code` | No | ISO 3166-1 alpha-3 — required for WorldPop downloads |
 | `data_dir` | Yes | Directory for downloaded files and Zarr stores, resolved relative to the config file |
-| `storage` | No | Where `catalog/` is: in `data_dir` without it, or in an S3-compatible bucket with `backend: s3` — see [In an S3 bucket](data_folder_layout.md#in-an-s3-bucket). The rest of `data_dir` stays on the local disk |
+| `storage` | No | Where `catalog/` is: in `data_dir` without it, or in an S3-compatible bucket with `backend: s3` — see [In an S3 bucket](data_folder_layout.md#in-an-s3-bucket) and [Run on an S3 bucket](s3_bucket.md). The rest of `data_dir` stays on the local disk |
+| `crs` | No | The CRS that thumbnails of feature collections and tables are drawn in. Datasets are always stored in their own CRS. Defaults to `EPSG:4326` |
 | `plugins_dir` | No | Directory containing `rasters/`, `vectors/`, `processes/` and `workflows/` plugin subdirectories |
 | `snapshot_retention_days` | No | How long a raster store keeps the versions it replaced, for rollback and for readers still on them. One snapshot per sync; about 1.8 MB a day for an appending daily store, so tens of MB per dataset at the default. `0` keeps only the current version. Defaults to `30` |
 | `role` | No | `writer`, the default, or `reader` for a second server on the data folder another process writes — see [A reader beside the writer](#a-reader-beside-the-writer) |
@@ -218,7 +222,7 @@ See [Extend Open Geo Service](extensibility.md) for the plugin types, and [Addin
 
 ### Upgrading
 
-To move to a newer release, bump the pin in `pyproject.toml` (e.g. `open-geo-service[server]==0.2.0`), then:
+To move to a newer release, bump the pin in `pyproject.toml` (e.g. `open-geo-service[server,dhis2]==X.Y.Z`), then:
 
 ```bash
 uv lock --upgrade-package open-geo-service
@@ -351,231 +355,9 @@ environment, not at runtime.
 
 ### Authentication
 
-An instance reachable by anyone other than its operator needs tokens. List one per machine
-client, with its secret in an environment variable:
-
-```yaml
-authentication:
-  tokens:
-    - id: caps
-      token_env: GEOSERVICE_CAPS_TOKEN
-      tier: operator
-    - id: analyst-notebook
-      token_env: GEOSERVICE_NOTEBOOK_TOKEN
-      tier: authenticated
-```
-
-With no tokens or providers listed, authentication is off and nothing changes. With at least
-one, or with `enabled: true` in the block, reads stay public, `POST /result`, batch jobs and stored process graph writes need an `authenticated` or
-`operator` token, and ingestion, sync, schedules, pipelines, export delivery and a batch job
-that publishes to a dataset (`save_result` with a `dataset_id`) need an `operator` token. Open Geo Service refuses to start when a variable is unset, a secret is shorter than 32
-characters, or an id or secret repeats; `openssl rand -hex 32` makes a suitable secret. The
-block does not take `${...}` interpolation.
-
-A public instance that hands out no credentials turns authentication on without any:
-
-```yaml
-authentication:
-  enabled: true
-```
-
-Anyone can then browse the catalogue, the data and the map, and nothing can be changed or
-computed, through MCP either. Add a token or provider for the operators and for those who
-compute, such as a token with the `authenticated` tier for each organisation using the openEO
-Web Editor.
-
-A client sends the secret as `Authorization: Bearer <secret>`. An openEO client signs in with
-the token id as the username and the secret as the password:
-
-```python
-connection = openeo.connect("https://geoservice.example.org").authenticate_basic("analyst-notebook", secret)
-```
-
-`GET /me` reports the token a request ran as. Each token sees and changes only the batch jobs
-and stored process graphs it created; an `operator` token reaches all of them.
-
-In the web interface, **Sign in** in the header takes a token and opens a session for 8 hours,
-until **Sign out**, or until the instance restarts. Signed out, or signed in with an
-`authenticated` token, the pages stay readable and their forms say they need an operator token.
-Sign-in is offered only over HTTPS or on `localhost`, so a token is never sent in clear; over
-plain HTTP from another machine the page says so instead of showing the form. Behind a proxy that
-terminates TLS or rewrites the `Host` header, set `GEOSERVICE_BASE_URL` to the public origin, so
-the pages' origin is recognised; without it, sign-in is refused as coming from another site.
-
-People can sign in with an account they already have, through an OIDC provider: DHIS2 2.42 or
-later, Keycloak, Microsoft Entra ID, or any other that speaks OpenID Connect. A directory such as
-LDAP or Active Directory is reached through a provider in front of it (Keycloak, ADFS, Entra ID);
-Open Geo Service never talks to it directly.
-
-```yaml
-authentication:
-  oidc:
-    - id: dhis2
-      title: DHIS2
-      issuer: https://dhis2.example.org/          # exactly as the provider's discovery document gives it
-      client_id: open-geo-service
-      client_secret_env: GEOSERVICE_OIDC_SECRET   # omit for a public client; PKCE is always used
-      access_tokens: dhis2                        # rfc9068 (the default), keycloak or dhis2
-      scopes: [openid, profile]                   # optional; shown with its default
-      openeo_client_id: openeo                    # optional: the client openEO clients sign in with
-      openeo_grant_types: [authorization_code+pkce, refresh_token]
-      operators: [admin, jane]                    # optional: subjects granted the operator tier
-      sign_out_url: https://dhis2.example.org/dhis-web-commons-security/logout.action  # optional, see below
-      mcp_audience: [open-geo-service-mcp]        # optional: the audience /mcp accepts, see below
-```
-
-Register `<public base URL>/sign-in/oidc/<id>/callback` as the client's sign-in redirect URI.
-For a provider that supports OIDC logout, also register `<public base URL>/` as the
-post-logout redirect URI. Include any deployment prefix in the public base URL. **Sign in** then
-offers *Sign in with DHIS2*, and the person comes back signed in for the same 8 hours as with a
-token. When the provider advertises a logout endpoint or has a configured `sign_out_url`,
-**Sign out** ends the provider session too, which signs the person out in their other tabs on
-that provider. See [how provider sign-out works](authentication.md#people-oidc).
-
-People who sign in get the authenticated tier. Subjects listed in `operators` get the operator
-tier in the web interface, with a bearer token and in their batch jobs. `GET /me` returns a
-display name and a user ID of the form `oidc:<issuer>#<subject>`. For `operators`, use the part
-after `#`, which is the username on DHIS2. Treat the ID as opaque otherwise. The list is read
-at startup, so a change takes effect at the next restart.
-Remove a person from `operators` when their account is removed or renamed: for DHIS2 the subject is
-the username, so a new account that later takes the same username would otherwise be an operator.
-Their batch jobs and stored process graphs are theirs and the operators', as a token's are:
-the owner and anyone with the operator tier can read, change and delete them, and others cannot
-see them.
-
-`scopes` sets what Open Geo Service requests at browser sign-in and advertises to openEO clients.
-The default is `[openid, profile]`. Include `openid` in any explicit list and register the requested
-scopes on both clients at the provider. Request `email` only if the integration needs it. Some DHIS2
-versions fail to issue a token when `email` is requested for a user without an email address.
-
-Programs send the provider's access token as `Authorization: Bearer <token>`, or, from an openEO
-client, as `Bearer oidc/<id>/<token>`. Open Geo Service accepts a JWT signed with the provider's
-published keys, from its issuer exactly, not expired, with a subject, and issued to an accepted
-audience: the `audience` list when it is given, otherwise `client_id` and `openeo_client_id`. A
-token for any other application of the same provider is refused, and so is an ID token: what marks
-an access token apart differs by provider, so `access_tokens` names the rule.
-
-`/mcp` accepts a provider's token only when its audience is in `mcp_audience`, and the other routes
-never do, so an AI assistant's token reaches no more than the MCP tools. Startup refuses an
-`mcp_audience` the other routes accept too, such as `client_id`. Without `mcp_audience` the
-provider signs no one in to `/mcp`. List `<public base URL>/mcp` for a provider that issues tokens
-for the resource a client asks for (RFC 8707). DHIS2 2.43 ignores that request and gives a token its
-client as audience, so register a client for MCP clients there and list its id. See
-[AI assistants (MCP)](mcp.md#sign-in).
-
-| `access_tokens` | Access token | For |
-| --- | --- | --- |
-| `rfc9068` (default) | header `typ` is `at+jwt` or `application/at+jwt`, with the claims RFC 9068 requires | a provider issuing RFC 9068 access tokens |
-| `keycloak` | the claim `typ` is `Bearer` (an ID token's is `ID`) | Keycloak |
-| `dhis2` | carries `scope` and no `azp` or `nonce` (an ID token carries `azp` and no `scope`) | DHIS2 2.43 |
-
-`GET /credentials/oidc` lists the providers. With `openeo_client_id` set to a public client
-registered for openEO clients, and `openeo_grant_types` to the flows it allows, an openEO client
-signs in without a client id of its own. Which flow depends on the provider: with DHIS2, call
-`connection.authenticate_oidc_authorization_code(provider_id="dhis2")`, and register the exact
-loopback redirect the client listens on, for example `http://localhost:8765/callback` with
-`server_address=("localhost", 8765)`. The generic `authenticate_oidc()` falls back to the device
-flow, which DHIS2 does not offer.
-
-DHIS2 2.43 as the provider, checked on a local instance (an Open Geo Service browser session and the
-openEO client's bearer token give the same DHIS2 user the same id):
-
-- In `dhis.conf`, set `server.base.url` to its public address, `oauth2.server.enabled = on`, and a
-  persistent signing key through `oauth2.server.jwt.keystore.path`, `.password`, `.alias` and
-  `.key-password` (a PKCS12 file made with `keytool -genkeypair -keyalg RSA`). Without a
-  persistent key, every restart invalidates the tokens it issued.
-- Register two clients at `POST /api/oAuth2Clients`, both with `clientAuthenticationMethods: none`,
-  `authorizationGrantTypes: authorization_code,refresh_token` and `scopes: openid,profile`:
-  `open-geo-service` with the redirect URI above, and `openeo` with the openEO client's loopback
-  redirect. DHIS2 asks each person to consent the first time. For `/mcp`, register a third,
-  `open-geo-service-mcp`, with the MCP client's loopback redirect, and list it in `mcp_audience`.
-  DHIS2 2.43 refuses to register a client for an MCP client that asks it to, so each MCP client is
-  given this client's id.
-- Its issuer ends in a slash (`https://dhis2.example.org/`), the subject is the username, and a
-  token carries the client it was issued to as its audience.
-- DHIS2 2.43 allows only `authorization_code` and `refresh_token` on a client, so it has no device
-  flow: a script or headless openEO client keeps using a named token.
-- DHIS2 2.43.2 advertises `/connect/logout`, but it answers 400 and keeps the session, even with
-  the post-logout redirect URI registered (`postLogoutRedirectUris` on the client). So set
-  `sign_out_url` to `<DHIS2 address>/dhis-web-commons-security/logout.action`. That ends the DHIS2
-  session and shows DHIS2's sign-in page rather than returning to Open Geo Service.
-  [DHIS2-22635](https://dhis2.atlassian.net/browse/DHIS2-22635)
-
-A private instance can gate reads too:
-
-```yaml
-authentication:
-  require_for_read: true
-  tokens: [...]
-```
-
-Then every read (the pages, STAC, Zarr, Icechunk, GeoParquet, PMTiles, thumbnails, `/datasets`,
-`/features`, `/processes`) needs a token of either tier, and a signed-out browser is sent to the
-sign-in page. What a client needs to find out how to sign in stays public: openEO capabilities at
-`GET /` with `Accept: application/json`, `/.well-known/openeo`, `/credentials/*`, the API
-reference, `/health` and `/me`. The STAC catalog and collections declare how to sign in with the
-STAC Authentication extension: `bearer`, `basic` when tokens are configured, and an
-`openIdConnect` scheme for each OIDC provider. A client may send `Basic` with the token id as
-the username and the secret as the password, which is what QGIS, GDAL (`GDAL_HTTP_USERPWD`) and
-STAC Browser can send. STAC Browser does not offer a sign-in from the catalog's schemes, so deploy
-it with one in `authConfig`: `{type: "http", scheme: "basic"}` for tokens, or, for people, the
-provider's scheme as the catalog declares it:
-
-```js
-historyMode: 'history',  // STAC Browser's OpenID Connect sign-in needs it
-authConfig: {
-  type: 'openIdConnect',
-  openIdConnectUrl: 'https://id.example.org/realms/ogs/.well-known/openid-configuration',
-  oidcConfig: {client_id: 'stac-browser'},  // its default
-},
-```
-
-Register that client at the provider as a public client with PKCE and the redirect URI
-`<STAC Browser base URL>/auth`, the base URL including any path STAC Browser is served under
-(`https://example.org/browser/auth`). Then have its access tokens accepted. With Keycloak, give
-the client an audience mapper that adds this instance's `client_id`. Otherwise, list every
-accepted audience: an explicit `audience` replaces the default of `client_id` and
-`openeo_client_id`, so leaving one out refuses its tokens.
-
-```yaml
-      audience: [open-geo-service, openeo, stac-browser]
-```
-
-STAC Browser 3.3.4 then signs in through the provider and sends the access token as `Bearer`. Its catalog page loads thumbnails
-as plain images, which carry no credential, so they stay blank until signed URLs arrive
-(CLIM-1482); a collection's own page shows its thumbnail. Every response is marked
-`Cache-Control: private`, so a caching proxy in front does not serve one caller's answer to
-another. Open Geo Service refuses to start with `require_for_read` and neither a token nor a provider.
-
-#### Restricting a dataset
-
-An operator restricts one dataset to named readers. Set it before the first ingestion, so no
-version is ever public:
-
-```bash
-curl -X PUT https://geoservice.example.org/datasets/facility_cases/access \
-  -H "Authorization: Bearer $OPERATOR_TOKEN" -H "Content-Type: application/json" \
-  -d '{"mode": "restricted", "readers": ["oidc:https://dhis2.example.org/#jane", "token:caps"]}'
-```
-
-Readers are the ids `GET /me` reports. Remove a reader when their account is removed or renamed:
-for DHIS2 the id ends in the username, so a new account that later takes the same username would
-otherwise read the dataset. An empty list leaves the dataset to operators; `{"mode":
-"unrestricted"}` lifts the restriction, and `GET /datasets/{id}/access` shows it. Anyone else
-sees its id and title, in the catalog and the listings, and gets `401` or `403` for everything
-else, so do not put anything sensitive in a restricted dataset's id or title. Results computed
-from it are held to its readers, including results made before it was restricted, and cannot be
-published to another dataset or delivered through an export or a pipeline. So a derived dataset
-whose `produced_by` recipe loads a restricted dataset fails on every sync, even when it is
-restricted to the same readers (CLIM-2095). A restriction needs
-a token or OIDC provider for its readers to sign in with: it is refused without one, and an
-instance with restricted datasets will not start without one. While any dataset is restricted, serve `catalog/` only
-through Open Geo Service, never from a static host or bucket, which would serve its files to
-anyone. With `catalog/` in an S3 bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)),
-keep the bucket private and its credentials with the writer alone: anyone who can read the
-bucket reads a restricted dataset's files past these checks.
-
-The design and the later steps are in [Authentication and authorization](authentication.md).
+An instance reachable by anyone other than its operator needs sign-in: named tokens for machine
+clients, an OIDC provider for people, and optionally gated reads or datasets restricted to named
+readers. [Authentication](authentication.md) explains how to set it up.
 
 ### A reader beside the writer
 
@@ -594,10 +376,6 @@ checked: who may call a route is decided by [Authentication](#authentication), o
 a writer. The openEO capabilities document leaves out what a reader refuses, `GET /info` reports
 `role: reader`, the OpenAPI document marks the closed operations with `x-closed-on-reader`, and
 the web interface leaves out its forms.
-
-`role: reader` replaces `read_only: true`, which also closed routes to every caller. A config
-with `read_only` is refused at startup: set `role: reader` for a reader, and turn on
-authentication to refuse changes to callers without an operator credential.
 
 ### One writer per instance
 
@@ -637,38 +415,10 @@ The lock is only seen by processes that share the data folder's filesystem:
   and FUSE mounts such as gcsfuse or s3fs may not. Keep the writer's data folder local.
 - **Rolling restarts:** a new writer is refused while the old one runs. On Kubernetes, use the
   `Recreate` deployment strategy rather than `RollingUpdate`, so the old pod stops first.
-  Docker Compose stops the old container before starting the new one. Versions before the
-  writer lease do not take it, so when upgrading from one, stop the old server before starting
-  the new one.
+  Docker Compose stops the old container before starting the new one.
 
-With `catalog/` in an S3 bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)), the
-writer also holds a lease in the bucket, so writers on other machines with data folders of their
-own see it:
-
-- **The lease is `writer.json` under the bucket prefix**, beside `catalog/`. The writer renews it
-  every 20 s, each time with a write the bucket accepts only if the lease is still the one it
-  last wrote.
-- **A second writer stops at once** with an error naming the holder.
-- **The lease hands on the records.** The writer rewrites `catalog/` from the records in its own
-  `data_dir`, so a writer with an empty or older `data_dir` would remove published datasets from
-  the catalog. A writer that stops, as with `docker stop` or Ctrl-C, or a script that ends,
-  refuses further writes, waits for a record write in flight, and releases the lease with a
-  digest of its records. The next writer starts only with the same records, or on a prefix with
-  no catalog yet; the takeover setting below does not change that.
-- **A lease that was never released is taken over only when asked**, as after a crash or a
-  killed process. Once the old writer has stopped and its `data_dir` is in place, start the new
-  one once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The bucket cannot tell whether the old
-  writer has stopped, or whether a write it sent has landed, so nothing takes it over unattended.
-- **A writer that could not renew for 50 s stops writing**, as a laptop that slept or a frozen
-  process, since another may have taken the lease meanwhile. Every write checks first: a commit,
-  a branch move, a record and every file. A writer that stops waits up to 5 s for its file
-  writes in flight before it releases the lease, and leaves it unreleased if they have not
-  finished. A crash or a lost lease between the check and the write is not covered. A raster
-  commit is still refused there by Icechunk if the other writer moved the branch; a file write
-  is not.
-- **To roll the catalog back to an older `data_dir` on purpose**, stop the writer, delete
-  `writer.json` beside `catalog/` in the bucket, then start the writer with the older `data_dir`
-  and `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`.
+With `catalog/` in an S3 bucket, the writer also holds a lease in the bucket; see
+[Run on an S3 bucket](s3_bucket.md#the-writer-lease-in-the-bucket).
 
 To move the writer to another machine, stop the old one, move its `data_dir`, then start the new one
 with it. Records, job state and schedules stay in
@@ -676,191 +426,32 @@ with it. Records, job state and schedules stay in
 
 ### On an S3 bucket
 
-With `catalog/` in a bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)), the
-instance is two parts: the bucket, and the writer with its `data_dir`.
+`catalog/` can be kept in an S3-compatible bucket instead of the data folder. Where the writer
+runs then, public reads, CORS, a CDN in front, backups and restoring are in
+[Run on an S3 bucket](s3_bucket.md).
 
-**Where the writer runs.** One virtual machine with a persistent block volume for `data_dir`,
-running the same Docker image as on a laptop: EC2 with EBS, or the same on a country's own
-infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent volume.
+### Reaching a local instance from a hosted page
 
-- **One long-running process.** It holds the writer lease, runs the scheduler and ingests that
-  take minutes to hours, so serverless functions do not fit.
-- **A local disk for `data_dir`.** It holds the records, job state, the download cache and
-  `tmp/`. Network file storage such as EFS is not suitable.
-- **It serves the reads as well.** `catalog/` holds datasets that are not published, so the
-  bucket stays private and every read goes through GeoService, which reads from the bucket,
-  unless public reads are on (below). Readers on other machines have no records to
-  serve from yet. Size the machine and its outgoing traffic for the readers.
-- **Time to stop.** A stopping writer releases the lease only after its open requests have
-  finished, which can take longer than the 10 s Docker waits by default (30 s on Kubernetes)
-  before it kills the process. Set `stop_grace_period: 60s` on the service in the compose
-  file, or `terminationGracePeriodSeconds: 60` on Kubernetes. A writer killed before the
-  release leaves the lease unreleased, so the next start needs
-  `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. An ingest started from the Data sources page streams
-  its progress until it ends, and the stop waits for it.
+A public page such as [editor.openeo.org](https://editor.openeo.org) fetching
+`http://localhost:9000` is gated by the browser, and there are **two** separate gates, only one
+of which the server controls.
 
-**Public reads.** With `public_reads: true` in the `storage` block, clients read published,
-unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)).
+**Server side, handled for you.** The instance answers both spellings of the opt-in Chrome has
+shipped as the spec evolved, Private Network Access and its successor Local Network Access, for
+the origins in `GEOSERVICE_PNA_ORIGINS` (comma-separated; none by default, as the instance serves
+its own openEO editor at `/openeo/`).
 
-- Set `public_url` to where clients read `catalog/` from, and the API sends them there:
-  `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/catalog` on AWS, or a CDN's address. It
-  has to be reachable from clients, so not an endpoint on the server's own network. Browser
-  clients, such as the map viewer, also need the bucket's CORS to allow their origin (below).
-- The writer's credentials need `s3:GetBucketPolicy`, `s3:PutBucketPolicy` and
-  `s3:DeleteBucketPolicy` on the bucket. On AWS, turn off Block Public Access's
-  `BlockPublicPolicy` and `RestrictPublicBuckets` for the bucket, or the policy is refused.
-- The writer adds one statement, its Sid starting with `GeoServicePublicReads`, and keeps the
-  bucket's other statements. To turn public reads off, set `public_reads: false` and remove
-  that statement: the writer does not touch the policy without the setting.
-- Give each instance with public reads a bucket of its own. S3 replaces a bucket policy whole, so
-  two instances under different prefixes of one bucket can overwrite each other's statement, and
-  bring back a read the other has just closed.
-- An AWS bucket policy holds at most 20 KB, enough for a few hundred published datasets. Past
-  that the statement is removed and every read goes through GeoService; the writer logs it.
-- If the writer can neither write the policy nor remove its statement, for example after its
-  credentials lost the policy permissions, the bucket may still let anyone read a dataset
-  restricted since. Restricting a dataset then answers 503, the writer does not start, and a
-  running writer keeps trying.
-- AWS takes about five minutes to apply a change to who may read a file, and answers anonymous
-  reads of it both ways meanwhile, more of them the new way as the minutes pass. So for about five
-  minutes after a dataset is published some reads of it are refused, and after it is restricted,
-  or its statement removed, some are still answered. Files whose access does not change, such as
-  the other published datasets, are not affected. The policy changes only when a dataset is
-  published or its readers change, not on a sync. Restrict a dataset at least five minutes before
-  its data must be private, and restrict data that may have to close at short notice before its
-  first publication, so it is never public. Let a client retry a 403 on a dataset published in
-  the last few minutes.
-- A published raster's folder includes its store's write branch, so its unpublished commits are
-  readable by naming that branch.
-- RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
-  Cloud Storage's S3 interface have none: keep `public_reads` off there.
+**Browser side, yours to grant.** Current Chrome additionally requires *user permission* to reach
+the loopback address space, and refuses by default. When that is what blocks the request, the
+console says:
 
-**Browser clients.** A web page reads the bucket only if the bucket's CORS allows the page's
-origin: the map viewer at the instance's own address, DHIS2's Maps app at the DHIS2 instance's,
-and GeoLibre on the web. Without it the browser refuses every read, and RustFS, like AWS S3, sends
-no CORS headers until a rule is set. Readers fetch parts of files, so the rule allows the `Range`
-header and exposes `Content-Range` and `ETag`:
-
-```json
-{
-  "CORSRules": [
-    {
-      "AllowedOrigins": ["https://geoservice.example.org", "https://dhis2.example.org"],
-      "AllowedMethods": ["GET", "HEAD"],
-      "AllowedHeaders": ["*"],
-      "ExposeHeaders": ["Content-Range", "Content-Length", "ETag"],
-      "MaxAgeSeconds": 3600
-    }
-  ]
-}
+```
+Access to fetch at 'http://localhost:9000/...' from origin 'https://...'
+has been blocked by CORS policy: Permission was denied for this request
+to access the `loopback` address space.
 ```
 
-Set it with `aws s3api put-bucket-cors --bucket <bucket> --cors-configuration file://cors.json`,
-adding `--endpoint-url` for a bucket outside AWS. Clients outside a browser (GDAL, Python,
-QGIS) need no CORS.
-
-**A CDN in front.** The bucket's owner pays for what clients read from it, so a busy instance can
-put a CDN in front and set `public_url` to the CDN's address. Three rules keep it correct:
-
-- **Read the bucket as anyone does.** Point the CDN at the bucket's public address, without
-  credentials of its own (on CloudFront, no origin access control). The bucket policy then
-  decides what the CDN can serve. A CDN with its own access to the bucket would serve unpublished
-  and restricted datasets too.
-- **Keep what the bucket says, and nothing it does not.** GeoService stores each file it writes
-  with a `Cache-Control` header: revalidate for the catalog's documents and data files. Icechunk
-  stores its objects with none, and its `repo` file, which says where each branch is, changes with
-  every commit. So the CDN follows the object's `Cache-Control` and caches an object without one
-  for no time at all. A CDN that caches it for its default time, often a day, serves a dataset
-  as it was a day earlier. A CDN that sends CORS headers itself, or passes on the bucket's, needs
-  the `Origin` header in its cache key. Do not cache the bucket's 403 answers either (on
-  CloudFront, an error caching minimum TTL of 0 for 403, which is 10 s by default): the bucket
-  refuses some reads of a dataset in the minutes after its publication, and a cached refusal
-  makes that last.
-- **Keep Icechunk's write-once objects for good.** Files in an Icechunk store's `chunks/`,
-  `manifests/`, `snapshots/` and `transactions/` folders are named by their content's id and never
-  rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/icechunk`
-  does.
-
-A cached object outlives a change to the policy. Restricting a dataset stops new reads from the
-bucket within about five minutes, but the CDN serves what it has kept until it expires, which
-for Icechunk's write-once objects is a year. When restricting a published dataset, also clear
-the CDN's copy of its folder once those five minutes have passed: `rasters/`, `vectors/` or
-`tables/` and its id below the CDN's address, for example
-`aws cloudfront create-invalidation --distribution-id <id> --paths "/rasters/<dataset_id>/*"`.
-
-**Backups.** The bucket holds the data and `catalog/`; `data_dir` holds the records that say what
-is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
-volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
-else in `data_dir` is needed. To copy the state database on its own, use SQLite's backup, not a
-file copy ([The state database](data_folder_layout.md#the-state-database)). Also copy the dataset restrictions somewhere outside the volume
-whenever they change, as a snapshot's copy may grant a reader removed since:
-`python -m open_geo_service.restrictions export restrictions.json` writes them to a file, and
-runs beside the writer.
-
-The bucket holds the only copy of the data, so turn on its versioning too (S3 Versioning, with a
-lifecycle rule that expires noncurrent versions after a few weeks), or the provider's object
-backups. A version overwritten or removed by mistake, or by a restore, can then be recovered.
-
-**Restoring** after the writer's volume is lost, from the bucket and the latest snapshot:
-
-1. Put the snapshot's `data_dir` on the new writer's volume.
-2. Put back the dataset restrictions as they were when the writer was lost, before it starts.
-   They are in the state database in `data_dir` ([Private data](authentication.md#private-data)),
-   and the snapshot's copy is as old as the snapshot: a reader removed since would read again,
-   and a dataset restricted since would be served to everyone. Replace them with the copy kept
-   outside the volume (see Backups): `python -m open_geo_service.restrictions restore
-   restrictions.json`. A copy of `artifacts/access.json` from a release before the state
-   database restores the same way. Without a current copy, restrict every dataset to
-   operators: write a file with an entry for each dataset folder under the bucket's
-   `catalog/<kind>/`, `"<dataset id>": {"mode": "restricted", "readers": []}`, and restore it.
-   Keep the writer off public traffic until each dataset is set again with
-   `PUT /datasets/{id}/access`: its readers, or `{"mode": "unrestricted"}` for a public one.
-3. Copy `catalog/vectors/` and `catalog/tables/` under the bucket's prefix to another prefix,
-   or note the time to find their bucket versions by. The writer can write before step 5: it
-   recovers jobs at startup, and a schedule or a pipeline delivery can write to a table. A
-   table fed by a pipeline has no provider to fetch it from again. GeoService 0.2.0 and
-   earlier named a table's files by their rows' time, not by when they were written, so a late
-   delivery's file can sort before the one it replaced, and the refusal in step 6 misses it.
-   Before step 4, check every table dataset whose folder holds a Parquet file besides the one
-   its record names, as step 6 describes, and choose the file to keep by its rows or its
-   modification time, not by its name.
-4. Start the writer once with `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease in the bucket is
-   the lost writer's, so it is refused without the setting. If the lost writer had stopped
-   cleanly, its lease holds a digest of its newer records, which the setting never overrides:
-   delete `writer.json` under the bucket's prefix first, the deliberate choice to start from
-   the snapshot's records.
-5. Fetch again every vector dataset updated after the snapshot, and every table dataset once
-   step 6 has brought its newest file back under its recorded name. A record that names a
-   removed file is left out of the listings and the catalog until then. Raster records are
-   brought into step with their stores at startup. A start with the takeover setting keeps the
-   newer files no restored record names, the only copy of data the provider may no longer
-   serve; restart without the setting only after the fetches, as that start removes them.
-6. A table dataset whose restored record does not name the newest Parquet file in its folder
-   refuses every write, its fetch and its pipeline's deliveries: the recorded file was removed,
-   or is still there but older. The refusal names the files. Each write merges into the file
-   before it, so the newest holds the table's values as of the loss, but it may be from a write
-   the lost writer had not finished recording, which no caller was told had succeeded. Keep it
-   to keep that write's rows, or keep the one before it to leave them out: move the file you
-   keep to the recorded name and remove every newer one; the next write merges into it. Then
-   check its periods (`GET /tables/{id}/rows`) against the copy before the restore counts as
-   done, and keep the copy until every table is whole.
-
-**Providers.** The writer lease needs a bucket that refuses a create-only write when the object
-exists and a write whose ETag no longer matches. These passed the S3 tests:
-
-| Provider | Version or region | Endpoint |
-| -------- | ----------------- | -------- |
-| RustFS | 1.0.7 (CI) | self-hosted |
-| AWS S3 | `eu-west-2` | none (the default) |
-
-To test another provider, create an empty bucket with a rule that expires objects after a
-day, as the tests leave their prefixes behind. Set these in `.env`, then run
-`make test-s3-hosted`:
-
-```bash
-GEOSERVICE_TEST_S3_BUCKET=
-GEOSERVICE_TEST_S3_ENDPOINT=          # empty for AWS S3
-GEOSERVICE_TEST_S3_REGION=
-GEOSERVICE_TEST_S3_ACCESS_KEY_ID=
-GEOSERVICE_TEST_S3_SECRET_ACCESS_KEY=
-```
+Note the wording: `Permission was denied`, not a missing header. No server change fixes it. The
+options are to allow local network access for the site when the browser prompts (or via the icon
+in the address bar), to run the page from `localhost` as well so both are in the same address
+space, or to expose the instance on a public HTTPS origin.

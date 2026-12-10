@@ -39,7 +39,7 @@ The two halves of the term map directly onto the choices described in this docum
 
 - Dimensions are normalised regardless of the source convention: time is named `t`, and the spatial dimensions come last as `(y, x)`.
 - Every store records its coordinate reference system in GeoZarr metadata (see [CRS handling](#crs-handling)).
-- Units are standardised by the transform pipeline (e.g. Kelvin → Celsius).
+- Units are standardised by the dataset plugin (e.g. Kelvin → Celsius).
 
 **Cloud-optimized** means the data can be accessed efficiently over HTTP without downloading the whole file. The Zarr and GeoZarr formats provide all the necessary properties — chunk-level access, HTTP-native serving, multiscale pyramids, and cloud compatibility.
 
@@ -152,17 +152,16 @@ The framework records that CRS in the GeoZarr metadata (the `proj:code` root att
 the per-variable `spatial_ref` coordinate) so clients and the map viewer can position the
 data; it does not transform the grid.
 
-The recorded CRS is the one the ingestion **declares** — a dataset plugin reports it for its
-source (the built-in CHIRPS, ERA5-Land and WorldPop datasets are all `EPSG:4326`), and when
-none is declared the instance's configured `crs:` is used as the default. The framework does
-**not** auto-detect a per-dataset CRS or reconcile differing coordinate systems, so the
-declared CRS must match the coordinates the plugin emits.
+The recorded CRS is decided in this order:
 
-```yaml
-extent:
-  bbox: [3.0, 57.0, 32.0, 72.5]
-  crs: EPSG:32633 # optional default tag when a source CRS is not declared; defaults to EPSG:4326
-```
+1. The data's own CRS: its `proj:code` attribute, or what rioxarray detects from the CF grid
+   mapping.
+2. The CRS the dataset plugin declares with its `crs` class attribute, for a source whose data
+   carries none (see [Projected-grid sources](adding_custom_datasets.md#projected-grid-non-wgs84-sources)).
+3. `EPSG:4326`.
+
+A CRS in linear units over coordinates that can only be degrees is replaced by `EPSG:4326`, and
+the mismatch is logged. The instance's `crs` setting is never used for a store.
 
 The stored `spatial:bbox` is in that stored CRS — degrees for a geographic dataset,
 eastings and northings for a projected one. STAC metadata also stores the WGS84 bounding box
@@ -206,31 +205,6 @@ fields may be used, so a prefixed field is one a client is defined to understand
 passes through the store's own CF attribute names verbatim. The extension is declared in
 `stac_extensions` only when a `cf:` field was actually emitted.
 
-## Reaching a local instance from a hosted page
-
-A public page such as [editor.openeo.org](https://editor.openeo.org) fetching
-`http://localhost:9000` is gated by the browser, and there are **two** separate gates, only one
-of which the server controls.
-
-**Server side, handled for you.** The instance answers both spellings of the opt-in Chrome has
-shipped as the spec evolved, Private Network Access and its successor Local Network Access, for
-the origins in `GEOSERVICE_PNA_ORIGINS` (comma-separated; none by default, as the instance serves its own openEO editor at `/openeo/`).
-
-**Browser side, yours to grant.** Current Chrome additionally requires *user permission* to reach
-the loopback address space, and refuses by default. When that is what blocks the request, the
-console says:
-
-```
-Access to fetch at 'http://localhost:9000/...' from origin 'https://...'
-has been blocked by CORS policy: Permission was denied for this request
-to access the `loopback` address space.
-```
-
-Note the wording: `Permission was denied`, not a missing header. No server change fixes it. The
-options are to allow local network access for the site when the browser prompts (or via the icon
-in the address bar), to run the page from `localhost` as well so both are in the same address
-space, or to expose the instance on a public HTTPS origin.
-
 ## How rasters are served
 
 GeoService serves each published raster as its Icechunk repository, under
@@ -254,7 +228,7 @@ ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidat
 ```
 
 `main` holds the published version: writers commit to the `ingest` branch, and a dataset's readers see a version only
-once it is published (see [the managed data API guide](managed_data_api_guide.md), under versions and rollback).
+once it is published (see the [API reference](managed_data_api_guide.md#versions-branches-and-rollback)).
 
 From GDAL 3.14, GDAL's Icechunk driver opens the repository through its `repo` file, since over HTTP it cannot tell that a URL is a directory without a listing, and opens `main`:
 

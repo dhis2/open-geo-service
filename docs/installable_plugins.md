@@ -1,57 +1,48 @@
 # Installable plugins
 
-There are two ways to add datasets, processes, workflows, export renderers, and feature
-collections to an instance, and they complement each other:
-
-- **`plugins_dir`** — drop files into the instance's local plugins folder. Ideal for
-  instance-specific customisation, one-off datasets, or overriding a built-in. No packaging.
-  See [Extend Open Geo Service](extensibility.md).
-- **Installable packages** — package a plugin and publish it, so any instance can `uv add` it
-  and Open Geo Service discovers it automatically.
-  Ideal for a **reusable** plugin shared across countries or organisations, versioned independently.
-
-This guide covers the installable-package option. It is purely additive — `plugins_dir`
-keeps working exactly as before, and still takes precedence (see [Precedence](#precedence)).
+An installable plugin is a Python package that adds data sources, processes, workflows and
+exports to any instance that installs it. Use one for a plugin you want to share across
+instances and version on its own. For a plugin made for one instance, a folder on that instance
+is simpler: see [Two ways to add a plugin](extensibility.md#two-ways-to-add-a-plugin).
 
 ## Package layout
 
-An importable package can ship any combination of these extension points — **raster and vector
-data sources, processes, workflows and exports are auto-discovered** when the package is
-installed. `rasters/`, `vectors/`, `processes/` and `exports/` hold importable Python (with the
-templates alongside it in `rasters/` and `vectors/`), so each needs an `__init__.py` (`workflows/` is plain JSON and does
-not):
+A package can ship any combination of these folders, the same ones an instance's `plugins_dir`
+holds. `rasters/`, `vectors/`, `tables/`, `processes/` and `exports/` can hold importable Python,
+so each needs an `__init__.py`; `workflows/` and `tables/schemas/` hold only JSON or YAML and do
+not:
 
 ```
-osc_example_plugin/
+example_geoservice_plugin/
   __init__.py
   rasters/
     __init__.py
     example.py           # your BaseDatasetPlugin subclass
-    example.yaml         # dataset templates
-  processes/             # optional: @process-decorated callables
+    example.yaml         # raster dataset templates
+  vectors/               # optional: vector dataset templates and their providers
+    __init__.py
+    example.yaml
+    my_provider.py       # @feature_provider functions
+  tables/                # optional: table templates and their plugins
+    __init__.py
+    example.yaml
+    schemas/             # optional: table schemas
+      example.yaml
+  processes/             # optional: @process functions
     __init__.py
     my_process.py
-  workflows/             # optional: openEO UDP JSON graphs
+  workflows/             # optional: openEO process graphs as JSON
     my_workflow.json
-  exports/               # optional: pure export renderers
+  exports/               # optional: export plugins
     __init__.py
-    my_export.py         # exposes plugin = BaseExportPlugin subclass instance
-  vectors/               # optional: vector templates and their providers
-    __init__.py
-    example.yaml         # feature templates (id, name, id_property, optional provider + params + source_url)
-    my_provider.py       # @feature_provider-decorated callables
+    my_export.py         # exposes plugin = an instance of a BaseExportPlugin subclass
 ```
 
-A feature template declares `id`, `name`, an optional `license`/`attribution`, and the
-`id_property` naming its identifier column. One with no `provider` is metadata only — it
-describes a collection an operator registers by hand, and nothing refreshes it. One with a
-`provider` names a registered `@feature_provider` callable and the `params` to call it with, and
-must declare `source_url`, the source's landing page, published as the collection's `via` link. A
-registered collection is served under `GET /features` and can be loaded inside a process graph by
-id with the `load_features` process.
-
-The layout mirrors `plugins_dir`, so migrating a `plugins_dir`-based plugin to a distributable
-package is mostly moving the files into a package and adding the entry point below.
+Each file follows the same rules as in `plugins_dir`: see [Raster data
+sources](adding_custom_datasets.md), [Vector data sources](vector_data_sources.md), [Table data
+sources](table_data_sources.md), [Processes](writing_processes.md),
+[Workflows](writing_workflows.md) and [Export plugins](export_plugins.md). Moving a
+`plugins_dir` plugin into a package is mostly moving its files and adding the entry point below.
 
 ## Declare the entry point
 
@@ -60,7 +51,7 @@ in the `open_geo_service.plugins` group at the top-level package:
 
 ```toml
 [project.entry-points."open_geo_service.plugins"]
-example = "osc_example_plugin"
+example = "example_geoservice_plugin"
 ```
 
 Declare `open-geo-service` as a dependency, but **do not** pin its VCS source — the consuming
@@ -71,36 +62,37 @@ dependencies = ["open-geo-service"]
 ```
 
 The `ingestion.plugin` in a dataset template uses the class's **full dotted path** (not a
-`plugins_dir`-relative one), since the package is installed on `PYTHONPATH`:
+`plugins_dir`-relative one), since the package is installed:
 
 ```yaml
 ingestion:
-  plugin: osc_example_plugin.rasters.example.ExamplePlugin
+  plugin: example_geoservice_plugin.rasters.example.ExamplePlugin
 ```
 
 ## Install and discover
 
-An operator installs the package — nothing else, no `plugins_dir` wiring:
+An operator installs the package, with no `plugins_dir` wiring:
 
 ```bash
-uv add osc-example-plugin
+uv add example-geoservice-plugin
 ```
 
-Open Geo Service auto-discovers every installed package in the `open_geo_service.plugins` group and loads
-its `rasters/*.yaml` templates, its `processes/` (`@process`-decorated callables), its
-`workflows/*.json` (openEO UDPs), its `exports/` renderers (see [Export plugins](export_plugins.md)),
-and its `vectors/*.yaml` templates and `@feature_provider`-decorated callables. The ingestion
-plugin class is importable by dotted path because the package is installed. The datasets then
-appear in `/datasets` and can be ingested like any built-in.
+Then restart Open Geo Service: it reads the installed entry points once per process. It finds
+every package in the `open_geo_service.plugins` group and loads its raster, vector and table
+dataset templates, its table schemas, its `@feature_provider` functions, its `@process`
+functions, its workflows and its export plugins. The package's data sources then appear at
+`GET /data-sources` and on the **Data sources** page, and can be ingested like any built-in one.
 
 ## Precedence
 
-Templates are merged in increasing order of precedence, per extension point:
+For each kind of plugin, Open Geo Service loads the built-in ones first, then installed packages,
+then the instance's `plugins_dir`:
 
 **built-in → installed plugins → instance `plugins_dir`**
 
-So `plugins_dir` always wins on an id conflict — an operator can drop a dataset template into their local
-`plugins/rasters/` or `plugins/vectors/` to override an installed plugin's dataset. Overrides are logged at load time.
+So `plugins_dir` wins when two plugins have the same id: an operator can put a dataset template
+in their own `plugins/rasters/` or `plugins/vectors/` to replace an installed package's one.
+A replaced raster or vector dataset template is logged when it loads.
 
 ## Naming convention
 

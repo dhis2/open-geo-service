@@ -2,11 +2,11 @@
 
 This guide shows how to discover and access data from a running Open Geo Service instance. It assumes the API is running locally at `http://127.0.0.1:9000` and that at least one dataset has been ingested and published.
 
-For configuring a new instance for your country, see the [instance guide](instance_guide.md). To browse datasets visually instead of through code, use the built-in [map viewer](app.md#the-map-viewer-appmap). For the full ingestion and sync API reference, see [managed_data_api_guide.md](managed_data_api_guide.md).
+For configuring a new instance for your country, see the [instance guide](instance_guide.md). To browse datasets visually instead of through code, use the built-in [map viewer](app.md#the-map-viewer-appmap). For the full ingestion and sync API reference, see the [API reference](managed_data_api_guide.md).
 
 ## Discovering datasets
 
-The STAC catalog is the starting point for data discovery. It is titled with the instance's name and lists every published dataset as a STAC Collection: rasters as GeoZarr stores, vector datasets as GeoParquet.
+The STAC catalog is the starting point for data discovery. It is titled with the instance's name and lists every published dataset as a STAC Collection: rasters as GeoZarr stores in Icechunk repositories, feature collections as GeoParquet, and tables as Parquet.
 
 ```bash
 curl -s http://127.0.0.1:9000/stac/catalog.json | jq
@@ -102,7 +102,7 @@ dataset_id = list_datasets()[0]["id"]
 ds = open_dataset(dataset_id)
 ```
 
-Each dataset has a `t` dimension (time), `x` and `y` spatial dimensions, and a data variable matching the variable (e.g. `precip` for CHIRPS, `t2m` for ERA5-Land temperature).
+A raster dataset has `x` and `y` spatial dimensions and a data variable named after its variable (e.g. `precip` for CHIRPS, `t2m` for ERA5-Land temperature). A time series also has a `t` dimension (time); a dataset with no time axis, such as elevation, does not, so skip the time selections below for it.
 
 Select the first time step:
 
@@ -133,4 +133,4 @@ print(spatial_mean.to_dataframe())
 - **Process data** — run temporal aggregations, spatial filters, and custom calculations via openEO process graphs. See [openeo.md](openeo.md) and [`examples/openeo_process_graph.py`](https://github.com/dhis2/open-geo-service/blob/main/examples/openeo_process_graph.py).
 - **Built-in data sources** — coverage, units, and sync behaviour of each source. See [Built-in data sources](data_sources/index.md).
 - **Discovery scripts** — [`examples/stac_discover_and_open.py`](https://github.com/dhis2/open-geo-service/blob/main/examples/stac_discover_and_open.py) and [`examples/zarr_direct_access.py`](https://github.com/dhis2/open-geo-service/blob/main/examples/zarr_direct_access.py).
-- **Admin API** — ingestion, sync, and publication reference. See [managed_data_api_guide.md](managed_data_api_guide.md).
+- **Admin API** — ingestion, sync, and publication reference. See the [API reference](managed_data_api_guide.md).

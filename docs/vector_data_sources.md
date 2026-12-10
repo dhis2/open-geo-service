@@ -1,7 +1,7 @@
 # Vector data sources
 
 A vector data source brings in boundaries or points, such as districts, health facilities or
-settlements, as a feature collection. It is a function that returns GeoJSON and a template that
+settlements, as a feature collection. It is a function that returns GeoJSON and a dataset template that
 names it. The service stores the collection as GeoParquet, describes it in the catalog and
 serves it at `GET /features`.
 
@@ -72,14 +72,14 @@ id, since values aggregated to the wrong feature would otherwise go unnoticed.
 | `provider` | no | The `@feature_provider` name to call |
 | `params` | no | Keyword arguments for the provider |
 | `source_url` | with `provider` | The source's own page, published as the collection's `via` link |
-| `description`, `license`, `attribution`, `providers` | no | Shown on the Datasets page and in the catalog |
+| `description`, `license`, `attribution`, `providers` | no | Shown on the data source's page in the web app and in the catalog |
 
 A template without a `provider` only describes a collection that an operator registers by hand;
 nothing refreshes it. A template with the same `id` as a built-in one replaces it.
 
 ## Fetch and use it
 
-Fetch the collection with **Fetch** on the template's page in the web app, or with
+Fetch the collection with **Fetch** on the data source's page in the web app (**Data sources**), or with
 `POST /features/{id}/refresh` (add `Prefer: respond-async` to run it as a background job). Fetch
 again when the source changes.
 

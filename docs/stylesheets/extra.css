@@ -567,5 +567,3 @@
 
 /* ── Home: about links ───────────────────────────────────────────────── */
 
-.home-about { margin-top: 1.6rem; text-align: center; font-size: 0.75rem; color: var(--md-default-fg-color--light); }
-.home-about a { color: var(--md-typeset-a-color); }

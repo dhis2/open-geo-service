@@ -1,49 +1,43 @@
-# SQLite for operational state
-
-**Status:** in place (CLIM-927 and CLIM-1329), through step 4 of the [plan](#plan). The
-[follow-ups](#follow-ups) remain.
+# Operational state (SQLite)
 
 Open Geo Service keeps all its operational state in one SQLite database,
-`<data_dir>/state.sqlite3`, instead of eleven separate files. A write changes only the rows
-it touches, and writes that spanned two files, such as a delivery reservation and its job,
-are one transaction. It shipped in one release: on its first start, the new writer imports the
-old files, and the API did not change.
+`<data_dir>/state.sqlite3`: dataset records, access policies, jobs, openEO jobs, pipelines,
+stored process graphs, schedules and their results, and delivery reservations. A write changes
+only the rows it touches, and a change that spans two kinds of state, such as a delivery
+reservation and its job, is one transaction. This page describes the design, what it must keep
+true, and how an instance with the earlier JSON files moves to it.
 
 ## Why
 
-Each store is one JSON file today. Every read parses the whole file, and every write rewrites it
-under a lock file (`shared/persistence.atomic_json`). Writes are already atomic, and schedule
-results already survive a restart (CLIM-1490). Four problems remain:
+Each store used to be one JSON file. Every read parsed the whole file, and every write rewrote it
+under a lock file. That had four costs:
 
-1. **Writes grow with history.** A job's progress report rewrites every job in `jobs/jobs.json`
-   (`jobs/store.py`), and job history is never pruned.
-2. **Reads parse everything.** Looking up one dataset parses every record. The chunk routes stay
-   fast only through a cache (CLIM-1748).
-3. **No change spans two stores.** An export delivery reserves a job id in one file and creates
-   the job in another, so it needs recovery code for a crash in between
-   (`exports/reservations.py`). A pipeline run and its openEO job are written the same way, with
-   `recover_runs` for the gap (`pipelines/runner.py`). Deleting a schedule leaves its last result
-   behind in another file.
-4. **Queries are written by hand:** jobs by owner or status, and the newest published record of
+1. **Writes grew with history.** A job's progress report rewrote every job in `jobs/jobs.json`,
+   and job history is never pruned.
+2. **Reads parsed everything.** Looking up one dataset parsed every record, and the store routes
+   stayed fast only through a cache.
+3. **No change could span two stores.** An export delivery reserved a job id in one file and
+   created the job in another, so it needed recovery code for a crash in between. Deleting a
+   schedule left its last result behind in another file.
+4. **Queries were written by hand:** jobs by owner or status, and the newest published record of
    a dataset.
 
-The files are small today, 15 to 64 KB on a development instance. The cost shows on a hosted
-instance with months of history (CLIM-1932), and the first step of the plan measures it.
+The files were small on a development instance, 15 to 64 KB, but grew with months of history on a
+hosted one.
 
 ## Goals
 
 - A job's progress write costs the same with 10 jobs as with 1,000.
 - Looking up a dataset is an indexed query.
 - A delivery reservation and its job, and a schedule and its last result, are each written in one
-  transaction, and so are a table delivery's rows and the periods its update event names. A
-  pipeline run and its job may follow (see [Plan](#plan)).
-- A reader (`role: reader`) on the same machine keeps reading while the writer writes (CLIM-1329).
+  transaction, and so are a table delivery's rows and the periods its update event names.
+- A reader (`role: reader`) on the same machine keeps reading while the writer writes.
 - An existing instance upgrades without downloading data, and keeps its dataset ids, URLs, jobs
   and reader policies.
 
 Out of scope:
 
-- a database shared across machines (CLIM-1583);
+- a database shared across machines;
 - keeping the catalog's rebuild state across a restart;
 - job-to-dataset relations;
 - backups beyond a snapshot of the writer's volume, SQLite's backup, or copying `data_dir` with
@@ -51,13 +45,13 @@ Out of scope:
 
 ## Design
 
-All operational state moves into the database, whether the service writes it or people write it
+All operational state is in the database, whether the service writes it or people write it
 through the API or the web interface. Files remain for data, configuration, locks and working
 space.
 
 ### Tables
 
-Each row keeps the record as its Pydantic model stores it today, so the same model goes in and
+Each row keeps the record as its Pydantic model stores it, so the same model goes in and
 comes out. The columns a query needs are copied out of the record in the same write. Their
 timestamps are UTC at a fixed precision, so they sort as text.
 
@@ -77,7 +71,7 @@ timestamps are UTC at a fixed precision, so they sort as text.
 | `gc_pending` | `dataset_id` | | `gc-pending/<id>` |
 | `state_meta` | name | | nothing: the import's receipt (when) |
 
-- Nested state stays inside its record, as today: a job's events and checkpoints, and a
+- Nested state stays inside its record: a job's events and checkpoints, and a
   pipeline's runs, validation and checkpoint. A pipeline keeps only its newest runs.
 - `dataset_access` is independent of the artifact rows, so a dataset can be restricted before its
   first ingestion and keeps its policy when its artifacts are recreated (see
@@ -90,19 +84,18 @@ timestamps are UTC at a fixed precision, so they sort as text.
 - A delivery reservation names one job, which it references, and no two name the same one. The
   import leaves out a reservation whose job was never created.
 - `gc_pending` holds the time from which a raster store's unreachable data may be collected. It
-  is written after the rollback or replacement that left the data, under the store's write lock,
-  as the marker file is today.
+  is written after the rollback or replacement that left the data, under the store's write lock.
 - Pipelines, process graphs and schedules are more than definitions. The runner writes a
   pipeline's runs and automation state. Any signed-in person stores process graphs, and every
-  openEO execution reads them. A schedule belongs with its results. Setting schedules up by
-  preparing `schedules.json` gives way to the `/schedules/sync` API.
+  openEO execution reads them. A schedule belongs with its results, and is set up through the
+  `/schedules/sync` API or the web interface.
 
 ### What stays as files
 
 | Kind | What | Where |
 | --- | --- | --- |
 | Data | Datasets and their STAC catalog | `catalog/`, on disk or in a bucket |
-| Data | Job result files and export manifests | `jobs/<id>/results/`; may move to the bucket later (CLIM-1327) |
+| Data | Job result files and export manifests | `jobs/<id>/results/` |
 | Configuration | `geoservice.yaml`, `.env`, plugins, dataset templates | outside `data_dir` |
 | Locks | The writer lease, and one lock per derived dataset and per active delivery | `writer.lock`, `writer.json`, `derivations/`, `exports/active/` |
 | Working space | Files being written, and cached source downloads | `tmp/`, `cache/` |
@@ -113,7 +106,7 @@ large result would hold the writer's transaction for its whole write, and servin
 
 ### Writer and readers
 
-There is one writer, as today. It opens the database read-write, creates the schema, and checks
+There is one writer. It opens the database read-write, creates the schema, and checks
 the writer lease before each write. A write is one short `BEGIN IMMEDIATE` transaction, with no
 network or compute work inside it, on connections with `synchronous=FULL` and a busy timeout.
 
@@ -132,7 +125,7 @@ is never opened over NFS or EFS, where SQLite's locking is unreliable.
 With `catalog/` in a bucket, the database stays in `data_dir` on the writer's persistent block
 volume (EBS, or a Kubernetes persistent volume with one replica), never in the bucket. On EC2
 that is an EBS volume holding all of `data_dir`, not the instance store, which is lost when the
-instance stops. Readers on other machines have no database to read (CLIM-1583), so the
+instance stops. Readers on other machines have no database to read, so the
 writer serves every read itself. Reads therefore use their own connections, not the writer's, so
 a request is not held behind a job's write.
 
@@ -167,7 +160,7 @@ through the routes and services, not through the store functions.
 
 ## Moving an existing instance
 
-Stop the old server, and copy `data_dir` if you want a way back.
+An instance that still keeps its state in JSON files moves to the database on its first start. Stop the old server, and copy `data_dir` if you want a way back.
 
 On its first start, the new writer first moves a data folder from before `catalog/` into it
 (`migrate_on_start`), as the import reads the paths that move rewrites. It then imports all eleven stores in one transaction, before it serves requests or recovers jobs. A file that fails validation stops startup and names the file.
@@ -204,7 +197,6 @@ Rolling back depends on whether the new writer has written anything since the mo
   written since. With a bucket, the bucket has moved on, including mutable Icechunk metadata, so
   fix forward instead.
 
-The release note says so.
 
 ## Bucket writer lease
 
@@ -233,51 +225,19 @@ was not mounted, creates an empty database; the lease refuses it, because its di
 the released one, and the catalog is left alone.
 
 This covers a clean stop only. A writer that crashed or was killed released nothing, so its
-next start still needs the takeover setting until CLIM-2082.
+next start needs the takeover setting.
 
-## Plan
+## How it was measured
 
-1. **Database layer.** The shared module and the import, tested on legacy fixtures. Measure a
-   job's progress write with 1,000 jobs on JSON, as the baseline.
-2. **Store adapters**, one per store, behind today's interfaces. Steps 1 and 2 can merge unused.
-3. **The switch.** This step covers:
-    - the startup rules, the import and the lease handoff;
-    - a delivery reservation and its job, and a schedule and its last result, each in one
-      transaction, keeping reserved ids;
-    - optionally, a pipeline run's job and its outcome in one transaction, if that simplifies
-      `recover_runs`. The job starts after the commit, so its deterministic id and the recovery
-      stay for failures while it starts;
-    - the data folder and scheduled sync docs, and the release note.
-
-    Then run ingest, sync, a batch job, a pipeline run and a restart, locally and on a bucket with
-    the hosted S3 tests, and repeat the measurement.
-4. **Indexed dataset lookups.** A lookup of one dataset, including a store route's on every
-    request, reads only that dataset's rows (`records_by_dataset`), and the CLIM-1748 cache is gone.
-
-## Acceptance
-
-- [ ] A write killed part way leaves the previous state readable, on Windows too.
-- [x] A job's progress write costs the same with 10 jobs as with 1,000 (done: 1.05 ms with 10,
-  1,000 and 10,000 jobs, against 11, 49 and 487 ms on JSON). Listing a few hundred datasets is a
-  query, and one dataset's detail reads only its rows: 1.6 ms with 301 records, against 46 to
-  69 ms reading them all (step 4).
-- [x] A reader reads while the writer writes. On a read-only mount with the writer
-  stopped, it fails readiness with a clear reason.
-- [x] An existing instance upgrades without downloading data, and keeps its datasets, ids, URLs,
-  jobs and policies.
-- [x] An interrupted import is retried at the next start. After the commit, an emptied table
-  brings no legacy records back. A missing database with `.imported` files present refuses to
-  start.
-- [x] A policy set before ingestion survives the cutover, a sync and a republish. Readers keep
-  access, and denied users stay denied.
-- [x] On a bucket, a writer stopped with SIGTERM restarts on its volume without the takeover
-  setting and no bucket write lands after its release, and a writer on an empty volume is
-  refused.
-- [x] On a bucket, a volume snapshot taken during a write restores with the instance guide's
-  steps.
-- [x] Chunk reads match the CLIM-1748 baseline before its cache is retired (done: a store route
-  request for a dataset with 301 records, 2.6 to 2.8 ms, against 2.2 to 2.4 ms through the
-  cache; it reads and decodes the newest published record only).
+- A job's progress write takes 1.05 ms with 10, 1,000 and 10,000 jobs, against 11, 49 and 487 ms
+  on the JSON files.
+- One dataset's detail reads only its rows: 1.6 ms with 301 records, against 46 to 69 ms reading
+  them all. A store route request for a dataset with 301 records takes 2.6 to 2.8 ms, reading and
+  decoding the newest published record only, against 2.2 to 2.4 ms through the cache it replaced.
+- Ingest, sync, a batch job, a pipeline run and a restart were run locally and on a bucket with
+  the hosted S3 tests. On a bucket, a writer stopped with SIGTERM restarts on its volume without
+  the takeover setting, no bucket write lands after its release, a writer on an empty volume is
+  refused, and a volume snapshot taken during a write restores with the instance guide's steps.
 
 ## Alternatives considered
 
@@ -285,11 +245,12 @@ next start still needs the takeover setting until CLIM-2082.
 | --- | --- | --- | --- |
 | Scope | Three stores first, the rest later | All eleven in one release | Three stores keep a delivery reservation and its job apart, and leave a second migration to come. |
 | Journal | Rollback journal (`DELETE` mode), so readers need no WAL files | WAL on a local volume | In `DELETE` mode, a commit blocks readers, and a crashed writer's hot journal blocks a reader. |
-| Migration | An offline command with a dry run, a cutover marker, a SQLite backup and S3 version inventories | Import on first start, with `user_version` as the receipt | There is no backward-compatibility promise yet, the stores are small, and a copy of `data_dir` gives the same way back. |
+| Migration | An offline command with a dry run, a cutover marker, a SQLite backup and S3 version inventories | Import on first start, with `user_version` as the receipt | There is no backward-compatibility promise, the stores are small, and a copy of `data_dir` gives the same way back. |
 
-## Follow-ups
+## Open follow-ups
 
+- A write killed part way has not yet been shown to leave the previous state readable on Windows.
 - Listing datasets: with 301 records it takes 0.1 to 0.2 s, about 80% of it looking up each
   dataset's template (`registry_datasets.get_dataset`), not reading records.
-- Pruning job history, and after how long. It does not block this: once a progress write no
-  longer grows with history, pruning is about the database's size, not write cost.
+- Job history is never pruned. A progress write no longer grows with it, so pruning is about the
+  database's size, not write cost.

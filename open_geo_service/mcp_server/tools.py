@@ -519,7 +519,7 @@ def build_server() -> MCPServer:
     read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 
     @server.resource(
-        "ocs://catalogue",
+        "geoservice://catalogue",
         name="catalogue",
         description="Every published dataset and area collection on this instance.",
         mime_type="application/json",

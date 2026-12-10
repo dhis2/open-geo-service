@@ -2,7 +2,7 @@
 
 Every published dataset is described in a catalog that any tool can read, with or without Open
 Geo Service. The catalog is plain files beside the data: [STAC](https://stacspec.org) documents
-in the shape of a [Portolan](https://spec.portolan-sdi.org/) catalog. A STAC browser, a Python
+in the shape of a [Portolan](https://portolan.dev) catalog. A STAC browser, a Python
 script or a GIS finds the datasets, what they hold, where they came from and under which
 licence, and opens the data from the links.
 
@@ -39,15 +39,17 @@ template:
 
 ## Reading the catalog
 
-The instance serves the catalog at `/stac/catalog.json`. Every link in it is relative, so a
-reader follows it from there to the data, with no other API to learn. See
-[Accessing data](user_guide.md) for Python and xarray, and the
+The instance serves the catalog at `/stac/catalog.json`. The links between its documents and to
+the data are relative, so a reader follows them from there to the data, with no other API to
+learn. Links that leave the catalog, to a dataset's source, its licence and its providers, are
+absolute. See [Accessing data](user_guide.md) for Python and xarray, and the
 [GeoLibre plugin](geolibre_plugin.md) to view it on a map.
 
 A restricted dataset is listed with its id and title and marked as restricted; its data is
-served only to its named readers (see [Authentication](authentication.md#private-data)). Serve the catalog through the instance
-rather than copying the catalog folder to a public host: the folder also holds unpublished and
-restricted data.
+served only to its named readers (see [Authentication](authentication.md#private-data)). To
+publish the catalog, serve it through the instance rather than copying the catalog folder to a
+public host: the folder holds every dataset, unpublished and restricted ones included. Copying
+the whole data folder is how an instance moves, not how its catalog is published.
 
 How the catalog is written and laid out on disk is in
 [Data folder layout](data_folder_layout.md#the-catalog).

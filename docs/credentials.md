@@ -7,7 +7,7 @@ Some built-in data sources read from providers that need a free account and a ke
 | Data sources | Key |
 | --- | --- |
 | [ERA5-Land](data_sources/era5.md#era5-land) monthly (`era5land_*_monthly`), their monthly normals and anomalies | [`EDH_API_KEY`](#edh) |
-| ERA5-Land daily normals (`era5land_*_daily_normal_1991_2020`) | [`EDH_API_KEY`](#edh) |
+| [ERA5-Land daily normals](data_sources/era5.md#daily-normals) (`era5land_*_daily_normal_1991_2020`) | [`EDH_API_KEY`](#edh) |
 | [Copernicus DEM](data_sources/copernicus_dem.md) (`copdem30_elevation_static`, `copdem90_elevation_static`) | [`EDH_API_KEY`](#edh) |
 | [ERA5-Land](data_sources/era5.md#era5-land) daily (`era5land_*_daily`, `_daily_min`, `_daily_max`) | [`CDS_API_KEY`](#cds) |
 | [ERA5-Heat](data_sources/era5.md#era5-heat-thermal-comfort-utci) (`era5heat_utci_daily*`) | [`CDS_API_KEY`](#cds) |

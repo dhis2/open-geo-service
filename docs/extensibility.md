@@ -87,20 +87,19 @@ who may see what, is handled by the service. The coloured boxes are the plugins 
 ## Two ways to add a plugin
 
 **In a folder on your instance.** Put the plugin's files in your instance's plugins folder. This
-suits a plugin made for one country, or a change to a built-in data source.
+suits a plugin made for one instance, or a change to a built-in data source.
 
 **As a package to install.** Publish the plugin as a package, and any instance can install it
-with one command. This suits a plugin shared across countries or organisations. See
+with one command. This suits a plugin shared by several instances. See
 [Installable plugins](installable_plugins.md).
 
-A plugin can also replace a built-in one with the same name, so an instance can adjust what
+A plugin can also replace a built-in one with the same id, so an instance can adjust what
 ships with the service without changing it.
 
 ### Folder layout
 
-Set `plugins_dir` in `geoservice.yaml` and put each kind of plugin in its own subfolder,
-then restart the service (workflows are read on each request). An installable package
-uses the same subfolders.
+Set `plugins_dir` in `geoservice.yaml` and put each kind of plugin in its own subfolder. An
+installable package uses the same subfolders.
 
 ```
 plugins/
@@ -109,14 +108,28 @@ plugins/
 ├── tables/       # .yaml templates (+ .py), schemas/ for columns
 ├── processes/    # .py @process functions
 ├── workflows/    # .json process graphs
-└── exports/      # .py renderers, each exposing `plugin`
+└── exports/      # .py export plugins, each exposing `plugin`
 ```
 
 Built-ins load first, then installed packages, then `plugins_dir`; a later plugin with
 the same id replaces an earlier one.
 
+### When a change takes effect
+
+- **Python code** (raster plugin classes, table plugins, processes and exports): restart the
+  service. Python imports a module once per process. A vector provider in
+  `plugins_dir/vectors/` is the exception: it is loaded again on each fetch.
+- **Raster dataset templates** in `plugins_dir/rasters/`: read on each request, so a change
+  needs no restart.
+- **Vector and table dataset templates and table schemas**: kept in memory once read, so
+  restart the service after changing one.
+- **Workflows**: read on each request, so a change needs no restart.
+- **A newly installed package**: restart the service, which looks for installed packages once
+  per process.
+
 ## Share it
 
-A data source that serves more than one country belongs in Open Geo Service itself. See
+A data source that most instances can use belongs in Open Geo Service itself. See
 [Contributing a data source](adding_custom_datasets.md#contributing-a-data-source) for the
-checklist.
+checklist. A more specialised plugin works as well from `plugins_dir` or an
+[installable package](installable_plugins.md).

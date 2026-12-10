@@ -6,7 +6,8 @@ instance and stores them as a feature collection (GeoParquet). Each feature's id
 `orgUnit`. It needs the `dhis2` extra (`open-geo-service[dhis2]`) and a named connection. No
 template is shipped, since the DHIS2 instance is yours: you declare one, as below.
 
-**1. Configure the connection** in `geoservice.yaml`, with the token in the environment (see
+**1. Configure the connection** in the instance configuration, `geoservice.yaml` (the file
+`GEOSERVICE_CONFIG` names, see the [instance guide](../instance_guide.md#step-4-configure-the-instance)), with the token in the environment (see
 [named connections](../importing_to_dhis2.md#named-connections-for-server-side-plugins)):
 
 ```yaml
@@ -44,7 +45,7 @@ unit at level 2, `parent: <UID>` for the units under one parent, or both. With n
 returns level 1. `description` and the first `providers` entry are what the Datasets page shows
 under the collection's name; both are optional.
 
-**3. Fetch it** with **Fetch** on the template's page, or `POST /features/districts/refresh` (add
+**3. Fetch it** with **Fetch** on the data source page, or `POST /features/districts/refresh` (add
 `Prefer: respond-async` to run it as a background job). Fetch again when the hierarchy changes in
 DHIS2.
 

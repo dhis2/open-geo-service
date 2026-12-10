@@ -8,6 +8,10 @@ edit_uri: edit/main/docs/
 # Measurement records kept in the repository, not published on the site.
 exclude_docs: |
   measurements/
+  hooks/
+
+hooks:
+  - docs/hooks/openapi_table.py
 
 theme:
   name: material
@@ -70,14 +74,11 @@ validation:
     anchors: warn
 
 nav:
-  - Home:
-      - index.md
-      - Project overview: project_description.md
-      - Roadmap: roadmap.md
-      - Team: team.md
+  - Home: index.md
   - Operate:
       - Quick start: setup_guide.md
       - Instance guide: instance_guide.md
+      - Run on an S3 bucket: s3_bucket.md
       - Data source credentials: credentials.md
       - Using the web interface: app.md
       - Authentication: authentication.md
@@ -123,9 +124,16 @@ nav:
       - Installable plugins: installable_plugins.md
   - Reference:
       - API reference: managed_data_api_guide.md
+      - Try the API: api_walkthrough.md
       - Architecture: architecture.md
       - Zarr and GeoZarr: zarr_and_geozarr.md
       - Raster conventions: conventions.md
       - Data folder layout: data_folder_layout.md
       - Operational state (SQLite): sqlite_for_operational_storage.md
       - The web app: app_development.md
+      - Automation internals: automation_reference.md
+      - Authentication design: authentication_design.md
+  - About:
+      - Project overview: project_description.md
+      - Roadmap: roadmap.md
+      - Team: team.md

@@ -25,14 +25,19 @@ Two options:
 ## Use
 
 1. Activate **Open Geo Service** from GeoLibre's **Plugins** menu.
-2. In the panel, enter your Open Geo Service instance URL (e.g. `http://localhost:8002`) and click **Connect** — the map frames the instance's region.
+2. In the panel, enter your Open Geo Service instance URL (e.g. `http://127.0.0.1:9000`, where `make run` serves it) and click **Connect** — the map frames the instance's region.
 3. Pick a dataset to draw it as a layer.
 4. Step through periods with the **time slider** at the bottom of the map, adjust the **colormap** and **value range** in the panel, and **click the map** to read the value at a point.
 
 ## Notes
 
-- The plugin needs a running Open Geo Service instance to connect to; it depends only on Open Geo Service's public HTTP contract (`/stac` and `/icechunk/{id}/`), so it works against any instance. Releases before 0.4.0 read rasters from `/zarr`, which Open Geo Service no longer serves.
-- Serving a browser build of GeoLibre from a different origin than the Open Geo Service instance needs CORS headers on the `/icechunk/` and `/stac` routes; the desktop app fetches cross-origin without that.
+- The plugin needs a running Open Geo Service instance to connect to. It depends only on the
+  instance's public HTTP contract, the STAC catalog under `/stac` and the Icechunk repository
+  each collection links, so it works against any instance. Use plugin release 0.4.0 or later:
+  earlier releases read rasters from `/zarr`, which Open Geo Service does not serve.
+- A browser build of GeoLibre on another origin works as it is: the instance allows requests
+  from any origin and exposes the headers a ranged read needs. Only a reverse proxy in front of
+  the instance that strips those headers needs attention.
 
 ## Links
 

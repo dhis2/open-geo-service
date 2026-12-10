@@ -14,8 +14,8 @@ The Open Geo Service stores climate datasets — precipitation, temperature, pop
 
 Concretely it means:
 
-- **DHIS2 analytics apps** can request district-level climate aggregates (monthly sum, seasonal mean) without downloading raw daily rasters — the computation runs server-side and returns a small result.
-- **Data scientists** can use the standard openEO Python client or web editor directly against the service without learning a DHIS2-specific API.
+- **Health information systems and dashboards** can request district-level climate aggregates (monthly sum, seasonal mean) without downloading raw daily rasters — the computation runs server-side and returns a small result.
+- **Data scientists** can use the standard openEO Python client or web editor directly against the service without learning a service-specific API.
 - **New datasets** added to the service are immediately queryable through the same process graph interface, with no additional API work.
 - **Interoperability** — process graphs written for the Open Geo Service work, with minor configuration changes, against any other openEO-compliant backend, and vice versa.
 
@@ -30,7 +30,7 @@ Concretely it means:
 | **Process graph**      | Connected processes describing the full computation.                                                                          |
 | **Batch job**          | Asynchronous execution of a process graph. Create → start → poll → download results.                                          |
 | **Synchronous result** | `POST /result` — executes immediately and returns output in the HTTP response body.                                           |
-| **UDP**                | User-Defined Process — a named, reusable process graph stored server-side; callable like any built-in process.                |
+| **Workflow**           | A user-defined process: a named, reusable process graph stored server-side, callable like any built-in process.               |
 
 ---
 
@@ -43,7 +43,7 @@ conn = openeo.connect("http://127.0.0.1:9000")
 print(conn.capabilities().api_version())  # 1.2.0
 ```
 
-No authentication is required for local deployments. `openeo.connect` discovers the API via `GET /.well-known/openeo` and negotiates the version automatically.
+Authentication is optional and off by default, so an instance on a laptop needs no credential. When an instance turns it on, running a process graph (`POST /result` or a batch job) needs a signed-in caller: with a named token, call `conn.authenticate_basic(token_id, secret)`; see [Authentication](authentication.md#machine-clients-named-tokens). `openeo.connect` discovers the API via `GET /.well-known/openeo` and negotiates the version automatically.
 
 The instance serves the [openEO Web Editor](https://github.com/Open-EO/openeo-web-editor) at `/openeo/`, connected to the instance and centred on its extent. Processing runs on the instance, and the editor works without internet access, except for its OpenStreetMap basemap. The Docker image and the published package include it; an instance run from the repository builds it once with `make build-openeo-editor` (Node.js 22), from a pinned version of the editor. Signed in to the web interface, you are signed in to the editor too. Otherwise the editor opens as a guest, and its Login leads to the instance's sign-in page; see [Authentication](authentication.md#the-web-interface). The logo and the instance's name in the editor's header lead back to the start page. The hosted editor at [editor.openeo.org](https://editor.openeo.org) also works: from a public page to an instance on a private network, add `https://editor.openeo.org` to `GEOSERVICE_PNA_ORIGINS`, which is empty by default.
 
@@ -67,7 +67,7 @@ Published vector datasets, such as administrative boundaries or DHIS2 org units,
 ```python
 rain = conn.load_collection("chirps3_precipitation_monthly", temporal_extent=["2025-01-01", "2025-12-31"])
 districts = conn.load_collection("overture_divisions")
-zonal = rain.aggregate_spatial_weighted(geometries=districts, reducer="mean")
+zonal = rain.process("aggregate_spatial_weighted", data=rain, geometries=districts, reducer="mean")
 ```
 
 A vector collection has no time dimension and no bands: `temporal_extent` is ignored, and `bands` is refused. `spatial_extent` narrows the features loaded.
@@ -203,25 +203,20 @@ run, but never served as its results.
 
 ---
 
+## What a process graph publishes
+
+> A process that writes a dataset is published with it, in its STAC collection. Never put a token,
+> password or other credential in a process argument, and reference a large or restricted feature
+> collection by id (`load_features`, or `{"from_features": id}` in a pipeline) rather than inline.
+> See [what is published](workflow_automation.md#updates-from-derived-datasets).
+
+---
+
 ## Available processes
 
-`GET /processes` returns all 120+ standard openEO processes from [openeo-processes-dask](https://github.com/Open-EO/openeo-processes-dask), plus `load_collection`, `save_result`, and the custom `aggregate_spatial_weighted` process implemented by this backend. All processes listed are callable from process graphs.
-
-Key processes for climate work:
-
-| Process                     | What it does                                              |
-| --------------------------- | --------------------------------------------------------- |
-| `load_collection`           | Open a published dataset as an openEO data cube           |
-| `filter_temporal`           | Restrict the time dimension to an interval                |
-| `filter_bbox`               | Restrict the spatial extent                               |
-| `filter_bands`              | Select a subset of variables/bands                        |
-| `apply`                     | Apply an element-wise callback to every pixel             |
-| `reduce_dimension`          | Collapse a dimension with a reducer (e.g. mean, sum)      |
-| `aggregate_temporal_period` | Group by calendar period (month, season, year) and reduce |
-| `aggregate_spatial_weighted` | Weighted zonal statistics over GeoJSON geometries         |
-| `resample_cube_spatial`     | Reproject and resample to a target grid                   |
-| `merge_cubes`               | Combine two aligned cubes                                 |
-| `save_result`               | Finalise the result — controls the output format          |
+`GET /processes` lists every process the instance can run, with its parameters: the standard
+openEO processes, climate indices, meteorological calculations and the Open Geo Service
+processes. See [What ships](processes.md#what-ships) for an overview.
 
 ---
 
@@ -274,65 +269,41 @@ curl -X POST http://127.0.0.1:9000/result \
 
 ---
 
-## User-defined processes (UDPs)
+## Workflows (user-defined processes)
 
-UDPs are named, parameterized process graphs stored server-side. They let you define reusable pipelines and invoke them by name from any other process graph.
+A workflow is a named, parameterized process graph stored on the instance, called by its id
+like any other process. `GET /process_graphs` lists them. This graph calls the built-in
+`aggregate_to_chap_csv` workflow over the districts of a registered feature collection and
+returns the CSV:
 
 ```bash
-# Store a UDP
-curl -s -X PUT http://127.0.0.1:9000/process_graphs/pop_millions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "summary": "Load WorldPop population in millions",
-    "parameters": [
-      {"name": "temporal_extent", "schema": {"type": "array"}}
-    ],
-    "process_graph": {
-      "load": {
-        "process_id": "load_collection",
-        "arguments": {
-          "id": "worldpop_population_global2_100m",
-          "temporal_extent": {"from_parameter": "temporal_extent"}
-        }
-      },
-      "scale": {
-        "process_id": "apply",
-        "arguments": {
-          "data": {"from_node": "load"},
-          "process": {
-            "process_graph": {
-              "div": {
-                "process_id": "divide",
-                "arguments": {"x": {"from_parameter": "x"}, "y": 1000000},
-                "result": true
-              }
-            }
-          }
-        }
-      },
-      "result": {
-        "process_id": "save_result",
-        "arguments": {"data": {"from_node": "scale"}, "format": "Zarr"},
-        "result": true
-      }
-    }
-  }'
-
-# Invoke it from another process graph
 curl -s -X POST http://127.0.0.1:9000/result \
   -H "Content-Type: application/json" \
   -d '{
     "process": {
       "process_graph": {
+        "districts": {
+          "process_id": "load_features",
+          "arguments": {"id": "overture_divisions"}
+        },
         "run": {
-          "process_id": "pop_millions",
-          "arguments": {"temporal_extent": ["2020-01-01", "2025-01-01"]},
+          "process_id": "aggregate_to_chap_csv",
+          "arguments": {
+            "dataset_id": "chirps3_precipitation_monthly",
+            "temporal_extent": ["2025-01-01", "2025-12-31"],
+            "geometries": {"from_node": "districts"},
+            "method": "mean",
+            "period_type": "month"
+          },
           "result": true
         }
       }
     }
-  }'
+  }' --output rainfall.csv
 ```
+
+See [Workflows](workflows.md) for the built-in ones, and [Workflows](writing_workflows.md) under
+Extend for writing and storing your own.
 
 ---
 

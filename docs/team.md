@@ -23,6 +23,8 @@ practice.
 
 ## Get involved
 
-Open Geo Service is open source and developed in the open. Issues, ideas, and
-contributions are welcome on [GitHub](https://github.com/dhis2/open-geo-service).
-It is part of the wider [DHIS2 Climate](https://dhis2.org/climate/) ecosystem.
+Open Geo Service is open source and developed in the open. Contributions come as pull
+requests on [GitHub](https://github.com/dhis2/open-geo-service). The team tracks its work in its
+own issue tracker rather than in GitHub issues, so to report a problem or suggest an idea, write
+to [climate@dhis2.org](mailto:climate@dhis2.org). It is part of the wider
+[DHIS2 Climate](https://dhis2.org/climate/) ecosystem.

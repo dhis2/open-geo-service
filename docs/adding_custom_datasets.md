@@ -1,24 +1,21 @@
-# Adding custom datasets
+# Raster data sources
 
-This guide explains how to add a new dataset source to your Open Geo Service instance — for example a national meteorological service, a regional satellite product, or a custom model output.
-
-The built-in dataset templates (CHIRPS3, ERA5-Land, WorldPop) ship as package data. Custom datasets are layered on top by pointing `plugins_dir` in your `geoservice.yaml` at a plugins directory.
-
-## Overview
-
-Adding a custom dataset involves two things:
-
-1. **A streaming plugin** — a Python class that enumerates periods and fetches one period at a time as an `xarray.Dataset`.
-2. **A dataset template** — a YAML file that describes the dataset and tells the API which plugin class to use.
-
-Place both in your `plugins/rasters/` directory:
+A raster data source brings in gridded data that changes over time, such as rainfall,
+temperature, vegetation or population, from a national meteorological service, a regional
+satellite product or a model. Add one when the data you need is not among the
+[built-in data sources](data_sources/index.md). You write a Python plugin that fetches one
+period at a time and a dataset template that describes the data; the service then ingests,
+stores, updates and publishes it like a built-in one.
 
 ```
-plugins/
-└── rasters/
-    ├── enacts_rainfall.yaml
-    └── enacts.py          # the plugin class
+plugins/rasters/
+├── enacts_rainfall.yaml    # raster dataset template
+└── enacts.py               # the plugin class
 ```
+
+Put both in the `rasters/` folder of your instance's `plugins_dir` (see
+[Step 3](#step-3-point-the-instance-at-your-plugins-directory)), or in an
+[installable package](installable_plugins.md).
 
 ## Step 1: Write the streaming plugin
 
@@ -113,9 +110,11 @@ plugin import surface), alongside `BaseDatasetPlugin`.
   `slice(xmin, xmax)` selects on cell centres and drops the cells straddling each edge.
   `cell_pad(coord)` returns the half cell it pads by, derived from the grid, for a selection
   `bbox_slice` cannot express (such as one split at the 0/360 degree seam).
-- **`daily_period_ids(start, end)`** — enumerate the inclusive ISO day strings for a daily
-  `periods()` implementation; apply your own availability clamp around it (accepts ISO
-  strings or `date` objects, returns `[]` when `start > end`).
+- **`daily_period_ids(start, end)`** and **`monthly_period_ids(start, end)`** — enumerate the
+  inclusive ISO day (`2026-01-15`) or month (`2026-01`) strings for a daily or monthly
+  `periods()` implementation; apply your own availability clamp around it, or pass `cutoff=`
+  (accepts ISO strings or `date` objects, returns `[]` when `start > end`).
+  `dekad_period_ids` does the same for dekads (see [Dekads](#dekads-a-period-type-with-no-fixed-length)).
 - **Credentials** — read a key the source needs from an environment variable, which Open Geo Service fills
   from `.env`. Read it when the plugin opens the source, not at import or in `__init__`, so that
   listing data sources needs no key, and pass it in a header or the reader's own session rather
@@ -125,7 +124,7 @@ plugin import surface), alongside `BaseDatasetPlugin`.
   application not approved), raise `PermissionError` with a message saying what to do. Let an
   HTTP client's own status error propagate (httpx, requests, aiohttp or urllib). The caller gets either
   as a `502` that says why, and an async job records the same message
-  ([managed data API guide](managed_data_api_guide.md#4-ingestion-failure-behavior)).
+  ([Ingestion failures](managed_data_api_guide.md#ingestion-failures)).
 - **Tuning** — set the class attributes `max_concurrency` (default 1) and
   `commit_batch_size` (default 1) only when the defaults don't fit.
 - **Grid inference** — the framework infers the store grid from the
@@ -288,9 +287,14 @@ Two consequences worth knowing:
   fictional `P10D` that would be wrong for every third dekad. Clients read the timestamps
   instead of extrapolating from a step.
 
-A plugin enumerating dekads should use `shared.time.dekad_period_ids(start, end)`, the
-dekadal counterpart of `daily_period_ids`. `dekad_bounds(period_id)` gives the inclusive
-first and last day, which is the only complete description of a dekad's extent.
+A plugin enumerating dekads should use `dekad_period_ids(start, end)`, the dekadal
+counterpart of `daily_period_ids`. `dekad_bounds(period_id)` gives the inclusive first and last
+day, which is the only complete description of a dekad's extent. Both are importable from
+`open_geo_service.streaming`:
+
+```python
+from open_geo_service.streaming import dekad_bounds, dekad_period_ids
+```
 
 ### Versioned releases: `sync.version`
 

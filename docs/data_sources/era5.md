@@ -15,7 +15,7 @@ ERA5-Land data comes from two providers, each with its own free key:
 - **Daily datasets** read from the Copernicus Climate Data Store and need both:
     1. `CDS_API_KEY` (see [Data source credentials](../credentials.md#cds)).
     2. The licence accepted on the [ERA5-Land download page](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=download): until it is, the CDS refuses the data.
-- **Monthly datasets** read from Earth Data Hub and need `EDH_API_KEY` (see [Data source credentials](../credentials.md#edh)).
+- **Monthly datasets** and the [daily normals](#daily-normals) read from Earth Data Hub and need `EDH_API_KEY` (see [Data source credentials](../credentials.md#edh)).
 
 ### Ingest your first ERA5-Land dataset
 
@@ -38,9 +38,6 @@ curl -s -X POST http://127.0.0.1:9000/ingestions \
 Both sources serve the most recent days as ERA5-Land-T, computed from ECMWF's preliminary ERA5T, and replace them with final values about two months after the month in question. A month built from such days is preliminary too. Every dataset on this page therefore declares `sync.refresh_after: P4M`: a sync fetches a period again once, four months after it ends, which leaves margin over the source's usual delay. See [Preliminary periods](../architecture.md#preliminary-periods). A managed dataset lists the periods still preliminary in `provisional_periods`.
 
 The monthly anomalies (`era5land_*_monthly_anomaly_1991_2020`) follow their monthly dataset, so a sync that replaces preliminary months recomputes them. The daily anomalies are not kept current: they are computed when run and do not follow their daily dataset, since a refresh recomputes the whole series, decades of daily data on every daily sync. Run them again to pick up new or final values.
-
-A store ingested before this existed records no fetch times, so its preliminary days are taken as final. Ingest it again to have them replaced.
-
 
 ### Temperature datasets
 
@@ -160,13 +157,32 @@ Daily mean 2 m relative humidity for the **UTC calendar day**. It is computed fo
 `era5land_relative_humidity_daily_min` and `era5land_relative_humidity_daily_max` are the same, with the daily minimum and maximum of the hourly values instead of the mean. The `relative_humidity_from_daily_dewpoint` workflow cannot produce these, as it estimates relative humidity from daily means only.
 
 
+### Daily normals
+
+| Property | Value |
+| --- | --- |
+| **Dataset IDs** | `era5land_temperature_daily_normal_1991_2020`, `era5land_precipitation_daily_normal_1991_2020` |
+| **Variables** | `t2m` (°C), `tp` (mm) |
+| **Period** | Day of year (366 values), reference period 1991–2020 |
+| **Coverage** | Global |
+| **Resolution** | ~9 km |
+| **Source** | [Earth Data Hub ERA5-Land daily](https://earthdatahub.destine.eu/collections/era5/datasets/era5-land-daily) |
+| **Credentials** | Free provider key, see [Data source credentials](../credentials.md#edh) |
+
+The average daily mean temperature, and the average daily precipitation total, for each day of the
+year over 1991–2020, smoothed over a 31-day window. They are computed from the Earth Data Hub daily
+values for the instance's extent when ingested, and are the baseline the daily
+[climate anomalies](../workflows.md#climate-anomalies) are measured against. A normal does not
+change, so it is not synced.
+
+
 ### Choosing the right dataset
 
 | Use case | Recommended dataset |
 | --- | --- |
 | Daily health modelling | `era5land_temperature_daily` / `era5land_precipitation_daily` |
 | Monthly climate–health modelling | `era5land_temperature_monthly` / `era5land_precipitation_monthly` |
-| Chap integration (South Sudan, East Africa) | `era5land_precipitation_monthly` |
+| Comparing a day with what is usual for it | `era5land_temperature_daily_normal_1991_2020` / `era5land_precipitation_daily_normal_1991_2020` |
 
 ## ERA5-HEAT: thermal comfort (UTCI)
 
@@ -184,4 +200,4 @@ The Universal Thermal Climate Index: how hot or cold the outdoors feels to the b
 | **Source**             | [CDS ERA5-Heat (derived-utci-historical)](https://cds.climate.copernicus.eu/datasets/derived-utci-historical?tab=overview) |
 | **Credentials**        | 1. Free provider key, see [Data source credentials](../credentials.md)<br>2. Accept the licence on the [dataset's download page](https://cds.climate.copernicus.eu/datasets/derived-utci-historical?tab=download) |
 
-**Sync behaviour** — new days are appended as the source publishes them, about five days behind. Recent days are the intermediate product, computed from ECMWF's preliminary ERA5T, and are replaced by the consolidated product from final ERA5 later. Each template declares `sync.refresh_after: P4M`, so a sync fetches a day again once, four months after it, when its final values are out. See [Preliminary periods](../architecture.md#preliminary-periods). A store ingested before this existed takes its preliminary days as final; ingest it again to have them replaced.
+**Sync behaviour** — new days are appended as the source publishes them, about five days behind. Recent days are the intermediate product, computed from ECMWF's preliminary ERA5T, and are replaced by the consolidated product from final ERA5 later. Each template declares `sync.refresh_after: P4M`, so a sync fetches a day again once, four months after it, when its final values are out. See [Preliminary periods](../architecture.md#preliminary-periods).
