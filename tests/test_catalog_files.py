@@ -315,7 +315,7 @@ def test_an_older_rewrite_finishing_last_does_not_clear_a_newer_failure(
             if threading.current_thread() is not newer:
                 newer.join(timeout=10)
 
-    def documents() -> dict[str, Any]:
+    def documents() -> tuple[dict[str, Any], set[str]]:
         if threading.current_thread() is newer:
             raise OSError("the disk is full")
         older_inside.set()
@@ -808,15 +808,21 @@ def test_a_collection_that_cannot_be_described_leaves_no_link_to_it(
     from open_geo_service.stac import documents
 
     describe = documents.collection_readme
+    style = feature_services.published_collection_style_or_404
+    broken = [True]
 
     def failing(kind: layout.Kind, dataset_id: str, request: Any) -> str:
-        if dataset_id == "districts":
+        if broken[0] and dataset_id == "districts":
             raise ValueError("an unreadable footer")
         return describe(kind, dataset_id, request)
 
     def no_style(dataset_id: str, tiles_url: str) -> Any:
-        raise HTTPException(status_code=404, detail="its file is gone")
+        if broken[0]:
+            raise HTTPException(status_code=404, detail="its file is gone")
+        return style(dataset_id, tiles_url)
 
+    now = [0.0]
+    monkeypatch.setattr(catalog_files, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
     if failing_step == "readme":
         monkeypatch.setattr(documents, "collection_readme", failing)
     else:
@@ -834,11 +840,33 @@ def test_a_collection_that_cannot_be_described_leaves_no_link_to_it(
     # a finished job links to as well, is to be asked for again.
     client = TestClient(service)
     href = client.get("/collections/districts").json()["assets"]["data"]["href"]
-    assert client.get(href.removeprefix(PUBLIC)).status_code == 200
-    document = client.get("/stac/vectors/districts/collection.json")
-    assert document.status_code == 503 and document.headers["retry-after"] == str(catalog_files.RETRY_INTERVAL_S)
+    # Read from its own record: another dataset whose storage cannot be checked does not fail it.
+    exists = ingestion_services._artifact_storage_exists  # pyright: ignore[reportPrivateUsage]
+
+    def other_storage_fails(record: ArtifactRecord) -> bool:
+        if record.dataset_id != "districts":
+            raise OSError("the bucket is unreachable")
+        return exists(record)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ingestion_services, "_artifact_storage_exists", other_storage_fails)
+        assert client.get(href.removeprefix(PUBLIC)).status_code == 200
+
+    document = "/stac/vectors/districts/collection.json"
+    assert client.get(document).status_code == 503 and client.get(document).headers["retry-after"] == "60"
     # Any other file it lacks is absent, as a store reader probing for a key takes a 404.
     assert client.get("/stac/vectors/districts/README.md").status_code == 404
+    # The writer tries it again, waiting twice as long after each failure.
+    now[0] = 60
+    catalog_files.retry_catalog_if_behind()
+    assert client.get(document).headers["retry-after"] == "120"
+    broken[0] = False
+    now[0] = 120
+    catalog_files.retry_catalog_if_behind()
+    assert client.get(document).status_code == 503
+    now[0] = 180
+    catalog_files.retry_catalog_if_behind()
+    assert client.get(document).status_code == 200
 
 
 def test_a_dataset_derived_from_one_left_out_keeps_its_licence_and_sources(
