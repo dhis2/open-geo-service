@@ -572,9 +572,10 @@ class ArtifactRecord(BaseModel):
         default=None,
         ge=0,
         description=(
-            "Bytes on disk at `path` when this record was written, measured once at the end of "
-            "the ingest, sync, publish or refresh that wrote it. None on records written before "
-            "sizes were recorded, which count as nothing towards the stored total until re-ingested."
+            "Bytes stored at `path` when this record was written, recorded at the end of the ingest, "
+            "sync, publish or refresh that wrote it: for a raster sync that only appended, the "
+            "previous size plus what it wrote; otherwise measured in full. None on records written "
+            "before sizes were recorded, which count as nothing towards the stored total until re-ingested."
         ),
     )
     statistics: ArtifactStatistics | None = Field(
