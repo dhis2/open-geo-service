@@ -15,7 +15,6 @@ from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException
-from starlette.responses import Response
 
 from open_geo_service import storage
 from open_geo_service.data_accessor.services.accessor import get_data_coverage_for_paths
@@ -81,7 +80,7 @@ from open_geo_service.shared.time import (
     utc_today,
 )
 from open_geo_service.shared.urls import path_segment as _segment
-from open_geo_service.storage import headers, layout, retention, writer_lease
+from open_geo_service.storage import layout, retention, writer_lease
 from open_geo_service.streaming.orchestrator import run_static_ingest_sync, run_streaming_ingest_sync
 from open_geo_service.streaming.protocol import IngestionPlugin, StaticIngestionPlugin, close_ingestion_plugin
 from open_geo_service.streaming.store import (
@@ -222,7 +221,7 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
     Every published raster, feature collection and table dataset. Publication and recency are
     answered once, format-neutrally, by `_latest_published_artifacts_by_dataset`; this only
-    decides which formats the catalogue has a representation for. `stac/services.py` has one per
+    decides which formats the catalogue has a representation for. `stac/` has a builder per
     format — a datacube document for a raster, a table document for a collection or a table
     dataset — so admitting GEOPARQUET and PARQUET here never advertises a child the catalogue
     cannot serve.
@@ -242,23 +241,43 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
 
 _published_records_read: ContextVar[dict[str, ArtifactRecord] | None] = ContextVar("published_snapshot", default=None)
+_every_published_record_read: ContextVar[dict[str, ArtifactRecord] | None] = ContextVar(
+    "every_published_record", default=None
+)
 
 
 @contextmanager
 def reading_published_records(
     published: dict[str, ArtifactRecord] | None = None,
+    *,
+    every: dict[str, ArtifactRecord] | None = None,
 ) -> Generator[dict[str, ArtifactRecord]]:
     """Read the published records once for everything in the block, as a catalog rewrite needs.
 
     `stac_eligible_artifacts_by_dataset` answers from that reading until the block ends, so the
     documents of one rewrite describe one state of the records. *published* is that reading,
-    when the caller has made it.
+    when the caller has made it. *every* is the whole reading when *published* leaves datasets
+    out of the catalog: `every_published_record` still answers from it. A link names a dataset
+    in *published*, which the catalog describes; provenance (licences, source pages) reads
+    `every_published_record`, as a derived dataset keeps its inputs' terms when they are left out.
     """
     token = _published_records_read.set(published if published is not None else stac_eligible_artifacts_by_dataset())
+    every_token = _every_published_record_read.set(every)
     try:
         yield stac_eligible_artifacts_by_dataset()
     finally:
+        _every_published_record_read.reset(every_token)
         _published_records_read.reset(token)
+
+
+def every_published_record() -> dict[str, ArtifactRecord]:
+    """The published records, with those a catalog rewrite leaves out of its links.
+
+    For provenance: a derived dataset's licences and source pages come from its inputs' records,
+    whether or not the catalog could describe those inputs.
+    """
+    every = _every_published_record_read.get()
+    return every if every is not None else stac_eligible_artifacts_by_dataset()
 
 
 OPENEO_COLLECTION_FORMATS = LOADABLE_RASTER_FORMATS | {ArtifactFormat.GEOPARQUET}
@@ -284,6 +303,12 @@ def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's entry in `latest_published_raster_artifacts_by_dataset`, from its own records."""
     latest = _latest_published_artifact(dataset_id)
     return latest if latest is not None and latest.format in LOADABLE_RASTER_FORMATS else None
+
+
+def stac_eligible_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `stac_eligible_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in CATALOGUED_FORMATS else None
 
 
 def published_table_artifact(dataset_id: str) -> ArtifactRecord | None:
@@ -2200,55 +2225,6 @@ def _refuse_non_raster_sync(artifact: ArtifactRecord) -> None:
             "synced on the raster period axis; refresh it by re-running its provider"
         ),
     )
-
-
-def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
-    """Serve a raw Icechunk store file for native SDK access via icechunk.http_storage()."""
-    store_root, full_path = _store_file(dataset_id, file_path)
-    top = full_path.relative_to(store_root).parts[0]
-    if top == "repo":
-        # Every reader starts at `repo`, which names the branches; refused for a store whose `main`
-        # is not yet the published version (`read_snapshot`).
-        try:
-            read_snapshot(storage.open_repository(store_root))
-        except storage.RefNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="Icechunk store has no readable branch") from exc
-
-    cache = headers.IMMUTABLE_CACHE if top in headers.IMMUTABLE_ICECHUNK_FOLDERS else headers.REVALIDATE
-    return storage.file_response(full_path, media_type="application/octet-stream", headers={"Cache-Control": cache})
-
-
-def _store_file(dataset_id: str, file_path: str) -> tuple[Path, Path]:
-    """The store a route serves *dataset_id* from, and *file_path* in it, or 404.
-
-    The newest published raster the current reader may read, read from the dataset's own records
-    on every request. The store is checked to exist only when the file is missing, since a check
-    per request would cost a request to a bucket: a record that outlived its store is passed over
-    for the next newest, as the listings pass it over.
-    """
-    for artifact in _readable_stores(dataset_id):
-        # Normalised as written rather than resolved, so a linked folder of `catalog/` is served.
-        store_root = Path(os.path.abspath(artifact.path or artifact.asset_paths[0]))
-        # A client given the asset href, which ends in a slash, asks for `<href>/repo`; without the
-        # strip, `//repo` would name the absolute path /repo.
-        full_path = Path(os.path.abspath(store_root / file_path.lstrip("/")))
-        if not full_path.is_relative_to(store_root):
-            raise HTTPException(status_code=404, detail="Not found")
-        if storage.exists(full_path):
-            return store_root, full_path
-        if _artifact_storage_exists(artifact):
-            raise HTTPException(status_code=404, detail=f"Icechunk store file not found: {file_path}")
-    raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-
-
-def _readable_stores(dataset_id: str) -> Iterator[ArtifactRecord]:
-    """The published rasters the current reader may read, newest first; none if the newest is not a raster."""
-    if not access.readable(dataset_id):
-        return
-    for artifact in record_store.published_newest_first(dataset_id):
-        if artifact.format not in LOADABLE_RASTER_FORMATS:
-            return
-        yield artifact
 
 
 def _load_records() -> list[ArtifactRecord]:

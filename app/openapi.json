@@ -5970,56 +5970,6 @@
     ]
    }
   },
-  "/icechunk/{dataset_id}/{file_path}": {
-   "get": {
-    "description": "Serve a raw Icechunk store file for native SDK access.\n\nEnables clients to open the store directly with::\n\n    import icechunk, zarr\n\n    repo = icechunk.Repository.open(icechunk.http_storage(\"http://<host>/icechunk/<dataset_id>/\"))\n    ds = zarr.open(repo.readonly_session(\"main\").store, zarr_format=3)",
-    "operationId": "serve_icechunk_store_file_icechunk__dataset_id___file_path__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "dataset_id",
-      "required": true,
-      "schema": {
-       "title": "Dataset Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "file_path",
-      "required": true,
-      "schema": {
-       "title": "File Path",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Serve Icechunk Store File",
-    "tags": [
-     "Icechunk"
-    ]
-   }
-  },
   "/info": {
    "get": {
     "description": "Return application version and environment info.",

@@ -43,7 +43,7 @@ To run it as a background job instead, add `-H "Prefer: respond-async"` and foll
 ```bash
 curl -s "http://127.0.0.1:9000/datasets/chirps3_precipitation_daily" | jq
 curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/collection.json" | jq
-curl -s "http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/repo" -o /dev/null -w "%{http_code}\n"
+curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/repo" -o /dev/null -w "%{http_code}\n"
 ```
 
 The dataset lists one version, the collection names the Icechunk repository as its `icechunk`

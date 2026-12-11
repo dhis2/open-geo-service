@@ -206,7 +206,7 @@ every read, so a proxy's check endpoint or a bucket credential issuer could ask 
 of the reader of the work being done:
 
 - a request is read as its caller: every route that names a dataset in its path (`/datasets`,
-  `/icechunk`, `/features`, `/tables`, openEO `/collections`), the dataset's folder under `/stac`,
+  `/features`, `/tables`, openEO `/collections`), the dataset's folder under `/stac`,
   `load_collection` and `load_features`, and MCP, whose tools call those routes. The openEO
   `/collections` listing leaves out what the caller may not read, since an openEO collection has no
   id-and-title form. An ingestion or sync job's details (`/ingestions/jobs/{id}`) are checked

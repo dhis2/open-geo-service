@@ -235,20 +235,24 @@ STAC collection names it as its `thumbnail` asset only while the image exists.
 
 ## Rasters: Icechunk repositories
 
-`/icechunk/{dataset_id}/{path}` serves the files of a raster's Icechunk repository, which the
-Icechunk libraries in Python and JavaScript read:
+`/stac/rasters/{dataset_id}/{dataset_id}.icechunk/{path}` serves the files of a raster's Icechunk
+repository, beside its collection, which the Icechunk libraries in Python and JavaScript read:
 
 ```python
 import icechunk, xarray as xr
 
-repo = icechunk.Repository.open(icechunk.http_storage("http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/"))
+repo = icechunk.Repository.open(
+    icechunk.http_storage(
+        "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    )
+)
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
 
 `GeoService("http://127.0.0.1:9000").open_dataset("chirps3_precipitation_daily")` in the Python
 client does the same (see [Accessing data](../deliver/accessing-data.md)). From GDAL 3.14, GDAL opens a repository
 through its `repo` file:
-`gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/repo"`.
+`gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/repo"`.
 
 The repository is the `icechunk` asset of the STAC collection, always of type
 `application/vnd.zarr+icechunk`, with a link relative to the written `collection.json` (abridged):
@@ -271,7 +275,7 @@ variables. Its data at full resolution is level `0`, so its `xarray:open_kwargs`
 ### Versions, branches and rollback
 
 Writers commit to the `ingest` branch; readers open `main`, which publishing moves. Every reader
-opens it: `/icechunk`, openEO, STAC, and tools outside GeoService. `main` is the branch Icechunk
+opens it: STAC, openEO, and tools outside GeoService. `main` is the branch Icechunk
 readers open by default, so GDAL, the Icechunk libraries and QGIS get the published version
 without being told a branch. Until a dataset is first published, `main` is the repository's
 initial, empty snapshot, and GeoService's own pages read `ingest` for it.

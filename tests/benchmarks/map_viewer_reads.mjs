@@ -3,7 +3,7 @@
 //   [LATENCY_MS=100] [MBPS=10] bun map_viewer_reads.mjs http://127.0.0.1:9000 5 <dataset id>...
 // To compare two read paths, run it against an instance of each. Not collected by pytest.
 // Each run: a fresh browser context (cold cache), then a reload in it (warm cache). A view has
-// loaded when its data requests (to /icechunk) have started and then stopped.
+// loaded when its data requests (to a store's .icechunk/ folder) have started and then stopped.
 import { chromium } from "playwright-core";
 
 const [base, runsArg, ...datasets] = process.argv.slice(2);
@@ -71,7 +71,7 @@ async function run(dataset) {
   cdp.on("Network.requestWillBeSent", (e) => {
     if (e.type === "Document") navStart = e.timestamp;
     // A store read through GeoService, or from a bucket's `<id>.icechunk/` repository.
-    if (!/\/icechunk\/|\.icechunk\//.test(e.request.url)) return;
+    if (!/\.icechunk\//.test(e.request.url)) return;
     const entry = { done: false, bytes: 0, cached: false, failed: false, end: 0 };
     byId.set(e.requestId, entry);
     traffic.push(entry);

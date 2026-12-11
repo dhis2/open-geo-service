@@ -9,23 +9,22 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Request
-
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.features import store
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.licences import parse_licence
-from open_geo_service.shared.urls import absolute_url, path_segment
-from open_geo_service.stac import services
+from open_geo_service.shared.urls import path_segment
+from open_geo_service.stac import feature_collection, provenance, raster_collection, services, table_collection
+from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 
 if TYPE_CHECKING:
     from open_geo_service.tables.schemas import TableSchema
 
 
-def catalog_readme(request: Request) -> str:
+def catalog_readme(where: stac_links.Links) -> str:
     """What the catalog holds: every published collection, with the licence each declares."""
     lines = [
         f"# {_instance_name()}",
@@ -39,24 +38,24 @@ def catalog_readme(request: Request) -> str:
     artifacts = services._eligible_artifacts_by_dataset()
     for kind in services.published_kinds(artifacts):
         title, _description = services.SUBCATALOGS[kind]
-        lines += [f"## [{title}]({absolute_url(request, services.subcatalog_path(kind))})", ""]
-        lines += _collection_list(kind, artifacts, request)
+        lines += [f"## [{title}]({where.document(stac_links.subcatalog(kind))})", ""]
+        lines += _collection_list(kind, artifacts, where)
         lines.append("")
     return "\n".join(lines)
 
 
-def subcatalog_readme(kind: layout.Kind, request: Request) -> str:
+def subcatalog_readme(kind: layout.Kind, where: stac_links.Links) -> str:
     """What one sub-catalog holds: its collections."""
     artifacts = services.published_of_kind_or_404(kind)
     title, description = services.SUBCATALOGS[kind]
     lines = [f"# {title}", "", f"{description} Part of the {_instance_name()} catalog.", "", "## Collections", ""]
-    return "\n".join([*lines, *_collection_list(kind, artifacts, request)]) + "\n"
+    return "\n".join([*lines, *_collection_list(kind, artifacts, where)]) + "\n"
 
 
-def _collection_list(kind: layout.Kind, artifacts: dict[str, ArtifactRecord], request: Request) -> list[str]:
+def _collection_list(kind: layout.Kind, artifacts: dict[str, ArtifactRecord], where: stac_links.Links) -> list[str]:
     restricted = access.restricted_datasets()
     return [
-        f"- [{artifact.dataset_name}]({absolute_url(request, services.collection_path(kind, dataset_id))})"
+        f"- [{artifact.dataset_name}]({where.document(stac_links.collection(kind, dataset_id))})"
         + (" (restricted: sign in as one of its readers)" if dataset_id in restricted else "")
         for dataset_id, artifact in artifacts.items()
         if layout.kind_of(artifact.format) is kind
@@ -79,9 +78,9 @@ _READING: dict[layout.Kind, str] = {
 _RANGE_REQUESTS = "Every asset is served with range requests, so a reader fetches only what it needs."
 
 
-def catalog_agents(request: Request) -> str:
+def catalog_agents(where: stac_links.Links) -> str:
     """How an agent reads this catalog."""
-    catalog = absolute_url(request, services.CATALOG_PATH)
+    catalog = where.document(stac_links.CATALOG)
     return "\n".join(
         [
             f"# Reading the {_instance_name()} catalog",
@@ -97,10 +96,10 @@ def catalog_agents(request: Request) -> str:
     )
 
 
-def subcatalog_agents(kind: layout.Kind, request: Request) -> str:
+def subcatalog_agents(kind: layout.Kind, where: stac_links.Links) -> str:
     """How an agent reads one sub-catalog."""
     services.published_of_kind_or_404(kind)
-    here = absolute_url(request, services.subcatalog_path(kind))
+    here = where.document(stac_links.subcatalog(kind))
     return "\n".join(
         [
             f"# Reading {services.SUBCATALOGS[kind][0].lower()}",
@@ -115,20 +114,20 @@ def subcatalog_agents(kind: layout.Kind, request: Request) -> str:
     )
 
 
-def collection_readme(kind: layout.Kind, dataset_id: str, request: Request) -> str:
+def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Links) -> str:
     """Title, description, licence, provenance and shape of one collection."""
     artifact, template = _published_collection(kind, dataset_id)
     if artifact.format == ArtifactFormat.PARQUET:
-        return _table_readme(dataset_id, artifact, template, request)
+        return _table_readme(dataset_id, artifact, template, where)
     raster = artifact.format != ArtifactFormat.GEOPARQUET
     licence = parse_licence(template.get("license"))
     licence_text = licence.name or licence.identifier or licence.stac_license
     if licence.url:
         licence_text = f"[{licence_text}]({licence.url})"
     description = (
-        services._collection_description(dataset_id, artifact, template)
+        raster_collection._collection_description(dataset_id, artifact, template)
         if raster
-        else services._feature_collection_description(dataset_id, artifact, template)
+        else feature_collection._feature_collection_description(dataset_id, artifact, template)
     )
     lines = [f"# {artifact.dataset_name}", "", description, "", "## Licence", "", licence_text]
     attribution = template.get("attribution")
@@ -137,10 +136,7 @@ def collection_readme(kind: layout.Kind, dataset_id: str, request: Request) -> s
     lines += ["", "## Provenance", ""]
     # The providers the STAC document publishes, this instance last as processor and host, so the
     # two documents agree.
-    for provider in services._published_providers(template, request, services._processor_provider(artifact, request)):
-        name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
-        roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
-        lines.append(f"- {name}{roles}")
+    lines += _providers(template, artifact, where)
     source_url = template.get("source_url")
     if isinstance(source_url, str) and source_url.strip():
         lines.append(f"- Source: {source_url.strip()}")
@@ -171,24 +167,51 @@ def collection_readme(kind: layout.Kind, dataset_id: str, request: Request) -> s
     return "\n".join(lines) + "\n"
 
 
-def collection_agents(kind: layout.Kind, dataset_id: str, request: Request) -> str:
+def collection_agents(kind: layout.Kind, dataset_id: str, where: stac_links.Links) -> str:
     """How an agent reads one collection's data."""
     artifact, _template = _published_collection(kind, dataset_id)
     if artifact.format == ArtifactFormat.PARQUET:
-        return _table_agents(dataset_id, artifact, request)
+        return _table_agents(dataset_id, artifact, where)
     if artifact.format != ArtifactFormat.GEOPARQUET:
-        return _raster_agents(dataset_id, artifact, request)
-    return _feature_agents(dataset_id, artifact, request)
+        return _raster_agents(dataset_id, artifact, where)
+    return _feature_agents(dataset_id, artifact, where)
 
 
-def _raster_agents(dataset_id: str, artifact: ArtifactRecord, request: Request) -> str:
+def _providers(template: dict[str, Any], artifact: ArtifactRecord, where: stac_links.Links) -> list[str]:
+    """The providers the STAC document publishes, this instance last as processor and host, so the two agree."""
+    lines = []
+    for provider in provenance._published_providers(template, where, provenance._processor_provider(artifact, where)):
+        name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
+        roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
+        lines.append(f"- {name}{roles}")
+    return lines
+
+
+def _data_file(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord, route: str | None) -> str:
+    """Where a reader reads the collection's data file or store: in the catalog, else the route.
+
+    A raster has no route: its store is read in the catalog only, as its collection says.
+    """
+    key = stac_links.data_key(dataset_id, artifact)
+    if key is not None:
+        return where.file(key)
+    if route is None:
+        raise ValueError(f"The data of '{dataset_id}' is outside its folder")
+    return where.shown(route)
+
+
+def _collection_document(where: stac_links.Links, artifact: ArtifactRecord) -> str:
+    return where.document(stac_links.collection(layout.kind_of(artifact.format), artifact.dataset_id))
+
+
+def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> str:
     """How an agent reads one raster collection: the store, how to open it, the variable.
 
     The Icechunk store is in the catalog folder beside this file.
     """
     # The same group the STAC `icechunk` asset names in its `xarray:open_kwargs`.
-    data_group = services.data_group(artifact)
-    icechunk_href = absolute_url(request, f"/icechunk/{path_segment(dataset_id)}/")
+    data_group = raster_collection.data_group(artifact)
+    icechunk_href = _data_file(where, dataset_id, artifact, None)
     lines = [
         f"# Reading {artifact.dataset_name}",
         "",
@@ -214,14 +237,13 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, request: Request) 
         "",
     ]
     lines += [
-        f"The licence, providers and extent are in the STAC collection: "
-        f"{absolute_url(request, services.collection_path(layout.kind_of(artifact.format), dataset_id))}",
+        f"The licence, providers and extent are in the STAC collection: {_collection_document(where, artifact)}",
         "",
     ]
     return "\n".join(lines)
 
 
-def _feature_agents(dataset_id: str, artifact: ArtifactRecord, request: Request) -> str:
+def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> str:
     """How an agent reads one feature collection: the file, its id column, a windowed query."""
     detail = artifact.features
     id_property = detail.id_property if detail is not None else "id"
@@ -229,7 +251,7 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, request: Request)
     crs = detail.crs if detail is not None else "EPSG:4326"
     # The covering bbox is in the stored CRS, which a collection can set to a projected one.
     units = "longitude and latitude" if crs == "EPSG:4326" else f"{crs} coordinates"
-    data = absolute_url(request, f"/features/{path_segment(dataset_id)}/data.parquet")
+    data = _data_file(where, dataset_id, artifact, f"/features/{path_segment(dataset_id)}/data.parquet")
     url_literal = data.replace("'", "''")
     return "\n".join(
         [
@@ -251,14 +273,13 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, request: Request)
             f"With GeoPandas: `geopandas.read_parquet(path, bbox=(west, south, east, north))` on a downloaded "
             f"copy, with the bounds in {units}.",
             "",
-            f"The licence, providers and extent are in the STAC collection: "
-            f"{absolute_url(request, services.collection_path(layout.kind_of(artifact.format), dataset_id))}",
+            f"The licence, providers and extent are in the STAC collection: {_collection_document(where, artifact)}",
             "",
         ]
     )
 
 
-def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str, Any], request: Request) -> str:
+def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str, Any], where: stac_links.Links) -> str:
     """A table's README: what it holds, its sources' licences and providers, its columns, and how to join it."""
     from open_geo_service.tables.sources import table_sources
     from open_geo_service.tables.store import period_label, schema_of, summarize
@@ -280,17 +301,14 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
             text = licence.name or licence.identifier or "Not declared"
             lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
     lines += ["", "## Provenance", ""]
-    for provider in services._published_providers(template, request, services._processor_provider(artifact, request)):
-        name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
-        roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
-        lines.append(f"- {name}{roles}")
-    for link in services._derived_from(artifact, request):
+    lines += _providers(template, artifact, where)
+    for link in provenance._derived_from(artifact, where):
         lines.append(f"- Computed from: [{link['title']}]({link['href']})")
-    for source_url in services._source_pages(dataset_id, template):
+    for source_url in provenance._source_pages(dataset_id, template):
         lines.append(f"- Source: {source_url}")
     lines.append(f"- Last updated: {artifact.created_at.isoformat()}")
 
-    data = absolute_url(request, f"/tables/{path_segment(dataset_id)}/data.parquet")
+    data = _data_file(where, dataset_id, artifact, f"/tables/{path_segment(dataset_id)}/data.parquet")
     lines += ["", "## Data", "", f"One Parquet file, {data}, of {declared.holds(artifact.period_type)}."]
     lines.append("")
     if summary.first_period is not None and summary.last_period is not None:
@@ -299,11 +317,11 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         last = period_label(summary.last_period, artifact.period_type)
         lines.append(f"- {summary.row_count} rows. {period} from {first} to {last}.")
     lines += ["", "| Column | Type | Unit | Description |", "| --- | --- | --- | --- |"]
-    for column in services._table_dataset_columns(artifact):
+    for column in table_collection._table_dataset_columns(artifact):
         cells = (str(column["type"]), str(column.get("unit", "")), str(column.get("description", "")))
         lines.append(f"| `{column['name']}` | {' | '.join(cells)} |")
 
-    join = _join_example(data, summary.collection_ids, declared, request)
+    join = _join_example(data, summary.collection_ids, declared, where)
     if join:
         collection, feature = declared.represented_by("collection_id"), declared.represented_by("feature_id")
         lines += [
@@ -320,13 +338,11 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
     return "\n".join(lines) + "\n"
 
 
-def _join_example(data: str, collection_ids: list[str], declared: TableSchema, request: Request) -> list[str]:
+def _join_example(data: str, collection_ids: list[str], declared: TableSchema, where: stac_links.Links) -> list[str]:
     """A DuckDB query joining the table to the first published feature collection it reports on.
 
     None for a table without a column representing the feature: its rows report on no collection.
     """
-    from open_geo_service.features.services import registered_collections
-
     collection, feature = declared.represented_by("collection_id"), declared.represented_by("feature_id")
     if collection is None or feature is None:
         return []
@@ -343,13 +359,13 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, r
     order = ", ".join(
         f"t.{_sql_identifier(name)}" for name in (feature, declared.represented_by("period_start")) if name
     )
+    # The published record, as the collection's own document names its file from it.
     published = services._eligible_artifacts_by_dataset()
-    collections = registered_collections()
     for collection_id in collection_ids:
-        record = collections.get(collection_id)
-        if collection_id not in published or record is None or record.features is None:
+        record = published.get(collection_id)
+        if record is None or record.features is None:
             continue
-        features = absolute_url(request, f"/features/{path_segment(collection_id)}/data.parquet")
+        features = _data_file(where, collection_id, record, f"/features/{path_segment(collection_id)}/data.parquet")
         id_column = _sql_identifier(record.features.id_property)
         geometry = _sql_identifier(record.features.primary_geometry)
         return [
@@ -364,13 +380,13 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, r
     return []
 
 
-def _table_agents(dataset_id: str, artifact: ArtifactRecord, request: Request) -> str:
+def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> str:
     """How an agent reads one table dataset: the file, its key columns, and the rows API."""
     from open_geo_service.tables.store import schema_of
 
     declared = schema_of(artifact)
-    data = absolute_url(request, f"/tables/{path_segment(dataset_id)}/data.parquet")
-    rows = absolute_url(request, f"/tables/{path_segment(dataset_id)}/rows")
+    data = _data_file(where, dataset_id, artifact, f"/tables/{path_segment(dataset_id)}/data.parquet")
+    rows = where.shown(f"/tables/{path_segment(dataset_id)}/rows")
     key = ", ".join(f"`{name}`" for name in declared.key)
     about = [f"- The rows are {declared.holds(artifact.period_type)}, one per key: {key}."]
     if declared.values:
@@ -399,8 +415,7 @@ def _table_agents(dataset_id: str, artifact: ArtifactRecord, request: Request) -
             if declared.represented_by("feature_id")
             else f"Or as JSON or CSV: {rows}",
             "",
-            f"The licence, providers and columns are in the STAC collection: "
-            f"{absolute_url(request, services.collection_path(layout.kind_of(artifact.format), dataset_id))}",
+            f"The licence, providers and columns are in the STAC collection: {_collection_document(where, artifact)}",
             "",
         ]
     )

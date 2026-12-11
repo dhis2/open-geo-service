@@ -28,7 +28,6 @@ from open_geo_service.storage import bucket_policy, layout
 
 ingestions_router = APIRouter()
 datasets_router = APIRouter()
-icechunk_router = APIRouter()
 sync_router = APIRouter()
 
 
@@ -206,21 +205,6 @@ def get_dataset_thumbnail(dataset_id: str) -> Response:
     if path is None:
         raise HTTPException(status_code=404, detail=f"No thumbnail for dataset '{dataset_id}'")
     return storage.file_response(path, media_type="image/png")
-
-
-@icechunk_router.get("/{dataset_id}/{file_path:path}", response_model=None)
-@icechunk_router.head("/{dataset_id}/{file_path:path}", response_model=None, include_in_schema=False)
-def serve_icechunk_store_file(dataset_id: str, file_path: str) -> Response:
-    """Serve a raw Icechunk store file for native SDK access.
-
-    Enables clients to open the store directly with::
-
-        import icechunk, zarr
-
-        repo = icechunk.Repository.open(icechunk.http_storage("http://<host>/icechunk/<dataset_id>/"))
-        ds = zarr.open(repo.readonly_session("main").store, zarr_format=3)
-    """
-    return services.serve_icechunk_file(dataset_id, file_path)
 
 
 @sync_router.post("/{dataset_id}")

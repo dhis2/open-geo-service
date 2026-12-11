@@ -1,6 +1,6 @@
 """The Content-Type and Cache-Control of a file in `catalog/`, decided by its key.
 
-`/stac` and `/icechunk` send them, and the S3 backend puts them on every object it writes, so a
+`/stac` sends them, and the S3 backend puts them on every object it writes, so a
 client reading the bucket directly gets what GeoService would send. Icechunk writes its own
 objects without them; a CDN in front of the bucket gives its write-once folders the immutable rule
 by path (docs/operate/instance-guide.md).

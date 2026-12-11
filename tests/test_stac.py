@@ -25,14 +25,16 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.openeo import collections as openeo_collections
+from open_geo_service.stac import datacube, document_parts, raster_collection
 from open_geo_service.stac import services as stac_services
+from open_geo_service.storage import layout
 
 from .conftest import stub_records
 
 
 @pytest.fixture(autouse=True)
 def _clear_xstac_collection_cache() -> None:
-    stac_services._clear_xstac_collection_cache()
+    raster_collection._clear_xstac_collection_cache()
 
 
 @pytest.fixture(autouse=True)
@@ -54,6 +56,9 @@ def _minimal_xstac_payload(dataset_id: str = "chirps3_precipitation_daily") -> d
     }
 
 
+_IN_ITS_FOLDER = "<the dataset's store>"
+
+
 def _artifact(
     *,
     artifact_id: str,
@@ -63,12 +68,14 @@ def _artifact(
     managed_dataset_id: str = "chirps3_precipitation_daily",
     status: PublicationStatus = PublicationStatus.PUBLISHED,
     format: ArtifactFormat = ArtifactFormat.ICECHUNK,
-    path: str | None = "/tmp/chirps3_precipitation_daily.icechunk",
+    path: str | None = _IN_ITS_FOLDER,
     asset_paths: list[str] | None = None,
     temporal_start: str = "2026-01-01",
     temporal_end: str = "2026-01-10",
     created_at: datetime | None = None,
 ) -> ArtifactRecord:
+    if path == _IN_ITS_FOLDER:
+        path = str(layout.raster_store(dataset_id))
     return ArtifactRecord(
         artifact_id=artifact_id,
         dataset_id=dataset_id,
@@ -131,8 +138,8 @@ def test_stac_catalog_lists_child_collections(client: TestClient, monkeypatch: p
         ),
     }
     monkeypatch.setattr(stac_services, "_eligible_artifacts_by_dataset", lambda: artifacts)
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
 
     response = client.get("/stac/catalog.json")
 
@@ -201,7 +208,7 @@ def test_collection_uses_xstac_and_adds_expected_fields(
 ) -> None:
     stub_records(monkeypatch, [_artifact(artifact_id="a1")])
     monkeypatch.setattr(
-        stac_services.registry_datasets,
+        raster_collection.registry_datasets,
         "get_dataset",
         lambda _: {
             "period_type": "daily",
@@ -212,7 +219,7 @@ def test_collection_uses_xstac_and_adds_expected_fields(
         },
     )
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "_build_collection_with_xstac",
         lambda **_: {
             "type": "Collection",
@@ -259,7 +266,8 @@ def test_collection_uses_xstac_and_adds_expected_fields(
     payload = response.json()
     assert payload["type"] == "Collection"
     assert payload["description"] == "Published GeoZarr dataset for CHIRPS3 precipitation"
-    assert payload["assets"]["icechunk"]["href"].endswith("/icechunk/chirps3_precipitation_daily/")
+    store = "/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    assert payload["assets"]["icechunk"]["href"].endswith(store)
     assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-10T00:00:00Z"]]
     assert payload["cube:dimensions"]["x"]["step"] == 0.05
@@ -318,12 +326,12 @@ def test_collection_uses_configured_base_url(client: TestClient, monkeypatch: py
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://climate.example.org")
     stub_records(monkeypatch, [_artifact(artifact_id="a1")])
     monkeypatch.setattr(
-        stac_services.registry_datasets,
+        raster_collection.registry_datasets,
         "get_dataset",
         lambda _: {"period_type": "daily", "units": "mm"},
     )
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "_build_collection_with_xstac",
         lambda **_: {
             "type": "Collection",
@@ -349,13 +357,12 @@ def test_collection_sets_hourly_step_to_pt1h(client: TestClient, monkeypatch: py
         dataset_name="ERA5-Land temperature",
         variable="t2m",
         managed_dataset_id="era5land_temperature_hourly",
-        path="/tmp/era5land_temperature_hourly.zarr",
         temporal_start="2026-01-01T00",
         temporal_end="2026-01-01T12",
     )
     stub_records(monkeypatch, [hourly_artifact])
     monkeypatch.setattr(
-        stac_services.registry_datasets,
+        raster_collection.registry_datasets,
         "get_dataset",
         lambda _: {
             "period_type": "hourly",
@@ -365,7 +372,7 @@ def test_collection_sets_hourly_step_to_pt1h(client: TestClient, monkeypatch: py
         },
     )
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "_build_collection_with_xstac",
         lambda **_: {
             "type": "Collection",
@@ -397,12 +404,10 @@ def test_collection_uses_root_href_for_icechunk_store(
     statistics: ArtifactStatistics | None,
     rescale: list[list[float]] | None,
 ) -> None:
-    artifact = _artifact(artifact_id="a1", format=ArtifactFormat.ICECHUNK, path="/tmp/chirps3.icechunk").model_copy(
-        update={"statistics": statistics}
-    )
+    artifact = _artifact(artifact_id="a1", format=ArtifactFormat.ICECHUNK).model_copy(update={"statistics": statistics})
     stub_records(monkeypatch, [artifact])
     monkeypatch.setattr(
-        stac_services.registry_datasets,
+        raster_collection.registry_datasets,
         "get_dataset",
         lambda _: {
             "period_type": "daily",
@@ -413,7 +418,7 @@ def test_collection_uses_root_href_for_icechunk_store(
         },
     )
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "_build_collection_with_xstac",
         lambda **_: {
             "type": "Collection",
@@ -429,7 +434,8 @@ def test_collection_uses_root_href_for_icechunk_store(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["assets"]["icechunk"]["href"].endswith("/icechunk/chirps3_precipitation_daily/")
+    store = "/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    assert payload["assets"]["icechunk"]["href"].endswith(store)
     assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["assets"]["icechunk"]["zarr:zarr_format"] == 3
     # The template declares no range, so the map viewer is told the measured one, and before
@@ -602,8 +608,8 @@ def test_openeo_listing_does_not_follow_the_stac_gate(client: TestClient, monkey
         "openeo_collection_artifacts_by_dataset",
         lambda: {"chirps3_precipitation_daily": raster},
     )
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
 
     openeo_listing = client.get("/collections")
     stac_catalog = client.get("/stac/rasters/catalog.json")
@@ -622,8 +628,8 @@ def test_collections_prefers_latest_artifact_per_managed_dataset(
     older = _artifact(artifact_id="a1", created_at=datetime(2026, 1, 9, tzinfo=UTC))
     newer = _artifact(artifact_id="a2", created_at=datetime(2026, 1, 10, tzinfo=UTC))
     stub_records(monkeypatch, [older, newer])
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
 
     response = client.get("/collections")
 
@@ -645,12 +651,11 @@ def test_collections_sorts_by_managed_dataset_id(client: TestClient, monkeypatch
                 dataset_name="AA Dataset",
                 variable="value",
                 managed_dataset_id="aa_dataset",
-                path="/tmp/aa_dataset.zarr",
             ),
         ],
     )
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
 
     response = client.get("/collections")
 
@@ -685,12 +690,12 @@ def test_build_collection_with_xstac_normalizes_pystac_collection(
         license="proprietary",
     )
     template.add_asset("icechunk", pystac.Asset(href="http://example.test/icechunk/"))
-    monkeypatch.setattr(stac_services, "open_icechunk_dataset", lambda _: DummyDataset())
-    monkeypatch.setattr(stac_services, "get_x_y_dims", lambda _: ("x", "y"))
-    monkeypatch.setattr(stac_services, "get_time_dim", lambda _: "time")
-    monkeypatch.setattr(stac_services, "xarray_to_stac", lambda *args, **kwargs: template)
+    monkeypatch.setattr(raster_collection, "open_icechunk_dataset", lambda _: DummyDataset())
+    monkeypatch.setattr(raster_collection, "get_x_y_dims", lambda _: ("x", "y"))
+    monkeypatch.setattr(raster_collection, "get_time_dim", lambda _: "time")
+    monkeypatch.setattr(raster_collection, "xarray_to_stac", lambda *args, **kwargs: template)
 
-    payload = stac_services._build_collection_with_xstac(artifact=artifact, template=template)
+    payload = raster_collection._build_collection_with_xstac(artifact=artifact, template=template)
 
     assert isinstance(payload, dict)
     assert payload["type"] == "Collection"
@@ -728,11 +733,11 @@ def test_collection_reuses_cached_xstac_payload(
         return template
 
     stub_records(monkeypatch, [_artifact(artifact_id="a1")])
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "open_icechunk_dataset", fake_open)
-    monkeypatch.setattr(stac_services, "get_x_y_dims", lambda _: ("x", "y"))
-    monkeypatch.setattr(stac_services, "get_time_dim", lambda _: "time")
-    monkeypatch.setattr(stac_services, "xarray_to_stac", fake_xarray_to_stac)
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "open_icechunk_dataset", fake_open)
+    monkeypatch.setattr(raster_collection, "get_x_y_dims", lambda _: ("x", "y"))
+    monkeypatch.setattr(raster_collection, "get_time_dim", lambda _: "time")
+    monkeypatch.setattr(raster_collection, "xarray_to_stac", fake_xarray_to_stac)
 
     first_response = client.get("/collections/chirps3_precipitation_daily")
     second_response = client.get("/collections/chirps3_precipitation_daily")
@@ -758,10 +763,10 @@ def test_collection_preserves_template_links_when_xstac_mutates_template(
             pass
 
     stub_records(monkeypatch, [_artifact(artifact_id="a1")])
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "open_icechunk_dataset", lambda _: DummyDataset())
-    monkeypatch.setattr(stac_services, "get_x_y_dims", lambda _: ("x", "y"))
-    monkeypatch.setattr(stac_services, "get_time_dim", lambda _: "time")
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "open_icechunk_dataset", lambda _: DummyDataset())
+    monkeypatch.setattr(raster_collection, "get_x_y_dims", lambda _: ("x", "y"))
+    monkeypatch.setattr(raster_collection, "get_time_dim", lambda _: "time")
 
     def fake_xarray_to_stac(*args: object, **kwargs: object) -> pystac.Collection:
         template = kwargs["template"] if "template" in kwargs else args[1]
@@ -772,7 +777,7 @@ def test_collection_preserves_template_links_when_xstac_mutates_template(
         template.extra_fields["cube:variables"] = {"precip": {"type": "data", "dimensions": ["time", "y", "x"]}}
         return template
 
-    monkeypatch.setattr(stac_services, "xarray_to_stac", fake_xarray_to_stac)
+    monkeypatch.setattr(raster_collection, "xarray_to_stac", fake_xarray_to_stac)
 
     response = client.get("/collections/chirps3_precipitation_daily")
 
@@ -790,7 +795,7 @@ def test_collection_returns_500_for_missing_artifact_store_metadata(
 ) -> None:
     artifact = _artifact(artifact_id="a1", path=None, asset_paths=[])
     stub_records(monkeypatch, [artifact])
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
 
     response = client.get("/collections/chirps3_precipitation_daily")
 
@@ -805,9 +810,9 @@ def test_collection_returns_503_when_zarr_store_cannot_be_opened(
         raise FileNotFoundError("missing")
 
     stub_records(monkeypatch, [_artifact(artifact_id="a1")])
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "open_icechunk_dataset",
         raise_file_not_found,
     )
@@ -842,7 +847,7 @@ def test_build_collection_with_xstac_reads_normalised_zarr_coordinates(tmp_path:
         ),
     )
 
-    payload = stac_services._build_collection_with_xstac(artifact=artifact, template=template)
+    payload = raster_collection._build_collection_with_xstac(artifact=artifact, template=template)
 
     assert payload["type"] == "Collection"
     cube_dims = payload["cube:dimensions"]
@@ -879,7 +884,7 @@ def test_build_collection_emits_crs_render_hints_for_projected_store(tmp_path: P
         ),
     )
 
-    payload = stac_services._build_collection_with_xstac(artifact=artifact, template=template)
+    payload = raster_collection._build_collection_with_xstac(artifact=artifact, template=template)
 
     assert payload["proj:code"] == "EPSG:32633"
     # The non-standard proj4 hint is retired (CLIM-833): zarr-layer resolves the code
@@ -927,7 +932,7 @@ def test_build_collection_omits_crs_render_hints_for_wgs84(tmp_path: Path) -> No
         ),
     )
 
-    payload = stac_services._build_collection_with_xstac(artifact=artifact, template=template)
+    payload = raster_collection._build_collection_with_xstac(artifact=artifact, template=template)
 
     assert payload["proj:code"] == "EPSG:4326"
     assert "ogs:proj4" not in payload
@@ -961,7 +966,7 @@ def test_build_collection_spatial_extent_derives_from_store_not_coverage(tmp_pat
         ),
     )
 
-    payload = stac_services._build_collection_with_xstac(artifact=artifact, template=template)
+    payload = raster_collection._build_collection_with_xstac(artifact=artifact, template=template)
 
     assert payload["extent"]["spatial"]["bbox"] == [[4.0, 58.0, 6.0, 60.0]]
 
@@ -992,7 +997,7 @@ def test_build_collection_proj_bbox_prefers_store_spatial_bbox_attr(tmp_path: Pa
         ),
     )
 
-    payload = stac_services._build_collection_with_xstac(artifact=artifact, template=template)
+    payload = raster_collection._build_collection_with_xstac(artifact=artifact, template=template)
 
     assert payload["proj:bbox"] == [99500.0, 6997500.0, 102500.0, 7000500.0]
 
@@ -1022,7 +1027,7 @@ def test_build_collection_normalizes_crs84_alias_to_epsg4326(tmp_path: Path) -> 
         ),
     )
 
-    payload = stac_services._build_collection_with_xstac(artifact=artifact, template=template)
+    payload = raster_collection._build_collection_with_xstac(artifact=artifact, template=template)
 
     assert payload["proj:code"] == "EPSG:4326"  # normalized from OGC:CRS84
     assert "ogs:proj4" not in payload  # built-in → no hint
@@ -1078,7 +1083,7 @@ def test_build_collection_crs_render_hints_use_store_wkt(tmp_path: Path) -> None
         ),
     )
 
-    payload = stac_services._build_collection_with_xstac(artifact=artifact, template=template)
+    payload = raster_collection._build_collection_with_xstac(artifact=artifact, template=template)
 
     assert "ogs:proj4" not in payload
     assert payload["proj:wkt2"].startswith("PROJCRS")
@@ -1086,8 +1091,8 @@ def test_build_collection_crs_render_hints_use_store_wkt(tmp_path: Path) -> None
 
 def _stub_collection_build(monkeypatch: pytest.MonkeyPatch, artifact: ArtifactRecord) -> None:
     """Stub out the store-reading parts of collection building, leaving the media type real."""
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     stub_records(monkeypatch, [artifact])
 
 
@@ -1102,7 +1107,7 @@ def test_collection_opens_a_pyramid_at_its_full_resolution_level(
     artifact = _artifact(artifact_id="pyr1")
     _stub_collection_build(monkeypatch, artifact)
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "zarr_media_type",
         lambda *_a, **_k: "application/vnd.zarr; version=3; profile=multiscales",
     )
@@ -1116,7 +1121,7 @@ def test_collection_opens_a_flat_store_at_its_root(client: TestClient, monkeypat
     """Naming a level for a flat store sends a reader to a group that doesn't exist."""
     artifact = _artifact(artifact_id="flat1")
     _stub_collection_build(monkeypatch, artifact)
-    monkeypatch.setattr(stac_services, "zarr_media_type", lambda *_a, **_k: "application/vnd.zarr; version=3")
+    monkeypatch.setattr(raster_collection, "zarr_media_type", lambda *_a, **_k: "application/vnd.zarr; version=3")
 
     payload = client.get("/collections/chirps3_precipitation_daily").json()
 
@@ -1141,7 +1146,7 @@ def test_media_type_detection_is_cached_per_request(client: TestClient, monkeypa
 
     artifact = _artifact(artifact_id="cache1")
     _stub_collection_build(monkeypatch, artifact)
-    monkeypatch.setattr(stac_services, "zarr_media_type", counting_media_type)
+    monkeypatch.setattr(raster_collection, "zarr_media_type", counting_media_type)
 
     assert client.get("/collections/chirps3_precipitation_daily").status_code == 503
     collections = [client.get("/collections/chirps3_precipitation_daily").json() for _ in range(2)]
@@ -1168,11 +1173,11 @@ def test_media_type_cache_is_keyed_by_artifact_not_store_path(
             else "application/vnd.zarr; version=3"
         )
 
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
-    monkeypatch.setattr(stac_services, "zarr_media_type", growing_media_type)
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(raster_collection, "zarr_media_type", growing_media_type)
 
-    same_path = "/tmp/chirps3_precipitation_daily.icechunk"
+    same_path = str(layout.raster_store("chirps3_precipitation_daily"))
     stub_records(monkeypatch, [_artifact(artifact_id="before", path=same_path)])
     first = client.get("/collections/chirps3_precipitation_daily").json()
 
@@ -1209,7 +1214,7 @@ def test_cf_extension_is_not_declared_when_no_cf_attrs_are_present(
     payload = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
 
     assert not any(key.startswith("cf:") for key in payload["cube:variables"]["precip"])
-    assert stac_services.CF_EXTENSION not in payload["stac_extensions"]
+    assert document_parts.CF_EXTENSION not in payload["stac_extensions"]
 
 
 # -- licence, providers and the licence link (CLIM-946) ------------------------------------
@@ -1217,8 +1222,8 @@ def test_cf_extension_is_not_declared_when_no_cf_attrs_are_present(
 
 def _stub_with_template(monkeypatch: pytest.MonkeyPatch, artifact: ArtifactRecord, template: dict) -> None:
     """As `_stub_collection_build`, but with a template the test controls."""
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: template)
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: template)
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
     stub_records(monkeypatch, [artifact])
 
 
@@ -1346,14 +1351,14 @@ def test_a_template_host_is_not_relabelled_as_producer(client: TestClient, monke
     ],
 )
 def test_reference_system_for_resolves_the_stores_own_crs(store_crs: str | int | None, expected: int | str) -> None:
-    assert stac_services.reference_system_for(store_crs) == expected
+    assert datacube.reference_system_for(store_crs) == expected
 
 
 def test_reference_system_for_emits_wkt2_when_there_is_no_epsg_code() -> None:
     """A CRS with no EPSG equivalent must be published as WKT2, never as proj4."""
     # A rotated pole grid has no EPSG code, so this exercises the WKT2 branch.
     proj4 = "+proj=ob_tran +o_proj=longlat +o_lat_p=90 +o_lon_p=0 +lon_0=0 +datum=WGS84 +no_defs +type=crs"
-    result = stac_services.reference_system_for(proj4)
+    result = datacube.reference_system_for(proj4)
 
     assert isinstance(result, str)
     assert not result.startswith("+proj="), "a proj4 string is not a valid reference_system"
@@ -1368,11 +1373,11 @@ def test_reference_system_for_falls_back_to_4326_and_warns_on_an_uninterpretable
     # `startup.py` sets `propagate = False` on the `open_geo_service` logger, so caplog's
     # root handler never sees these records and `caplog.text` stays empty. Attaching its
     # handler to the emitting logger works whatever the propagation policy is.
-    emitting = logging.getLogger(stac_services.__name__)
+    emitting = logging.getLogger(datacube.__name__)
     emitting.addHandler(caplog.handler)
     try:
         with caplog.at_level("WARNING", logger=emitting.name):
-            assert stac_services.reference_system_for("not a coordinate reference system") == 4326
+            assert datacube.reference_system_for("not a coordinate reference system") == 4326
     finally:
         emitting.removeHandler(caplog.handler)
 
@@ -1397,9 +1402,9 @@ def test_xstac_is_given_the_stores_crs_not_a_constant(monkeypatch: pytest.Monkey
         seen.update(kwargs)
         return template
 
-    monkeypatch.setattr(stac_services, "_open_published_store", lambda _: ds)
-    monkeypatch.setattr(stac_services, "xarray_to_stac", _capture)
-    monkeypatch.setattr(stac_services, "_add_crs_render_hints", lambda **_: None)
+    monkeypatch.setattr(raster_collection, "_open_published_store", lambda _: ds)
+    monkeypatch.setattr(raster_collection, "xarray_to_stac", _capture)
+    monkeypatch.setattr(raster_collection, "_add_crs_render_hints", lambda **_: None)
 
     template = pystac.Collection(
         id="senorge_temperature_daily",
@@ -1409,7 +1414,7 @@ def test_xstac_is_given_the_stores_crs_not_a_constant(monkeypatch: pytest.Monkey
             pystac.TemporalExtent([[None, None]]),
         ),
     )
-    stac_services._build_collection_with_xstac(
+    raster_collection._build_collection_with_xstac(
         artifact=_artifact(artifact_id="a1", dataset_id="senorge_temperature_daily"),
         template=template,
     )
@@ -1426,8 +1431,8 @@ def test_both_cube_paths_agree_on_reference_system() -> None:
         coords={"y": [7000000.0, 6999000.0, 6998000.0], "x": [-74500.0, -73500.0, -72500.0, -71500.0]},
         attrs={"proj:code": "EPSG:32633"},
     )
-    dims = stac_services._build_static_cube_dimensions(ds, "x", "y")
-    expected = stac_services.reference_system_for("EPSG:32633")
+    dims = datacube._build_static_cube_dimensions(ds, "x", "y")
+    expected = datacube.reference_system_for("EPSG:32633")
     assert dims["x"]["reference_system"] == expected
     assert dims["y"]["reference_system"] == expected
 
@@ -1457,8 +1462,10 @@ def test_a_workflow_output_links_the_sources_of_its_inputs(client: TestClient, m
         "recorded_inputs",
         lambda record: [{"collection_id": input_id} for input_id in inputs.get(record.dataset_id, [])],
     )
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda dataset_id: templates.get(dataset_id))
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+    monkeypatch.setattr(
+        raster_collection.registry_datasets, "get_dataset", lambda dataset_id: templates.get(dataset_id)
+    )
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
 
     payload = client.get("/stac/rasters/precip_anomaly/collection.json").json()
 

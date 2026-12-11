@@ -1300,7 +1300,7 @@ class OpenEOJobService:
                 _write_managed_zarr(result, options, job_id=job_id, provenance=provenance)
                 # Managed datasets are not served as job-local files; advertise the
                 # managed dataset via a marker that _result_assets expands into
-                # /datasets, /icechunk (and /stac when published) result links.
+                # /datasets and /stac result links.
                 return f"managed://{options['dataset_id']}"
             if fmt in _TABULAR_EXPORT_FORMATS:
                 return _write_dataset_tabular_export(result, results_dir, fmt, options)
@@ -2314,6 +2314,8 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 }
             return export_assets
     if output_path.startswith("managed://"):
+        from open_geo_service.stac import links as stac_links
+
         dataset_id = output_path[len("managed://") :]
         assets: dict[str, Any] = {
             "dataset": {
@@ -2323,7 +2325,7 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 "roles": ["metadata"],
             },
             "icechunk": {
-                "href": f"/icechunk/{dataset_id}/",
+                "href": f"/stac/{stac_links.raster_store(dataset_id)}",
                 "type": "application/vnd.zarr+icechunk",
                 "title": "Icechunk repository",
                 "roles": ["data"],
@@ -2335,7 +2337,8 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
         # the record is dereferenced as a store just below, to name the group the collection's
         # own asset names.
         from open_geo_service.ingestions import services as _ingestion_services
-        from open_geo_service.stac.services import collection_path, data_group
+        from open_geo_service.stac.raster_collection import data_group
+        from open_geo_service.stac.services import collection_path
 
         try:
             artifact = _ingestion_services.latest_published_raster_artifact(dataset_id)
