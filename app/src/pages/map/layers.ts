@@ -13,6 +13,7 @@ import {
     fetchCollection,
     fetchInstanceCollection,
     fetchJson,
+    isInstanceFile,
     type Kind,
 } from './catalog'
 import { formatLegendValue, type LegendStyle, rasterStyle, valueScale } from './colours'
@@ -338,7 +339,7 @@ async function featureStyle(collection: Collection, entry: CatalogEntry): Promis
         return await styleOf(collection, entry.id)
     } catch (error) {
         const styleHref = collection.assets?.style?.href
-        if (!styleHref || new URL(styleHref).origin === window.location.origin) {
+        if (!styleHref || isInstanceFile(styleHref, entry.href)) {
             throw error
         }
         return styleOf(await fetchInstanceCollection(entry.href), entry.id)
@@ -397,7 +398,7 @@ async function tableRows(collection: Collection, entry: CatalogEntry): Promise<R
         return await rowsOf(collection)
     } catch (error) {
         const href = collection.assets?.data?.href
-        if (!href || new URL(href).origin === window.location.origin) {
+        if (!href || isInstanceFile(href, entry.href)) {
             throw error
         }
         return rowsOf(await fetchInstanceCollection(entry.href))

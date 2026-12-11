@@ -180,6 +180,14 @@ export async function fetchInstanceCollection(href: string): Promise<Collection>
 }
 
 /**
+ * Whether `fileHref` is a file of the collection GeoService serves at `href`, rather than of a
+ * copy elsewhere. Decided by path, not origin: a proxy can serve the bucket on GeoService's origin.
+ */
+export function isInstanceFile(fileHref: string, href: string): boolean {
+    return fileHref.startsWith(new URL('.', href).href)
+}
+
+/**
  * Why a dataset a link names is not in the catalog: the dataset's own record tells an
  * unpublished one, which has no `stac` link, from one that does not exist.
  */

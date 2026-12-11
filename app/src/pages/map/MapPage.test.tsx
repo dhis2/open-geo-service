@@ -296,10 +296,10 @@ test("draws a feature collection with the instance's style when its collection h
     }
     const requests = renderApp('/map?dataset=districts', {
         ...catalog,
-        // Public in the bucket, whose collection answers while its style still refuses: GeoService's
-        // collection is read instead.
+        // Public in the bucket, served on GeoService's own origin, whose collection answers while its
+        // style still refuses: GeoService's collection is read instead.
         'GET /datasets/districts': {
-            links: [{ rel: 'stac', href: 'https://bucket.example.org/catalog/vectors/districts/collection.json' }],
+            links: [{ rel: 'stac', href: `${window.location.origin}/catalog/vectors/districts/collection.json` }],
         },
         'GET /catalog/vectors/districts/collection.json': {
             ...districts,
@@ -384,11 +384,11 @@ test("colours a table's features by their value, and recolours them for the clas
     }
     const requests = renderApp('/map?dataset=cover_by_district', {
         ...catalog,
-        // Public in the bucket, whose collection answers while its file still refuses: the file is
-        // read through GeoService instead.
+        // Public in the bucket, served on GeoService's own origin, whose collection answers while its
+        // file still refuses: the file is read through GeoService instead.
         'GET /datasets/cover_by_district': {
             links: [
-                { rel: 'stac', href: 'https://bucket.example.org/catalog/tables/cover_by_district/collection.json' },
+                { rel: 'stac', href: `${window.location.origin}/catalog/tables/cover_by_district/collection.json` },
             ],
         },
         'GET /catalog/tables/cover_by_district/collection.json':
