@@ -1,4 +1,4 @@
-# Restricting data
+# Restricting data access
 
 This page is for the operator of an instance that holds data not everyone may read. An instance
 can gate every read behind sign-in, or restrict single datasets to named readers. Both need a way

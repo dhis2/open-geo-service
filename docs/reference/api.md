@@ -220,7 +220,7 @@ the newest version, published or not; the published routes (`/stac`, `/features`
 serve the newest published one, as does `main` in a raster's repository.
 
 `GET` and `PUT /datasets/{dataset_id}/access` read and set who may read a dataset, for operators
-only; see [Private data](../security/restricting-data.md#private-data). `PUT` is `409` while authentication is
+only; see [Private data](../security/restricting-data-access.md#private-data). `PUT` is `409` while authentication is
 off, and works on an id nothing has been ingested to yet, so data can be restricted before its
 first version exists.
 

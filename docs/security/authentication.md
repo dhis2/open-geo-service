@@ -3,7 +3,7 @@
 This page is for the operator of an instance that people other than the operator can reach. It
 explains how to turn on sign-in, give machine clients and people credentials, and what limits
 apply. Gating reads and restricting a dataset to named readers are in
-[Restricting data](restricting-data.md). How it is designed, and what is still to come, is in
+[Restricting data access](restricting-data-access.md). How it is designed, and what is still to come, is in
 [Authentication design](authentication-design.md).
 
 Open Geo Service never stores a password. Identity comes from outside: named tokens for machine

@@ -123,7 +123,7 @@ nav:
       - Installable plugins: extend/installable-plugins.md
   - Security:
       - Authentication: security/authentication.md
-      - Restricting data: security/restricting-data.md
+      - Restricting data access: security/restricting-data-access.md
       - Authentication design: security/authentication-design.md
   - Reference:
       - API reference: reference/api.md

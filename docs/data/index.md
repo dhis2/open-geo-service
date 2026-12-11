@@ -87,7 +87,7 @@ through the instance instead (see [Reading the catalog](../deliver/catalog.md#re
 
 Data is public by default. A private instance can require everyone to sign in, and an operator
 can restrict any dataset to named readers, so others see only its name. See
-[Restricting data](../security/restricting-data.md#private-data).
+[Restricting data access](../security/restricting-data-access.md#private-data).
 
 ## Add your own
 

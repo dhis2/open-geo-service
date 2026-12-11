@@ -176,7 +176,7 @@ After the writer's volume is lost, from the bucket and the latest snapshot:
 
 1. Put the snapshot's `data_dir` on the new writer's volume.
 2. Put back the dataset restrictions as they were when the writer was lost, before it starts.
-   They are in the state database in `data_dir` ([Private data](../security/restricting-data.md#private-data)),
+   They are in the state database in `data_dir` ([Private data](../security/restricting-data-access.md#private-data)),
    and the snapshot's copy is as old as the snapshot: a reader removed since would read again,
    and a dataset restricted since would be served to everyone. Replace them with the copy kept
    outside the volume (see [Backups](#backups)): `python -m open_geo_service.restrictions restore

@@ -5435,7 +5435,7 @@
     "x-closed-on-reader": true
    },
    "put": {
-    "description": "Restrict the dataset to operators and named readers, or lift the restriction. Operators only.\n\nAllowed on a dataset id nothing has been ingested or published to yet, so sensitive data is\nrestricted before its first version exists. The policy holds for every later version of the\ndataset (`docs/security/restricting-data.md`, \"Private data\"). Refused with 409 while authentication is\noff, when it would admit everyone. 503 when the policy is saved but the bucket may still let\nanyone read the dataset (`storage.public_reads`); GeoService keeps trying to close it.",
+    "description": "Restrict the dataset to operators and named readers, or lift the restriction. Operators only.\n\nAllowed on a dataset id nothing has been ingested or published to yet, so sensitive data is\nrestricted before its first version exists. The policy holds for every later version of the\ndataset (`docs/security/restricting-data-access.md`, \"Private data\"). Refused with 409 while authentication is\noff, when it would admit everyone. 503 when the policy is saved but the bucket may still let\nanyone read the dataset (`storage.public_reads`); GeoService keeps trying to close it.",
     "operationId": "set_dataset_access_datasets__dataset_id__access_put",
     "parameters": [
      {

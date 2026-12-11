@@ -1266,7 +1266,7 @@ class OpenEOJobService:
             raise HTTPException(403, "Publishing to a managed dataset ('dataset_id') needs the operator tier")
         if inputs is not None:
             # The result is held to its inputs' current policies; publishing or exporting it would
-            # hand a restricted input's data to others (docs/security/restricting-data.md, "Private data").
+            # hand a restricted input's data to others (docs/security/restricting-data-access.md, "Private data").
             if managed or "export" in options:
                 access.refuse_carrying(inputs)
             # Stored even when empty: a result known to read no dataset is not one of unknown lineage.
