@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from geozarr_toolkit import create_geozarr_attrs
 
@@ -32,6 +32,9 @@ from open_geo_service.shared.statistics import SUMMARY, fill_missing_summaries, 
 from open_geo_service.stac.media_types import is_multiscales_convention
 from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import GridSpec
+
+if TYPE_CHECKING:
+    import xarray as xr
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +224,21 @@ def _open_committed(store_path: Path, branch: str) -> Any:
     return xr.open_zarr(store, group=group, drop_variables=[SUMMARY])
 
 
+def coordinate_period_ids(coord: xr.DataArray, period_type: str) -> list[str]:
+    """Map datetime and ordinal coordinates to the period IDs used for resume."""
+    import pandas as pd
+
+    from open_geo_service.shared.time import datetime_to_period_string
+
+    if coord.dtype.kind == "M":
+        return [
+            datetime_to_period_string(pd.Timestamp(item.item()).to_pydatetime(), period_type) for item in coord.values
+        ]
+    if coord.dtype.kind in "iu":
+        return [str(int(item)) for item in coord.values]
+    return [str(item.item()) for item in coord.values]
+
+
 def read_committed_period_ids_ordered(
     store_path: Path, period_type: str, *, time_dim: str = "t", branch: str = WRITE_BRANCH
 ) -> list[str]:
@@ -234,10 +252,6 @@ def read_committed_period_ids_ordered(
     periods, but cannot distinguish a safe forward append from a store whose time
     axis contains a gap or runs backwards.
     """
-    import pandas as pd
-
-    from open_geo_service.shared.time import datetime_to_period_string
-
     if not storage.repository_exists(store_path):
         return []
 
@@ -249,20 +263,7 @@ def read_committed_period_ids_ordered(
         try:
             if time_dim not in ds.coords:
                 return []
-            coord = ds[time_dim]
-            if coord.dtype.kind != "M":
-                # Non-datetime (ordinal) step dimension — e.g. an integer
-                # ``dayofyear`` axis. Period ids are the coord values as plain
-                # strings, matching what ``plugin.periods()`` emits; parsing them
-                # as datetimes would mangle every value and leave ``committed``
-                # empty, causing duplicate appends on resume.
-                if coord.dtype.kind in "iu":
-                    return [str(int(item)) for item in coord.values]
-                return [str(item.item()) for item in coord.values]
-            return [
-                datetime_to_period_string(pd.Timestamp(item.item()).to_pydatetime(), period_type)
-                for item in coord.values
-            ]
+            return coordinate_period_ids(ds[time_dim], period_type)
         finally:
             ds.close()
     except Exception:

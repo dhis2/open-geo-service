@@ -22,6 +22,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import UTC
+from itertools import islice
 from pathlib import Path
 from typing import Any, cast
 
@@ -51,6 +52,7 @@ from open_geo_service.streaming.protocol import (
 from open_geo_service.streaming.store import (
     assert_appendable_axes,
     committed_data_group,
+    coordinate_period_ids,
     ensure_fetched_at,
     is_store_empty,
     read_committed_period_ids,
@@ -350,6 +352,41 @@ async def run_streaming_ingest(
                 )
                 ds = prepared.dataset
                 refuse_reserved_names(ds)
+                if time_dim not in ds.coords:
+                    names = [str(name)[:80] for name in islice(ds.coords, 8)]
+                    suffix = f" (showing 8 of {len(ds.coords)})" if len(ds.coords) > 8 else ""
+                    raise RuntimeError(
+                        f"Fetched dataset for {period_id} has no {time_dim!r} coordinate; "
+                        f"got coordinates {names!r}{suffix}"
+                    )
+                coord = ds.coords[time_dim]
+                if coord.dims != (time_dim,):
+                    raise RuntimeError(
+                        f"Fetched dataset for {period_id} has {time_dim!r} along dimensions "
+                        f"{coord.dims!r}, expected {(time_dim,)!r}"
+                    )
+                if coord.size == 0:
+                    raise RuntimeError(
+                        f"Fetched dataset for {period_id} has no values in its {time_dim!r} coordinate, expected one"
+                    )
+                if coord.size > 1:
+                    count = min(4, coord.size)
+                    try:
+                        sample = coord.isel({time_dim: slice(0, count)})
+                        values = repr([value[:80] for value in coordinate_period_ids(sample, period_type)])
+                    except Exception:
+                        # Formatting an optional sample must not change the rejection.
+                        values = "(could not format sample values)"
+                    suffix = f" (showing first {count} of {coord.size})" if count < coord.size else ""
+                    raise RuntimeError(
+                        f"Fetched dataset for {period_id} has more than one {time_dim!r} value: {values}{suffix}"
+                    )
+                actual = coordinate_period_ids(coord, period_type)
+                if actual != [period_id]:
+                    raise RuntimeError(
+                        f"Fetched dataset for {period_id} has {time_dim!r} period {actual[0][:80]!r}, "
+                        f"expected {period_id}"
+                    )
                 # Infer the grid from the first fetched period, before _strip_cf_encoding
                 # so the nodata sentinel survives into the spec.
                 if spec is None:
