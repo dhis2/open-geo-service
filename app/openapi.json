@@ -2578,6 +2578,30 @@
     "title": "OpenEOEndpoint",
     "type": "object"
    },
+   "OpenEOError": {
+    "description": "An openEO error: `code` and `message` for an openEO client, and `detail` as FastAPI's own errors have.",
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "message",
+     "detail"
+    ],
+    "title": "OpenEOError",
+    "type": "object"
+   },
    "OpenEOJobCreate": {
     "description": "Request body for POST /jobs.",
     "properties": {
@@ -6601,7 +6625,7 @@
     "x-closed-on-reader": true
    },
    "post": {
-    "description": "Queue a job for processing.",
+    "description": "Queue a job for processing; 429 when its owner has as many queued or running as one may.",
     "operationId": "start_job_jobs__job_id__results_post",
     "parameters": [
      {
@@ -6632,6 +6656,16 @@
        }
       },
       "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OpenEOError"
+        }
+       }
+      },
+      "description": "Its owner has as many batch jobs queued or running as one may; code `JobLimitReached`."
      }
     },
     "summary": "Start Job",

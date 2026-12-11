@@ -229,6 +229,17 @@ DHIS2 is an identity source, never a dependency. Open Geo Service runs without D
 DHIS2 never implies the right to operate the service: the operator tier comes only from the
 provider's `operators` list.
 
+### MCP clients
+
+`/mcp` is an OAuth protected resource. It publishes metadata naming the providers that issue
+tokens for it (RFC 9728), and a 401 from it points there, so an MCP client finds where to sign in.
+It accepts a token only for its own audience, `mcp_audience`, which the other routes do not accept,
+as the MCP specification requires. The tools call the API in-process as the principal `/mcp`
+authenticated, not with the token, so the token stays where it was issued for. DHIS2 2.43 ignores
+the RFC 8707 `resource` parameter, which would give a token `/mcp` as its audience, and refuses
+dynamic client registration, so on DHIS2 the audience is a client registered for MCP clients and
+each client is given its id. Setup is in [AI assistants (MCP)](mcp.md#sign-in).
+
 ## Apps inside DHIS2
 
 An app running inside DHIS2 can reach Open Geo Service through a
@@ -358,9 +369,15 @@ to its readers without them.
 
 ## Limits
 
-Authentication alone does not protect a shared server. The design also calls for a size limit on
-`POST /result`, a cap on concurrent batch jobs per principal, and a rate limit on ingestion. These
-apply per IP address to anonymous callers and per principal once identity exists.
+Authentication alone does not protect a shared server. A principal may have at most
+`GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` batch jobs (by default `GEOSERVICE_MAX_CONCURRENT_JOBS`, as
+many as an instance runs at once) queued or running, a retry's wait included, so one caller can fill an idle instance but
+not queue work ahead of everyone else. A start over the cap is answered `429` with the openEO
+code `JobLimitReached`, and the job stays as it was, to start again once one of the others has
+finished.
+Operators are held to it too. Jobs that pipelines and derived datasets start are not counted, and
+nothing is capped while authentication is off. The design also calls for a size limit on
+`POST /result` and limits for anonymous callers (CLIM-864), and a rate limit on ingestion.
 
 ## Order of delivery
 
