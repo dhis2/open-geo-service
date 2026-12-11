@@ -149,62 +149,6 @@ To render a DHIS2 payload without a named export, write the graph yourself and p
 
 ---
 
-## Mapping change between two periods
-
-`temporal_change` computes the per-pixel **net change** of a variable between the first and last time step in a range (`last − first`) and publishes it as a new single-band GeoZarr dataset — for example population change between two census years, or NDVI change between two dekads. Positive values are increases and negative values decreases, so the result suits a diverging colormap centred on zero.
-
-It runs `load_collection → reduce_dimension → save_result`, reducing the time dimension away to a 2-D `(y, x)` raster. Only the earliest and latest time step in `temporal_extent` contribute; any steps in between are ignored.
-
-### Parameters
-
-| Name | Description |
-|---|---|
-| `dataset_id` | Published GeoZarr collection to load (see `/datasets`) |
-| `output_dataset_id` | Id of the change dataset to publish (needs a dataset template — see below) |
-| `variable` | Variable/band name carried through to the published dataset |
-| `temporal_extent` | `[start, end]` ISO-8601 dates; the change is `value(last) − value(first)` within this range |
-
-The `output_dataset_id` must have a **dataset template** registered on the instance, in the built-in `plugins/rasters/` folder (or an instance's `plugins_dir/rasters/`) with `sync: {kind: static}` and a `display` block. No ingestion plugin (`.py`) is needed — the data is produced by the workflow, not ingested. Open Geo Service bundles `worldpop_population_change` (a second entry in `worldpop.yaml`) for the population example below:
-
-```yaml
-- id: worldpop_population_change
-  name: Population change (WorldPop Global2)
-  short_name: Population change
-  variable: pop_change
-  period_type: yearly
-  sync:
-    kind: static
-  units: people
-  display:
-    colormap: RdBu
-    midpoint: 0
-```
-
-### Example
-
-Zarr output cannot be produced synchronously, so submit it as a **batch job** (`POST /jobs`, then `POST /jobs/{id}/results`):
-
-```json
-{
-  "process": {
-    "process_graph": {
-      "change": {
-        "process_id": "temporal_change",
-        "arguments": {
-          "dataset_id": "worldpop_population_global2_100m",
-          "output_dataset_id": "worldpop_population_change",
-          "variable": "pop_change",
-          "temporal_extent": ["2015-01-01", "2030-12-31"]
-        },
-        "result": true
-      }
-    }
-  }
-}
-```
-
-When the job finishes, the new change dataset appears under `/datasets` and on the map viewer.
-
 ## Climate normals
 
 `climate_normal` computes a **climatological normal** — a WMO-style multi-year average of a variable for each **day-of-year** (1–366) or **month** (1–12) over a reference period (e.g. 1991–2020) — and publishes it as a new managed dataset. Use it to derive a "what's typical" baseline from a collection you have already ingested for the reference period; the anomaly workflow below then compares observations against it.
@@ -216,15 +160,21 @@ A variable that adds up over time, declared with `cell_methods: "time: sum"` (pr
 | Name | Description |
 |---|---|
 | `dataset_id` | Published collection to load; must cover the reference period |
-| `output_dataset_id` | Id of the normal dataset to publish (needs a static template — see below) |
+| `output_dataset_id` | Id of the normal dataset to publish (see below) |
 | `variable` | Variable/band name carried through to the published dataset |
 | `temporal_extent` | Reference period `[start, end]`, e.g. `["1991-01-01", "2020-12-31"]` |
 | `frequency` | `dayofyear` (1–366, default) or `month` (1–12) |
 | `smoothing_window` | Circular day-of-year smoothing window in days (0 disables, default 31; ignored for `month`) |
 
-The `output_dataset_id` needs a **static dataset template** (`sync: {kind: static}`, `period_type: climatology`, a `display` block; no ingestion plugin) — auto-registered from the result and source metadata if none exists. Open Geo Service bundles the from-store monthly templates (`era5land_temperature_monthly_normal_1991_2020`, …) plus EDH-direct **day-of-year** ERA5-Land normals (`era5land_*_daily_normal_1991_2020`) that read the reference period straight from Earth Data Hub — no 30-year ingest needed.
+Open Geo Service ships no normals: the instance picks the input, the reference period and the
+output id. If no data source has the `output_dataset_id`, the result registers one as a static
+template (`period_type: climatology`) from the result and its source. To choose its name and
+display, or to make it a data source that can be created from its page, define it in the
+instance's `plugins_dir` first: see [Derived datasets](adding_custom_datasets.md#derived-datasets).
 
-### Example
+### Examples
+
+A monthly normal from a monthly dataset:
 
 ```json
 {
@@ -246,6 +196,31 @@ The `output_dataset_id` needs a **static dataset template** (`sync: {kind: stati
 }
 ```
 
+A day-of-year normal from a daily dataset, smoothed over a 31-day window as WMO-No. 1203
+recommends. Ingest `era5land_temperature_daily` over the reference period first: 30 years of
+daily data, which takes far longer than a monthly dataset and stays in the instance's storage.
+
+```json
+{
+  "process": {
+    "process_graph": {
+      "normal": {
+        "process_id": "climate_normal",
+        "arguments": {
+          "dataset_id": "era5land_temperature_daily",
+          "output_dataset_id": "era5land_temperature_daily_normal_1991_2020",
+          "variable": "t2m",
+          "temporal_extent": ["1991-01-01", "2020-12-31"],
+          "frequency": "dayofyear",
+          "smoothing_window": 31
+        },
+        "result": true
+      }
+    }
+  }
+}
+```
+
 ## Climate anomalies
 
 `climate_anomaly` computes an **anomaly** — how far observations depart from a climatological normal — and publishes it as a new managed dataset that keeps the observed time axis. Positive values are above-normal and negative below-normal, so the result suits a diverging colormap centred on zero.
@@ -256,12 +231,12 @@ The `output_dataset_id` needs a **static dataset template** (`sync: {kind: stati
 |---|---|
 | `observed_dataset_id` | Published observed collection (datetime axis), e.g. `era5land_temperature_daily` |
 | `normal_dataset_id` | Published climatological normal (with a `dayofyear`/`month` axis) |
-| `output_dataset_id` | Id of the anomaly dataset to publish (needs a static template — see below) |
+| `output_dataset_id` | Id of the anomaly dataset to publish (see below) |
 | `variable` | Variable/band name carried through to the published dataset |
 | `temporal_extent` | Observed range `[start, end]` |
 | `method` | `absolute` (observed − normal, default) or `relative` (percent of normal — for ratio-scale variables like precipitation only, **not** temperature) |
 
-The `output_dataset_id` needs a static template like the normals above (auto-registered if missing). Use a diverging colormap centred on zero (`display.midpoint: 0`), running the way the variable is read: `RdBu` for precipitation, where wet is blue and dry is red, and `rdbu_r` for temperature, where warm is red. Pair a **daily** observed dataset with a day-of-year normal, or a **monthly** observed dataset with a month normal — `compute_anomaly` aligns on the matching axis automatically.
+The `output_dataset_id` is registered from the result if no data source has it, as for a normal. To define the template yourself, use a diverging colormap centred on zero (`display.midpoint: 0`), running the way the variable is read: `RdBu` for precipitation, where wet is blue and dry is red, and `rdbu_r` for temperature, where warm is red. Pair a **daily** observed dataset with a day-of-year normal, or a **monthly** observed dataset with a month normal — `compute_anomaly` aligns on the matching axis automatically.
 
 The two methods publish **different units**, so a pre-registered template belongs to one of them:
 
@@ -270,7 +245,7 @@ The two methods publish **different units**, so a pre-registered template belong
 | `absolute` | the observed variable's unit (e.g. `mm`) | none: the measured default, made symmetric about the midpoint |
 | `relative` | `%` | `[-100, 100]`: it cannot fall below −100 % but has no upper bound, and a measured range would follow the tail where the normal is near zero |
 
-An auto-registered template takes its units from the computed result, so it is correct either way. A pre-registered one is authoritative, and publishing a relative anomaly into a template declaring `mm` is **refused** rather than relabelled — otherwise 20 % of normal would be stored as 20 mm of rain, which is plausible enough that nothing downstream could catch it. The shipped templates come in both forms: `*_anomaly_1991_2020` declares the observed unit for `absolute`, and `*_relative_anomaly_1991_2020` declares `%` for `relative`. Target the one matching the `method` you pass — precipitation only, since a relative anomaly is refused for temperature.
+An auto-registered template takes its units from the computed result, so it is correct either way. A pre-registered one is authoritative, and publishing a relative anomaly into a template declaring `mm` is **refused** rather than relabelled — otherwise 20 % of normal would be stored as 20 mm of rain, which is plausible enough that nothing downstream could catch it. To keep both, define two templates, one declaring the observed unit for `absolute` and one declaring `%` for `relative`, and target the one matching the `method` you pass — precipitation only, since a relative anomaly is refused for temperature.
 
 The observed and normal cubes must be on the **same grid** — same cell count, same spacing, same positions — otherwise the anomaly is refused.
 
@@ -285,7 +260,7 @@ The observed and normal cubes must be on the **same grid** — same cell count, 
         "arguments": {
           "observed_dataset_id": "era5land_temperature_daily",
           "normal_dataset_id": "era5land_temperature_daily_normal_1991_2020",
-          "output_dataset_id": "era5land_temperature_daily_anomaly_1991_2020",
+          "output_dataset_id": "era5land_temperature_daily_anomaly",
           "variable": "t2m",
           "temporal_extent": ["2026-01-01", "2026-06-24"],
           "method": "absolute"

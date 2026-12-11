@@ -51,29 +51,12 @@ def _recipe_body() -> dict[str, Any]:
     return {"arguments": dict(_ANOMALY.arguments), "refresh_on": "observed_dataset_id"}
 
 
-def test_built_in_monthly_anomalies_refresh_after_their_source() -> None:
+def test_startup_accepts_an_instance_recipe_and_refuses_recipes_that_cannot_run(
+    monkeypatch: pytest.MonkeyPatch, derived_templates: dict[str, str]
+) -> None:
     drivers = {recipe.output: recipe.input for recipe in derivations.list_recipes()}
-
-    assert {
-        output: drivers.get(output)
-        for output in (
-            "chirps3_precipitation_monthly_anomaly_1991_2020",
-            "chirps3_precipitation_monthly_relative_anomaly_1991_2020",
-            "era5land_temperature_monthly_anomaly_1991_2020",
-            "era5land_precipitation_monthly_anomaly_1991_2020",
-            "era5land_precipitation_monthly_relative_anomaly_1991_2020",
-        )
-    } == {
-        "chirps3_precipitation_monthly_anomaly_1991_2020": "chirps3_precipitation_monthly",
-        "chirps3_precipitation_monthly_relative_anomaly_1991_2020": "chirps3_precipitation_monthly",
-        "era5land_temperature_monthly_anomaly_1991_2020": "era5land_temperature_monthly",
-        "era5land_precipitation_monthly_anomaly_1991_2020": "era5land_precipitation_monthly",
-        "era5land_precipitation_monthly_relative_anomaly_1991_2020": "era5land_precipitation_monthly",
-    }
-
-
-def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    derivations.validate_recipes()  # the built-in recipes run
+    assert drivers == {derived_templates["anomaly"]: "chirps3_precipitation_monthly"}
+    derivations.validate_recipes()
 
     broken = [
         Recipe(output="a", workflow="no_such_workflow", arguments={}),

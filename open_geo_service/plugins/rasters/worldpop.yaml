@@ -45,25 +45,3 @@
   display:
     colormap: reds
     range: [0, p98]
-
-- id: worldpop_population_change
-  name: Population change (WorldPop Global2)
-  short_name: Population change
-  description: >-
-    Change in the number of people per 100 m grid cell between two years, worldwide.
-  variable: pop_change
-  period_type: yearly
-  sync:
-    kind: static
-  units: people
-  resolution: 100m x 100m
-  source: WorldPop Global2
-  produced_by: temporal_change
-  source_url: https://hub.worldpop.org/project/categories?id=3
-  license: CC-BY-4.0
-  providers:
-    - name: WorldPop, University of Southampton
-      url: https://hub.worldpop.org/
-  display:
-    colormap: RdBu
-    midpoint: 0

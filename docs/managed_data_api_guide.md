@@ -172,15 +172,15 @@ What this means:
 
 ### Example: a derived dataset
 
-A derived data source, such as an anomaly, is computed from other datasets by a workflow rather
-than fetched. Its template's recipe fixes everything but the time range (see [Derived
+A derived data source, such as an anomaly an instance defines in its `plugins_dir`, is computed
+from other datasets by a workflow rather than fetched. Its template's recipe fixes everything but the time range (see [Derived
 datasets](adding_custom_datasets.md#keep-a-derived-dataset-current-with-a-recipe)). Ingesting it
 runs that recipe as an openEO batch job, after its inputs have been ingested and published:
 
 ```bash
 curl -s -i -X POST http://127.0.0.1:9000/ingestions \
   -H "Content-Type: application/json" \
-  -d '{"dataset_id": "era5land_precipitation_monthly_anomaly_1991_2020"}'
+  -d '{"dataset_id": "rain_monthly_anomaly"}'
 ```
 
 It answers `202` with `Location: /jobs/{job_id}` and the job's id as `ingestion_id`; follow the
