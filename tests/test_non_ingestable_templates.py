@@ -1,8 +1,8 @@
 """A template with no ingestion plugin says so, and refuses politely (CLIM-912).
 
-Half the shipped catalogue is *produced* rather than fetched: anomalies, normals and change
-rasters are written by a workflow through `save_result` and registered as static templates.
-They appeared in `GET /data-sources` beside ingestable ones with nothing to tell them
+A derived template is *produced* rather than fetched: an anomaly or a normal is written by a
+workflow through `save_result` and registered as a static template in an instance's plugins_dir.
+Such templates appeared in `GET /data-sources` beside ingestable ones with nothing to tell them
 apart, so an operator found out by picking one and getting
 
     500: Dataset 'worldpop_population_change' does not define ingestion.plugin
@@ -19,7 +19,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from open_geo_service.data_registry.recipes import producing_workflow
 from open_geo_service.data_registry.services import datasets as registry
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.jobs.models import JobRecord, JobStatus
@@ -50,23 +49,28 @@ def test_ingestability_is_the_presence_of_a_plugin(template: dict[str, Any], exp
 
 def test_a_static_template_with_a_plugin_is_still_ingestable() -> None:
     """`sync.kind` looks like the same question and is not. Keying on it would refuse
-    `era5land_temperature_daily_normal_1991_2020`, which is static and ingests perfectly well —
-    so the flag has to follow the plugin, which is what `create_artifact` requires."""
+    `copdem30_elevation_static`, which is static and ingests perfectly well — so the flag has
+    to follow the plugin, which is what `create_artifact` requires."""
     assert registry.is_fetched(_template(sync={"kind": "static"}, ingestion={"plugin": "pkg.mod"})) is True
     assert registry.is_fetched(_template(sync={"kind": "temporal"})) is False
 
 
-def test_the_shipped_catalogue_splits_both_ways() -> None:
-    """Guards the guard: if every built-in became ingestable the tests above would still pass
-    while the listing had nothing left to distinguish."""
-    flags = {registry.is_fetched(t) for t in registry.list_datasets()}
-    assert flags == {True, False}
+def test_core_ships_no_derived_templates() -> None:
+    """Core ships data sources and the workflows that derive products from them; each instance
+    defines its own derived datasets in its plugins_dir (CLIM-2146).
+
+    Read through the built-in loader, not `list_datasets()`, which merges the instance's own
+    plugins_dir and installed plugins.
+    """
+    derived = [t["id"] for t in registry._load_builtin_datasets() if not registry.is_fetched(t) or "produced_by" in t]
+
+    assert derived == []
 
 
 # -- the listing says so --------------------------------------------------------------------
 
 
-def test_every_listed_template_reports_ingestability(client: TestClient) -> None:
+def test_every_listed_template_reports_ingestability(client: TestClient, derived_templates: dict[str, str]) -> None:
     payload = client.get("/data-sources").json()
     assert payload, "no templates listed"
     assert all("ingestable" in t for t in payload)
@@ -75,21 +79,18 @@ def test_every_listed_template_reports_ingestability(client: TestClient) -> None
     rasters = {t["id"]: t for t in payload if t["itemType"] == "coverage"}
     assert all(t["ingestable"] == registry.ingestability(t)[0] for t in rasters.values())
     # A derived template is ingestable when it holds a recipe to run (CLIM-2072), and not otherwise.
-    assert rasters["chirps3_precipitation_monthly_anomaly_1991_2020"]["ingestable"] is True
-    assert rasters["chirps3_precipitation_daily_normal_1991_2020"]["ingestable"] is False
-
-
-def test_a_single_template_reports_it_too(client: TestClient) -> None:
-    """The detail route is where an operator looks before ingesting one."""
-    listed = client.get("/data-sources").json()
-    derived = next(t["id"] for t in listed if not t["ingestable"])
-    assert client.get(f"/data-sources/{derived}").json()["ingestable"] is False
+    assert rasters[derived_templates["anomaly"]]["ingestable"] is True
+    assert rasters[derived_templates["normal"]]["ingestable"] is False
+    # The detail route is where an operator looks before ingesting one.
+    assert client.get(f"/data-sources/{derived_templates['normal']}").json()["ingestable"] is False
 
 
 # -- and asking anyway is a 4xx, on both request shapes ---------------------------------------
 
 
-def test_the_async_ingest_refuses_before_it_enqueues(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_async_ingest_refuses_before_it_enqueues(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, derived_templates: dict[str, str]
+) -> None:
     """`Prefer: respond-async` returns 202 and reports everything afterwards through the job
     record. A check that lived only in `create_artifact` therefore accepted the request, ran in
     the worker, and failed the job — logging a traceback for a client mistake and putting the
@@ -111,7 +112,7 @@ def test_the_async_ingest_refuses_before_it_enqueues(client: TestClient, monkeyp
 
     response = client.post(
         "/ingestions",
-        json={"dataset_id": "worldpop_population_change"},
+        json={"dataset_id": derived_templates["normal"]},
         headers={"Prefer": "respond-async"},
     )
 
@@ -138,7 +139,7 @@ def test_ingesting_a_derived_template_is_a_client_error_not_a_server_error() -> 
 
     with pytest.raises(HTTPException) as exc_info:
         ingestion_services.create_artifact(
-            dataset=_template(id="worldpop_population_change", sync={"kind": "static"}),
+            dataset=_template(id="rain_monthly_normal", sync={"kind": "static"}),
             start=None,
             end=None,
             bbox=None,
@@ -149,29 +150,12 @@ def test_ingesting_a_derived_template_is_a_client_error_not_a_server_error() -> 
 
     assert exc_info.value.status_code == 400
     detail = str(exc_info.value.detail)
-    assert "worldpop_population_change" in detail
+    assert "rain_monthly_normal" in detail
     assert "ingestion.plugin" in detail
     assert "save_result" in detail, "the message should say what does produce it"
 
 
 # -- and it names what produces it ------------------------------------------------------------
-
-
-def test_every_built_in_derived_template_names_a_built_in_workflow() -> None:
-    """The shipped catalogue records where each produced dataset comes from.
-
-    Read through the built-in loader, not `list_datasets()`: that merges installed plugins and
-    the instance's own `plugins_dir`, so a checkout with plugins configured would test someone
-    else's templates — which may legitimately name a workflow this repo does not ship.
-    """
-    from open_geo_service.openeo.workflows import _load_builtin_workflows
-
-    workflow_ids = {workflow["id"] for workflow in _load_builtin_workflows()}
-    derived = [t for t in registry._load_builtin_datasets() if not registry.is_fetched(t)]
-
-    assert derived, "the built-in catalogue has derived templates"
-    unlinked = {t["id"]: t.get("produced_by") for t in derived if producing_workflow(t) not in workflow_ids}
-    assert unlinked == {}
 
 
 _ANOMALY = {"observed_dataset_id": "rain", "normal_dataset_id": "rain_normal", "variable": "tp"}
@@ -212,10 +196,11 @@ def test_produced_by_beside_an_ingestion_plugin_is_refused() -> None:
         registry._validate_dataset_template(template, source="both.yaml")
 
 
-def test_produced_by_is_listed_by_the_template_api(client: TestClient) -> None:
+def test_produced_by_is_listed_by_the_template_api(client: TestClient, derived_templates: dict[str, str]) -> None:
     templates = {t["id"]: t for t in client.get("/data-sources").json()}
 
-    assert templates["worldpop_population_change"]["produced_by"] == "temporal_change"
+    assert templates[derived_templates["normal"]]["produced_by"] == "climate_normal"
+    assert templates[derived_templates["anomaly"]]["produced_by"]["workflow"] == "climate_anomaly"
     assert "produced_by" not in templates["worldpop_population_global2_100m"]
 
 

@@ -449,6 +449,45 @@ def client() -> TestClient:
     return CatalogWritingClient(service)
 
 
+# Derived data sources as an instance defines them in its plugins_dir; core ships none (CLIM-2146).
+_DERIVED_TEMPLATES = """\
+- id: rain_monthly_normal
+  name: Rainfall monthly normal
+  description: The mean CHIRPS3 monthly total for each calendar month over 1991-2020.
+  variable: precip
+  period_type: climatology
+  sync: {kind: static}
+  units: mm
+  license: CC-BY-4.0
+  produced_by: climate_normal
+- id: rain_monthly_anomaly
+  name: Rainfall monthly anomaly
+  description: A month's CHIRPS3 rainfall total minus its 1991-2020 normal.
+  variable: precip
+  period_type: monthly
+  sync: {kind: static}
+  units: mm
+  license: CC-BY-4.0
+  produced_by:
+    workflow: climate_anomaly
+    arguments:
+      observed_dataset_id: chirps3_precipitation_monthly
+      normal_dataset_id: rain_monthly_normal
+      variable: precip
+    refresh_on: observed_dataset_id
+"""
+
+
+@pytest.fixture
+def derived_templates(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
+    """An instance plugins_dir declaring a normal that names its workflow and an anomaly with a recipe."""
+    (tmp_path / "rasters").mkdir()
+    (tmp_path / "rasters" / "derived.yaml").write_text(_DERIVED_TEMPLATES, encoding="utf-8")
+    config = api_config.get_config()
+    monkeypatch.setattr(api_config, "get_config", lambda: {**config, "plugins_dir": str(tmp_path)})
+    return {"normal": "rain_monthly_normal", "anomaly": "rain_monthly_anomaly"}
+
+
 MountedClientFactory = Callable[..., TestClient]
 
 
