@@ -726,18 +726,18 @@ def _published(monkeypatch: pytest.MonkeyPatch) -> None:
     metadata xstac derives, so opening a real Icechunk store would only add a fixture to
     maintain. `_minimal_collection` mirrors what xstac returns.
     """
-    from open_geo_service.stac import services as stac_services
+    from open_geo_service.stac import raster_collection
 
-    stac_services._clear_xstac_collection_cache()
+    raster_collection._clear_xstac_collection_cache()
     stub_records(monkeypatch, [_published_artifact()])
     monkeypatch.setattr(
         ingestion_services,
         "dataset_artifacts",
         lambda dataset_id: [_published_artifact()] * (dataset_id == "thumb_dataset"),
     )
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "_build_collection_with_xstac",
         lambda **_: {
             "type": "Collection",

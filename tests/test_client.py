@@ -336,24 +336,8 @@ def test_an_unknown_collection_names_what_was_missing(client: TestClient) -> Non
 
 
 def test_open_dataset_names_the_missing_collection(client: TestClient) -> None:
-    # Not in the written catalog, so openEO's collection is asked, which names it too.
-    with pytest.raises(httpx.HTTPStatusError, match="Collection 'missing' not found"):
+    with pytest.raises(httpx.HTTPStatusError, match="rasters/missing/collection.json"):
         _service_on_app(client).open_dataset("missing")
-
-
-def test_a_raster_the_catalog_has_not_written_opens_from_openeo() -> None:
-    """As on a reader before the writer has written `catalog/`."""
-
-    def reply(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/collections/rain":
-            return httpx.Response(200, json=_make_collection("http://ogs.example/icechunk/rain/"))
-        return httpx.Response(404, json={"detail": "No file in the catalog"})
-
-    service = _service_on(httpx.Client(transport=httpx.MockTransport(reply)), "http://ogs.example")
-    with patch("open_geo_service.client._open_icechunk") as opened:
-        service.open_dataset("rain")
-
-    opened.assert_called_once_with("http://ogs.example/icechunk/rain/", OPEN_KWARGS)
 
 
 def test_an_openeo_error_message_reaches_the_caller() -> None:

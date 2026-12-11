@@ -34,10 +34,10 @@ from open_geo_service.main import service
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo.jobs import get_openeo_job_service, store_update_job
 from open_geo_service.openeo.schemas import OpenEOJobStatus
-from open_geo_service.stac import catalog_files
+from open_geo_service.stac import catalog_files, raster_collection
 from open_geo_service.stac import documents as stac_documents
 from open_geo_service.stac import services as stac_services
-from open_geo_service.stac.services import AUTHENTICATION_EXTENSION
+from open_geo_service.stac.document_parts import AUTHENTICATION_EXTENSION
 from open_geo_service.storage import layout, writer_lease
 
 from .conftest import MountedClientFactory
@@ -979,7 +979,7 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
         )
     }
     monkeypatch.setattr(stac_services, "_eligible_artifacts_by_dataset", lambda: published)
-    monkeypatch.setattr(stac_services, "_build_raster_collection", lambda *_: raster)
+    monkeypatch.setattr(raster_collection, "_build_raster_collection", lambda *_: raster)
     monkeypatch.setattr(stac_documents, "collection_readme", lambda *_: "# Rain\n")
     monkeypatch.setattr(stac_documents, "collection_agents", lambda *_: "# Reading Rain\n")
     # The address the catalog is written with, so the asset above is one of this instance's.

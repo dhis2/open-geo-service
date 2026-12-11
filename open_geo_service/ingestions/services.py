@@ -223,7 +223,7 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
     Every published raster, feature collection and table dataset. Publication and recency are
     answered once, format-neutrally, by `_latest_published_artifacts_by_dataset`; this only
-    decides which formats the catalogue has a representation for. `stac/services.py` has one per
+    decides which formats the catalogue has a representation for. `stac/` has a builder per
     format — a datacube document for a raster, a table document for a collection or a table
     dataset — so admitting GEOPARQUET and PARQUET here never advertises a child the catalogue
     cannot serve.
@@ -243,23 +243,43 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
 
 _published_records_read: ContextVar[dict[str, ArtifactRecord] | None] = ContextVar("published_snapshot", default=None)
+_every_published_record_read: ContextVar[dict[str, ArtifactRecord] | None] = ContextVar(
+    "every_published_record", default=None
+)
 
 
 @contextmanager
 def reading_published_records(
     published: dict[str, ArtifactRecord] | None = None,
+    *,
+    every: dict[str, ArtifactRecord] | None = None,
 ) -> Generator[dict[str, ArtifactRecord]]:
     """Read the published records once for everything in the block, as a catalog rewrite needs.
 
     `stac_eligible_artifacts_by_dataset` answers from that reading until the block ends, so the
     documents of one rewrite describe one state of the records. *published* is that reading,
-    when the caller has made it.
+    when the caller has made it. *every* is the whole reading when *published* leaves datasets
+    out of the catalog: `every_published_record` still answers from it. A link names a dataset
+    in *published*, which the catalog describes; provenance (licences, source pages) reads
+    `every_published_record`, as a derived dataset keeps its inputs' terms when they are left out.
     """
     token = _published_records_read.set(published if published is not None else stac_eligible_artifacts_by_dataset())
+    every_token = _every_published_record_read.set(every)
     try:
         yield stac_eligible_artifacts_by_dataset()
     finally:
+        _every_published_record_read.reset(every_token)
         _published_records_read.reset(token)
+
+
+def every_published_record() -> dict[str, ArtifactRecord]:
+    """The published records, with those a catalog rewrite leaves out of its links.
+
+    For provenance: a derived dataset's licences and source pages come from its inputs' records,
+    whether or not the catalog could describe those inputs.
+    """
+    every = _every_published_record_read.get()
+    return every if every is not None else stac_eligible_artifacts_by_dataset()
 
 
 OPENEO_COLLECTION_FORMATS = LOADABLE_RASTER_FORMATS | {ArtifactFormat.GEOPARQUET}
@@ -285,6 +305,12 @@ def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's entry in `latest_published_raster_artifacts_by_dataset`, from its own records."""
     latest = _latest_published_artifact(dataset_id)
     return latest if latest is not None and latest.format in LOADABLE_RASTER_FORMATS else None
+
+
+def stac_eligible_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `stac_eligible_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in CATALOGUED_FORMATS else None
 
 
 def published_table_artifact(dataset_id: str) -> ArtifactRecord | None:

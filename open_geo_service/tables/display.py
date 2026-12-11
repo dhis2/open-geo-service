@@ -42,7 +42,7 @@ def source_colormap(record: ArtifactRecord) -> object | None:
     unit = unit_of(record, declared.values[0]) if declared.values else None
     if not unit:
         return None
-    published = ingestion_services.stac_eligible_artifacts_by_dataset()
+    published = ingestion_services.every_published_record()
     candidates: list[object] = []
     for source in ingestion_services.recorded_inputs(record):
         raster = published.get(str(source["collection_id"]))
