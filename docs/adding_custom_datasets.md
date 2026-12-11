@@ -92,6 +92,15 @@ view that shares a backing handle with a long-lived cache. A plugin that caches 
 month/region should `.load()` it into memory so the per-period slices it returns are
 independent.
 
+**Summing finer steps into a period** — a sum over steps that are all no-data must be
+no-data, not 0. Otherwise the sea, or any gap in the source, is stored as a measured 0 (no
+rain) and pulls down every average taken over it. Sum with a minimum of one valid value:
+`min_count=1` in xarray, or `how_kwargs={"min_count": 1}` with earthkit's `daily_reduce` and
+`monthly_reduce`, which the built-in plugins use. A cell missing some steps then gets the sum of
+the steps it has, and a real 0 stays 0. This follows openEO's `sum` process, which
+gives no-data only when every value is no-data. A mean, minimum or maximum over only no-data
+is already no-data.
+
 `**params` receives the `params` dict from the YAML template, so the same class can serve
 multiple variables.
 
@@ -531,7 +540,7 @@ The following parameters control how the datasets are displayed visually and in 
 | `display.colormap` | No       | A [ColorBrewer](https://colorbrewer2.org) colormap name or `viridis`, or a list of colours (see below). Defaults to `viridis`.                                                                                |
 | `display.range`    | No       | The two values the colormap spans, each a number or a measured statistic: `[0, 20]`, `[p2, p98]`, `[0, p98]`. Defaults to `[p2, p98]`, which suits the instance's extent and period and ignores rare extremes. |
 | `display.midpoint` | No       | Value used to center a colormap when the range is computed from the data; a range of two numbers is used as written. Set `0` for a diverging quantity such as an anomaly or a change.                          |
-| `display.nodata`   | No       | No-data / fill value                                                                                                                                                                                           |
+| `display.nodata`   | No       | A valid value to also draw as missing, beside NaN (see below).                                                                                                                                                 |
 
 The statistics a range can name are `min`, `max`, `mean`, and the percentiles `p2`, `p5`, `p25`,
 `p50`, `p75`, `p95` and `p98`, all measured at the end of every sync. A dataset of more than 32
@@ -543,7 +552,14 @@ background the next time the service starts.
 A colormap name is matched case-insensitively, and `_r` reverses it (`blues`, `rdbu_r`, `YlGn`).
 Where no named colormap fits, list two or more hex colours (`#rgb` or `#rrggbb`), spread
 evenly from the low end of the display range to the high end. An alpha (`#rrggbbaa`) is ignored
-and the colour drawn opaque; transparency is set by `display.nodata`.
+and the colour drawn opaque; only NaN and the value set in `display.nodata` are transparent.
+
+A plugin returns missing values as NaN (see `normalize_period` above), and the map viewer and
+thumbnails draw NaN as missing, so most templates leave `display.nodata` out. Set it only to also
+hide a value that is stored as a number: a valid value not worth drawing, or a source's no-data
+value that a plugin left in place instead of replacing it with NaN, which is better fixed in the
+plugin. It changes only how the dataset is drawn. A source's no-data value that the plugin
+already replaced is not stored, so naming it here does nothing.
 
 ```yaml
 display:
@@ -599,8 +615,8 @@ Add `plugins_dir` to your `geoservice.yaml`:
 
 ```yaml
 extent:
-  name: Rwanda
-  bbox: [28.8, -2.9, 30.9, -1.0]
+  name: Sierra Leone
+  bbox: [-13.5, 6.9, -10.1, 10.0]
 
 data_dir: ./data
 plugins_dir: ./plugins/

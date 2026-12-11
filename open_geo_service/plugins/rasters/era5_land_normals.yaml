@@ -67,6 +67,7 @@
   display:
     colormap: blues
     range: [0, p98]
+    nodata: 0.0
 
 # ---------------------------------------------------------------------------
 # Monthly climate-normal output templates for the `climate_normal` openEO workflow
@@ -125,6 +126,7 @@
   display:
     colormap: blues
     range: [0, p98]
+    nodata: 0.0
 
 # ---------------------------------------------------------------------------
 # Anomaly output templates for the `climate_anomaly` openEO workflow

@@ -61,8 +61,8 @@ def resolve_colormap(spec: object) -> Any:
 
     ``spec`` is a matplotlib colormap name, matched **case-insensitively** with the ``_r``
     reversed suffix, or a list of two or more hex colours spread evenly from the low end of the
-    display range to the high end. Any alpha is dropped: transparency is set by
-    ``display.nodata``, and every render path draws the same opaque colour. Case-insensitive
+    display range to the high end. Any alpha is dropped: only NaN and ``display.nodata`` are
+    transparent, and every render path draws the same opaque colour. Case-insensitive
     because the templates were first written for chroma-js, which matches that way: ``blues``,
     ``rdbu_r`` and ``reds`` all raise when passed to matplotlib as written.
 

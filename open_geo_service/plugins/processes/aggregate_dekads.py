@@ -195,12 +195,10 @@ def aggregate_dekads(
         # Per-day rate: `mean` inputs already are one, `sum` inputs are a dekad total.
         daily = subset if method == "mean" else subset / xr.DataArray(lengths, dims=[time_dim])
         w = xr.DataArray(np.asarray(weights, dtype="float64"), dims=[time_dim])
-        finite = daily.notnull()
-        numerator = (daily.fillna(0) * w).sum(time_dim)
-        effective = (w * finite).sum(time_dim)
-        aggregated = numerator if method == "sum" else numerator / effective
-        # All-NaN pixels would divide by zero above; keep them NaN rather than 0 or inf.
-        aggregated = aggregated.where(effective > 0)
+        # A pixel with no data in any dekad stays no-data rather than 0 (docs/adding_custom_datasets.md);
+        # for the mean, its weight is 0 too, so the division stays no-data as well.
+        numerator = (daily * w).sum(time_dim, min_count=1)
+        aggregated = numerator if method == "sum" else numerator / (w * daily.notnull()).sum(time_dim)
         slices.append(aggregated.assign_coords({time_dim: np.datetime64(start, "ns")}).expand_dims(time_dim))
 
     if incomplete and method == "sum":
