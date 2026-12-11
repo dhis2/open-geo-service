@@ -3,7 +3,7 @@
 `/stac` and `/icechunk` send them, and the S3 backend puts them on every object it writes, so a
 client reading the bucket directly gets what GeoService would send. Icechunk writes its own
 objects without them; a CDN in front of the bucket gives its write-once folders the immutable rule
-by path (docs/instance_guide.md).
+by path (docs/operate/instance-guide.md).
 """
 
 from __future__ import annotations

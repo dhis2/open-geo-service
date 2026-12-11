@@ -388,7 +388,7 @@ def _auth_schemes() -> dict[str, dict[str, str]]:
 
     Basic carries a named token's id and secret, which STAC Browser, QGIS and GDAL can send.
     Bearer carries a token's secret or a provider's access token, as API clients send it. Each
-    OIDC provider is a scheme of its own, discovered from its issuer (see docs/authentication.md).
+    OIDC provider is a scheme of its own, discovered from its issuer (see docs/operate/authentication.md).
     """
     settings = access_settings()
     carried = [
@@ -828,7 +828,7 @@ COLUMN_REPRESENTS = "ogs:represents"
 """What a `table:columns` entry holds, as its table schema says: `feature_id`, `period_start`, `value`, …
 
 The table extension says nothing about what a column means, and a table has no fixed schema, so a
-client reads this rather than guessing from column names (docs/managed_data_api_guide.md)."""
+client reads this rather than guessing from column names (docs/reference/api.md)."""
 
 COLUMN_KEY = "ogs:key"
 """True on each `table:columns` entry that is part of the key: the columns that tell rows apart."""

@@ -9,7 +9,7 @@ as a provider. A feature collection's MapLibre style is written as a file in
 its `styles/` folder, also only then, as MapLibre resolves the tiles URL in a style against the
 page rather than the style, so the style names its tiles by absolute URL. For a dataset anyone may
 read from the bucket (`bucket_reads.py`), that URL is in the bucket, and the style is written with
-or without `GEOSERVICE_BASE_URL`. The written layout is described in `docs/data_folder_layout.md`.
+or without `GEOSERVICE_BASE_URL`. The written layout is described in `docs/reference/data-folder-layout.md`.
 """
 
 from __future__ import annotations
@@ -438,7 +438,7 @@ def served_file(path: str) -> tuple[Path, str]:
 
     Except that a dataset folder is served only once the catalog has its `collection.json`, which
     is written for a published dataset only: not an openEO result saved with `publish: false`, nor
-    a store's write branch before its first publication (`docs/data_folder_layout.md`). That is a
+    a store's write branch before its first publication (`docs/reference/data-folder-layout.md`). That is a
     file check, so a store reader's request per chunk does not read the records.
     """
     # Checked on the path as given rather than resolved, so a folder that is a symlink to another

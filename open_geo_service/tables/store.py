@@ -301,7 +301,7 @@ def check_rows(
     refused, and so is a dataset id a raster or feature collection already holds, so the two never
     share a listing.
 
-    What the schema's columns represent adds rules (docs/table_data_sources.md, Table schemas):
+    What the schema's columns represent adds rules (docs/extend/table-data-sources.md, Table schemas):
 
     - `dataset` and `collection` are filled from *dataset_id* and *collection_id*; a row naming others is refused.
     - `collection_version` is filled with the collection's current version, its record's
@@ -507,7 +507,7 @@ def _dataset(record: ArtifactRecord, declared: TableSchema) -> pds.Dataset:
 def period_ranges(starts: Iterable[date], period_type: str | None) -> list[tuple[str, str]]:
     """The periods starting on *starts* as ranges of labels: each run of consecutive periods as one, first and last.
 
-    An update event's ``changes`` (docs/workflow_automation.md). Built from the periods' first days,
+    An update event's ``changes`` (docs/automate/dataset-updates.md). Built from the periods' first days,
     so every period type a table can have, quarters and dekads included, is stepped the same way.
     """
     ranges: list[tuple[date, date]] = []
@@ -635,7 +635,7 @@ def _collection(collection_id: str) -> ArtifactRecord:
 
 
 def _current_version(collection_id: str, record: ArtifactRecord, computed_for: str | None) -> str:
-    """The collection's current version, refusing rows computed for another (docs/managed_data_api_guide.md)."""
+    """The collection's current version, refusing rows computed for another (docs/reference/api.md)."""
     from open_geo_service.features.bindings import version_instant
 
     current = record.created_at.isoformat()

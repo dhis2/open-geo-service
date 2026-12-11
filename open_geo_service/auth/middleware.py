@@ -247,7 +247,7 @@ def _names_the_session(authorization: str | None) -> bool:
 
     The editor served at /openeo/ sends it once its person is signed in to the web interface, so
     that it counts itself signed in; it carries no secret. Another site cannot send it with the
-    cookie, since CORS does not allow credentials (docs/authentication.md#the-web-interface).
+    cookie, since CORS does not allow credentials (docs/operate/authentication.md#the-web-interface).
     """
     scheme, _, credential = (authorization or "").partition(" ")
     return scheme.lower() == "bearer" and credential.strip() == sessions.EDITOR_CREDENTIAL

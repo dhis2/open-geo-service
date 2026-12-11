@@ -20,7 +20,7 @@ pip install open-geo-service[dhis2]     # + DHIS2 Web API client
 
 The client, `[xarray]` and `[dhis2]` extras install with `pip` on any platform.
 
-> **Running a server?** Don't `pip install` the `[server]` extra — it depends on packages with upstream version pins (e.g. `geojson-pydantic`, `zarr`) that need dependency **overrides** to resolve, which `uv` applies but `pip` cannot. Run an instance with **uv** or **Docker** instead — see [Run a server](#run-a-server), the [quick start](https://open-geo-service.dhis2.org/setup_guide/) (try it locally), and the [instance guide](https://open-geo-service.dhis2.org/instance_guide/) (operational deployments), which give you a ready-to-use `pyproject.toml` with the required overrides.
+> **Running a server?** Don't `pip install` the `[server]` extra — it depends on packages with upstream version pins (e.g. `geojson-pydantic`, `zarr`) that need dependency **overrides** to resolve, which `uv` applies but `pip` cannot. Run an instance with **uv** or **Docker** instead — see [Run a server](#run-a-server), the [quick start](https://open-geo-service.dhis2.org/operate/quick-start/) (try it locally), and the [instance guide](https://open-geo-service.dhis2.org/operate/instance-guide/) (operational deployments), which give you a ready-to-use `pyproject.toml` with the required overrides.
 
 ## Quick start (client)
 
@@ -34,7 +34,7 @@ ds = service.open_dataset(datasets[0]["id"])  # open as xarray (needs the [xarra
 
 ## Run a server
 
-To try it locally, see the [quick start](https://open-geo-service.dhis2.org/setup_guide/); for an operational deployment, see the [instance guide](https://open-geo-service.dhis2.org/instance_guide/). In short:
+To try it locally, see the [quick start](https://open-geo-service.dhis2.org/operate/quick-start/); for an operational deployment, see the [instance guide](https://open-geo-service.dhis2.org/operate/instance-guide/). In short:
 
 ```bash
 uv sync --extra server
@@ -43,13 +43,13 @@ uv run uvicorn open_geo_service.main:service --reload
 
 ## Documentation
 
-- [Quick start](https://open-geo-service.dhis2.org/setup_guide/) — try it locally and ingest data
-- [Instance guide](https://open-geo-service.dhis2.org/instance_guide/) — run a service for your country (recommended)
-- [Using the web interface](https://open-geo-service.dhis2.org/app/) — manage ingestion, sync, and the map viewer
-- [Accessing data](https://open-geo-service.dhis2.org/user_guide/) — the Python client, STAC, and xarray
-- [openEO](https://open-geo-service.dhis2.org/openeo/) — process graphs, workflows, and exports
-- [API reference](https://open-geo-service.dhis2.org/managed_data_api_guide/)
-- [Roadmap](https://open-geo-service.dhis2.org/roadmap/) · [Team](https://open-geo-service.dhis2.org/team/)
+- [Quick start](https://open-geo-service.dhis2.org/operate/quick-start/) — try it locally and ingest data
+- [Instance guide](https://open-geo-service.dhis2.org/operate/instance-guide/) — run a service for your country (recommended)
+- [Using the web interface](https://open-geo-service.dhis2.org/operate/web-interface/) — manage ingestion, sync, and the map viewer
+- [Accessing data](https://open-geo-service.dhis2.org/deliver/accessing-data/) — the Python client, STAC, and xarray
+- [openEO](https://open-geo-service.dhis2.org/analyse/openeo/) — process graphs, workflows, and exports
+- [API reference](https://open-geo-service.dhis2.org/reference/api/)
+- [Roadmap](https://open-geo-service.dhis2.org/about/roadmap/) · [Team](https://open-geo-service.dhis2.org/about/team/)
 
 ## Development
 

@@ -150,4 +150,4 @@ def test_refused_s3_read_names_the_cdse_keys(monkeypatch: pytest.MonkeyPatch) ->
     ) as raised:
         CLMSNDVIDekadalPlugin().fetch_period("2024-01-11", _BBOX)
     assert "may have expired" in str(raised.value)
-    assert str(raised.value).endswith("See https://open-geo-service.dhis2.org/credentials/#cdse.")
+    assert str(raised.value).endswith("See https://open-geo-service.dhis2.org/operate/credentials/#cdse.")

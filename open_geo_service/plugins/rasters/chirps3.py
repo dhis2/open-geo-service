@@ -2,7 +2,7 @@
 
 dynamical.org republishes the CHC final (``rnl``) and preliminary (``sat``) daily products as
 Icechunk stores on AWS Open Data, updated daily, with no lag behind CHC. A year of an extent is
-one chunk read per 3 degree tile. See docs/data_sources/chirps.md.
+one chunk read per 3 degree tile. See docs/data/sources/chirps.md.
 """
 
 from __future__ import annotations

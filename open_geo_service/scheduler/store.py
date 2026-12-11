@@ -1,4 +1,4 @@
-"""Operator-managed sync schedules in the state database, one row per dataset (docs/sqlite_for_operational_storage.md).
+"""Operator-managed sync schedules in the state database, one row per dataset (docs/reference/operational-state.md).
 
 Keyed by dataset id, by the one-schedule-per-dataset rule. A schedule's last result is deleted
 with it (`scheduler/results.py`).

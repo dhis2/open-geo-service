@@ -64,7 +64,7 @@ def test_a_missing_key_is_named_with_where_to_get_it(
     message = str(raised.value)
     assert message.startswith(f"{name} is not set. Set ")
     assert where in message
-    assert message.endswith(f"See https://open-geo-service.dhis2.org/credentials/#{anchor}.")
+    assert message.endswith(f"See https://open-geo-service.dhis2.org/operate/credentials/#{anchor}.")
 
 
 @pytest.mark.parametrize(

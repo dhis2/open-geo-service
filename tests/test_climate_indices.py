@@ -121,7 +121,7 @@ def test_amount2rate_refuses_a_climatology() -> None:
 
 
 def test_spi_of_precipitation_totals_takes_their_rate(daily_precip: xr.DataArray) -> None:
-    """The chain in docs/climate_indices.md, through the registered processes."""
+    """The chain in docs/analyse/climate-indices.md, through the registered processes."""
     procs = dict(load_plugin_processes())
     totals = _totals(pd.DatetimeIndex(daily_precip.time.values), daily_precip.values)
 
@@ -135,7 +135,7 @@ def test_spi_of_precipitation_totals_takes_their_rate(daily_precip: xr.DataArray
 
 
 def test_spei_from_precipitation_totals_and_temperature() -> None:
-    """The chain in docs/climate_indices.md, through the registered processes."""
+    """The chain in docs/analyse/climate-indices.md, through the registered processes."""
     procs = dict(load_plugin_processes())
     times = pd.date_range("2000-01-01", periods=365 * 4, freq="D")
     rng = np.random.default_rng(3)

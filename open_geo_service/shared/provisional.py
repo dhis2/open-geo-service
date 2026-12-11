@@ -5,7 +5,7 @@ later: ERA5-Land-T about two months after the month in question. A dataset templ
 how long after a period's end its final version is expected, as ``sync.refresh_after``, an ISO
 8601 duration. Every period written to a store carries ``fetched_at``, the instant it was
 fetched, so a period is due exactly once: when it was fetched before its final version was
-expected, and that moment has since passed. See docs/zarr_and_geozarr.md.
+expected, and that moment has since passed. See docs/reference/zarr-and-geozarr.md.
 
 This module is the one place that rule is decided.
 """

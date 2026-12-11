@@ -542,7 +542,7 @@ def run_sync(
     )
     message = _sync_completed_message(sync_detail)
     # The store ends before the plan when the newest periods were listed with no values yet and
-    # held back (see "Empty periods at the end of a run are not stored" in docs/architecture.md).
+    # held back (see "Empty periods at the end of a run are not stored" in docs/reference/architecture.md).
     period_type = str(source_dataset["period_type"])
     stored_end = artifact.coverage.temporal.end
     target_end = _display_period(sync_detail.target_end, period_type)

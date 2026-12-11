@@ -3,7 +3,7 @@
 The colours are decided once, here, and published as the table's STAC `renders`, so the thumbnail,
 the map viewer and any other client draw a table alike. A table computed from a raster takes that
 raster's colours, so rainfall per district is blue like the rainfall raster. See "Table datasets"
-in docs/app.md.
+in docs/operate/web-interface.md.
 """
 
 from __future__ import annotations

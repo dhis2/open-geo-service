@@ -1,6 +1,6 @@
 # The built-in aggregation schema: values aggregated per feature and period, with how each was
 # aggregated. The pipeline table destination writes it, and a table dataset that names no schema
-# gets it. See "Table schemas" in docs/table_data_sources.md.
+# gets it. See "Table schemas" in docs/extend/table-data-sources.md.
 - id: aggregation
   name: Aggregated values per feature and period
   description: Values aggregated per feature and period, with how each was aggregated.

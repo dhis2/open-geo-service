@@ -76,64 +76,64 @@ validation:
 nav:
   - Home: index.md
   - Operate:
-      - Quick start: setup_guide.md
-      - Instance guide: instance_guide.md
-      - Run on an S3 bucket: s3_bucket.md
-      - Data source credentials: credentials.md
-      - Using the web interface: app.md
-      - Authentication: authentication.md
-      - AI assistants (MCP): mcp.md
+      - Quick start: operate/quick-start.md
+      - Instance guide: operate/instance-guide.md
+      - Run on an S3 bucket: operate/s3-bucket.md
+      - Data source credentials: operate/credentials.md
+      - Using the web interface: operate/web-interface.md
+      - Authentication: operate/authentication.md
+      - AI assistants (MCP): operate/mcp.md
   - Data:
-      - Overview: data.md
+      - Overview: data/index.md
       - Built-in data sources:
-          - Overview: data_sources/index.md
-          - ERA5-Land and ERA5-HEAT: data_sources/era5.md
-          - CHIRPS v3: data_sources/chirps.md
-          - WorldPop: data_sources/worldpop.md
-          - ESA CCI land cover: data_sources/esa_cci_land_cover.md
-          - Copernicus DEM: data_sources/copernicus_dem.md
-          - Copernicus CLMS NDVI: data_sources/clms_ndvi.md
-          - Overture Maps: data_sources/overture_maps.md
-          - DHIS2 organisation units: data_sources/dhis2_org_units.md
-      - Derived datasets: derived_datasets.md
+          - Overview: data/sources/index.md
+          - ERA5-Land and ERA5-HEAT: data/sources/era5.md
+          - CHIRPS v3: data/sources/chirps.md
+          - WorldPop: data/sources/worldpop.md
+          - ESA CCI land cover: data/sources/esa-cci-land-cover.md
+          - Copernicus DEM: data/sources/copernicus-dem.md
+          - Copernicus CLMS NDVI: data/sources/clms-ndvi.md
+          - Overture Maps: data/sources/overture-maps.md
+          - DHIS2 organisation units: data/sources/dhis2-org-units.md
+      - Derived datasets: data/derived-datasets.md
   - Analyse:
-      - Overview: analyse.md
-      - Processes: processes.md
-      - Workflows: workflows.md
-      - openEO: openeo.md
-      - Climate indices: climate_indices.md
+      - Overview: analyse/index.md
+      - Processes: analyse/processes.md
+      - Workflows: analyse/workflows.md
+      - openEO: analyse/openeo.md
+      - Climate indices: analyse/climate-indices.md
   - Automate:
-      - Overview: automate.md
-      - Scheduled sync: scheduled_sync.md
-      - Pipelines: pipelines.md
-      - Dataset-update automation: workflow_automation.md
+      - Overview: automate/index.md
+      - Scheduled sync: automate/scheduled-sync.md
+      - Pipelines: automate/pipelines.md
+      - Dataset-update automation: automate/dataset-updates.md
   - Deliver:
-      - Overview: deliver.md
-      - The catalog: catalog.md
-      - Accessing data: user_guide.md
-      - GeoLibre plugin: geolibre_plugin.md
-      - Import to DHIS2 and Chap: importing_to_dhis2.md
+      - Overview: deliver/index.md
+      - The catalog: deliver/catalog.md
+      - Accessing data: deliver/accessing-data.md
+      - GeoLibre plugin: deliver/geolibre-plugin.md
+      - Import to DHIS2 and Chap: deliver/dhis2-and-chap.md
   - Extend:
-      - Overview: extensibility.md
-      - Raster data sources: adding_custom_datasets.md
-      - Vector data sources: vector_data_sources.md
-      - Table data sources: table_data_sources.md
-      - Processes: writing_processes.md
-      - Workflows: writing_workflows.md
-      - Exports: export_plugins.md
-      - Installable plugins: installable_plugins.md
+      - Overview: extend/index.md
+      - Raster data sources: extend/raster-data-sources.md
+      - Vector data sources: extend/vector-data-sources.md
+      - Table data sources: extend/table-data-sources.md
+      - Processes: extend/processes.md
+      - Workflows: extend/workflows.md
+      - Exports: extend/exports.md
+      - Installable plugins: extend/installable-plugins.md
   - Reference:
-      - API reference: managed_data_api_guide.md
-      - Try the API: api_walkthrough.md
-      - Architecture: architecture.md
-      - Zarr and GeoZarr: zarr_and_geozarr.md
-      - Raster conventions: conventions.md
-      - Data folder layout: data_folder_layout.md
-      - Operational state (SQLite): sqlite_for_operational_storage.md
-      - The web app: app_development.md
-      - Automation internals: automation_reference.md
-      - Authentication design: authentication_design.md
+      - API reference: reference/api.md
+      - Try the API: reference/try-the-api.md
+      - Architecture: reference/architecture.md
+      - Zarr and GeoZarr: reference/zarr-and-geozarr.md
+      - Raster conventions: reference/raster-conventions.md
+      - Data folder layout: reference/data-folder-layout.md
+      - Operational state (SQLite): reference/operational-state.md
+      - The web app: reference/web-app.md
+      - Automation internals: reference/automation-internals.md
+      - Authentication design: reference/authentication-design.md
   - About:
-      - Project overview: project_description.md
-      - Roadmap: roadmap.md
-      - Team: team.md
+      - Project overview: about/project-overview.md
+      - Roadmap: about/roadmap.md
+      - Team: about/team.md

@@ -12,7 +12,7 @@ DOCS_URL = "https://open-geo-service.dhis2.org/"
 
 def credentials_url(anchor: str) -> str:
     """The provider's section of the data source credentials page."""
-    return f"{DOCS_URL}credentials/#{anchor}"
+    return f"{DOCS_URL}operate/credentials/#{anchor}"
 
 
 def require_env(name: str, *, hint: str, anchor: str) -> str:
