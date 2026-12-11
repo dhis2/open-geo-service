@@ -245,24 +245,123 @@ test('a feature data source is fetched through its refresh route, and shows what
     expect(requests.some((r) => r.call === 'POST /features/overture_divisions/refresh?publish=false')).toBe(true)
 })
 
-test('a workflow output points to the workflow that produces it, and offers no form', async () => {
-    renderApp('/data-sources/chirps3_precipitation_daily_anomaly_1991_2020', {
+// Shaped as GET /data-sources/{id} answers for a derived template: `recipe` in place of `ingest`.
+const anomaly = {
+    ...chirps,
+    id: 'rain_anomaly',
+    name: 'Precipitation anomaly',
+    ingestable: true,
+    ingest: undefined,
+    produced_by: { workflow: 'climate_anomaly', arguments: {} },
+    recipe: {
+        workflow: 'climate_anomaly',
+        registered: true,
+        input: 'rain',
+        reads: ['rain', 'rain_normal'],
+        parameters: [
+            { name: 'observed_dataset_id', description: 'Observed', value: 'rain', source: 'recipe' },
+            { name: 'normal_dataset_id', description: 'Normal', value: 'rain_normal', source: 'recipe' },
+            { name: 'temporal_extent', description: 'Range', value: null, source: 'input' },
+            { name: 'method', description: 'Method', value: 'absolute', source: 'default' },
+        ],
+        missing: { absent: ['rain_normal'], drafts: ['rain'] },
+    },
+}
+
+const held = (id: string, status: string) => ({
+    dataset_id: id,
+    source_dataset_id: id,
+    dataset_name: id,
+    itemType: 'coverage',
+    extent: { temporal: { start: '1991-01', end: '2026-01' } },
+    publication: { status },
+})
+
+const openeoJob = (status: string) => ({ id: 'run-1', status, created: '2026-12-09T10:00:00Z', process: {} })
+
+test('a derived data source without a recipe names its workflow and offers nothing to run', async () => {
+    renderApp('/data-sources/rain_normal', {
         ...FRAME,
-        ...EXTENT,
         ...NOTHING_INGESTED,
-        'GET /data-sources/chirps3_precipitation_daily_anomaly_1991_2020': {
-            ...chirps,
-            id: 'chirps3_precipitation_daily_anomaly_1991_2020',
-            name: 'Precipitation anomaly',
+        'GET /data-sources/rain_normal': {
+            ...anomaly,
+            id: 'rain_normal',
             ingestable: false,
-            produced_by: { workflow: 'precipitation_anomaly' },
+            produced_by: 'climate_normal',
+            recipe: { workflow: 'climate_normal', registered: true },
         },
     })
-    expect(await screen.findByText(/This dataset is not fetched from a provider/)).toBeTruthy()
-    expect(screen.getByText('precipitation_anomaly').closest('a')?.getAttribute('href')).toContain(
-        '/workflows/precipitation_anomaly',
-    )
-    expect(screen.queryByRole('button', { name: 'Ingest' })).toBeNull()
+    expect(await screen.findByText('No recipe')).toBeTruthy()
+    expect(screen.getByText('openEO editor', { selector: 'main a' }).getAttribute('href')).toBe('/openeo/')
+    expect(screen.getByText('derived')).toBeTruthy()
+    expect(screen.getByText('climate_normal').closest('a')?.getAttribute('href')).toBe('/workflows/climate_normal')
+    expect(screen.queryByRole('button')).toBeNull()
+})
+
+const ready = { ...anomaly, recipe: { ...anomaly.recipe, missing: { absent: [], drafts: [] } } }
+const published = [held('rain', 'published'), held('rain_normal', 'published')]
+const queued = () =>
+    new Response(JSON.stringify({ ingestion_id: 'run-1', status: 'queued', dataset: null }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', Location: '/geoservice/jobs/run-1' },
+    })
+
+test('a derived data source shows its recipe, and what to publish before it can be created', async () => {
+    renderApp('/data-sources/rain_anomaly', {
+        ...FRAME,
+        'GET /datasets': { items: [held('rain', 'unpublished')] },
+        'GET /data-sources/rain_anomaly': anomaly,
+    })
+    await screen.findByRole('heading', { name: 'Precipitation anomaly' })
+    expect(screen.getByText('derived')).toBeTruthy()
+    // An input held links to its dataset; the range is the input's, as far as it is published.
+    expect((await screen.findByText('rain', { selector: 'dd a' })).getAttribute('href')).toBe('/datasets/rain')
+    expect(screen.getByText('All of rain')).toBeTruthy()
+    expect(screen.getByText(/absolute/).textContent).toBe('absolute (default)')
+    expect(screen.getByText(/Recomputed each time rain updates/)).toBeTruthy()
+    // What POST /ingestions would refuse it for, marked on each input, and the button disabled.
+    expect(screen.getByText(/No dataset yet/).textContent).toBe(' No dataset yet. Create it first.')
+    expect(screen.getByText('Create it').getAttribute('href')).toBe('/data-sources/rain_normal')
+    expect(screen.getByText('Publish it').getAttribute('href')).toBe('/data-sources/rain')
+    expect(screen.getByRole('button', { name: 'Create dataset' }).hasAttribute('disabled')).toBe(true)
+})
+
+test('a derived data source is created as an openEO job, followed until it is published', async () => {
+    const requests = renderApp('/data-sources/rain_anomaly', {
+        ...FRAME,
+        'GET /datasets': { items: published },
+        'GET /data-sources/rain_anomaly': ready,
+        'POST /ingestions': queued,
+        'GET /jobs/run-1': openeoJob('finished'),
+    })
+    expect(await screen.findByText('All of rain, 1991-01 – 2026-01')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Create dataset' }))
+    expect(await screen.findByText('The dataset was computed and published.')).toBeTruthy()
+    // The whole range: a start, an end, overwrite or publish: false would be refused.
+    expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
+        dataset_id: 'rain_anomaly',
+        publish: true,
+        overwrite: false,
+    })
+    expect(screen.getByText('View the dataset').closest('a')?.getAttribute('href')).toBe('/datasets/rain_anomaly')
+})
+
+test('a created derived dataset is rerun from its page, and a failed run says why', async () => {
+    renderApp('/data-sources/rain_anomaly', {
+        ...FRAME,
+        'GET /datasets': { items: [...published, held('rain_anomaly', 'published')] },
+        'GET /data-sources/rain_anomaly': ready,
+        'POST /ingestions': queued,
+        'GET /jobs/run-1': openeoJob('error'),
+        // The job record leaves the error to its logs.
+        'GET /jobs/run-1/logs?level=error': {
+            level: 'error',
+            logs: [{ id: '1', level: 'error', message: 'rain has no 2026-02' }],
+        },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Rerun' }))
+    expect(await screen.findByText('rain has no 2026-02')).toBeTruthy()
+    expect(screen.getByText('Failed')).toBeTruthy()
 })
 
 test('says an unknown data source could not be loaded', async () => {

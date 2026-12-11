@@ -19,6 +19,7 @@ from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.openeo import jobs as openeo_jobs
 from open_geo_service.openeo import workflows
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
+from tests.conftest import MountedClientFactory
 from tests.test_managed_publish_units import managed_instance  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.test_openeo_publication_events import (
     _DATASET,
@@ -98,8 +99,27 @@ def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch
             arguments={**_ANOMALY.arguments, "observed_dataset_id": "g"},
             refresh_on="observed_dataset_id",
         ),
+        replace(_ANOMALY, output="i", workflow="draft_anomaly"),
     ]
     monkeypatch.setattr(derivations, "list_recipes", lambda: broken)
+    # The anomaly workflow, saving its result as a draft: the page would promise a published dataset.
+    anomaly = workflows.get_workflow("climate_anomaly")
+    assert anomaly is not None
+    save = anomaly.process_graph["save"]
+    draft = anomaly.model_copy(
+        update={
+            "id": "draft_anomaly",
+            "process_graph": {
+                **anomaly.process_graph,
+                "save": {
+                    **save,
+                    "arguments": {**save["arguments"], "options": {**save["arguments"]["options"], "publish": False}},
+                },
+            },
+        }
+    )
+    real = workflows.get_workflow
+    monkeypatch.setattr(workflows, "get_workflow", lambda i: draft if i == "draft_anomaly" else real(i))
 
     with pytest.raises(ValueError) as refused:
         derivations.validate_recipes()
@@ -107,7 +127,8 @@ def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch
     message = str(refused.value)
     for expected in (
         "'a': 'no_such_workflow' is not a registered workflow",
-        "'b': workflow 'aggregate_by_features' does not publish a dataset named by output_dataset_id",
+        "'b': workflow 'aggregate_by_features' does not publish",
+        "'i': workflow 'draft_anomaly' does not publish",
         "'c': 'unknown' is not a parameter of workflow 'climate_anomaly'",
         "'d': missing argument(s) normal_dataset_id, variable",
         "'e': set 'temporal_extent': a recipe without refresh_on runs over a fixed range",
@@ -159,6 +180,9 @@ class _FakeOpenEO:
     def set(self, job_id: str, status: OpenEOJobStatus) -> OpenEOJobRecord:
         self.jobs[job_id] = self.jobs[job_id].model_copy(update={"status": status})
         return self.jobs[job_id]
+
+    def delete_job(self, job_id: str) -> None:
+        del self.jobs[job_id]
 
 
 def _update(day: int, dataset_id: str = "rain", *changes: tuple[str, str]) -> JobEvent:
@@ -278,6 +302,103 @@ def test_a_derived_dataset_recomputes_each_range_its_input_changed_one_at_a_time
     monkeypatch.setattr(derivations.api_config, "is_reader", lambda: True)
     instance.arrive(_update(8))
     assert len(fake.jobs) == 7
+
+
+def test_an_operator_creates_and_reruns_a_derived_dataset_by_ingesting_it(
+    instance: _Instance, monkeypatch: pytest.MonkeyPatch, client: Any, mounted_client_factory: MountedClientFactory
+) -> None:
+    """`POST /ingestions` runs the recipe, as the data source page does; the dataset then keeps current (CLIM-2072)."""
+    from types import SimpleNamespace
+
+    from open_geo_service.ingestions import services as ingestion_services
+
+    fake = instance.openeo
+    fixed = Recipe(
+        output="rain_anomaly_2020",
+        workflow="climate_anomaly",
+        arguments={**_ANOMALY.arguments, "temporal_extent": ["2020-01", "2020-12"]},
+    )
+    templates = {
+        recipe.output: {
+            "id": recipe.output,
+            "produced_by": {
+                "workflow": recipe.workflow,
+                "arguments": recipe.arguments,
+                "refresh_on": recipe.refresh_on,
+            },
+        }
+        for recipe in (_ANOMALY, fixed)
+    }
+    monkeypatch.setattr(ingestion_services, "get_ingestable_template", templates.get)
+    monkeypatch.setattr(openeo_jobs, "store_get_job", fake.jobs.get)
+    stored: dict[str, tuple[str, str, bool]] = {}  # each input's coverage, and whether it is published
+    reading = threading.Event()
+    slow_read = False
+
+    def published() -> dict[str, Any]:
+        if slow_read:
+            reading.set()
+            time.sleep(0.2)  # long enough for an update to arrive while the run reads the coverage
+        coverage = {i: SimpleNamespace(start=s, end=e) for i, (s, e, public) in stored.items() if public}
+        return {i: SimpleNamespace(coverage=SimpleNamespace(temporal=t)) for i, t in coverage.items()}
+
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", published)
+    monkeypatch.setattr(ingestion_services, "group_datasets", lambda: dict.fromkeys(stored, []))
+    monkeypatch.setattr(derivations, "_templates", lambda: [{"id": i} for i in ("rain", "rain_normal", *templates)])
+
+    def ingest(dataset_id: str, **body: Any) -> Any:
+        return client.post("/ingestions", json={"dataset_id": dataset_id, **body})
+
+    # Every data source it reads must be published, the normal it compares with as much as its input.
+    refused = ingest("rain_anomaly")
+    assert refused.status_code == 409 and "from 'rain', 'rain_normal', which" in refused.json()["detail"]
+    stored["rain"] = ("1991-01", "2026-01", False)
+    detail = ingest("rain_anomaly").json()["detail"]
+    assert "from 'rain_normal', which" in detail and "'rain', held only as a draft" in detail
+    assert fake.jobs == {}
+    stored["rain"] = ("1991-01", "2026-01", True)
+    stored["rain_normal"] = ("1", "12", True)
+
+    # An update arriving while the run reads its input's coverage waits for the run's job, then queues behind it.
+    slow_read = True
+    responses: list[Any] = []
+    running = threading.Thread(target=lambda: responses.append(ingest("rain_anomaly")))
+    running.start()
+    assert reading.wait(5)
+    instance.arrive(_update(2))
+    running.join(5)
+    slow_read = False
+    [created] = responses
+    assert created.status_code == 202, created.text
+    first, behind = instance.job(0), instance.job(1)
+    assert created.headers["location"] == f"/jobs/{first.id}" == f"/jobs/{created.json()['ingestion_id']}"
+    # Over the input's whole coverage, replacing the store, as a full refresh does.
+    assert first.status == OpenEOJobStatus.QUEUED and not first.merge_publication
+    assert first.process["process_graph"] == _graph("1991-01", "2026-01") and first.trigger_id == "derive:rain_anomaly"
+    assert behind.status == OpenEOJobStatus.CREATED and behind.merge_publication
+
+    # A first run that publishes nothing leaves the next attempt to the operator.
+    fake.set(first.id, OpenEOJobStatus.ERROR)
+    derivations.on_job_finished(fake.jobs[first.id])
+    assert list(fake.jobs) == [first.id]
+    instance.arrive(_update(3))
+    assert list(fake.jobs) == [first.id]
+    assert ingest("rain_anomaly").status_code == 202
+    assert instance.job(1).status == OpenEOJobStatus.QUEUED and not instance.job(1).merge_publication
+    fake.set(instance.job(1).id, OpenEOJobStatus.FINISHED)
+    instance.created.add("rain_anomaly")
+    derivations.on_job_finished(instance.job(1))
+
+    # Every run covers the whole range.
+    for body in ({"start": "2025-06"}, {"end": "2025-12"}, {"overwrite": True}):
+        assert "leave start, end and overwrite out" in ingest("rain_anomaly", **body).json()["detail"]
+    assert "publishes it" in ingest("rain_anomaly", publish=False).json()["detail"]
+    assert "leave start, end and overwrite out" in ingest("rain_anomaly_2020", start="2020-01").json()["detail"]
+    mounted = mounted_client_factory("/geoservice").post("/ingestions", json={"dataset_id": "rain_anomaly_2020"})
+    assert mounted.status_code == 202 and mounted.headers["location"] == f"/geoservice/jobs/{instance.job(2).id}"
+    assert instance.job(2).process["process_graph"] == _graph("2020-01", "2020-12", fixed)
+    assert instance.job(2).status == OpenEOJobStatus.QUEUED and not instance.job(2).merge_publication
+    assert len(fake.jobs) == 3
 
 
 def test_a_refresh_loads_a_feature_collection_bound_by_id_at_its_current_version(

@@ -1,7 +1,7 @@
 """Tests for async ingestion and sync via Prefer: respond-async."""
 
 from collections.abc import Callable
-from typing import NoReturn
+from typing import Any, NoReturn
 from unittest.mock import MagicMock
 
 import pytest
@@ -26,6 +26,8 @@ from open_geo_service.jobs.models import (
     JobStatus,
 )
 from open_geo_service.jobs.service import JobService
+
+from .conftest import MountedClientFactory
 
 
 def _make_job(job_id: str = "job-123") -> JobRecord:
@@ -80,7 +82,7 @@ def _sync_response(action: SyncAction, *, status: str = "completed") -> SyncResp
 
 
 def test_post_ingestion_respond_async_returns_202_with_location(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, mounted_client_factory: MountedClientFactory
 ) -> None:
     job = _make_job("abc-123")
     mock_service = MagicMock()
@@ -94,18 +96,24 @@ def test_post_ingestion_respond_async_returns_202_with_location(
     )
     monkeypatch.setattr("open_geo_service.ingestions.routes.get_extent_or_404", lambda: {"bbox": [0, 0, 1, 1]})
 
-    response = client.post(
-        "/ingestions",
-        headers={"Prefer": "respond-async"},
-        json={"dataset_id": "chirps3_precipitation_daily", "start": "2024-01-01"},
-    )
+    def ingest(served: TestClient) -> Any:
+        return served.post(
+            "/ingestions",
+            headers={"Prefer": "respond-async"},
+            json={"dataset_id": "chirps3_precipitation_daily", "start": "2024-01-01"},
+        )
 
+    response = ingest(client)
     assert response.status_code == 202
     assert response.headers["Location"] == "/ingestions/jobs/abc-123"
     assert response.json()["ingestion_id"] == "abc-123"
+    # Behind a proxy prefix the job is still found on this instance.
+    assert ingest(mounted_client_factory("/geoservice")).headers["Location"] == "/geoservice/ingestions/jobs/abc-123"
 
 
-def test_post_sync_respond_async_returns_202_with_location(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_post_sync_respond_async_returns_202_with_location(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, mounted_client_factory: MountedClientFactory
+) -> None:
     job = _make_job("sync-456")
     monkeypatch.setattr("open_geo_service.jobs.service.JobService.submit_callable_job", lambda self, **kw: job)
     monkeypatch.setattr(
@@ -113,14 +121,13 @@ def test_post_sync_respond_async_returns_202_with_location(client: TestClient, m
         lambda dataset_id, end: MagicMock(),
     )
 
-    response = client.post(
-        "/sync/chirps3_precipitation_daily",
-        headers={"Prefer": "respond-async"},
-        json={},
-    )
+    def sync(served: TestClient) -> Any:
+        return served.post("/sync/chirps3_precipitation_daily", headers={"Prefer": "respond-async"}, json={})
 
+    response = sync(client)
     assert response.status_code == 202
     assert response.headers["Location"] == "/ingestions/jobs/sync-456"
+    assert sync(mounted_client_factory("/geoservice")).headers["Location"] == "/geoservice/ingestions/jobs/sync-456"
 
 
 def test_get_ingestion_job_returns_job_with_correct_self_link(

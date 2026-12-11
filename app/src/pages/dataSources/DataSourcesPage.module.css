@@ -58,6 +58,51 @@
     margin-top: auto;
     padding-top: var(--spacers-dp8);
 }
+/* A card's state, above its title: held, ready to create, or not ready (not a fault, so grey). */
+.status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacers-dp4);
+    width: fit-content;
+    padding: 2px var(--spacers-dp8);
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    vertical-align: middle;
+}
+.status svg {
+    fill: currentColor;
+}
+.held {
+    background: var(--colors-blue700);
+    color: var(--colors-white);
+}
+/* The step before held: outlined in the same blue. */
+.ready {
+    box-shadow: inset 0 0 0 1px var(--colors-blue600);
+    color: var(--colors-blue800);
+}
+.notReady {
+    background: var(--colors-grey300);
+    color: var(--colors-grey800);
+}
+.tabs {
+    margin-bottom: var(--spacers-dp16);
+}
+.groupHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--spacers-dp12);
+    margin-bottom: var(--spacers-dp12);
+}
+.groupLead {
+    margin: 0;
+    color: var(--colors-grey700);
+    font-size: 14px;
+}
 .pager {
     display: flex;
     align-items: center;

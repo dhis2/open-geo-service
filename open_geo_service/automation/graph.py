@@ -15,7 +15,7 @@ pipeline's part of it (``app/src/pages/pipelines/graph.ts``).
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal
 
@@ -251,29 +251,6 @@ def _pipeline_status(record: Any) -> NodeStatus:
     return NodeStatus(state="running", label="Running")
 
 
-def _literal_datasets(value: Any, known: Mapping[str, Any]) -> Iterable[str]:
-    """Dataset ids a recipe argument names literally: a string that is a dataset id."""
-    if isinstance(value, str):
-        if value in known:
-            yield value
-    elif isinstance(value, Mapping):
-        for item in value.values():
-            yield from _literal_datasets(item, known)
-    elif isinstance(value, list | tuple):
-        for item in value:
-            yield from _literal_datasets(item, known)
-
-
-def _feature_refs(value: Any) -> list[str]:
-    """The feature collections a recipe binds by id; none for a malformed binding, which validation refuses."""
-    from open_geo_service.features.bindings import iter_feature_references
-
-    try:
-        return list(iter_feature_references(value))
-    except ValueError:
-        return []
-
-
 def _features_node(collection_id: str, feature_names: Mapping[str, str]) -> GraphNode:
     return GraphNode(
         id=f"features:{collection_id}",
@@ -327,6 +304,8 @@ def assemble_graph(
             source = b.node(_source_node(record, schedule.dataset_id))
             b.edge(source, dataset, "updates", _schedule_label(schedule), "schedule")
 
+    from open_geo_service.derivations.inputs import recipe_inputs
+
     for recipe in recipes:
         workflow_title = workflow_titles.get(recipe.workflow) or str(recipe.workflow)
         workflow_node = b.node(
@@ -341,11 +320,11 @@ def assemble_graph(
             )
         )
         b.edge(b.node(_dataset_node(recipe.input, datasets)), workflow_node, "updates", "on update", "update")
-        for dataset_id in dict.fromkeys(_literal_datasets(recipe.arguments, datasets)):
-            if dataset_id != recipe.input:
-                b.edge(b.node(_dataset_node(dataset_id, datasets)), workflow_node, "input")
-        for collection_id in dict.fromkeys(_feature_refs(recipe.arguments)):
-            b.edge(b.node(_features_node(collection_id, feature_names)), workflow_node, "input")
+        for found in recipe_inputs(recipe):
+            if found.process == "load_features":
+                b.edge(b.node(_features_node(found.dataset_id, feature_names)), workflow_node, "input")
+            elif found.dataset_id != recipe.input:
+                b.edge(b.node(_dataset_node(found.dataset_id, datasets)), workflow_node, "input")
         b.edge(workflow_node, b.node(_dataset_node(recipe.output, datasets)), "updates")
 
     for record in pipelines:
@@ -445,7 +424,7 @@ def _read_ingested(datasets: Mapping[str, Any], templates: list[dict[str, Any]] 
     """The datasets whose data source template fetches them, rather than a workflow producing them.
 
     A workflow's output gets an auto-generated template that copies ``source`` from its input's,
-    so the name alone cannot tell the two apart; the registry's ``is_ingestable`` rule can.
+    so the name alone cannot tell the two apart; the registry's ``is_fetched`` rule can.
     """
     if templates is None:
         return set()
@@ -456,7 +435,7 @@ def _read_ingested(datasets: Mapping[str, Any], templates: list[dict[str, Any]] 
         ingested: set[str] = set()
         for dataset_id, record in datasets.items():
             template = by_id.get(getattr(record, "source_dataset_id", None) or dataset_id)
-            if template is not None and registry.is_ingestable(template):
+            if template is not None and registry.is_fetched(template):
                 ingested.add(dataset_id)
         return ingested
     except Exception:

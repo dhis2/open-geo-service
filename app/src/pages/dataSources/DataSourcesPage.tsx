@@ -7,9 +7,12 @@ import {
     DataTableColumnHeader,
     DataTableHead,
     DataTableRow,
+    IconCheckmark16,
     Input,
     SingleSelect,
     SingleSelectOption,
+    Tab,
+    TabBar,
     Tag,
 } from '@dhis2/ui'
 import { useState } from 'react'
@@ -18,7 +21,16 @@ import { useDatasets, useDataSources } from '../../api/queries'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, type DatasetKind } from '../../format'
-import { featureLevel, ingestedFrom, isOffered, providerName, type DataSource } from './dataSource'
+import {
+    derivedFrom,
+    featureLevel,
+    ingestedFrom,
+    isDerived,
+    isOffered,
+    producingWorkflow,
+    providerName,
+    type DataSource,
+} from './dataSource'
 import styles from './DataSourcesPage.module.css'
 
 const PAGE_SIZE = 12
@@ -31,11 +43,16 @@ type Item = {
     kind: DatasetKind
     chips: string[]
     period: string
+    derived: boolean
+    status: DataSource['status']
     ingested: boolean
     search: string
 }
 
-/** The data sources this instance can fetch, from GET /data-sources. The filters are kept in the address. */
+/**
+ * The data sources this instance can fetch or derive, from GET /data-sources, in two tabs: fetched,
+ * and derived from them. The filters apply to both and, with the tab, are kept in the address.
+ */
 export function DataSourcesPage() {
     const query = useDataSources()
     // Only to mark what is already ingested; the list does not wait for it.
@@ -44,7 +61,7 @@ export function DataSourcesPage() {
         <>
             <PageHeader
                 title="Data sources"
-                lead="Data this instance can fetch from outside providers: raster, vector and table data."
+                lead="Data this instance can fetch from outside providers, raster, vector and table data, and the datasets it derives from them."
             />
             <Loaded query={query} what="the data sources">
                 {(data) => (
@@ -64,9 +81,7 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
     const kind = params.get('type') ?? 'all'
     const period = params.get('period') ?? 'all'
     const [view, setView] = useState<'tiles' | 'list'>('tiles')
-    const [page, setPage] = useState(0)
     const set = (key: string, value: string, empty: string) => {
-        setPage(0)
         setParams(
             (current) => {
                 if (value === empty) current.delete(key)
@@ -77,7 +92,7 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
         )
     }
 
-    const cards = sources.map((s) => describe(s, ingested(s.id)))
+    const cards = sources.map((s) => describe(s, sources, ingested(s.id)))
     const kinds = new Set(cards.map((c) => c.kind))
     const periods = [...new Set(cards.map((c) => c.period).filter(Boolean))].sort()
     const shown = cards.filter(
@@ -86,9 +101,9 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
             (kind === 'all' || c.kind === kind) &&
             (period === 'all' || c.period === period),
     )
-    const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
-    const current = Math.min(page, pages - 1)
-    const onPage = shown.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE)
+    const fetched = shown.filter((c) => !c.derived)
+    const derived = shown.filter((c) => c.derived)
+    const tab = params.get('tab') === 'derived' ? 'derived' : 'fetched'
 
     if (cards.length === 0) {
         return <p>No data sources are configured.</p>
@@ -137,17 +152,85 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
                         { label: 'List', value: 'list' },
                     ]}
                 />
-                <span className={styles.count} aria-live="polite">
-                    {showing(current * PAGE_SIZE, onPage.length, shown.length)}
-                </span>
             </div>
-            {shown.length === 0 ? (
-                <p>No data sources match.</p>
-            ) : view === 'tiles' ? (
-                <Tiles cards={onPage} />
+            <div className={styles.tabs}>
+                <TabBar>
+                    <Tab selected={tab === 'fetched'} onClick={() => set('tab', 'fetched', 'fetched')}>
+                        Fetched ({fetched.length})
+                    </Tab>
+                    <Tab selected={tab === 'derived'} onClick={() => set('tab', 'derived', 'fetched')}>
+                        Derived ({derived.length})
+                    </Tab>
+                </TabBar>
+            </div>
+            {/* Paging starts over when the tab or a filter changes. */}
+            {tab === 'fetched' ? (
+                <Results
+                    key={`fetched|${text}|${kind}|${period}`}
+                    lead="Downloaded from outside providers for this instance's extent."
+                    cards={fetched}
+                    empty={cards.some((c) => !c.derived) ? 'No fetched data sources match.' : 'None.'}
+                    view={view}
+                />
             ) : (
-                <List cards={onPage} />
+                <Results
+                    key={`derived|${text}|${kind}|${period}`}
+                    lead="Predefined in this instance's templates and computed by a workflow from fetched data sources; those with a recipe can be created here. Datasets made by running a workflow yourself are under Datasets."
+                    cards={derived}
+                    empty={cards.some((c) => c.derived) ? 'No derived data sources match.' : 'None.'}
+                    view={view}
+                />
             )}
+        </>
+    )
+}
+function describe(source: DataSource, sources: DataSource[], ingested: boolean): Item {
+    const kind = datasetKind(source.itemType)
+    const level = kind === 'vector' ? featureLevel(source) : ''
+    const period = source.period_type ?? ''
+    const derived = isDerived(source)
+    const inputs = derivedFrom(source, sources).map((s) => s.name || s.id)
+    // A derived data source has no provider of its own: it says what it is computed from.
+    const provider = !derived
+        ? providerName(source)
+        : inputs.length
+          ? `From ${inputs.join(' + ')}`
+          : `By the ${producingWorkflow(source)} workflow`
+    return {
+        id: source.id,
+        name: source.name || source.id,
+        provider,
+        description: (source.description ?? '').split(/\s+/).join(' ').trim(),
+        kind,
+        chips: [kind, level, period, source.units ?? '', source.resolution ?? '', source.license?.label ?? ''].filter(
+            Boolean,
+        ),
+        period,
+        derived,
+        status: source.status,
+        ingested,
+        search: [source.name, source.id, provider, source.variable].join(' ').toLowerCase(),
+    }
+}
+
+/** One tab of the list, fetched or derived, with its own count and paging. */
+function Results({ lead, cards, empty, view }: { lead: string; cards: Item[]; empty: string; view: 'tiles' | 'list' }) {
+    const [page, setPage] = useState(0)
+    const pages = Math.max(1, Math.ceil(cards.length / PAGE_SIZE))
+    const current = Math.min(page, pages - 1)
+    const onPage = cards.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE)
+    const Shown = view === 'tiles' ? Tiles : List
+    return (
+        <div role="tabpanel">
+            <div className={styles.groupHead}>
+                <p className={styles.groupLead}>{lead}</p>
+                {cards.length > 0 && (
+                    <span className={styles.count} aria-live="polite">
+                        {showing(current * PAGE_SIZE, onPage.length, cards.length)}
+                    </span>
+                )}
+            </div>
+            {cards.length === 0 ? <p className={styles.count}>{empty}</p> : <Shown cards={onPage} />}
             {pages > 1 && (
                 <div className={styles.pager}>
                     <Button small disabled={current === 0} onClick={() => setPage(current - 1)}>
@@ -161,30 +244,9 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
                     </Button>
                 </div>
             )}
-        </>
+        </div>
     )
 }
-
-function describe(source: DataSource, ingested: boolean): Item {
-    const kind = datasetKind(source.itemType)
-    const level = kind === 'vector' ? featureLevel(source) : ''
-    const period = source.period_type ?? ''
-    const provider = providerName(source)
-    return {
-        id: source.id,
-        name: source.name || source.id,
-        provider,
-        description: (source.description ?? '').split(/\s+/).join(' ').trim(),
-        kind,
-        chips: [kind, level, period, source.units ?? '', source.resolution ?? '', source.license?.label ?? ''].filter(
-            Boolean,
-        ),
-        period,
-        ingested,
-        search: [source.name, source.id, provider, source.variable].join(' ').toLowerCase(),
-    }
-}
-
 const href = (item: Item) => `/data-sources/${encodeURIComponent(item.id)}`
 
 function Tiles({ cards }: { cards: Item[] }) {
@@ -193,6 +255,7 @@ function Tiles({ cards }: { cards: Item[] }) {
             {cards.map((c) => (
                 <Card key={c.id}>
                     <Link className={styles.tile} to={href(c)}>
+                        <Status card={c} />
                         <h3 className={styles.name}>{c.name}</h3>
                         <span className={styles.provider} title={c.provider}>
                             {c.provider || 'Unknown provider'}
@@ -212,7 +275,7 @@ function List({ cards }: { cards: Item[] }) {
             <DataTableHead>
                 <DataTableRow>
                     <DataTableColumnHeader>Name</DataTableColumnHeader>
-                    <DataTableColumnHeader>Provider</DataTableColumnHeader>
+                    <DataTableColumnHeader>Provider or source</DataTableColumnHeader>
                     <DataTableColumnHeader>Type</DataTableColumnHeader>
                     <DataTableColumnHeader>Period</DataTableColumnHeader>
                 </DataTableRow>
@@ -221,7 +284,7 @@ function List({ cards }: { cards: Item[] }) {
                 {cards.map((c) => (
                     <DataTableRow key={c.id}>
                         <DataTableCell>
-                            <Link to={href(c)}>{c.name}</Link> {c.ingested && <Tag positive>ingested</Tag>}
+                            <Link to={href(c)}>{c.name}</Link> <Status card={c} />
                         </DataTableCell>
                         <DataTableCell>{c.provider}</DataTableCell>
                         <DataTableCell>{c.kind}</DataTableCell>
@@ -239,7 +302,33 @@ function Chips({ card }: { card: Item }) {
             {card.chips.map((chip, index) => (
                 <Tag key={index}>{chip}</Tag>
             ))}
-            {card.ingested && <Tag positive>ingested</Tag>}
         </span>
     )
+}
+
+/**
+ * Whether a data source is held, and for a derived one not created yet whether it can be: marked
+ * as ready rather than warned about, since a derived dataset is optional.
+ */
+function Status({ card }: { card: Item }) {
+    if (card.ingested) {
+        return <span className={`${styles.status} ${styles.held}`}>{card.derived ? 'Created' : 'Ingested'}</span>
+    }
+    if (!card.derived || !card.status) {
+        return null
+    }
+    if (card.status === 'ready') {
+        return (
+            <span className={`${styles.status} ${styles.ready}`}>
+                <IconCheckmark16 /> Ready
+            </span>
+        )
+    }
+    return <span className={`${styles.status} ${styles.notReady}`}>{NOT_READY[card.status]}</span>
+}
+
+const NOT_READY = {
+    waiting_for_input: 'Waiting for input',
+    missing_recipe: 'Missing recipe',
+    missing_workflow: 'Missing workflow',
 }

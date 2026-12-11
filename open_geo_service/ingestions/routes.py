@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.responses import Response
 
@@ -24,6 +24,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.jobs.models import JobLink, JobRecord
 from open_geo_service.jobs.service import get_job_service
+from open_geo_service.shared.urls import mount_prefix
 from open_geo_service.storage import bucket_policy, layout
 
 ingestions_router = APIRouter()
@@ -82,14 +83,30 @@ def _ingestable_template_or_404(dataset_id: str) -> dict[str, Any]:
 @ingestions_router.post("")
 def create_ingestion(
     request: CreateIngestionRequest,
+    http_request: Request,
     response: Response,
     prefer: str | None = Header(default=None),
 ) -> IngestionResponse:
     """Create or update a managed dataset from a data source and the configured extent.
 
     Pass ``Prefer: respond-async`` to queue the ingestion as a background job and
-    return immediately with 202 + ``Location: /ingestions/jobs/{id}``.
+    return immediately with 202 + ``Location: /ingestions/jobs/{id}``. Each ``Location`` is a path
+    under this instance, carrying any mount prefix it is served under.
+
+    A derived data source (one whose template holds a recipe) is computed by its workflow as
+    an openEO batch job, so it always answers 202 + ``Location: /jobs/{id}``, an openEO job
+    rather than an ingestion job. It is computed over its whole range and replaces the dataset,
+    so it takes no ``start``, ``end`` or ``overwrite``.
     """
+    template = services.get_ingestable_template(request.dataset_id)
+    if template is not None:
+        derivation = services.start_derivation(
+            template, start=request.start, end=request.end, overwrite=request.overwrite, publish=request.publish
+        )
+        if derivation is not None:
+            response.status_code = 202
+            response.headers["Location"] = f"{mount_prefix(http_request)}/jobs/{derivation.id}"
+            return IngestionResponse(ingestion_id=derivation.id, status=derivation.status.value, dataset=None)
     if _prefer_respond_async(prefer):
         # Refuse here, not in the worker. Everything past `submit_callable_job` is reported
         # through the job record, so a non-ingestable template would be accepted with 202 and
@@ -108,7 +125,7 @@ def create_ingestion(
             job_href_base=INGESTION_JOB_HREF_BASE,
         )
         response.status_code = 202
-        response.headers["Location"] = f"{INGESTION_JOB_HREF_BASE}/{job.job_id}"
+        response.headers["Location"] = f"{mount_prefix(http_request)}{INGESTION_JOB_HREF_BASE}/{job.job_id}"
         return IngestionResponse(ingestion_id=job.job_id, status=job.status, dataset=None)
     from open_geo_service.ingestions.processes import ingest_dataset, record_inline_update
 
@@ -211,6 +228,7 @@ def get_dataset_thumbnail(dataset_id: str) -> Response:
 def sync_dataset(
     dataset_id: str,
     request: SyncDatasetRequest,
+    http_request: Request,
     response: Response,
     prefer: str | None = Header(default=None),
 ) -> SyncResponse:
@@ -228,7 +246,7 @@ def sync_dataset(
             publish=request.publish,
         )
         response.status_code = 202
-        response.headers["Location"] = f"{INGESTION_JOB_HREF_BASE}/{job.job_id}"
+        response.headers["Location"] = f"{mount_prefix(http_request)}{INGESTION_JOB_HREF_BASE}/{job.job_id}"
         return SyncResponse(sync_id=None, status=job.status, message="Sync queued", dataset=None, sync_detail=None)
 
     from open_geo_service.ingestions.processes import record_inline_update, sync_update_events

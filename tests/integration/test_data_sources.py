@@ -44,7 +44,7 @@ async def _fetch_period(plugin: IngestionPlugin, period_id: str, params: dict[st
 @pytest.mark.integration
 @pytest.mark.parametrize(
     "template",
-    [template for template in datasets.list_datasets() if datasets.is_ingestable(template)],
+    [template for template in datasets.list_datasets() if datasets.is_fetched(template)],
     ids=lambda template: template["id"],
 )
 def test_raster_source_returns_one_period(template: dict[str, Any]) -> None:
