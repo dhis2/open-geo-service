@@ -220,6 +220,44 @@ sys.stdin.read()
 _QUICK_LEASE = {"RENEW_SECONDS": 0.5, "STOP_SECONDS": 2.0}
 
 
+@pytest.mark.parametrize("next_instance", ["same", "another"])
+def test_a_write_whose_lease_is_released_while_it_runs_is_refused_and_blocks_no_one(
+    next_instance: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write only checks the lease inside itself, of the folder it opened (CLIM-2179).
+
+    As between tests: a write is open when the lease is released, and the next test takes the
+    lease of the same data folder, which waits for this write's lock while holding the lease
+    mutex, or of another folder. Taking it inside the write deadlocked with the first.
+    """
+    taken: list[BaseException | None] = []
+
+    def take_the_lease() -> None:
+        try:
+            writer_lease.ensure_held()
+            taken.append(None)
+        except BaseException as exc:  # noqa: BLE001 - whatever ends it is what the test checks
+            taken.append(exc)
+
+    taking = threading.Thread(target=take_the_lease)
+    started = time.monotonic()
+    with pytest.raises(WriterLeaseHeld), monkeypatch.context() as patched, db.store_write() as connection:
+        db.bump_version(connection, "test")
+        writer_lease.release_all()
+        if next_instance == "another":
+            patched.setattr(api_config, "get_data_root", lambda: tmp_path)
+        taking.start()
+        if next_instance == "another":
+            taking.join(timeout=10)  # nothing this write holds stops it
+        while taking.is_alive() and not writer_lease._held_mutex.locked():  # pyright: ignore[reportPrivateUsage]
+            time.sleep(0.01)
+        with pytest.raises(WriterLeaseHeld), db.store_write():  # a write joining this one
+            pass
+    taking.join(timeout=10)
+    assert taken == [None] and time.monotonic() - started < db.BUSY_TIMEOUT_SECONDS
+    assert db.version("test") == "0", "the refused write was rolled back"
+
+
 def test_one_writer_holds_a_bucket_across_machines(
     s3_backend: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

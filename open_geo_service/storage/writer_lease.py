@@ -9,7 +9,8 @@ or when :data:`TAKE_OVER_ENV` is set.
 
 The writing server takes it at startup, and every write to a store or a record checks it
 (:func:`ensure_held`), so a script or notebook that writes without taking it first still cannot
-write beside the server. Both keep it until the process exits. A host command takes it for its
+write beside the server; inside a state database write it is only checked (:func:`require_held`).
+Both keep it until the process exits. A host command takes it for its
 run (:func:`hold`). A reader (`role: reader`) refuses every write (:func:`refuse_writes`).
 """
 
@@ -104,6 +105,21 @@ def ensure_held(role: str = "a script or notebook") -> None:
         level = logging.INFO if role == "server" else logging.WARNING
         logger.log(level, "Took the writer lease of %s for this process, as %s", data_root, role)
     _check_bucket(data_root)  # also on taking it: a slow first write of the lease may have let it lapse
+
+
+def require_held(data_root: Path) -> None:
+    """Raise :class:`WriterLeaseHeld` unless this process holds the writer lease of *data_root*; never take it.
+
+    For a check inside a state database write that has begun, as before its commit, on the data
+    folder the write opened: taking the lease reads the records under the database's write lock,
+    which that write already holds, while a thread taking the lease holds it and waits for the
+    write lock. A lease released while the write ran, as tests release it between instances,
+    refuses the write instead.
+    """
+    # Read without `_held_mutex`, which a thread taking the lease holds while it waits for this write.
+    if data_root not in _held:
+        raise WriterLeaseHeld(f"This process no longer holds the writer lease of {data_root}; the write is refused.")
+    _check_bucket(data_root)
 
 
 def dataset_lock(dataset_id: str) -> threading.Lock:
