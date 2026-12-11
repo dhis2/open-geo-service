@@ -860,6 +860,17 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     answer = client.get("/datasets/rain/credentials", headers=notebook)
     assert answer.headers["cache-control"] == "no-store"
     assert set(answer.json()) == {"AccessKeyId", "SecretAccessKey", "Token", "Expiration"}
+    # Read from its own record: another dataset whose storage cannot be checked does not fail it.
+    exists = ingestion_services._artifact_storage_exists  # pyright: ignore[reportPrivateUsage]
+
+    def other_storage_fails(record: ArtifactRecord) -> bool:
+        if record.dataset_id != "rain":
+            raise OSError("the bucket is unreachable")
+        return exists(record)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ingestion_services, "_artifact_storage_exists", other_storage_fails)
+        assert client.get("/datasets/rain/credentials", headers=notebook).status_code == 200
     folder = settings.under_prefix("catalog/rasters/rain/")
     # Not for a dataset before it is published, as `/stac` serves none of it then.
     feature_services.refresh_feature_collection(

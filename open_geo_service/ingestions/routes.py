@@ -224,7 +224,7 @@ def get_dataset_credentials(dataset_id: str, response: Response) -> S3ReadCreden
     if issuer is None:
         raise HTTPException(404, "This instance issues no bucket credentials; read the dataset through GeoService")
     # Only a published dataset, whose collection links here and whose folder `/stac` serves.
-    artifact = services.stac_eligible_artifacts_by_dataset().get(dataset_id)
+    artifact = services.stac_eligible_artifact(dataset_id)
     if artifact is None:
         raise HTTPException(404, f"Dataset '{dataset_id}' is not published")
     if bucket_reads.readable_by_anyone(dataset_id):
