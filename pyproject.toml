@@ -280,7 +280,7 @@ dev = [
     "import-linter>=2.17",
 ]
 
-# The storage package is the one way into the data folder (docs/data_folder_layout.md): only it
+# The storage package is the one way into the data folder (docs/data/data-folder-layout.md): only it
 # opens Icechunk repositories and object stores, so a new backend or format changes one place.
 [tool.importlinter]
 root_package = "open_geo_service"

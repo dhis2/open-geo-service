@@ -291,7 +291,7 @@ async def run_streaming_ingest(
     written = 0
     # The periods at the end of the run whose values are all missing, and the snapshot before
     # the first of them, to reset to. See "Empty periods at the end of a run are not stored" in
-    # docs/architecture.md.
+    # docs/reference/architecture.md.
     empty_tail: list[str] = []
     before_empty_tail: str | None = None
     refreshed_indices: list[int] = []

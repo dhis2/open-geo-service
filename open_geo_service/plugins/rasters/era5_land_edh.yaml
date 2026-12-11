@@ -67,7 +67,7 @@
       temporal_aggregation: sum
       unit_transform: metres_to_mm
   # The calendar-month total (CLIM-1638). xclim indices take a rate: convert with the
-  # amount2rate process (docs/climate_indices.md).
+  # amount2rate process (docs/analyse/climate-indices.md).
   units: mm
   cell_methods: "time: sum"
   resolution: 9 km x 9 km

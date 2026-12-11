@@ -1014,8 +1014,8 @@ class SyncDetail(BaseModel):
     )
     target_end_source: str = Field(
         description=(
-            "Where target_end came from, for example request, default_today, "
-            "request_clamped_by_availability, default_today_clamped_by_availability, or current_coverage."
+            "Where target_end came from: request, default_today, plugin_availability, "
+            "current_coverage, or source (a table's last available period)."
         ),
     )
     current_version: ArtifactVersion | None = Field(

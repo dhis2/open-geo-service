@@ -529,3 +529,45 @@
 .md-content__inner:has(> :first-child:empty) {
   padding-top: 0;
 }
+
+/* ── Extend overview: card illustrations ─────────────────────────────── */
+
+.extend-card__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0.6rem;
+  border-radius: 0.4rem;
+  box-sizing: border-box;
+}
+
+.extend-card__img--raster    { background: #e8f3fc; }
+.extend-card__img--vector    { background: #f0fdf4; }
+.extend-card__img--table     { background: #f0fdfa; }
+.extend-card__img--processes { background: #eef2ff; }
+.extend-card__img--workflows { background: #fff7ed; }
+.extend-card__img--exports   { background: #faf5ff; }
+
+[data-md-color-scheme="slate"] .extend-card__img--raster    { background: rgba(20, 124, 215, 0.15); }
+[data-md-color-scheme="slate"] .extend-card__img--vector    { background: rgba(22, 163, 74, 0.15); }
+[data-md-color-scheme="slate"] .extend-card__img--table     { background: rgba(13, 148, 136, 0.15); }
+[data-md-color-scheme="slate"] .extend-card__img--processes { background: rgba(79, 70, 229, 0.15); }
+[data-md-color-scheme="slate"] .extend-card__img--workflows { background: rgba(234, 88, 12, 0.15); }
+[data-md-color-scheme="slate"] .extend-card__img--exports   { background: rgba(147, 51, 234, 0.15); }
+
+/* ── Extend overview: plugin diagram ─────────────────────────────────── */
+
+.extend-diagram-wrap { margin: 1.2rem 0; }
+.md-typeset .extend-diagram { display: block; width: 100%; max-width: 28rem; margin: 0 auto; height: auto; font-family: var(--md-text-font-family); }
+.extend-diagram .ed-text { fill: var(--md-default-fg-color); }
+.extend-diagram .ed-core { fill: var(--dhis2-blue-light); stroke: var(--dhis2-blue); stroke-width: 1.5; }
+.extend-diagram .ed-chip { fill: var(--md-default-bg-color); stroke: var(--dhis2-blue); stroke-opacity: 0.4; }
+.extend-diagram .ed-line { fill: none; stroke: var(--md-default-fg-color--light); stroke-width: 1.5; }
+.extend-diagram .ed-head { fill: var(--md-default-fg-color--light); }
+
+/* ── Home: about links ───────────────────────────────────────────────── */
+
+
+/* Sidebar sections reopened on page load (javascripts/nav-state.js) appear without animating. */
+.ogs-nav-restoring .md-sidebar--primary,
+.ogs-nav-restoring .md-sidebar--primary * { transition: none !important; }

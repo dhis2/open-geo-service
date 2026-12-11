@@ -5,7 +5,7 @@ GeoService's own state (records, the writer lease, jobs, staging files, markers)
 `catalog/` at the data folder root. Every path to a dataset file is built here, as a key relative
 to the catalog root, and :func:`local` joins a key to the data folder. Files are written and
 read through `open_geo_service.storage`, whose keys are relative to the data folder. The layout
-is described in `docs/data_folder_layout.md`.
+is described in `docs/data/data-folder-layout.md`.
 """
 
 from __future__ import annotations

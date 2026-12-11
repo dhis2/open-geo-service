@@ -7,7 +7,7 @@ key through :func:`parquet_filesystem`, so a backend is chosen in one place: the
 folder (`local`), or an S3-compatible bucket (`s3`) with `storage.backend: s3`. Only `catalog/`
 moves to the backend; the writer's own state stays in the data folder on the local disk. Nothing
 here may rely on renaming, which object storage does not have. The boundary is explained in
-docs/data_folder_layout.md.
+docs/data/data-folder-layout.md.
 """
 
 from __future__ import annotations
@@ -213,7 +213,7 @@ def local_file(path: Path, folder: Path) -> Path:
 def write_state(path: Path, data: bytes) -> None:
     """Write *data* at *path*, a file of the writer's own state such as the records, flushed to disk.
 
-    The writer's state stays on the writer's disk, wherever `catalog/` is (docs/data_folder_layout.md),
+    The writer's state stays on the writer's disk, wherever `catalog/` is (docs/data/data-folder-layout.md),
     so *path* is any local file rather than a key in the data folder.
     """
     from open_geo_service.storage import layout

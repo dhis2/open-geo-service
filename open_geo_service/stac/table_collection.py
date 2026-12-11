@@ -123,7 +123,7 @@ COLUMN_REPRESENTS = "ogs:represents"
 """What a `table:columns` entry holds, as its table schema says: `feature_id`, `period_start`, `value`, …
 
 The table extension says nothing about what a column means, and a table has no fixed schema, so a
-client reads this rather than guessing from column names (docs/managed_data_api_guide.md)."""
+client reads this rather than guessing from column names (docs/reference/api.md)."""
 
 
 COLUMN_KEY = "ogs:key"

@@ -174,7 +174,7 @@ def added_range(first: str | None, previous_end: str | None, stored_end: str | N
 
     Empty when the store ends no later than ``previous_end``: every new period was held back
     for having no values yet (see "Empty periods at the end of a run are not stored" in
-    docs/architecture.md), so the plan's end is not what was stored.
+    docs/reference/architecture.md), so the plan's end is not what was stored.
     """
     if (
         previous_end is not None

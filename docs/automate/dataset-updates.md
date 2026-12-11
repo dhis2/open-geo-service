@@ -1,0 +1,179 @@
+# Dataset-update automation
+
+When a successful ingestion, sync or pipeline delivery to a table dataset changes stored data, Open
+Geo Service records a durable `dataset.updated` event. Two things act on it, each with its own page:
+
+- **Keep a derived dataset current.** An anomaly, a normal or another dataset a workflow
+  produces is computed again when the dataset it derives from updates. Give its dataset
+  template a recipe; see
+  [Keep a derived dataset current with a recipe](../data/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe).
+- **Deliver with a pipeline.** A [pipeline](pipelines.md) runs
+  one workflow on its input dataset's updates, or by hand, and delivers the result to a
+  destination such as DHIS2, with validation, a dry-run gate and run history; see
+  [Importing to DHIS2](../deliver/dhis2-and-chap.md).
+
+A refreshed derived dataset announces its own update, so a pipeline on it runs next: a sync of
+ERA5-Land monthly precipitation refreshes the anomaly, and the anomaly's update runs the
+pipeline that delivers it per district.
+
+Workflows can still be run directly, without either: submit a process graph to `POST /jobs`,
+and save through a pipeline's named export with `save_result(..., options={"export":
+"<pipeline id>"})` to deliver the result with `POST /exports/{pipeline id}`.
+
+## When an update is announced
+
+An update is recorded only after a successful ingestion, sync, openEO publication or delivery
+to a table dataset has persisted it. Failed, cancelled and no-op runs announce nothing, and
+neither does re-ingesting a dataset that is already current, a delivery that changed no stored
+value (the same values sent again, or rows a later computation wrote), or a run whose new
+periods were all held back for having no values yet (see [Empty periods at the end of a run are not stored](../reference/architecture.md#empty-periods-at-the-end-of-a-run-are-not-stored)).
+Ingestion and sync, whether queued, scheduled, run inline,
+or started from the admin pages, all use the same path. Work run inline is recorded as a
+completed job under `/ingestions/jobs`, because that record is what makes its event durable
+after the operation returns. Unlike queued ingestion, inline execution has no pre-write job
+checkpoint: if the process stops after committing data but before recording the completed job,
+that update event cannot be recovered automatically.
+
+An ingestion job notes in its checkpoint that it is about to change stored data, before
+fetching anything. If Open Geo Service stops after the data is committed but before the job completes,
+the recovered job finds the data current and still emits the event it owed, exactly once.
+A delivery to a table dataset notes in its checkpoint the periods its write changes, in the
+same transaction that stores the table's new record. A recovered delivery whose earlier attempt
+committed still records the update, with those periods, however much the table was written
+since; one whose earlier attempt stopped before committing owes nothing.
+
+The event says what changed: `dataset_id`, `artifact_id`, `action` (`ingest`, the sync
+planner's `append` or `rematerialize`, `full_rewrite` for a dataset an openEO job
+published, `refresh` for a feature collection's [new boundaries](#new-boundaries), or `merge` for
+periods written into an existing dataset: rows a pipeline delivered to a table dataset, or a
+derived dataset's refresh of some periods), `changes` (the ranges of periods the update wrote,
+each `{"start", "end"}` with both ends inclusive), and `coverage_start` and `coverage_end` (the
+coverage after it). An append lists the periods it added; a sync that also replaced preliminary
+periods with final values lists those as a range of their own, so the periods between are not
+included; a new or rewritten store lists its whole coverage; a delivery to a table dataset lists
+the periods whose rows it added, revised or removed, consecutive ones as one range. Ranges never
+overlap, and two that touch are not joined. A pipeline runs each range, and so does a recipe
+(see [Keep a derived dataset current with a recipe](../data/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe)).
+
+**Limitation: only the changed periods are recomputed.** Each range is passed to the workflow
+on its own, for pipelines and recipes alike. That is right for a workflow whose output periods
+depend only on input inside them, such as an anomaly against a fixed normal or an aggregation
+over areas, which is every shipped pipeline and recipe. A workflow that aggregates over time,
+uses a window, or reads the whole history (SPI, monthly totals from dekads, normals) computes
+wrong values from a range alone. Workflows cannot yet say how far a change reaches, so do not
+trigger such a workflow from updates: run it by hand over the full range instead.
+
+## Updates from derived datasets
+
+An openEO job whose graph ends in `save_result` as Zarr with a `dataset_id` publishes a managed
+dataset, and owns that publication and its `dataset.updated` event. Startup replay and the live
+consumers read events from the native and the openEO job stores alike, so a pipeline on a
+derived dataset needs nothing special.
+
+- **Only a published output is announced.** The event is recorded once the Icechunk commit has
+  landed, the artifact is registered and its publication is settled, and it follows the stored
+  record: an artifact that was already published stays published, and is announced, even when
+  the job did not ask to publish. An unpublished output is stored and registered without one.
+- **It describes what was written.** A job's result normally replaces the whole store, so the
+  event's `action` is `full_rewrite`, and its one change and `coverage_start`/`coverage_end` are
+  the committed dataset's coverage. A recipe's refresh of a changed range instead writes its
+  periods into the existing store, in place or after its end, and keeps the others; its event's
+  `action` is `merge` and its one change is the periods it wrote, so a pipeline on the dataset
+  reruns only those.
+- **A publication never shortens a published dataset.** A rewrite that would start later or end
+  earlier than the published coverage is refused before anything is committed; it may cover
+  more. A merge that would leave a gap after the store's last period is refused too.
+- **The producing job owns it, one event per commit.** The event carries `producer_type: openeo`,
+  `producer_job_id` and `output_snapshot_id`, and its id is derived from the job, the artifact
+  and the committed snapshot. Completing the same commit again, in a retry or at a restart, is
+  the same logical update; a deliberate re-run of the job commits a new snapshot and is a new
+  update, which recipes and pipelines act on again.
+- **The snapshot is provenance, not a version.** `output_snapshot_id` is the physical Icechunk
+  snapshot the job committed. The artifact records it under `provenance`, with the producing
+  job and the execution evidence (process digest and input artifacts, source datasets and input
+  snapshots); its logical `version` stays empty unless Open Geo Service releases the dataset.
+- **Provenance is shown, and so is an input that has moved on.** `GET /datasets/{id}` returns
+  it under `provenance`: the producing job, the process digest, the Open Geo Service version that ran it and
+  each input with the snapshot the job read. An input is `changed` when what `load_collection`
+  would read now is another artifact or another snapshot, so a dataset computed before its
+  input's last sync says so; the dataset page shows the same. The STAC collection links each
+  input as `derived_from` and names this instance as a `processor` provider, which carries the
+  processing time and Open Geo Service version, the process the job ran as
+  `processing:expression` (format `openeo`), and one sentence of inputs and processes as
+  `processing:lineage`. The process is copied to the dataset's record, so it stays published
+  after the job is deleted, and anyone who can read the collection can read it. The copy keeps
+  the steps, not their bulk or credentials: inline GeoJSON becomes a note of its type and feature
+  count, and a URL keeps its scheme, host and path but loses any user, password, query and
+  fragment, where presigned and token URLs carry their secret. A STAC search URL therefore
+  shows its endpoint, not its filter. The process digest names the exact process that ran. An
+  instance that sets `publish_processes: false` publishes the lineage alone (see the
+  [instance guide](../operate/instance-guide.md#step-4-configure-the-instance)). The dataset page shows
+  both from the collection, the graph in place of its digest; an unpublished dataset, or one
+  whose process is not published, shows the digest. The inputs' producers made the data, so
+  the collection has a `via` link to each input's source page (its template's `source_url`).
+
+How such a job recovers its publication after a restart or an error is in
+[Automation internals](automation-internals.md#derived-dataset-publications).
+
+## Feature collections in workflow arguments
+
+A pipeline binds a workflow's geometry parameter as `{ from_features: districts }`, naming a
+feature collection declared under `plugins/vectors/` (see
+[Installable plugins](../extend/installable-plugins.md#package-layout)) instead of embedding a
+`FeatureCollection`. This shorthand is resolved when the pipeline submits its job and is not a
+general openEO process-graph argument: direct process graphs call `load_features` explicitly.
+
+The reference is never resolved into geometry at submission. Instead Open Geo Service rewrites it into a
+sibling node in the process graph that the workflow calls `load_features` on:
+
+```json
+{
+  "features_districts": {
+    "process_id": "load_features",
+    "arguments": { "id": "districts", "version": "2026-09-01T06:00:00+00:00" }
+  },
+  "workflow": {
+    "process_id": "aggregate_by_features",
+    "arguments": { "geometries": { "from_node": "features_districts" } },
+    "result": true
+  }
+}
+```
+
+This keeps a country's whole org unit hierarchy out of the persisted job record. At submission,
+Open Geo Service resolves the current feature record and stores only the collection id, its refresh timestamp,
+and a `load_features` call. The timestamp pins execution to that record: if the collection is
+refreshed while the job is queued, the job refuses the stale binding instead of silently running
+against different geometry.
+
+### New boundaries
+
+That timestamp, the record's `created_at`, is the collection's version. A refresh that fetched
+different boundaries registers a new version and records a `dataset.updated` event for the
+collection, with `action` `refresh` and no `changes`. Every value computed for the old boundaries
+is then out of date, so each automated pipeline whose workflow reads the collection runs once
+over its source dataset's whole coverage. A pipeline with more than one source dataset is not
+run; its update is listed as skipped, to run by hand. A pipeline whose source is a table dataset
+does not follow the collection at all: it runs on the table's own update, once the table's
+pipeline has written values for the new boundaries. A refresh that fetched the same boundaries,
+under the same template, keeps the current version and announces nothing.
+
+A table dataset keeps values for the current version only (see
+[Table schemas](../extend/table-data-sources.md#table-schemas)): the first write for a new version
+removes the collection's rows of earlier versions, and a delivery computed for an earlier version
+is refused.
+
+## Jobs, retries and restarts
+
+A pipeline run and a derived dataset refresh each run as an openEO batch job, visible under
+`GET /jobs`. Such a job runs up to 3 times, the first attempt included, and a restart picks up
+where it stopped; how attempts, backoff and restarts work is in
+[Automation internals](automation-internals.md#automation-jobs-retries-and-restarts).
+
+## Current boundary
+
+Automation dispatches workflows owned by the same Open Geo Service instance. It does not provide
+cross-service retries or distributed event consumption. A failing scheduled sync or pipeline
+can post to a webhook (see [Failure alerts](scheduled-sync.md#failure-alerts)). Only the one
+writer process of an instance runs automation (see
+[One writer per instance](../operate/instance-guide.md#one-writer-per-instance)).

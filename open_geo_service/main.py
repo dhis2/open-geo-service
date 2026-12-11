@@ -409,7 +409,7 @@ def create_service() -> FastAPI:
         loopback address space also needs a user permission grant, refused by default. When that
         is what blocks a request the console says "Permission was denied for this request to
         access the `loopback` address space" — distinct from a missing-header CORS failure, and
-        not something the server can fix. See docs/zarr_and_geozarr.md.
+        not something the server can fix. See docs/reference/zarr-and-geozarr.md.
         """
         origin = request.headers.get("origin")
         is_pna_preflight = (

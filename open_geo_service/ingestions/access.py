@@ -10,7 +10,7 @@ database, and only restricted datasets have a row.
 Reads are checked against the reader of the work being done (`current_reader`): the caller of the
 request being handled, the owner of a batch job (`reading_as`), or no one, which stands for the
 instance's own work, such as the scheduler, the pipeline runner and the catalog writer, and reads
-everything. `docs/authentication.md` ("Private data") explains the whole rule.
+everything. `docs/security/restricting-data-access.md` ("Private data") explains the whole rule.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def restricted_datasets() -> dict[str, DatasetAccess]:
         raise RestrictedWithoutAuthentication(
             f"Datasets {', '.join(policies)} are restricted, but no token or OIDC provider is configured: "
             "with authentication off anyone would read them, and with it on no one could. Configure a token "
-            "or an OIDC provider (docs/instance_guide.md, Authentication)."
+            "or an OIDC provider (docs/operate/instance-guide.md, Authentication)."
         )
     return policies
 
@@ -111,7 +111,7 @@ def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
     if access.mode == "restricted" and not readers_can_sign_in():
         raise AccessRefused(
             "A dataset can be restricted only while its readers can sign in; configure a token or an "
-            "OIDC provider first (docs/instance_guide.md, Authentication)."
+            "OIDC provider first (docs/operate/instance-guide.md, Authentication)."
         )
     with db.store_write() as connection:
         if access.mode == "restricted":

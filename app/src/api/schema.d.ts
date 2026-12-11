@@ -280,7 +280,7 @@ export interface paths {
          *
          *     Allowed on a dataset id nothing has been ingested or published to yet, so sensitive data is
          *     restricted before its first version exists. The policy holds for every later version of the
-         *     dataset (`docs/authentication.md`, "Private data"). Refused with 409 while authentication is
+         *     dataset (`docs/security/restricting-data-access.md`, "Private data"). Refused with 409 while authentication is
          *     off, when it would admit everyone. 503 when the policy is saved but the bucket may still let
          *     anyone read the dataset (`storage.public_reads`); GeoService keeps trying to close it.
          */
@@ -3851,7 +3851,7 @@ export interface components {
             target_end?: string | null;
             /**
              * Target End Source
-             * @description Where target_end came from, for example request, default_today, request_clamped_by_availability, default_today_clamped_by_availability, or current_coverage.
+             * @description Where target_end came from: request, default_today, plugin_availability, current_coverage, or source (a table's last available period).
              */
             target_end_source: string;
             /** @description Release identity the template declares as current, for sync_kind=release. */

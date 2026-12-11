@@ -340,7 +340,7 @@ def test_one_writer_holds_a_bucket_across_machines(
 
     # An instance from before the database: its lease names the digest of its JSON records, which
     # no database's digest matches. The upgrade's one-time step: remove the lease, then start once
-    # with the takeover setting, which a catalog without a lease needs (docs/instance_guide.md).
+    # with the takeover setting, which a catalog without a lease needs (docs/operate/instance-guide.md).
     with closing(sqlite3.connect(here / db.DATABASE_NAME)) as left:
         stored = [json.loads(row[0]) for row in left.execute("SELECT record FROM records ORDER BY seq")]
     upgraded = tmp_path / "upgraded"

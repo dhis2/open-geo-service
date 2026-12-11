@@ -40,9 +40,9 @@ def get_config() -> dict[str, Any]:
 
 _RETIRED_KEYS = {
     "automation": "keep a derived dataset current with a produced_by recipe in its dataset template, "
-    "and deliver with a pipeline (docs/workflow_automation.md)",
+    "and deliver with a pipeline (docs/automate/dataset-updates.md)",
     "exports": "a pipeline owns the named export under its own id; create a manual pipeline instead "
-    "(docs/importing_to_dhis2.md)",
+    "(docs/deliver/dhis2-and-chap.md)",
 }
 """Top-level keys removed by CLIM-1426, and what replaces each."""
 
@@ -222,7 +222,7 @@ def get_data_root() -> Path:
 def get_storage() -> dict[str, Any]:
     """Return the `storage` block of GEOSERVICE_CONFIG, empty when there is none (the local backend).
 
-    `storage.backend` reads it; see docs/data_folder_layout.md for its keys.
+    `storage.backend` reads it; see docs/data/data-folder-layout.md for its keys.
     """
     raw = get_config().get("storage") or {}
     if not isinstance(raw, dict):
@@ -282,7 +282,7 @@ def is_reader() -> bool:
         raise ValueError(
             "read_only in GEOSERVICE_CONFIG was removed. For a server beside the writer, set role: reader. "
             "To refuse changes to callers without an operator credential, turn on authentication "
-            "(authentication.enabled: true). See docs/instance_guide.md#a-reader-beside-the-writer."
+            "(authentication.enabled: true). See docs/operate/instance-guide.md#a-reader-beside-the-writer."
         )
     raw: object = config.get("role", "writer")
     if raw not in ("writer", "reader"):

@@ -1,6 +1,6 @@
 """People who sign in through an OIDC provider: checking the provider's tokens, and web sign-in.
 
-Open Geo Service is a resource server, not an identity provider (docs/authentication.md, People:
+Open Geo Service is a resource server, not an identity provider (docs/security/authentication.md, People:
 OIDC). It reads a provider's discovery document, checks each JWT against the keys the provider
 publishes, and maps the issuer and subject to the principal `oidc:<issuer>#<subject>`, the same
 whether the person arrives with a bearer token or signs in to the web interface. People get the
@@ -222,7 +222,7 @@ def person_from_access_token(token: str, provider: OidcProvider, *, for_mcp: boo
 
 
 def _require_access_token(header: dict[str, Any], claims: dict[str, Any], provider: OidcProvider) -> None:
-    """Refuse a token that is not an access token under the provider's profile (docs/instance_guide.md).
+    """Refuse a token that is not an access token under the provider's profile (docs/operate/instance-guide.md).
 
     - `rfc9068`, the default: the header's `typ` is `at+jwt`, and the claims RFC 9068 requires are there.
     - `keycloak`: Keycloak marks access tokens `typ: Bearer` in the claims, and ID tokens `typ: ID`.

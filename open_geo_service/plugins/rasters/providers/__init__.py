@@ -6,17 +6,13 @@ listing data sources needs no keys.
 """
 
 import os
-from collections.abc import Generator, Mapping
-from contextlib import contextmanager
-
-from open_geo_service.shared.upstream_errors import http_failure
 
 DOCS_URL = "https://open-geo-service.dhis2.org/"
 
 
 def credentials_url(anchor: str) -> str:
     """The provider's section of the data source credentials page."""
-    return f"{DOCS_URL}credentials/#{anchor}"
+    return f"{DOCS_URL}operate/credentials/#{anchor}"
 
 
 def require_env(name: str, *, hint: str, anchor: str) -> str:
@@ -30,21 +26,3 @@ def require_env(name: str, *, hint: str, anchor: str) -> str:
             f"{name} is not set. {hint} Then restart Open Geo Service. See {credentials_url(anchor)}."
         )
     return value
-
-
-@contextmanager
-def permission_errors(refusals: Mapping[int, str], anchor: str) -> Generator[None]:
-    """Raise a provider's refusal as a ``PermissionError`` with what to fix, from ``refusals`` by status.
-
-    The status decides, since the HTTP client may drop the body that says why (aiohttp, which fsspec
-    reads remote stores with, does). An error with any other status, or none, is raised as it is, for
-    the generic handling in ``shared/upstream_errors.py``.
-    """
-    try:
-        yield
-    except Exception as exc:
-        status, _, _ = http_failure(exc)
-        refusal = refusals.get(status) if status is not None else None
-        if refusal is None:
-            raise
-        raise PermissionError(f"{refusal} See {credentials_url(anchor)}.") from exc

@@ -1,4 +1,4 @@
-"""Native job records in the state database, one row each (docs/sqlite_for_operational_storage.md).
+"""Native job records in the state database, one row each (docs/operate/operational-state.md).
 
 A write changes one row in one short transaction, so its cost does not grow with the number of jobs.
 """

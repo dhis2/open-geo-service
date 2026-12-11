@@ -230,7 +230,7 @@ def _auth_schemes() -> dict[str, dict[str, str]]:
 
     Basic carries a named token's id and secret, which STAC Browser, QGIS and GDAL can send.
     Bearer carries a token's secret or a provider's access token, as API clients send it. Each
-    OIDC provider is a scheme of its own, discovered from its issuer (see docs/authentication.md).
+    OIDC provider is a scheme of its own, discovered from its issuer (see docs/security/authentication.md).
     """
     settings = access_settings()
     carried = [

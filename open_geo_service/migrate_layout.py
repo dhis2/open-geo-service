@@ -1,4 +1,4 @@
-"""Move an instance onto the catalog layout (docs/data_folder_layout.md).
+"""Move an instance onto the catalog layout (docs/data/data-folder-layout.md).
 
 The writer runs it when it starts on a data folder that needs it (`migrate_on_start`), so an
 upgrade is to start the new release. Run by hand, from the directory the instance's ``.env`` is

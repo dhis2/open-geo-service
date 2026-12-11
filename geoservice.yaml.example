@@ -1,6 +1,6 @@
 # Open Geo Service instance configuration.
 # Replace the values below with your country before deploying.
-# See docs/setup_guide.md for field descriptions.
+# See docs/operate/quick-start.md for field descriptions.
 
 id: sierra-leone-geoservice   # unique identifier for this instance — used as the STAC catalog id
 name: Sierra Leone Geo Service   # human-readable name shown in the web UI (optional, defaults to "Open Geo Service")
@@ -10,7 +10,7 @@ extent:
   bbox: [-13.5, 6.9, -10.1, 10.0]
   country_code: SLE
 
-data_dir: ./data   # required — the data folder: datasets in catalog/, state beside it (docs/data_folder_layout.md)
+data_dir: ./data   # required — the data folder: datasets in catalog/, state beside it (docs/data/data-folder-layout.md)
 
 # Operator-managed recurring checks. Each previously ingested dataset may appear once, with its
 # own cadence. Due checks enter the same native job queue; stagger times where practical.
@@ -34,7 +34,7 @@ data_dir: ./data   # required — the data folder: datasets in catalog/, state b
 #       max_attempts: 3
 
 # Post to a webhook when a scheduled sync or a pipeline starts failing, and when it recovers.
-# A Slack or Mattermost incoming-webhook URL works as it is. See docs/scheduled_sync.md.
+# A Slack or Mattermost incoming-webhook URL works as it is. See docs/automate/scheduled-sync.md.
 # notifications:
 #   webhook_url: ${GEOSERVICE_WEBHOOK_URL}
 
@@ -45,7 +45,7 @@ data_dir: ./data   # required — the data folder: datasets in catalog/, state b
 # Automation is not configured here. A derived dataset (an anomaly, a normal) is kept current by
 # the recipe in its dataset template, and a pipeline, created on the Pipelines page or through
 # POST /pipelines, delivers a dataset to DHIS2 each time it updates. See
-# docs/workflow_automation.md. A pipeline names its DHIS2 connection from this list:
+# docs/automate/dataset-updates.md. A pipeline names its DHIS2 connection from this list:
 # dhis2_connections:
 #   - id: national-hmis
 #     url: https://hmis.example.org/dhis
