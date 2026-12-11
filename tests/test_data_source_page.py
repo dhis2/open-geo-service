@@ -182,7 +182,9 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     observed, normal = "era5land_precipitation_monthly", "era5land_precipitation_monthly_normal_1991_2020"
     published: dict[str, Any] = {}
     held: dict[str, Any] = {}
-    monkeypatch.setattr(ingestion_services, "latest_published_raster_artifacts_by_dataset", lambda: published)
+    tables: dict[str, Any] = {}
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", lambda: published)
+    monkeypatch.setattr(ingestion_services, "published_table_artifacts_by_dataset", lambda: tables)
     monkeypatch.setattr(ingestion_services, "group_datasets", lambda: held)
 
     def recipe() -> dict[str, Any]:
@@ -212,4 +214,29 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     assert recipe()["missing"] == {"absent": [normal], "drafts": [observed]}
     published.update({observed: SimpleNamespace(), normal: SimpleNamespace()})
     assert recipe()["missing"] == {"absent": [], "drafts": []}
+    assert status() == "ready"
+
+    # The inputs are what the workflow loads, not only what the recipe passes: here a raster named
+    # by a parameter default, and a table named in the graph itself, each loadable by its own rule.
+    from open_geo_service.openeo import workflows
+
+    anomaly = workflows.get_workflow("climate_anomaly")
+    assert anomaly is not None
+    extended = anomaly.model_copy(
+        update={
+            "parameters": [*anomaly.parameters, {"name": "mask_id", "schema": {"type": "string"}, "default": "mask"}],
+            "process_graph": {
+                **anomaly.process_graph,
+                "mask": {"process_id": "load_collection", "arguments": {"id": {"from_parameter": "mask_id"}}},
+                "cases": {"process_id": "load_table", "arguments": {"id": "cases", "geometries": None}},
+            },
+        }
+    )
+    real = workflows.get_workflow
+    monkeypatch.setattr(workflows, "get_workflow", lambda i: extended if i == "climate_anomaly" else real(i))
+    assert recipe()["reads"] == [observed, normal, "mask", "cases"]
+    held["cases"] = [SimpleNamespace()]  # a draft table: `load_table` reads only a published one
+    assert recipe()["missing"] == {"absent": ["mask"], "drafts": ["cases"]}
+    assert status() == "waiting_for_input"
+    published["mask"], tables["cases"] = SimpleNamespace(), SimpleNamespace()
     assert status() == "ready"

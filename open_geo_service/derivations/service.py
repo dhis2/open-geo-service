@@ -40,7 +40,6 @@ behind a refresh that failed, without reading the log.
 from __future__ import annotations
 
 import logging
-from collections.abc import Container
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -50,6 +49,7 @@ from fastapi import HTTPException
 from open_geo_service import config as api_config
 from open_geo_service.data_registry import recipes
 from open_geo_service.data_registry.recipes import OUTPUT_PARAMETER, Recipe
+from open_geo_service.derivations.inputs import Loadable, loadable_now, missing_inputs
 from open_geo_service.features.bindings import feature_versions, resolve_feature_references
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.openeo.schemas import OpenEOJobCreate, OpenEOJobRecord, OpenEOJobStatus, WorkflowRecord
@@ -82,15 +82,21 @@ def list_recipes(templates: list[dict[str, Any]] | None = None) -> list[Recipe]:
 
 
 def _publishes_output(record: WorkflowRecord) -> bool:
-    """Whether the workflow's result saves a managed Zarr dataset named by ``output_dataset_id``."""
+    """Whether the workflow's result saves and publishes a managed Zarr dataset named by ``output_dataset_id``.
+
+    Publishing is part of it: a recipe's dataset is created and refreshed published, which is
+    why `POST /ingestions` refuses ``publish: false`` for one.
+    """
     for node in record.process_graph.values():
         if not isinstance(node, dict) or not node.get("result") or node.get("process_id") != "save_result":
             continue
         arguments = node.get("arguments") or {}
         options = arguments.get("options") or {}
-        return str(arguments.get("format", "")).lower() == "zarr" and options.get("dataset_id") == {
-            "from_parameter": OUTPUT_PARAMETER
-        }
+        return (
+            str(arguments.get("format", "")).lower() == "zarr"
+            and options.get("dataset_id") == {"from_parameter": OUTPUT_PARAMETER}
+            and options.get("publish", True) is True
+        )
     return False
 
 
@@ -444,44 +450,8 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
         return created
 
 
-@dataclass(frozen=True)
-class MissingInputs:
-    """The data sources a recipe reads that its workflow cannot load yet."""
-
-    absent: list[str]
-    """Not held at all: ingest or create them."""
-    drafts: list[str]
-    """Held only as a draft, which `load_collection` does not read: publish them."""
-
-    def __bool__(self) -> bool:
-        return bool(self.absent or self.drafts)
-
-
-def missing_inputs(
-    recipe: Recipe, known: Container[str], published: Container[str], held: Container[str]
-) -> MissingInputs:
-    """The data sources in ``known`` the recipe reads that are not in ``published``.
-
-    Only whether each is published: whether it covers the range the recipe needs is found when
-    the workflow loads it.
-    """
-    unpublished = [dataset_id for dataset_id in recipe.datasets(known) if dataset_id not in published]
-    return MissingInputs(
-        absent=[dataset_id for dataset_id in unpublished if dataset_id not in held],
-        drafts=[dataset_id for dataset_id in unpublished if dataset_id in held],
-    )
-
-
-def unpublished_inputs(recipe: Recipe, published: Container[str] | None = None) -> MissingInputs:
-    """`missing_inputs` against what this instance holds now; ``published`` when the caller has read it."""
-    from open_geo_service.ingestions.services import group_datasets, latest_published_raster_artifacts_by_dataset
-
-    loadable = latest_published_raster_artifacts_by_dataset() if published is None else published
-    return missing_inputs(recipe, {str(template["id"]) for template in _templates()}, loadable, group_datasets())
-
-
-def _refuse_missing(recipe: Recipe, published: dict[str, Any]) -> None:
-    missing = unpublished_inputs(recipe, published)
+def _refuse_missing(recipe: Recipe, loadable: Loadable) -> None:
+    missing = missing_inputs(recipe, loadable)
     reasons = []
     if missing.absent:
         reasons.append(
@@ -491,7 +461,7 @@ def _refuse_missing(recipe: Recipe, published: dict[str, Any]) -> None:
     if missing.drafts:
         reasons.append(
             f"{', '.join(repr(m) for m in missing.drafts)}, held only as a draft, which the workflow cannot "
-            f"read; publish {'it' if len(missing.drafts) == 1 else 'them'} first"
+            f"load; publish {'it' if len(missing.drafts) == 1 else 'them'} first"
         )
     if reasons:
         raise HTTPException(status_code=409, detail=f"'{recipe.output}' is computed from {'; and '.join(reasons)}")
@@ -510,7 +480,6 @@ def run(recipe: Recipe) -> OpenEOJobRecord:
     """
     from uuid import uuid4
 
-    from open_geo_service.ingestions.services import latest_published_raster_artifacts_by_dataset
     from open_geo_service.openeo.jobs import store_get_job
     from open_geo_service.shared.persistence import index_lock
 
@@ -518,11 +487,11 @@ def run(recipe: Recipe) -> OpenEOJobRecord:
         # Under the lock `_refresh` takes: an update of the input either lands before the
         # coverage is read, and this run covers it, or is handled after the job exists, and
         # queues behind it.
-        published = latest_published_raster_artifacts_by_dataset()
-        _refuse_missing(recipe, published)
+        loadable = loadable_now()
+        _refuse_missing(recipe, loadable)
         interval: list[str] | None = None
         if recipe.input is not None:
-            temporal = published[recipe.input].coverage.temporal
+            temporal = loadable.collections[recipe.input].coverage.temporal
             if temporal.start is None or temporal.end is None:
                 raise HTTPException(
                     status_code=409, detail=f"'{recipe.input}' has no time range for '{recipe.output}' to follow"

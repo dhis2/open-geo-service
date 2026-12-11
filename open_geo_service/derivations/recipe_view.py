@@ -16,11 +16,10 @@ def recipe_view(template: dict[str, Any]) -> dict[str, Any] | None:
     parameters in the order it declares them, each with the ``value`` it is run with and where
     that comes from (``source``): ``recipe`` for a value the recipe fixes, ``default`` for the
     workflow's default, and ``input`` for the time range, which is the input's whole published
-    coverage on every run. ``reads`` names the data sources the recipe reads, and ``missing``
-    those it cannot load yet, as `POST /ingestions` refuses them (`unpublished_inputs`).
+    coverage on every run. ``reads`` names the datasets its workflow loads, and ``missing``
+    those it cannot load yet, as `POST /ingestions` refuses them (`missing_inputs`).
     """
-    from open_geo_service.data_registry.services import datasets
-    from open_geo_service.derivations.service import unpublished_inputs
+    from open_geo_service.derivations.inputs import missing_inputs, recipe_inputs
     from open_geo_service.openeo.workflows import get_workflow
     from open_geo_service.pipelines.workflow import interval_parameters
 
@@ -45,11 +44,11 @@ def recipe_view(template: dict[str, Any]) -> dict[str, Any] | None:
             parameters.append({**described, "value": None, "source": "input"})
         elif "default" in parameter:
             parameters.append({**described, "value": parameter["default"], "source": "default"})
-    missing = unpublished_inputs(recipe)
+    missing = missing_inputs(recipe)
     return {
         **view,
         "input": recipe.input,
-        "reads": recipe.datasets({str(t["id"]) for t in datasets.list_datasets()}),
+        "reads": list(dict.fromkeys(found.dataset_id for found in recipe_inputs(recipe))),
         "parameters": parameters,
         "missing": {"absent": missing.absent, "drafts": missing.drafts},
     }
@@ -63,16 +62,14 @@ def derivation_statuses(templates: list[dict[str, Any]]) -> dict[str, Derivation
 
     In the order its page checks them: ``missing_workflow`` when this instance does not have
     its workflow, ``missing_recipe`` when its template names only the workflow,
-    ``waiting_for_input`` while a data source it reads is not published (`missing_inputs`),
-    otherwise ``ready``, when its page enables **Create dataset**. What is published is read
+    ``waiting_for_input`` while its workflow cannot load a dataset it reads (`missing_inputs`),
+    otherwise ``ready``, when its page enables **Create dataset**. What can be loaded is read
     once for the whole list.
     """
-    from open_geo_service.derivations.service import missing_inputs
-    from open_geo_service.ingestions.services import latest_published_raster_artifacts_by_dataset
+    from open_geo_service.derivations.inputs import loadable_now, missing_inputs
     from open_geo_service.openeo.workflows import get_workflow
 
-    published = latest_published_raster_artifacts_by_dataset()
-    known = {str(template["id"]) for template in templates}
+    loadable = loadable_now()
     statuses: dict[str, DerivationStatus] = {}
     for template in templates:
         workflow_id = recipes.producing_workflow(template)
@@ -84,8 +81,7 @@ def derivation_statuses(templates: list[dict[str, Any]]) -> dict[str, Derivation
             status = "missing_workflow"
         elif recipe is None:
             status = "missing_recipe"
-        # Absent and draft inputs both wait, so which is which does not matter here.
-        elif missing_inputs(recipe, known, published, held=()):
+        elif missing_inputs(recipe, loadable):
             status = "waiting_for_input"
         else:
             status = "ready"

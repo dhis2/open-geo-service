@@ -306,9 +306,9 @@ Give `produced_by` the whole recipe instead, and Open Geo Service can run it:
 - `arguments` are the fixed parameters that define the product. Changing one makes another
   dataset, with another id.
 - `output_dataset_id` is not given: Open Geo Service passes the template's own id. A recipe's workflow must
-  declare that parameter and publish its result through it, with `save_result` as Zarr and
-  `dataset_id: {from_parameter: output_dataset_id}`, as `climate_normal`, `climate_anomaly` and
-  `temporal_change` do.
+  declare that parameter and publish its result through it, with `save_result` as Zarr,
+  `dataset_id: {from_parameter: output_dataset_id}` and `publish` left out or `true`, as
+  `climate_normal`, `climate_anomaly` and `temporal_change` do.
 - `refresh_on` names the argument holding the dataset that drives this one. When that dataset
   updates, by a sync or by another recipe, Open Geo Service runs the workflow again over each range
   of periods the update changed (see [Workflow automation](workflow_automation.md)), filling the
@@ -330,10 +330,13 @@ fetched one is ingested: from its data source page, or with `POST /ingestions` a
 id. Open Geo Service runs the recipe as an openEO batch job and answers `202` with the job in the
 `Location` header: `/jobs/{id}`, an openEO job, where a fetched data source answers with an
 ingestion job under `/ingestions/jobs/{id}`. A recipe with `refresh_on` runs over its input's
-whole coverage and replaces the dataset; one without runs over the range it fixes. Every data
-source the recipe names must be published first, such as the normal an anomaly compares with as
-well as its input, since a workflow reads only published data; otherwise the request is refused
-with `409`. `start`, `end`, `overwrite` and `publish: false` are refused: every run covers the
+whole coverage and replaces the dataset; one without runs over the range it fixes. Every dataset
+the workflow loads must be loadable first, such as the normal an anomaly compares with as well as
+its input. These are read from the workflow with the recipe's arguments and the workflow's
+defaults filled in, so a dataset the workflow names itself counts too. One read by
+`load_collection` or `load_table` must be published, and a feature collection read by
+`load_features` or bound with `from_features` must be ingested. Otherwise the request is refused
+with `409`, and the data source page and list say what the recipe is waiting for. `start`, `end`, `overwrite` and `publish: false` are refused: every run covers the
 whole range and replaces the dataset, and the workflow always publishes. A narrower run would
 leave periods computed by different runs, perhaps of different recipes, side by side. Running it
 again later computes it again the same way.

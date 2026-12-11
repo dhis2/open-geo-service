@@ -99,8 +99,27 @@ def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch
             arguments={**_ANOMALY.arguments, "observed_dataset_id": "g"},
             refresh_on="observed_dataset_id",
         ),
+        replace(_ANOMALY, output="i", workflow="draft_anomaly"),
     ]
     monkeypatch.setattr(derivations, "list_recipes", lambda: broken)
+    # The anomaly workflow, saving its result as a draft: the page would promise a published dataset.
+    anomaly = workflows.get_workflow("climate_anomaly")
+    assert anomaly is not None
+    save = anomaly.process_graph["save"]
+    draft = anomaly.model_copy(
+        update={
+            "id": "draft_anomaly",
+            "process_graph": {
+                **anomaly.process_graph,
+                "save": {
+                    **save,
+                    "arguments": {**save["arguments"], "options": {**save["arguments"]["options"], "publish": False}},
+                },
+            },
+        }
+    )
+    real = workflows.get_workflow
+    monkeypatch.setattr(workflows, "get_workflow", lambda i: draft if i == "draft_anomaly" else real(i))
 
     with pytest.raises(ValueError) as refused:
         derivations.validate_recipes()
@@ -108,7 +127,8 @@ def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch
     message = str(refused.value)
     for expected in (
         "'a': 'no_such_workflow' is not a registered workflow",
-        "'b': workflow 'aggregate_by_features' does not publish a dataset named by output_dataset_id",
+        "'b': workflow 'aggregate_by_features' does not publish",
+        "'i': workflow 'draft_anomaly' does not publish",
         "'c': 'unknown' is not a parameter of workflow 'climate_anomaly'",
         "'d': missing argument(s) normal_dataset_id, variable",
         "'e': set 'temporal_extent': a recipe without refresh_on runs over a fixed range",
@@ -322,7 +342,7 @@ def test_an_operator_creates_and_reruns_a_derived_dataset_by_ingesting_it(
         coverage = {i: SimpleNamespace(start=s, end=e) for i, (s, e, public) in stored.items() if public}
         return {i: SimpleNamespace(coverage=SimpleNamespace(temporal=t)) for i, t in coverage.items()}
 
-    monkeypatch.setattr(ingestion_services, "latest_published_raster_artifacts_by_dataset", published)
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", published)
     monkeypatch.setattr(ingestion_services, "group_datasets", lambda: dict.fromkeys(stored, []))
     monkeypatch.setattr(derivations, "_templates", lambda: [{"id": i} for i in ("rain", "rain_normal", *templates)])
 
