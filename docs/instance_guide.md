@@ -234,14 +234,19 @@ Upgrade and start the server; it moves the instance itself. An instance keeps it
 `catalog/` ([data folder layout](data_folder_layout.md)) and GeoService's state (records, jobs,
 schedules, pipelines and the rest) in one database, `state.sqlite3`
 ([The state database](data_folder_layout.md#the-state-database)). On its first start, the writer
-of an instance from before `catalog/` and the state database:
+of an instance from before `catalog/`, `data.icechunk` and the state database takes the steps it
+needs:
 
 1. Moves each dataset from `rasters/`, `vectors/`, `tables/` and `thumbnails/` into its folder in
    `catalog/`, by renaming, and rewrites the paths that name it. Each raster store written before
    the `ingest` branch existed gets that branch, with `main` as its published version.
-2. Imports the JSON files into the database, and renames each `<name>.imported`.
+2. Renames each raster's Icechunk store from `<id>.icechunk` to `data.icechunk`.
+3. Imports the JSON files into the database and renames each `<name>.imported`, or upgrades the
+   database it finds. Either way, the store paths recorded in it then name `data.icechunk`.
 
-The move downloads no dataset again, and existing API routes are unchanged. The log lists each
+The move downloads no dataset again, and existing API routes are unchanged. A client that opens a
+raster through its STAC `icechunk` asset follows the new name; a saved link to an
+`<id>.icechunk/` folder answers `404`. The log lists each
 move. Start the writer before any reader: a reader serves only what the writer has moved, and
 answers `503` until the database exists.
 
@@ -249,6 +254,9 @@ With `catalog/` in a bucket, the first start after the move to the state databas
 by hand: delete `writer.json` under the bucket's prefix, then start the writer once with
 `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease names a digest of the JSON records, which the
 database's never matches, and a catalog with no lease needs the setting. Later starts need neither.
+Before that start, rename each raster store in the bucket from `rasters/<id>/<id>.icechunk/` to
+`rasters/<id>/data.icechunk/`, as the writer renames only stores on disk (for example
+`aws s3 mv --recursive s3://<bucket>/<prefix>/catalog/rasters/<id>/<id>.icechunk/ s3://<bucket>/<prefix>/catalog/rasters/<id>/data.icechunk/`).
 
 It refuses to start, says why, and changes nothing, when:
 

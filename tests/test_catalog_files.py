@@ -371,7 +371,7 @@ def test_the_style_follows_the_configured_address(
     assert not style.exists()
     assert "style" not in json.loads((style.parent.parent / "collection.json").read_text())["assets"]
     written = json.loads(collection.read_text())
-    assert written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
+    assert written["assets"]["icechunk"]["href"] == "./data.icechunk/"
     # The colour scale stays, drawing the Icechunk asset the map viewer reads.
     assert written["renders"]["default"]["assets"] == ["icechunk"]
     assert document_parts.RENDER_EXTENSION in written["stac_extensions"]
@@ -399,9 +399,9 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     assert served.content == storage.read(data / "catalog" / "vectors" / "districts" / "collection.json")
     # A document and a store's `repo` change in place, so they are revalidated; a chunk never changes.
     assert served.headers["cache-control"] == "no-cache"
-    assert client.get("/stac/rasters/rain/rain.icechunk/repo").headers["cache-control"] == "no-cache"
-    snapshot = storage.files(data / "catalog" / "rasters" / "rain" / "rain.icechunk" / "snapshots", "")[0]
-    immutable = client.get(f"/stac/rasters/rain/rain.icechunk/snapshots/{snapshot.name}")
+    assert client.get("/stac/rasters/rain/data.icechunk/repo").headers["cache-control"] == "no-cache"
+    snapshot = storage.files(data / "catalog" / "rasters" / "rain" / "data.icechunk" / "snapshots", "")[0]
+    immutable = client.get(f"/stac/rasters/rain/data.icechunk/snapshots/{snapshot.name}")
     assert immutable.headers["cache-control"] == "max-age=31536000, immutable"
     assert client.head("/stac/README.md").headers["content-type"].startswith("text/markdown")
     assert client.head("/stac/vectors/districts/styles/default.json").headers["content-type"] == STYLE_MEDIA_TYPE
@@ -465,7 +465,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     elsewhere.parent.mkdir()
     (data / "catalog" / "rasters").rename(elsewhere)
     (data / "catalog" / "rasters").symlink_to(elsewhere, target_is_directory=True)
-    assert client.get("/stac/rasters/rain/rain.icechunk/repo").status_code == 200
+    assert client.get("/stac/rasters/rain/data.icechunk/repo").status_code == 200
     assert client.get("/stac/rasters/rain/collection.json").status_code == 200
     assert client.get("/stac/rasters/districts/README.md").status_code == 404
     # Written through such a link too: a feature refresh and a table write, then read back.
@@ -599,7 +599,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     )
     for key in ("catalog/catalog.json", "catalog/vectors/catalog.json", parquet("districts")):
         assert anonymous(key, 200), key
-    assert anonymous("catalog/rasters/rain/rain.icechunk/repo", 200)
+    assert anonymous("catalog/rasters/rain/data.icechunk/repo", 200)
     # Not a dataset before it is published.
     assert anonymous(parquet("regions"), 403)
     feature_services.refresh_feature_collection(
@@ -622,7 +622,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     # The map viewer reads a collection at its `stac` link, so its relative files from the bucket too.
     collection = read(stac_link("rain")).json()
     icechunk = urljoin(stac_link("rain"), collection["assets"]["icechunk"]["href"])
-    assert icechunk == f"{catalog}/rasters/rain/rain.icechunk/" and answers(f"{icechunk}repo", 200)
+    assert icechunk == f"{catalog}/rasters/rain/data.icechunk/" and answers(f"{icechunk}repo", 200)
 
     # Not before the catalog's documents for a dataset are in the bucket, nor for one left out of it.
     def data_href(dataset_id: str) -> str:

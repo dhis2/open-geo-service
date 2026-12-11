@@ -49,7 +49,7 @@ The Open Geo Service targets the same access pattern at country scale for arbitr
 
 ## Store layout on disk
 
-Each managed dataset has exactly one store on disk, `{data_dir}/catalog/rasters/{dataset_id}/{dataset_id}.icechunk` (see [Data folder layout](data_folder_layout.md)). All stores use the [Icechunk](https://icechunk.io) versioned Zarr v3 format.
+Each managed dataset has exactly one store on disk, `{data_dir}/catalog/rasters/{dataset_id}/data.icechunk` (see [Data folder layout](data_folder_layout.md)). All stores use the [Icechunk](https://icechunk.io) versioned Zarr v3 format.
 
 Inside the store, the layout is either:
 
@@ -234,15 +234,15 @@ space, or to expose the instance on a public HTTPS origin.
 ## How rasters are served
 
 GeoService serves each published raster as its Icechunk repository, in the dataset's folder of
-the STAC catalog: `/stac/rasters/{dataset_id}/{dataset_id}.icechunk/`, the `icechunk` asset of its
+the STAC catalog: `/stac/rasters/{dataset_id}/data.icechunk/`, the `icechunk` asset of its
 collection. The files are served as they are, with HTTP range requests, so a client fetches only
 the byte ranges it needs from manifests and chunks:
 
 ```
-GET /stac/rasters/{id}/{id}.icechunk/repo              → the repository's branches and tags
-GET /stac/rasters/{id}/{id}.icechunk/snapshots/...     → snapshot metadata
-GET /stac/rasters/{id}/{id}.icechunk/manifests/...     → chunk manifests (HTTP range requests)
-GET /stac/rasters/{id}/{id}.icechunk/chunks/...        → chunk data (HTTP range requests)
+GET /stac/rasters/{id}/data.icechunk/repo              → the repository's branches and tags
+GET /stac/rasters/{id}/data.icechunk/snapshots/...     → snapshot metadata
+GET /stac/rasters/{id}/data.icechunk/manifests/...     → chunk manifests (HTTP range requests)
+GET /stac/rasters/{id}/data.icechunk/chunks/...        → chunk data (HTTP range requests)
 ```
 
 SDK usage:
@@ -251,9 +251,7 @@ SDK usage:
 import icechunk, xarray as xr
 
 repo = icechunk.Repository.open(
-    icechunk.http_storage(
-        "https://host/stac/rasters/era5land_precipitation_daily/era5land_precipitation_daily.icechunk/"
-    )
+    icechunk.http_storage("https://host/stac/rasters/era5land_precipitation_daily/data.icechunk/")
 )
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
@@ -264,7 +262,7 @@ once it is published (see [the managed data API guide](managed_data_api_guide.md
 From GDAL 3.14, GDAL's Icechunk driver opens the repository through its `repo` file, since over HTTP it cannot tell that a URL is a directory without a listing, and opens `main`:
 
 ```bash
-gdalinfo "ICECHUNK:/vsicurl/https://host/stac/rasters/era5land_precipitation_daily/era5land_precipitation_daily.icechunk/repo"
+gdalinfo "ICECHUNK:/vsicurl/https://host/stac/rasters/era5land_precipitation_daily/data.icechunk/repo"
 ```
 
 The STAC collection advertises the repository as its `icechunk` asset; `GeoService.open_dataset` in the Python client opens it as above. In the browser, [icechunk-js](https://github.com/EarthyScience/icechunk-js) reads it, as the map viewer does.

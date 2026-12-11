@@ -22,7 +22,7 @@ def test_raster_stores_live_in_the_data_dir_from_config(monkeypatch: pytest.Monk
     config_file.write_text("data_dir: ./data\nextent:\n  id: test\n", encoding="utf-8")
     monkeypatch.setenv("GEOSERVICE_CONFIG", str(config_file))
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
-    assert layout.raster_store("rain") == tmp_path / "data" / "catalog" / "rasters" / "rain" / "rain.icechunk"
+    assert layout.raster_store("rain") == tmp_path / "data" / "catalog" / "rasters" / "rain" / "data.icechunk"
     # Nothing there, or a file, is no store; a folder that cannot be read is an error, not "no store".
     store = layout.raster_store("rain")
     assert not storage.repository_exists(store)
@@ -44,7 +44,7 @@ def test_raster_stores_live_under_xdg_when_no_config(monkeypatch: pytest.MonkeyP
         monkeypatch.delenv("GEOSERVICE_CONFIG", raising=False)
         monkeypatch.setenv("XDG_DATA_HOME", xdg)
         assert (
-            layout.raster_store("rain") == Path(xdg) / "geoservice" / "catalog" / "rasters" / "rain" / "rain.icechunk"
+            layout.raster_store("rain") == Path(xdg) / "geoservice" / "catalog" / "rasters" / "rain" / "data.icechunk"
         )
 
 

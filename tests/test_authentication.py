@@ -940,7 +940,7 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
     assert client.get("/datasets", headers=cookie).status_code == 200
     assert "mapLocation" in _editor_settings(client, cookie)
     # A store's root too, as its asset names it, with a trailing slash.
-    assert client.get("/stac/rasters/abc/abc.icechunk/", headers=cookie).status_code not in (401, 403)
+    assert client.get("/stac/rasters/abc/data.icechunk/", headers=cookie).status_code not in (401, 403)
     assert client.get("/datasets", headers=cookie).headers["cache-control"] == "private"
     # A route's own caching keeps for the browser, never for a shared cache in front.
     served = layout.catalog_root() / "served.txt"
@@ -950,7 +950,7 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
         patched.setattr(catalog_files, "served_file", lambda _path: (served, "text/plain"))
         for own, sent in (("max-age=60", "private, max-age=60"), ("no-store", "no-store")):
             patched.setattr(stac_headers, "cache_control", lambda _file, own=own: own)
-            assert client.get("/stac/rasters/abc/abc.icechunk/repo", headers=cookie).headers["cache-control"] == sent
+            assert client.get("/stac/rasters/abc/data.icechunk/repo", headers=cookie).headers["cache-control"] == sent
     served.unlink()
 
     # A reader refuses writes by the table's tiers, so gated reads still answer a token.
@@ -971,7 +971,7 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
             {"rel": "via", "href": "https://source.example/rain"},
             {"rel": "license", "href": "//source.example/licence"},
         ],
-        "assets": {"icechunk": {"href": "https://testserver/stac/rasters/rain/rain.icechunk/"}},
+        "assets": {"icechunk": {"href": "https://testserver/stac/rasters/rain/data.icechunk/"}},
     }
     synced = datetime(2026, 1, 1, tzinfo=UTC)
     published = {

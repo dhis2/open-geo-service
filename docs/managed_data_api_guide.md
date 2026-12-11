@@ -330,16 +330,14 @@ variables. Its data is in level `0`, at full resolution, which the STAC asset's
 
 ## 8. Access the Icechunk repository
 
-`/stac/rasters/{dataset_id}/{dataset_id}.icechunk/{path}` serves the files of a raster's Icechunk
+`/stac/rasters/{dataset_id}/data.icechunk/{path}` serves the files of a raster's Icechunk
 repository, beside its collection, which the Icechunk libraries in Python and JavaScript read:
 
 ```python
 import icechunk, xarray as xr
 
 repo = icechunk.Repository.open(
-    icechunk.http_storage(
-        "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
-    )
+    icechunk.http_storage("http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/")
 )
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
@@ -348,14 +346,14 @@ For a pyramid, add `group="0"`, as the STAC asset's `xarray:open_kwargs` say.
 
 `main` holds the published version, which is what GeoService serves; the `ingest` branch can hold a sync in progress.
 
-From GDAL 3.14, GDAL opens it through its `repo` file: `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/repo"`.
+From GDAL 3.14, GDAL opens it through its `repo` file: `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/repo"`.
 
 The repository is the `icechunk` asset of the STAC collection, relative to it:
 
 ```json
 "assets": {
   "icechunk": {
-    "href": "./chirps3_precipitation_daily.icechunk/",
+    "href": "./data.icechunk/",
     "type": "application/vnd.zarr+icechunk",
     "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false }
   },
@@ -955,7 +953,7 @@ Expected:
 ```bash
 curl -s "http://127.0.0.1:9000/datasets/chirps3_precipitation_daily" | jq
 curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/collection.json" | jq
-curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/repo" -o /dev/null -w "%{http_code}\n"
+curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/repo" -o /dev/null -w "%{http_code}\n"
 ```
 
 ### 4. Dry-run a CHIRPS3 append sync

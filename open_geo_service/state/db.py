@@ -39,6 +39,12 @@ class StateDatabaseTooNew(RuntimeError):
     """The database was written by a newer release, whose schema this release would misread."""
 
 
+# The raster repositories renamed to data.icechunk (storage/store_rename.py), in every record naming one.
+RENAME_STORE_PATHS = tuple(
+    f"UPDATE {table} SET record = renamed_store_paths(record) WHERE record LIKE '%.icechunk%'"
+    for table in ("records", "jobs", "openeo_jobs")
+)
+
 # Each step is the statements that take the schema from the version before it to its own,
 # applied by `upgrade` in the transaction that sets `PRAGMA user_version`. A table keeps the
 # record as its model stores it today (`record`), and copies out the columns queries need.
@@ -74,6 +80,7 @@ SCHEMA_STEPS: tuple[tuple[str, ...], ...] = (
         "CREATE TABLE gc_pending (dataset_id TEXT PRIMARY KEY, marked_at TEXT NOT NULL) STRICT",
         "CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT",
     ),
+    RENAME_STORE_PATHS,
 )
 SCHEMA_VERSION = len(SCHEMA_STEPS)
 
@@ -249,10 +256,25 @@ def upgrade(connection: sqlite3.Connection) -> None:
             f"The state database is at schema version {current}, written by a newer release, and this "
             f"release knows up to version {SCHEMA_VERSION}: run the newer release, or restore a backup taken before it"
         )
+    _register_functions(connection)
     for version in range(current, SCHEMA_VERSION):
         for statement in SCHEMA_STEPS[version]:
             connection.execute(statement)
     connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def rename_store_paths(connection: sqlite3.Connection) -> None:
+    """Apply step 2 again, to records imported from the files the database replaces. Call inside `write_transaction`."""
+    _register_functions(connection)
+    for statement in RENAME_STORE_PATHS:
+        connection.execute(statement)
+
+
+def _register_functions(connection: sqlite3.Connection) -> None:
+    """The Python functions the schema steps call."""
+    from open_geo_service.storage.store_rename import renamed_paths
+
+    connection.create_function("renamed_store_paths", 1, renamed_paths, deterministic=True)
 
 
 def utc_text(value: datetime) -> str:

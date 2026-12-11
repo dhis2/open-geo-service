@@ -1820,7 +1820,7 @@ def _maybe_build_pyramid(
             )
     except Exception:
         # One commit each, so a failure leaves the store as the last one committed it.
-        logger.warning("Could not update the pyramid levels of '%s'; rebuilding", store_path.name, exc_info=True)
+        logger.warning("Could not update the pyramid levels of '%s'; rebuilding", store_path.parent.name, exc_info=True)
         appended = None
     if appended is not None:
         return _StoreNormalizationResult(completed=True)
@@ -1851,10 +1851,10 @@ def _maybe_build_pyramid(
                 try:
                     downloader.ensure_time_coordinate_chunking(store_path, t_dim, branch=branch, amend=amend)
                 except Exception:
-                    logger.warning("Time-coordinate re-chunk failed for '%s'", store_path.name, exc_info=True)
+                    logger.warning("Time-coordinate re-chunk failed for '%s'", store_path.parent.name, exc_info=True)
             logger.info(
                 "Store '%s' is already GeoZarr-normalized and flat; skipping read-rewrite",
-                store_path.name,
+                store_path.parent.name,
             )
             return _StoreNormalizationResult(completed=True)
         # `ds` reads lazily from the version the branch held, which the commit leaves as it was.
@@ -1882,7 +1882,7 @@ def _maybe_build_pyramid(
     except Exception:
         logger.error(
             "GeoZarr/pyramid write failed for '%s'; flat Icechunk artifact will be used as-is",
-            store_path.name,
+            store_path.parent.name,
             exc_info=True,
         )
         return _StoreNormalizationResult(completed=False)
@@ -2072,7 +2072,7 @@ def reconcile_published_branches() -> int:
             logger.warning("Could not reconcile the publication of '%s'", store_path, exc_info=True)
             continue
         changed += 1
-        logger.warning("Brought the publication of '%s' and its record into step", store_path.name)
+        logger.warning("Brought the publication of '%s' and its record into step", store_path.parent.name)
     registered = {Path(path).resolve() for path in by_store}
     for store_path in layout.raster_stores():
         if store_path.resolve() in registered or not storage.repository_exists(store_path):

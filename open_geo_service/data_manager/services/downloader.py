@@ -430,7 +430,7 @@ def append_pyramid_levels(
     if not appended:
         return appended
     _commit(pyramid.session, f"Appended {appended} period(s) to every pyramid level", amend=amend)
-    logger.info("Appended %d period(s) to the pyramid levels of '%s'", appended, store_path.name)
+    logger.info("Appended %d period(s) to the pyramid levels of '%s'", appended, store_path.parent.name)
     return appended
 
 
@@ -517,7 +517,7 @@ def rewrite_pyramid_levels(
     if not rewritten:
         return rewritten
     _commit(pyramid.session, f"Rewrote {rewritten} period(s) on every pyramid level", amend=amend)
-    logger.info("Rewrote %d period(s) on the pyramid levels of '%s'", rewritten, store_path.name)
+    logger.info("Rewrote %d period(s) on the pyramid levels of '%s'", rewritten, store_path.parent.name)
     return rewritten
 
 
@@ -598,7 +598,7 @@ def ensure_time_coordinate_chunking(
         )
         new_coord[:] = values
         new_coord.attrs.update(attrs)
-        logger.info("Re-chunked '%s' of '%s' to %d values/chunk", name, store_path.name, target)
+        logger.info("Re-chunked '%s' of '%s' to %d values/chunk", name, store_path.parent.name, target)
     names = ", ".join(f"'{coord.basename}'" for coord in fine)
     _commit(session, f"Re-chunk {names} to <= {_ROOT_TIME_COORD_MAX_CHUNK}/chunk for whole-axis reads", amend=amend)
     return True
@@ -698,7 +698,7 @@ def write_to_icechunk_store(
         x_dim=x_dim,
         y_size=int(ds.sizes[y_dim]),
         x_size=int(ds.sizes[x_dim]),
-        store=store_path.name,
+        store=store_path.parent.name,
     )
 
     ds = ds.proj.assign_crs(spatial_ref=crs)
@@ -719,7 +719,7 @@ def write_to_icechunk_store(
         logger.info(
             "Building %d-level pyramid into Icechunk store '%s' (dims %dx%d)",
             levels,
-            store_path.name,
+            store_path.parent.name,
             ds.sizes[x_dim],
             ds.sizes[y_dim],
         )
@@ -816,7 +816,7 @@ def write_to_icechunk_store(
     else:
         logger.info(
             "Writing flat Icechunk store '%s' (dims %dx%d)",
-            store_path.name,
+            store_path.parent.name,
             ds.sizes[x_dim],
             ds.sizes[y_dim],
         )
@@ -894,7 +894,7 @@ def merge_into_icechunk_store(
     timed = {str(name) for name, var in ds.data_vars.items() if t_dim in var.dims}
     if timed != stored_timed:
         raise ValueError(
-            f"Cannot merge into {store_path.name}: it holds {sorted(stored_timed)} along time, "
+            f"Cannot merge into {store_path.parent.name}: it holds {sorted(stored_timed)} along time, "
             f"the result {sorted(timed)}"
         )
     stored_periods = numpy_datetime_to_period_string(stored_times, period_type).tolist()
@@ -927,7 +927,9 @@ def merge_into_icechunk_store(
             or _extend_pyramid(pyramid) is None
             or _rewrite_pyramid(pyramid, [index for _, index in in_place]) is None
         ):
-            raise ValueError(f"Cannot merge into {store_path.name}: its pyramid levels cannot be updated in place")
+            raise ValueError(
+                f"Cannot merge into {store_path.parent.name}: its pyramid levels cannot be updated in place"
+            )
 
     if before_commit is not None:
         before_commit()

@@ -198,7 +198,7 @@ def _record(
         variable="precip",
         variables=["precip"],
         format=ArtifactFormat.ICECHUNK,
-        path=str(data_root / f"catalog/rasters/{artifact_id}/{artifact_id}.icechunk"),
+        path=str(data_root / f"catalog/rasters/{artifact_id}/data.icechunk"),
         request_scope=ArtifactRequestScope(start="2026-01-01", end="2026-01-10", bbox=(1.0, 2.0, 3.0, 4.0)),
         coverage=ArtifactCoverage(
             temporal=CoverageTemporal(start="2026-01-01", end="2026-01-10"),

@@ -98,6 +98,7 @@ def prepare(data_root: Path) -> Startup:
             db.upgrade(connection)
             if present:
                 _import(connection, data_root)
+                db.rename_store_paths(connection)  # the files name repositories by their old name
     finally:
         if connection is not None:
             connection.close()
