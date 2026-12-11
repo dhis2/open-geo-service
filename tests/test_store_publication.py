@@ -279,6 +279,7 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
 
     monkeypatch.setattr(services, "stored_bytes", measure_unless_unreadable)
     monkeypatch.setitem(globals(), "DAYS", [*DAYS, "2026-01-04"])
+    dataset = retention.dataset_of(Path(store["path"]))
 
     # Each one-day sync expires the version before it. Within a week of the last collection, a
     # sync that only appended is not collected and adds what it wrote to the size rather than
@@ -288,7 +289,7 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     # A size that could not be read is recorded as 0, which is no base to add to: measured in full.
     # (Without the first ingest's pending collection, which would measure it first.)
     unreadable[0], measured[:] = False, []
-    collection_markers.clear("tg")
+    collection_markers.clear(dataset)
     remeasured = _ingest(store, overwrite=False, end=DAYS[1])
     assert (measured, remeasured.size_bytes) == ([store["path"]], sizes[-1])
     collected_before, measured[:] = len(collections), []
@@ -303,19 +304,19 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     assert (len(collections), measured, opened) == (collected_before, [], [])
     assert appended.size_bytes is not None and appended.size_bytes >= measure(store["path"])
     # The skipped collection is left to the periodic sweep, for when it falls due, in case no sync follows.
-    marked = collection_markers.marked_at("tg")
+    marked = collection_markers.marked_at(dataset)
     assert marked is not None and marked > datetime.now(UTC) + timedelta(days=6)
     # Once due, the sweep collects it and records the size, so later appends add to a measured one.
-    collection_markers.mark("tg", datetime.now(UTC))
+    collection_markers.mark(dataset, datetime.now(UTC))
     measured[:] = []
     assert services.collect_pending_garbage_everywhere() == 1
     newest = max(services.list_artifacts().items, key=lambda r: r.created_at)
     assert (measured, newest.size_bytes) == ([store["path"]], sizes[-1])
     # So does a sync that reaches a due collection before the sweep, in its cleanup.
-    collection_markers.mark("tg", datetime.now(UTC))
+    collection_markers.mark(dataset, datetime.now(UTC))
     measured[:] = []
     _ingest(store, overwrite=False, end=DAYS[2])
-    assert (measured, collection_markers.marked_at("tg")) == ([store["path"]], None)
+    assert (measured, collection_markers.marked_at(dataset)) == ([store["path"]], None)
     # Once the week has passed, expiry is collected again and the size measured in full.
     monkeypatch.setattr(retention, "EXPIRY_COLLECTION_INTERVAL", timedelta(0))
     _ingest(store, overwrite=False, end=DAYS[3])
