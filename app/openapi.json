@@ -3968,6 +3968,36 @@
     "title": "RunLinks",
     "type": "object"
    },
+   "S3ReadCredentials": {
+    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.\n\nThe AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from\nthe route itself (docs/instance_guide.md). Where the bucket and the files are is in the\ndataset's collection (`storage:schemes`, each asset's `alternate.s3`).",
+    "properties": {
+     "AccessKeyId": {
+      "title": "Accesskeyid",
+      "type": "string"
+     },
+     "Expiration": {
+      "format": "date-time",
+      "title": "Expiration",
+      "type": "string"
+     },
+     "SecretAccessKey": {
+      "title": "Secretaccesskey",
+      "type": "string"
+     },
+     "Token": {
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "AccessKeyId",
+     "SecretAccessKey",
+     "Token",
+     "Expiration"
+    ],
+    "title": "S3ReadCredentials",
+    "type": "object"
+   },
    "ScheduleLinks": {
     "description": "Where to follow a schedule: itself, its dataset and the sync job its last check found.",
     "properties": {
@@ -5485,6 +5515,49 @@
      "Datasets"
     ],
     "x-closed-on-reader": true
+   }
+  },
+  "/datasets/{dataset_id}/credentials": {
+   "get": {
+    "description": "Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.\n\nFor a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,\n\"Private data\"); the bucket then refuses anything outside the folder, and any write. A\nrestricted dataset's collection links here, and its assets name their files in the bucket.\n404 for a dataset not published, one anyone may read without signing in, or on an instance that\nissues none (`storage.read_role`): read the dataset through GeoService there. 503 when the\nprovider does not issue one.",
+    "operationId": "get_dataset_credentials_datasets__dataset_id__credentials_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "dataset_id",
+      "required": true,
+      "schema": {
+       "title": "Dataset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/S3ReadCredentials"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Dataset Credentials",
+    "tags": [
+     "Datasets"
+    ]
    }
   },
   "/datasets/{dataset_id}/thumbnail.png": {

@@ -213,6 +213,23 @@ def test_a_storage_block_that_cannot_reach_a_bucket_is_refused_naming_the_key(mo
         ({"backend": "s3", "bucket": "b", "buckett": "typo"}, "unknown keys for the s3 backend: buckett"),
         ({"backend": "s3", "bucket": "b", "public_url": "https://cdn.example.org"}, "needs public_reads: true"),
         ({"backend": "s3", "bucket": "b", "public_reads": True, "public_url": "cdn.example.org"}, "storage.public_url"),
+        ({"backend": "s3", "bucket": "b", "read_role": "arn:aws:iam::1:role/r"}, "read_role .* needs region"),
+        (
+            {
+                "backend": "s3",
+                "bucket": "b",
+                "read_role": "r",
+                "endpoint": "http://minio:9000",
+                "read_endpoint": "s3.org",
+            },
+            "storage.read_endpoint",
+        ),
+        ({"backend": "s3", "bucket": "b", "read_endpoint": "https://s3.example.org"}, "needs read_role and endpoint"),
+        (
+            {"backend": "s3", "bucket": "b", "prefix": "geo*", "read_role": "r", "endpoint": "http://minio:9000"},
+            "cannot hold",
+        ),
+        ({"backend": "s3", "bucket": "b", "prefix": "tenant#1"}, "cannot hold #"),
         ({"backend": "local", "bucket": "b"}, "no other keys for the local backend"),
         ({"backend": "azure"}, "must be local or s3"),
     ]:
