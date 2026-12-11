@@ -334,7 +334,7 @@ laptop, so Open Geo Service bounds how much of it they take. The defaults are ch
 | --- | --- | --- |
 | `DASK_NUM_WORKERS` | half the cores | Threads for all dask computation in the process, shared by every job and request |
 | `GEOSERVICE_MAX_CONCURRENT_JOBS` | 2 | Ingestion, sync, feature refresh, export delivery and openEO batch jobs running at once, together |
-| `GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` | `GEOSERVICE_MAX_CONCURRENT_JOBS` | openEO batch jobs one caller may have queued or running, with authentication on ([Limits](authentication.md#limits)) |
+| `GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` | `GEOSERVICE_MAX_CONCURRENT_JOBS` | openEO batch jobs one caller may have queued or running, with authentication on ([Limits](../security/authentication.md#limits)) |
 | `TOKIO_WORKER_THREADS` | cores | Worker threads of Icechunk's storage runtime |
 
 A job beyond the limit waits queued (`accepted` for ingestion jobs, with the message
@@ -357,7 +357,7 @@ environment, not at runtime.
 
 An instance reachable by anyone other than its operator needs sign-in: named tokens for machine
 clients, an OIDC provider for people, and optionally gated reads or datasets restricted to named
-readers. [Authentication](authentication.md) explains how to set it up.
+readers. [Authentication](../security/authentication.md) explains how to set it up.
 
 ### A reader beside the writer
 

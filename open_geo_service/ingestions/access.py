@@ -10,7 +10,7 @@ database, and only restricted datasets have a row.
 Reads are checked against the reader of the work being done (`current_reader`): the caller of the
 request being handled, the owner of a batch job (`reading_as`), or no one, which stands for the
 instance's own work, such as the scheduler, the pipeline runner and the catalog writer, and reads
-everything. `docs/operate/authentication.md` ("Private data") explains the whole rule.
+everything. `docs/security/restricting-data.md` ("Private data") explains the whole rule.
 """
 
 from __future__ import annotations

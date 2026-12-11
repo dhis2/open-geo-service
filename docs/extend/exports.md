@@ -315,4 +315,4 @@ checks the exact manifest captured at submission, so rendering the source again 
 delivery is queued requires a new submission.
 
 Delivery and reports need the operator tier and are closed on a reader (see
-[Authentication](../operate/authentication.md)).
+[Authentication](../security/authentication.md)).

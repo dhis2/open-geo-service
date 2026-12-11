@@ -214,7 +214,7 @@ class RunContext:
 
 
 PIPELINE_RUNNER = "service:pipeline-runner"
-"""The principal a run started by a dataset update is recorded as (docs/operate/authentication.md)."""
+"""The principal a run started by a dataset update is recorded as (docs/security/authentication.md)."""
 
 
 def trigger_id(pipeline_id: str) -> str:

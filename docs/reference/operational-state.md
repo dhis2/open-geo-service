@@ -75,7 +75,7 @@ timestamps are UTC at a fixed precision, so they sort as text.
   pipeline's runs, validation and checkpoint. A pipeline keeps only its newest runs.
 - `dataset_access` is independent of the artifact rows, so a dataset can be restricted before its
   first ingestion and keeps its policy when its artifacts are recreated (see
-  [Private data](../operate/authentication.md#private-data)).
+  [Private data](../security/restricting-data.md#private-data)).
 - `seq` keeps the order the files listed their entries in, which listings show. SQLite's own row
   ids cannot carry it, as a `VACUUM` may renumber them.
 - A schedule's last result is keyed by its dataset and references the schedule, so deleting the
@@ -153,7 +153,7 @@ through the routes and services, not through the store functions.
    Artifact paths are imported as stored.
 7. A job's outcome and its events commit together and are dispatched after the commit. Event ids
    and replay order do not change.
-8. Dataset access follows [Private data](../operate/authentication.md#private-data):
+8. Dataset access follows [Private data](../security/restricting-data.md#private-data):
     - protected reads return `401` or `403`;
     - jobs and held results are checked against the current policies;
     - the instance does not start without authentication while any dataset is restricted.

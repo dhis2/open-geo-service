@@ -4,7 +4,7 @@ The editor's files are a pinned build made by `openeo-editor/build.mjs` (`make b
 which the Docker image and the published package include; without one, `/openeo/` says how to
 build it and the API is unaffected. The one file built per request is `instance.js`, which gives
 the editor this instance's address, name and extent, and whether its person is signed in
-(docs/operate/authentication.md#the-web-interface).
+(docs/security/authentication.md#the-web-interface).
 """
 
 from __future__ import annotations

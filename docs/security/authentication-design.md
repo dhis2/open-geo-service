@@ -1,7 +1,7 @@
 # Authentication design
 
 This page records how Open Geo Service authenticates callers and decides what they may do, and why.
-To set it up, see [Authentication](../operate/authentication.md).
+To set it up, see [Authentication](authentication.md).
 
 ## Status
 
@@ -248,7 +248,7 @@ restricted dataset's assets.
 
 ## Limits (design)
 
-Per-principal job limits are delivered ([Limits](../operate/authentication.md#limits)). The design also calls
+Per-principal job limits are delivered ([Limits](authentication.md#limits)). The design also calls
 for a size limit on `POST /result`, limits for anonymous callers, and a rate limit on ingestion.
 
 ## Open questions

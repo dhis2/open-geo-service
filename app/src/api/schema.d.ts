@@ -280,7 +280,7 @@ export interface paths {
          *
          *     Allowed on a dataset id nothing has been ingested or published to yet, so sensitive data is
          *     restricted before its first version exists. The policy holds for every later version of the
-         *     dataset (`docs/operate/authentication.md`, "Private data"). Refused with 409 while authentication is
+         *     dataset (`docs/security/restricting-data.md`, "Private data"). Refused with 409 while authentication is
          *     off, when it would admit everyone. 503 when the policy is saved but the bucket may still let
          *     anyone read the dataset (`storage.public_reads`); GeoService keeps trying to close it.
          */

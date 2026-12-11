@@ -30,9 +30,9 @@ Give the client the instance's `/mcp` address:
 
 ## Sign in
 
-`/mcp` is public. With [authentication](authentication.md) on, each tool runs as the caller, so `get_timeseries` and `get_zonal_statistics`, which compute through `POST /result`, need the authenticated tier, and with reads gated, every tool does.
+`/mcp` is public. With [authentication](../security/authentication.md) on, each tool runs as the caller, so `get_timeseries` and `get_zonal_statistics`, which compute through `POST /result`, need the authenticated tier, and with reads gated, every tool does.
 
-A client can send a [named token](authentication.md#machine-clients-named-tokens) as `Authorization: Bearer <secret>`. A person signs in through an OIDC provider whose `mcp_audience` is set. On an instance that gates reads, a client that calls without a token is refused with a pointer to `/.well-known/oauth-protected-resource/mcp`, which names the providers, and signs in there. Where reads are public, `/mcp` answers without signing in, so sign the client in from the start.
+A client can send a [named token](../security/authentication.md#machine-clients-named-tokens) as `Authorization: Bearer <secret>`. A person signs in through an OIDC provider whose `mcp_audience` is set. On an instance that gates reads, a client that calls without a token is refused with a pointer to `/.well-known/oauth-protected-resource/mcp`, which names the providers, and signs in there. Where reads are public, `/mcp` answers without signing in, so sign the client in from the start.
 
 A token the provider issued for `/mcp` is accepted there and nowhere else, and the tools call the API as its holder without passing it on.
 
@@ -40,7 +40,7 @@ A token the provider issued for `/mcp` is accepted there and nowhere else, and t
 
 DHIS2 2.43 lets no MCP client register itself, so the client gets the id of one registered for it. The steps below use a DHIS2 at `https://dhis2.example.org` and an instance at `https://geo.example.org`; on a laptop, use their `http://localhost` addresses.
 
-1. **Register a client for MCP clients in DHIS2**, beside the instance's own client (see [DHIS2 as the provider](authentication.md#dhis2-as-the-provider)). Its redirect URI is the loopback address Claude Code listens on; pick a free port:
+1. **Register a client for MCP clients in DHIS2**, beside the instance's own client (see [DHIS2 as the provider](../security/authentication.md#dhis2-as-the-provider)). Its redirect URI is the loopback address Claude Code listens on; pick a free port:
 
     ```bash
     curl -u admin -H 'Content-Type: application/json' https://dhis2.example.org/api/oAuth2Clients -d '{

@@ -5,7 +5,7 @@ with a WorldPop release, checking each answer on the way. Each step is one reque
 [API reference](api.md) describes the fields in full.
 
 It assumes an instance on `http://127.0.0.1:9000` (`make run`) with an extent configured, an
-operator credential if the instance requires one (see [Authentication](../operate/authentication.md)), and
+operator credential if the instance requires one (see [Authentication](../security/authentication.md)), and
 `jq`. Keep the ranges small: every step fetches from the data provider.
 
 ## 1. Check the extent

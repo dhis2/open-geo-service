@@ -364,7 +364,7 @@ Call a workflow by its id, with its parameters, like any openEO process. A workf
 publishes a dataset (`temporal_change`, `climate_normal`, `climate_anomaly`,
 `relative_humidity_from_daily_dewpoint`, `aggregate_dekads_to_period`) runs as a batch job, and
 when authentication is on it needs the operator tier (see
-[Authentication](../operate/authentication.md#turning-it-on)). Never put a credential in a
+[Authentication](../security/authentication.md#turning-it-on)). Never put a credential in a
 workflow argument; see [what a process graph publishes](openeo.md#what-a-process-graph-publishes).
 
 The examples below call the built-in `aggregate_to_chap_csv` over the districts of a registered

@@ -81,7 +81,6 @@ nav:
       - Run on an S3 bucket: operate/s3-bucket.md
       - Data source credentials: operate/credentials.md
       - Using the web interface: operate/web-interface.md
-      - Authentication: operate/authentication.md
       - AI assistants (MCP): operate/mcp.md
   - Data:
       - Overview: data/index.md
@@ -122,6 +121,10 @@ nav:
       - Workflows: extend/workflows.md
       - Exports: extend/exports.md
       - Installable plugins: extend/installable-plugins.md
+  - Security:
+      - Authentication: security/authentication.md
+      - Restricting data: security/restricting-data.md
+      - Authentication design: security/authentication-design.md
   - Reference:
       - API reference: reference/api.md
       - Try the API: reference/try-the-api.md
@@ -132,7 +135,6 @@ nav:
       - Operational state (SQLite): reference/operational-state.md
       - The web app: reference/web-app.md
       - Automation internals: reference/automation-internals.md
-      - Authentication design: reference/authentication-design.md
   - About:
       - Project overview: about/project-overview.md
       - Roadmap: about/roadmap.md

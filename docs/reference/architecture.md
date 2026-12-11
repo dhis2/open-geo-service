@@ -100,8 +100,8 @@ Network-exposed operator reads and writes are protected by built-in authenticati
 named tokens and OIDC sign-in, with every route in one table of tiers (public,
 authenticated, operator). Operational diagnostics such as job errors must not be
 treated as public merely because reading them does not mutate state. See
-[Authentication](../operate/authentication.md) for configuring it, and
-[Authentication and authorization](../operate/authentication.md) for the design.
+[Authentication](../security/authentication.md) for configuring it, and
+[Authentication and authorization](../security/authentication.md) for the design.
 
 Schedule definitions are kept in the state database, saved through the web interface or API. The instance-wide
 clock switch and timezone remain in `geoservice.yaml`. See

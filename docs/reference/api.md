@@ -7,7 +7,7 @@ takes, what it answers, and the status codes worth handling.
 - **Base URL.** The instance's address, `http://127.0.0.1:9000` on a local instance (`make run`).
   Paths below are relative to it.
 - **Authentication.** Send a token as `Authorization: Bearer <secret>` where the instance requires
-  one; see [Authentication](../operate/authentication.md).
+  one; see [Authentication](../security/authentication.md).
 - **Interactive documentation.** Every instance serves its OpenAPI description at `/docs`, where
   each request and response schema can be read and tried.
 
@@ -220,7 +220,7 @@ the newest version, published or not; the published routes (`/stac`, `/features`
 serve the newest published one, as does `main` in a raster's repository.
 
 `GET` and `PUT /datasets/{dataset_id}/access` read and set who may read a dataset, for operators
-only; see [Private data](../operate/authentication.md#private-data). `PUT` is `409` while authentication is
+only; see [Private data](../security/restricting-data.md#private-data). `PUT` is `409` while authentication is
 off, and works on an id nothing has been ingested to yet, so data can be restricted before its
 first version exists.
 

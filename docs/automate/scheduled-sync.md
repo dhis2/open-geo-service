@@ -57,7 +57,7 @@ a dataset not yet ingested is saved and its checks finish as `not_materialized` 
 
 Changing schedules changes when data moves into the instance, and a sync can refresh derived
 datasets and run the pipelines on them, including live deliveries. These routes need the operator
-tier (see [Authentication](../operate/authentication.md)), and are closed on a reader.
+tier (see [Authentication](../security/authentication.md)), and are closed on a reader.
 
 ## Inspect status
 

@@ -1,6 +1,6 @@
 """People who sign in through an OIDC provider: checking the provider's tokens, and web sign-in.
 
-Open Geo Service is a resource server, not an identity provider (docs/operate/authentication.md, People:
+Open Geo Service is a resource server, not an identity provider (docs/security/authentication.md, People:
 OIDC). It reads a provider's discovery document, checks each JWT against the keys the provider
 publishes, and maps the issuer and subject to the principal `oidc:<issuer>#<subject>`, the same
 whether the person arrives with a bearer token or signs in to the web interface. People get the
