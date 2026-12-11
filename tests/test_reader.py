@@ -130,7 +130,7 @@ def test_policy_allows_public_reads(path: str) -> None:
 
 def test_policy_allows_data_endpoints() -> None:
     assert not refuses("GET", "/stac/rasters/some_dataset/collection.json")
-    assert not refuses("GET", "/stac/rasters/some_dataset/some_dataset.icechunk/repo")
+    assert not refuses("GET", "/stac/rasters/some_dataset/data.icechunk/repo")
 
 
 def test_policy_never_blocks_cors_preflight() -> None:

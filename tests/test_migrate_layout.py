@@ -16,7 +16,7 @@ from open_geo_service import config as api_config
 from open_geo_service import migrate_layout
 from open_geo_service.openeo import job_store
 from open_geo_service.stac import portolan
-from open_geo_service.storage import layout
+from open_geo_service.storage import layout, writer_lease
 
 from .conftest import back_to_json_records
 from .test_writer_lease import start_other_writer
@@ -56,12 +56,12 @@ def test_moves_every_dataset_into_the_catalog_and_rewrites_what_names_them(insta
     data = instance / "data"
     assert sorted(p.name for p in data.iterdir()) == ["artifacts", "catalog", "tmp", "writer.lock"]
     assert sorted(p.relative_to(data / "catalog").as_posix() for p in (data / "catalog").glob("*/*/*")) == [
-        "rasters/chirps/chirps.icechunk",
+        "rasters/chirps/data.icechunk",
         f"vectors/districts/districts.{UUID}.parquet",
     ], "the empty store lock is deleted"
 
     records = json.loads((data / "artifacts" / "records.json").read_text())
-    chirps = "catalog/rasters/chirps/chirps.icechunk"
+    chirps = "catalog/rasters/chirps/data.icechunk"
     assert records[0]["path"] == chirps
     assert records[0]["asset_paths"] == [chirps]
     assert records[1]["path"] == f"catalog/vectors/districts/districts.{UUID}.parquet", (
@@ -117,7 +117,7 @@ def test_a_dry_run_reports_and_changes_nothing(instance: Path, capsys: pytest.Ca
 
 
 def test_refuses_when_a_dataset_is_already_in_its_new_place(instance: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (instance / "data" / "catalog" / "rasters" / "chirps" / "chirps.icechunk").mkdir(parents=True)
+    (instance / "data" / "catalog" / "rasters" / "chirps" / "data.icechunk").mkdir(parents=True)
 
     assert migrate_layout.main([]) == 1
 
@@ -184,7 +184,7 @@ def test_a_data_dir_reached_through_a_symlink_is_migrated(instance: Path) -> Non
     assert migrate_layout.main([]) == 0
 
     [record] = json.loads(index.read_text())
-    assert record["path"] == "catalog/rasters/chirps/chirps.icechunk"
+    assert record["path"] == "catalog/rasters/chirps/data.icechunk"
 
 
 def test_an_external_store_that_still_exists_is_left_alone(instance: Path) -> None:
@@ -212,7 +212,9 @@ def _back_to_the_old_layout(data: Path) -> None:
         for folder in (catalog / kind).iterdir():
             (folder / "thumbnail.png").rename(data / "thumbnails" / f"{folder.name}.png")
             for path in folder.iterdir():
-                path.rename(data / kind / path.name)
+                # The store's name in that layout, `<id>.icechunk`.
+                name = f"{folder.name}.icechunk" if path.name == layout.RASTER_STORE else path.name
+                path.rename(data / kind / name)
     (catalog / "tables").rename(data / "tables")
     shutil.rmtree(catalog)
     # What the old layout kept beside the data: an empty store lock, a collection marker, and a
@@ -224,7 +226,12 @@ def _back_to_the_old_layout(data: Path) -> None:
     # And files an earlier version was killed writing, inside a table's folder too.
     (data / "vectors" / f"districts.{'1' * 32}.parquet.{'2' * 32}.writing").write_text("")
     (data / "tables" / "rain_districts" / f"x.parquet.{'3' * 32}.writing").write_text("")
-    old = {"catalog/rasters/rain/": "rasters/", "catalog/vectors/districts/": "vectors/", "catalog/tables/": "tables/"}
+    old = {
+        "catalog/rasters/rain/data.icechunk": "rasters/rain.icechunk",
+        "catalog/rasters/rain/": "rasters/",
+        "catalog/vectors/districts/": "vectors/",
+        "catalog/tables/": "tables/",
+    }
     for index in (data / "artifacts" / "records.json", data / "openeo_jobs" / "jobs.json"):
         text = index.read_text()
         for new, before in old.items():
@@ -277,7 +284,7 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     old_data: Path, client: TestClient, restart_writer: Callable[[], None]
 ) -> None:
     # As a run stopped after moving the store and before its pending-collection marker left it.
-    moved = old_data / "catalog" / "rasters" / "rain" / "rain.icechunk"
+    moved = old_data / "catalog" / "rasters" / "rain" / layout.RASTER_STORE
     moved.parent.mkdir(parents=True)
     (old_data / "rasters" / "rain.icechunk").rename(moved)
     # The thumbnail of a removed dataset, which nothing serves, goes with the old folder.
@@ -293,7 +300,7 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
         if p.name not in portolan.DOCUMENT_NAMES  # written by the start, after the move
     )
     assert [name for name in catalog if name.count("/") == 2 and not name.endswith(".parquet")] == [
-        "rasters/rain/rain.icechunk",
+        "rasters/rain/data.icechunk",
         "rasters/rain/thumbnail.png",
         "tables/rain_districts/thumbnail.png",
         "vectors/districts/thumbnail.png",
@@ -302,7 +309,7 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
         "a marker of a deleted store goes"
     )
 
-    assert client.get("/stac/rasters/rain/rain.icechunk/repo").status_code == 200
+    assert client.get("/stac/rasters/rain/data.icechunk/repo").status_code == 200
     assert client.get("/features/districts/data.parquet").status_code == 200
     assert client.get("/tables/rain_districts/rows").json()["items"][0]["value"] == 1.0
     assert client.get("/tables/rain_districts/data.parquet").status_code == 200
@@ -317,6 +324,45 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     files = sorted(old_data.rglob("*"))
     assert migrate_layout.main([]) == 0, "running it again"
     assert sorted(old_data.rglob("*")) == files
+
+
+@pytest.mark.parametrize("writer", ["server", "script"])
+def test_a_store_named_by_its_dataset_is_renamed_when_the_writer_starts(
+    writer: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
+    restart_writer: Callable[[], None],
+) -> None:
+    from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.state import db
+
+    from .test_catalog_files import write_one_of_each
+
+    write_one_of_each(tmp_path / "data", monkeypatch)
+    # As a release before data.icechunk left it: the store named by its dataset, and the database
+    # at schema version 1 recording that name.
+    store = layout.raster_store("rain")
+    store.rename(store.with_name("rain.icechunk"))
+    layout.raster_store("data").mkdir(parents=True)  # the one id whose store had the new name already
+    connection = db.connection()
+    with db.write_transaction(connection):
+        connection.execute("UPDATE records SET record = replace(record, 'rain/data.icechunk', 'rain/rain.icechunk')")
+        connection.execute("PRAGMA user_version = 1")
+    writer_lease.release_all()  # as the process it was stops
+    connection.close()
+    db._local.opened = None
+
+    if writer == "server":
+        restart_writer()
+    else:
+        writer_lease.ensure_held()  # as a script's first write takes it
+
+    assert sorted(p.name for p in store.parent.glob("*.icechunk")) == [layout.RASTER_STORE]
+    assert layout.raster_store("data").is_dir()
+    [record] = [record for record in ingestion_services._load_records() if record.dataset_id == "rain"]
+    assert record.path == str(store) and record.asset_paths == [str(store)]
+    assert client.get("/stac/rasters/rain/data.icechunk/repo").status_code == 200
 
 
 def test_a_dataset_whose_id_breaks_the_rule_stops_the_migration(
