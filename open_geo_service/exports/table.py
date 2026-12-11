@@ -30,7 +30,7 @@ from open_geo_service.ingestions.schemas import ArtifactProvenance, ArtifactReco
 from open_geo_service.jobs.models import JobEventDraft
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
 from open_geo_service.shared.urls import ID_RULE, SEGMENT_SAFE_ID_PATTERN, require_segment_safe_id
-from open_geo_service.shared.vectors import GEOMETRY_FIELD, SPATIAL_REDUCER_ATTR
+from open_geo_service.shared.vectors import COVERAGE_COORD, GEOMETRY_FIELD, SPATIAL_REDUCER_ATTR
 
 _PERIOD_FIELD = "t"
 # The class dimension of a per-class result, as aggregate_spatial_classes names it, and its labels.
@@ -232,6 +232,7 @@ class TableExportPlugin(BaseExportPlugin):
                 "period_start": _period(record[_PERIOD_FIELD]),
                 "class": str(record[_CLASS_FIELD]) if _CLASS_FIELD in record else None,
                 "value": _value(record[value_field]),
+                "coverage": _value(record.get(COVERAGE_COORD)),
                 "reducer": reducer,
                 "unit": unit,
             }

@@ -76,8 +76,8 @@ cp .env.example .env
 ```
 
 `GEOSERVICE_CONFIG=./geoservice.yaml` is already set, and the remaining defaults
-are enough to run the API and ingest CHIRPS3 and WorldPop data. For ERA5-Land downloads,
-see [ERA5-Land datasets](era5_land_datasets.md).
+are enough to run the API and ingest CHIRPS3 and WorldPop data. Other data sources need a
+free provider key: see [Data source credentials](credentials.md).
 
 ## Step 5: Start the service
 

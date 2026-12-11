@@ -35,6 +35,7 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /redoc",
             # Instance and openEO discovery
             "GET /.well-known/openeo",
+            "GET /.well-known/oauth-protected-resource/mcp",
             "GET /credentials/basic",
             "GET /credentials/oidc",
             "GET /file_formats",
@@ -85,8 +86,9 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /schedules/sync/{dataset_id}",
             "GET /sync/{dataset_id}/plan",
             # MCP sends every message, a read as much as anything else, as a POST. Its tools
-            # reach the rest of the API in-process, through the access middleware, so a tool can
-            # do no more than the caller could do directly (CLIM-851).
+            # reach the rest of the API in-process, through the access middleware, as the caller
+            # `/mcp` authenticated, so a tool can do no more than the caller could do directly
+            # (CLIM-851, CLIM-2031).
             "GET /mcp",
             "POST /mcp",
             "DELETE /mcp",
@@ -151,6 +153,8 @@ UNGATED: frozenset[str] = frozenset(
         # lists the catalogue, so `gated` decides it by what the request asks for.
         "GET /",
         "GET /.well-known/openeo",
+        # Where an MCP client finds out how to sign in, before it can (CLIM-2031)
+        "GET /.well-known/oauth-protected-resource/mcp",
         "GET /account",
         "GET /credentials/basic",
         "GET /credentials/oidc",
