@@ -1,160 +1,142 @@
-"""Tests for the ERA5-Land climate normals plugin (ERA5LandNormalsPlugin)."""
+"""The `climate_normal` workflow makes a normal from data the instance holds (CLIM-2146).
+
+Core ships no normals: an instance ingests a daily or monthly data source and runs the workflow.
+Each case runs the real path: ingest through `POST /ingestions`, run the workflow as a batch job,
+and read the published normal back the way a process loads it.
+"""
 
 from __future__ import annotations
 
-import asyncio
+import time
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+from fastapi.testclient import TestClient
 
-from open_geo_service.plugins.rasters import era5_land_normals as cn
-from open_geo_service.plugins.rasters.era5_land_normals import ERA5LandNormalsPlugin
+from open_geo_service import config as api_config
+from open_geo_service.extents import services as extent_services
+from open_geo_service.openeo import execution
+from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
 
 
-def _synthetic_region(*, var: str = "t2m", time_dim: str = "valid_time", years: tuple[str, str] = ("1991", "1992")):
-    """Daily data where each step's value equals its day-of-year, so the day-of-year
-    climatology is exactly the day-of-year (handy for assertions)."""
-    times = pd.date_range(f"{years[0]}-01-01", f"{years[1]}-12-31", freq="D")
-    doy = times.day_of_year.to_numpy().astype("float32")
-    data = np.broadcast_to(doy[:, None, None], (len(times), 2, 2)).copy()
-    return xr.Dataset(
-        {var: ((time_dim, "y", "x"), data)},
-        coords={time_dim: times, "y": [1.0, 2.0], "x": [10.0, 11.0]},
+def _grid(value: float) -> xr.DataArray:
+    return xr.DataArray(
+        np.full((2, 2), value, dtype="float32"), dims=("y", "x"), coords={"y": [8.75, 8.25], "x": [-11.75, -11.25]}
     )
 
 
-def _edh_plugin(**overrides: object) -> ERA5LandNormalsPlugin:
-    kwargs: dict[str, object] = dict(edh_variable="t2m", variable="t2m", smoothing_window=0, unit_transform=None)
-    kwargs.update(overrides)
-    return ERA5LandNormalsPlugin(**kwargs)  # type: ignore[arg-type]
+class DailyTemperaturePlugin(BaseDatasetPlugin):
+    """Daily temperature across the end of leap year 2020, equal to the day of the year.
+
+    Four days, not years: each ingested day costs a write, and the process's own tests cover
+    a whole year, the leap day and smoothing.
+    """
+
+    async def periods(self, start: str, end: str) -> list[str]:
+        days = pd.date_range("2020-12-30", "2021-01-02", freq="D").strftime("%Y-%m-%d")
+        return [day for day in days if start <= day <= end]
+
+    def fetch_period(self, period_id: str, bbox: list[float], **params: object) -> xr.Dataset:
+        return normalize_period(_grid(pd.Timestamp(period_id).day_of_year), variable="tas", period=period_id)
 
 
-def test_periods_are_dayofyear_ids() -> None:
-    periods = asyncio.run(_edh_plugin().periods("ignored", "ignored"))
-    assert len(periods) == 366
-    assert periods[0] == "1"
-    assert periods[-1] == "366"
+class MonthlyTemperaturePlugin(BaseDatasetPlugin):
+    """Monthly temperature from December 2019 to December 2020, equal to the month in 2019 and ten more in 2020."""
+
+    async def periods(self, start: str, end: str) -> list[str]:
+        months = pd.date_range("2019-12", "2020-12", freq="MS").strftime("%Y-%m")
+        return [month for month in months if start <= month <= end]
+
+    def fetch_period(self, period_id: str, bbox: list[float], **params: object) -> xr.Dataset:
+        month = pd.Timestamp(period_id)
+        return normalize_period(_grid(month.month + 10 * (month.year - 2019)), variable="tas", period=period_id)
 
 
-def test_periods_omit_day_366_for_a_non_leap_reference_period() -> None:
-    # A reference period that spans no leap year has no day-of-year 366; periods()
-    # must not enumerate it (fetch_period would KeyError selecting it off the cube).
-    periods = asyncio.run(_edh_plugin(period=[2021, 2023]).periods("ignored", "ignored"))
-    assert len(periods) == 365
-    assert periods[-1] == "365"
+_TEMPLATES = """\
+- id: temperature_daily
+  name: Daily temperature
+  description: A test source of daily temperature.
+  variable: tas
+  units: degC
+  period_type: daily
+  license: CC-BY-4.0
+  source_url: https://example.org/source
+  sync: {kind: temporal}
+  ingestion: {plugin: tests.test_climate_normals.DailyTemperaturePlugin}
+- id: temperature_monthly
+  name: Monthly temperature
+  description: A test source of monthly temperature.
+  variable: tas
+  units: degC
+  period_type: monthly
+  license: CC-BY-4.0
+  source_url: https://example.org/source
+  sync: {kind: temporal}
+  ingestion: {plugin: tests.test_climate_normals.MonthlyTemperaturePlugin}
+"""
 
 
-def test_periods_include_day_366_when_reference_period_has_a_leap_year() -> None:
-    periods = asyncio.run(_edh_plugin(period=[2019, 2021]).periods("ignored", "ignored"))  # 2020 is leap
-    assert len(periods) == 366
-    assert periods[-1] == "366"
-
-
-def test_compute_climatology_groups_by_dayofyear(monkeypatch: pytest.MonkeyPatch) -> None:
-    plugin = _edh_plugin()
-    monkeypatch.setattr(plugin, "_load_reference", lambda bbox: _synthetic_region())
-
-    clim = plugin._compute_climatology([10.0, 1.0, 11.0, 2.0])
-
-    assert "dayofyear" in clim.dims
-    assert clim.sizes["dayofyear"] == 366  # leap day present (1992)
-    assert float(clim["t2m"].sel(dayofyear=100).isel(y=0, x=0)) == pytest.approx(100.0)
-    assert float(clim["t2m"].sel(dayofyear=366).isel(y=0, x=0)) == pytest.approx(366.0)
-
-
-def test_fetch_period_returns_single_dayofyear(monkeypatch: pytest.MonkeyPatch) -> None:
-    plugin = _edh_plugin()
-    monkeypatch.setattr(plugin, "_load_reference", lambda bbox: _synthetic_region())
-
-    ds = plugin._fetch_sync("100", [10.0, 1.0, 11.0, 2.0])
-
-    assert ds.sizes["dayofyear"] == 1  # one step, appended along the dayofyear axis
-    assert int(ds["dayofyear"].values[0]) == 100
-    assert float(ds["t2m"].isel(dayofyear=0, y=0, x=0)) == pytest.approx(100.0)
-
-
-def test_unit_transform_is_applied(monkeypatch: pytest.MonkeyPatch) -> None:
-    plugin = _edh_plugin(unit_transform="kelvin_to_celsius")
-    monkeypatch.setattr(plugin, "_load_reference", lambda bbox: _synthetic_region())
-
-    clim = plugin._compute_climatology([10.0, 1.0, 11.0, 2.0])
-
-    assert float(clim["t2m"].sel(dayofyear=300).isel(y=0, x=0)) == pytest.approx(300.0 - 273.15)
-
-
-def test_smoothing_window_changes_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    plugin = _edh_plugin(smoothing_window=31)
-    monkeypatch.setattr(plugin, "_load_reference", lambda bbox: _synthetic_region())
-
-    clim = plugin._compute_climatology([10.0, 1.0, 11.0, 2.0])
-
-    # A 31-day circular mean around a linear ramp shifts mid-year values only slightly,
-    # but the wrap-around makes day-of-year 1 differ markedly from its raw value (1.0).
-    assert float(clim["t2m"].sel(dayofyear=1).isel(y=0, x=0)) != pytest.approx(1.0)
-
-
-def test_load_reference_edh_normalises_longitude_and_renames(monkeypatch: pytest.MonkeyPatch) -> None:
-    times = pd.date_range("1991-01-01", "1991-12-31", freq="D")
-    edh = xr.Dataset(
-        {"t2m": (("valid_time", "latitude", "longitude"), np.ones((len(times), 2, 2), dtype="float32"))},
-        coords={"valid_time": times, "latitude": [2.0, 1.0], "longitude": [350.0, 351.0]},  # 0–360
+@pytest.fixture
+def ingested(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / "rasters").mkdir()
+    (tmp_path / "rasters" / "temperature.yaml").write_text(_TEMPLATES, encoding="utf-8")
+    config = api_config.get_config()
+    monkeypatch.setattr(api_config, "get_config", lambda: {**config, "plugins_dir": str(tmp_path)})
+    monkeypatch.setattr(
+        extent_services, "get_extent_or_404", lambda: {"bbox": [-11.75, 8.25, -11.25, 8.75], "country_code": "SLE"}
     )
-    monkeypatch.setattr(cn, "_edh_open_zarr", lambda *args, **kwargs: edh)
-    plugin = _edh_plugin(period=[1991, 1991])
-
-    region = plugin._load_reference([-10.0, 1.0, -9.0, 2.0])  # bbox in -180/180; lon 350 -> -10
-
-    assert "x" in region.dims and "y" in region.dims
-    assert float(region["x"].min()) < 0  # 0–360 normalised to -180/180
-
-
-def test_param_validation() -> None:
-    with pytest.raises(ValueError, match="edh_variable"):
-        ERA5LandNormalsPlugin(variable="t2m", edh_variable="")
+    for dataset_id, start, end in (
+        ("temperature_daily", "2020-12-30", "2021-01-02"),
+        ("temperature_monthly", "2019-12", "2020-12"),
+    ):
+        response = client.post("/ingestions", json={"dataset_id": dataset_id, "start": start, "end": end})
+        assert response.status_code < 300, response.text
 
 
-def test_param_validation_rejects_empty_variable() -> None:
-    with pytest.raises(ValueError, match="variable"):
-        ERA5LandNormalsPlugin(variable="", edh_variable="t2m")
+def _normal(client: TestClient, output: str, **arguments: Any) -> xr.DataArray:
+    """Run `climate_normal` as a batch job, and load the normal it published."""
+    graph = {
+        "normal": {
+            "process_id": "climate_normal",
+            "arguments": {"output_dataset_id": output, "variable": "tas", **arguments},
+            "result": True,
+        }
+    }
+    job_id = client.post("/jobs", json={"process": {"process_graph": graph}}).json()["id"]
+    assert client.post(f"/jobs/{job_id}/results").status_code == 202
+    deadline = time.monotonic() + 120
+    while (status := client.get(f"/jobs/{job_id}").json()["status"]) not in ("finished", "error"):
+        assert time.monotonic() < deadline, "the workflow did not end within 120 s"
+        time.sleep(0.1)
+    assert status == "finished", client.get(f"/jobs/{job_id}/logs", params={"level": "error"}).json()["logs"]
+    normal = execution._load_collection_impl(id=output)  # pyright: ignore[reportPrivateUsage]
+    assert isinstance(normal, xr.DataArray)
+    return normal
 
 
-def test_param_validation_rejects_malformed_period() -> None:
-    with pytest.raises(ValueError, match="period"):
-        ERA5LandNormalsPlugin(variable="t2m", edh_variable="t2m", period=[1991])  # type: ignore[arg-type]
-
-
-def test_plugin_declares_dayofyear_stepping_dimension() -> None:
-    # After the BaseDatasetPlugin migration the orchestrator reads time_dim from the
-    # class attribute (probe() is gone), so it must point at the dayofyear axis.
-    from open_geo_service.streaming import BaseDatasetPlugin
-
-    plugin = _edh_plugin()
-    assert isinstance(plugin, BaseDatasetPlugin)
-    assert plugin.time_dim == "dayofyear"
-
-
-@pytest.mark.parametrize("bad", [-1, 30])
-def test_smoothing_window_must_be_nonnegative_and_odd(bad: int) -> None:
-    with pytest.raises(ValueError, match="smoothing_window"):
-        _edh_plugin(smoothing_window=bad)
-
-
-def test_load_reference_handles_bbox_crossing_zero_meridian(monkeypatch: pytest.MonkeyPatch) -> None:
-    times = pd.date_range("1991-01-01", "1991-12-31", freq="D")
-    # Monotonic-ascending [0, 360) store (as EDH publishes it); the seam pieces the
-    # bbox needs are the low (0,1,2) and high (358,359) ends.
-    edh = xr.Dataset(
-        {"t2m": (("valid_time", "latitude", "longitude"), np.ones((len(times), 2, 5), dtype="float32"))},
-        coords={"valid_time": times, "latitude": [2.0, 1.0], "longitude": [0.0, 1.0, 2.0, 358.0, 359.0]},
+def test_a_daily_and_a_monthly_normal_from_ingested_data(client: TestClient, ingested: None) -> None:
+    daily = _normal(
+        client,
+        "temperature_daily_normal",
+        dataset_id="temperature_daily",
+        temporal_extent=["2020-12-30", "2021-01-02"],
+        frequency="dayofyear",
+        smoothing_window=0,
     )
-    monkeypatch.setattr(cn, "_edh_open_zarr", lambda *args, **kwargs: edh)
-    plugin = _edh_plugin(period=[1991, 1991])
+    assert daily["dayofyear"].values.tolist() == [1, 2, 365, 366]  # 2020 has a day 366
+    assert float(daily.sel(dayofyear=366).isel(y=0, x=0)) == pytest.approx(366.0)
 
-    region = plugin._load_reference([-2.0, 1.0, 2.0, 2.0])  # bbox crosses the prime meridian
-
-    xs = [float(v) for v in region["x"].values]
-    assert xs == sorted(xs)  # ascending after the 0–360 → -180/180 conversion
-    assert min(xs) < 0 < max(xs)  # genuinely spans the meridian, not an empty/reversed strip
-    assert len(xs) == 5  # all five source longitudes selected (358→-2 … 2→2)
+    # A monthly normal is the mean of each calendar month over the reference period.
+    monthly = _normal(
+        client,
+        "temperature_monthly_normal",
+        dataset_id="temperature_monthly",
+        temporal_extent=["2019-12-01", "2020-12-31"],
+        frequency="month",
+    )
+    assert monthly["month"].values.tolist() == list(range(1, 13))
+    assert float(monthly.sel(month=12).isel(y=0, x=0)) == pytest.approx(17.0)  # (12 + 22) / 2

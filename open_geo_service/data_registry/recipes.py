@@ -6,9 +6,9 @@ that makes the dataset, or a recipe that OGS can run::
     produced_by:
       workflow: climate_anomaly
       arguments:
-        observed_dataset_id: era5land_precipitation_monthly
-        normal_dataset_id: era5land_precipitation_monthly_normal_1991_2020
-        variable: tp
+        observed_dataset_id: chirps3_precipitation_monthly
+        normal_dataset_id: rain_monthly_normal
+        variable: precip
       refresh_on: observed_dataset_id
 
 ``arguments`` are the fixed parameters that define the product; changing one makes another
