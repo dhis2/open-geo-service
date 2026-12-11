@@ -768,7 +768,7 @@ put a CDN in front and set `public_url` to the CDN's address. Three rules keep i
   makes that last.
 - **Keep Icechunk's write-once objects for good.** Files in an Icechunk store's `chunks/`,
   `manifests/`, `snapshots/` and `transactions/` folders are named by their content's id and never
-  rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/icechunk`
+  rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/stac`
   does.
 
 A cached object outlives a change to the policy. Restricting a dataset stops new reads from the

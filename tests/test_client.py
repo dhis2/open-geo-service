@@ -126,7 +126,7 @@ def test_open_dataset_raises_on_http_error() -> None:
 
 
 def test_open_dataset_uses_default_base_url() -> None:
-    collection = _make_collection("http://localhost/icechunk/any_dataset/")
+    collection = _make_collection("http://localhost/stac/rasters/any_dataset/any_dataset.icechunk/")
     with patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)) as mock_get:
         with patch("open_geo_service.client._open_icechunk"):
             open_dataset("any_dataset")
@@ -139,7 +139,7 @@ def test_open_dataset_uses_env_var_base_url(monkeypatch: pytest.MonkeyPatch) -> 
     # Arbitrary host:port — the point is that the env var is honored verbatim,
     # independent of the default base URL or port.
     monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://env-host:4321")
-    collection = _make_collection("http://localhost/icechunk/any_dataset/")
+    collection = _make_collection("http://localhost/stac/rasters/any_dataset/any_dataset.icechunk/")
     with patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)) as mock_get:
         with patch("open_geo_service.client._open_icechunk"):
             open_dataset("any_dataset")
@@ -156,7 +156,7 @@ def test_open_icechunk_without_xarray_raises_helpful_error() -> None:
     # Simulate xarray not being installed (the base client has no xarray).
     with patch("open_geo_service.client.importlib.util.find_spec", return_value=None):
         with pytest.raises(ModuleNotFoundError, match=r"open-geo-service\[xarray\]"):
-            _open_icechunk("http://localhost/icechunk/x/", {})
+            _open_icechunk("http://localhost/stac/rasters/x/x.icechunk/", {})
 
 
 # ── GeoService class ───────────────────────────────────────────────────────
@@ -182,12 +182,12 @@ def test_datasets_uses_persistent_http_session() -> None:
 
 def test_open_dataset_uses_persistent_http_session() -> None:
     service, mock_http = _make_service()
-    mock_http.get.return_value = _make_response(_make_collection("http://localhost/icechunk/rwa/"))
+    mock_http.get.return_value = _make_response(_make_collection("http://localhost/stac/rasters/rwa/rwa.icechunk/"))
 
     with patch("open_geo_service.client._open_icechunk") as opened:
         service.open_dataset("chirps3_precipitation_daily_rwa")
 
-    opened.assert_called_once_with("http://localhost/icechunk/rwa/", OPEN_KWARGS)
+    opened.assert_called_once_with("http://localhost/stac/rasters/rwa/rwa.icechunk/", OPEN_KWARGS)
     mock_http.get.assert_called_once_with(
         "http://localhost/stac/rasters/chirps3_precipitation_daily_rwa/collection.json"
     )

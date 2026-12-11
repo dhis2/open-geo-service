@@ -302,7 +302,7 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
         "a marker of a deleted store goes"
     )
 
-    assert client.get("/icechunk/rain/repo").status_code == 200
+    assert client.get("/stac/rasters/rain/rain.icechunk/repo").status_code == 200
     assert client.get("/features/districts/data.parquet").status_code == 200
     assert client.get("/tables/rain_districts/rows").json()["items"][0]["value"] == 1.0
     assert client.get("/tables/rain_districts/data.parquet").status_code == 200
