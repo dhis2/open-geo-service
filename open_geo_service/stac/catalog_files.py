@@ -14,9 +14,12 @@ or without `GEOSERVICE_BASE_URL`. The written layout is described in `docs/data_
 from __future__ import annotations
 
 import logging
+import math
 import re
 import threading
+import time
 from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from fastapi import HTTPException
@@ -44,7 +47,7 @@ def write_catalog() -> None:
 
     Called by the writer at startup and after every change to the records, so a publish, sync or
     refresh is in the files before it returns. A collection that cannot be described is left out,
-    with the links to it, and logged.
+    with the links to it, and logged; the writer tries it again (`retry_catalog_if_behind`).
     """
     # Built and written under one lock, so of two writes the later one reads the later records.
     with _writing:
@@ -57,13 +60,13 @@ def _write() -> None:
     opened: set[str] = set()
     if settings is None or not settings.public_reads:
         writer_lease.ensure_held()
-        written = catalog_documents()
+        written, left_out = catalog_documents()
     else:
         # Until the policy is written, any failure, such as a lost lease, may leave open a dataset
         # restricted since.
         try:
             writer_lease.ensure_held()
-            written = catalog_documents()
+            written, left_out = catalog_documents()
             keys = _public_keys(written)
             opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
             # Until its documents are in the bucket, the API sends clients there only for what stays open.
@@ -82,9 +85,10 @@ def _write() -> None:
             opened = set()
             bucket_reads.record_open(opened, opened)
             # Read through GeoService, so the styles name their tiles there.
-            written = catalog_documents(in_bucket=opened)
+            written, left_out = catalog_documents(in_bucket=opened)
     portolan.write(written, sink.documents(), sink)
     bucket_reads.record_open(opened, _styled(written))
+    _note_left_out(left_out)
 
 
 def _styled(written: dict[str, portolan.Document]) -> set[str]:
@@ -200,15 +204,57 @@ def catalog_behind() -> bool:
 RETRY_INTERVAL_S = 60
 """How often the writer retries a failed rewrite of the catalog; between retries it lags the records."""
 
+MAX_RETRY_INTERVAL_S = 3600
+"""The longest wait before the writer tries again to describe a collection the catalog left out."""
+
+
+@dataclass(frozen=True)
+class _LeftOut:
+    """The datasets the last rewrite could not describe, and when the writer next tries them (`time.monotonic`)."""
+
+    datasets: frozenset[str] = frozenset()
+    rewrites: int = 0
+    """How many rewrites in a row left a dataset out."""
+    retry_at: float = 0.0
+
+
+_left_out = _LeftOut()
+
+
+def _note_left_out(datasets: Collection[str]) -> None:
+    """Remember the datasets a written catalog leaves out, to try them again after a wait that doubles each time.
+
+    As each one doubles the time of a rewrite (`catalog_documents`).
+    """
+    global _left_out
+    if not datasets:
+        _left_out = _LeftOut()
+        return
+    rewrites = _left_out.rewrites + 1
+    wait = min(RETRY_INTERVAL_S * 2 ** (rewrites - 1), MAX_RETRY_INTERVAL_S)
+    _left_out = _LeftOut(frozenset(datasets), rewrites, time.monotonic() + wait)
+
+
+def _retry_after(dataset_id: str) -> int:
+    """Seconds until the writer next tries to describe *dataset_id*, which the catalog does not yet."""
+    left_out = _left_out
+    if dataset_id not in left_out.datasets:
+        return RETRY_INTERVAL_S
+    return max(RETRY_INTERVAL_S, math.ceil(left_out.retry_at - time.monotonic()))
+
 
 def retry_catalog_if_behind() -> None:
-    """Rewrite the catalog if the last rewrite failed. Run periodically by the writer."""
-    if _behind.is_set():
+    """Rewrite the catalog if the last rewrite failed or left a collection out. Run periodically by the writer."""
+    if _behind.is_set() or (_left_out.datasets and time.monotonic() >= _left_out.retry_at):
         write_catalog_after_change()
 
 
-def catalog_documents(in_bucket: Collection[str] | None = None) -> dict[str, portolan.Document]:
-    """Every document of the catalog, keyed by its path in `catalog/`, from one reading of the records.
+def catalog_documents(
+    in_bucket: Collection[str] | None = None,
+) -> tuple[dict[str, portolan.Document], set[str]]:
+    """Every document of the catalog, keyed by its path in `catalog/`, and the datasets it leaves out.
+
+    From one reading of the records.
 
     Written for every reader alike, so read as the instance: it lists a restricted dataset, marked
     as needing sign-in, and `served_file` serves its folder to its readers only. A feature
@@ -228,7 +274,7 @@ def catalog_documents(in_bucket: Collection[str] | None = None) -> dict[str, por
             with ingestion_services.reading_published_records(described, every=published):
                 written, failed = _catalog_documents(described, in_bucket)
             if not failed:
-                return written
+                return written, left_out
             left_out |= failed
 
 
@@ -325,7 +371,7 @@ def served_file(path: str) -> tuple[Path, str]:
     (`docs/data_folder_layout.md`). The folder's `collection.json` says so, so a store reader's
     request per chunk does not read the records. Without it the records decide, as openEO lists
     the dataset from them: one the catalog leaves out, or published before a failed rewrite is
-    retried. Its `collection.json`, which the next rewrite writes, is 503 with `Retry-After`;
+    retried. Its `collection.json`, which a later rewrite writes, is 503 with `Retry-After`;
     any other missing file is 404, as store readers take that for an absent key.
     """
     # Checked on the path as given rather than resolved, so a folder that is a symlink to another
@@ -345,7 +391,7 @@ def served_file(path: str) -> tuple[Path, str]:
                 raise HTTPException(
                     status_code=503,
                     detail=f"The catalog does not describe '{parts[1]}' yet; ask again after its next rewrite",
-                    headers={"Retry-After": str(RETRY_INTERVAL_S)},
+                    headers={"Retry-After": str(_retry_after(parts[1]))},
                 )
     if not storage.exists(target):
         raise missing
@@ -354,5 +400,5 @@ def served_file(path: str) -> tuple[Path, str]:
 
 def _published(kind: str, dataset_id: str) -> bool:
     """Whether the records publish *dataset_id* as a dataset of *kind*."""
-    record = ingestion_services.stac_eligible_artifacts_by_dataset().get(dataset_id)
+    record = ingestion_services.stac_eligible_artifact(dataset_id)
     return record is not None and layout.kind_of(record.format).value == kind

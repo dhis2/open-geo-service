@@ -305,6 +305,12 @@ def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
     return latest if latest is not None and latest.format in LOADABLE_RASTER_FORMATS else None
 
 
+def stac_eligible_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `stac_eligible_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in CATALOGUED_FORMATS else None
+
+
 def published_table_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's entry in `published_table_artifacts_by_dataset`, from its own records."""
     latest = _latest_published_artifact(dataset_id)
