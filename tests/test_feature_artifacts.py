@@ -26,7 +26,7 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.openeo import execution as openeo_execution
-from open_geo_service.stac import services as stac_services
+from open_geo_service.stac import raster_collection
 from open_geo_service.storage import layout
 
 from .conftest import store_records, stub_records
@@ -94,7 +94,7 @@ def _raster_artifact(
     dataset_id: str = "chirps3_precipitation_daily",
     status: PublicationStatus = PublicationStatus.PUBLISHED,
 ) -> ArtifactRecord:
-    path = f"/tmp/{dataset_id}.icechunk"
+    path = str(layout.raster_store(dataset_id))
     return ArtifactRecord(
         artifact_id=artifact_id,
         dataset_id=dataset_id,
@@ -864,9 +864,9 @@ def test_the_feature_builder_needs_no_datacube_machinery(client: TestClient, mon
         raise AssertionError("the raster builder must not be reached for a feature collection")
 
     store_records([_feature_artifact()])
-    monkeypatch.setattr(stac_services, "_build_collection_with_xstac", unreachable)
-    monkeypatch.setattr(stac_services, "_open_published_store", unreachable)
-    monkeypatch.setattr(stac_services, "_zarr_media_type", unreachable)
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", unreachable)
+    monkeypatch.setattr(raster_collection, "_open_published_store", unreachable)
+    monkeypatch.setattr(raster_collection, "_zarr_media_type", unreachable)
 
     response = client.get("/stac/vectors/districts/collection.json")
 
@@ -1031,7 +1031,7 @@ def test_stac_collection_builder_still_serves_a_raster(client: TestClient, monke
     raster = _raster_artifact()
     monkeypatch.setattr(services, "stac_eligible_artifacts_by_dataset", lambda: {"chirps3_precipitation_daily": raster})
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "_build_collection_with_xstac",
         lambda **_: {
             "type": "Collection",
@@ -1039,10 +1039,10 @@ def test_stac_collection_builder_still_serves_a_raster(client: TestClient, monke
             "extent": {"spatial": {"bbox": [[0, 0, 0, 0]]}, "temporal": {"interval": [[None, None]]}},
             "cube:dimensions": {},
             "cube:variables": {},
-            "assets": {"zarr": {}},
+            "assets": {"icechunk": {}},
         },
     )
-    monkeypatch.setattr(stac_services.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
+    monkeypatch.setattr(raster_collection.registry_datasets, "get_dataset", lambda _: {"period_type": "daily"})
 
     response = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json")
 

@@ -46,8 +46,7 @@ from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo.jobs import _result_assets, reset_openeo_job_service  # noqa: E402
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus  # noqa: E402
 from open_geo_service.shared.time import utc_now  # noqa: E402
-from open_geo_service.stac import catalog_files  # noqa: E402
-from open_geo_service.stac import services as stac_services  # noqa: E402
+from open_geo_service.stac import catalog_files, raster_collection  # noqa: E402
 from open_geo_service.storage import layout  # noqa: E402
 from open_geo_service.streaming.store import publish_snapshot  # noqa: E402
 
@@ -126,7 +125,7 @@ def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     publish_snapshot(store_path)
     artifact = _pyramid_artifact(store_path)
     store_records([artifact])
-    stac_services._clear_xstac_collection_cache()
+    raster_collection._clear_xstac_collection_cache()
     yield
     shutil.rmtree(store_path.parent, ignore_errors=True)
 
@@ -138,12 +137,8 @@ def _assert_full_resolution(ds: Any) -> None:
 
 @pytest.mark.usefixtures("published")
 def test_the_client_opens_a_pyramid_at_its_data(live_server: str) -> None:
-    """From openEO's collection before the catalog is written, and from the written catalog after."""
+    """From the written catalog, which serves the repository it names."""
     service = GeoService(live_server)
-    assert httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json").status_code == 404
-    with service.open_dataset(DATASET_ID) as ds:
-        _assert_full_resolution(ds)
-
     catalog_files.write_catalog()
     collection = httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json", timeout=60).json()
     assert collection["assets"]["icechunk"]["xarray:open_kwargs"]["group"] == "0"

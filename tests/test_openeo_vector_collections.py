@@ -27,6 +27,7 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.openeo import execution
+from open_geo_service.stac import raster_collection
 from open_geo_service.stac import services as stac_services
 
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
@@ -42,7 +43,7 @@ def _box(code: str, xmin: float, ymin: float, xmax: float, ymax: float) -> dict[
 def isolated_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     root = tmp_path / "catalog" / "vectors"
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    monkeypatch.setattr(stac_services, "_clear_xstac_collection_cache", lambda: None, raising=False)
+    monkeypatch.setattr(raster_collection, "_clear_xstac_collection_cache", lambda: None, raising=False)
     monkeypatch.setattr(feature_templates, "_load_builtin_feature_templates", lambda: [REGIONS_TEMPLATE])
     feature_templates.reset_feature_template_caches()
     return root
