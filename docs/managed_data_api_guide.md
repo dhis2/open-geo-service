@@ -659,8 +659,9 @@ source that declares no licence and was itself computed is followed back to its 
 A published table dataset is a STAC collection too, with `table:columns` naming, typing and
 describing every column (the `value` column with its `unit`), and saying what a column represents
 (`ogs:represents`: `feature_id`, `period_start`, `value` and so on, as its schema says) and
-whether it is a key column (`ogs:key: true`), `table:row_count`, a temporal extent
-from the first to the last `period_start`, and the Parquet file as its `data` asset with
+whether it is a key column (`ogs:key: true`), the period type on the `period_start` column
+(`ogs:period_type: monthly`), so periods can be named from the file alone, `table:row_count`, a
+temporal extent from the first to the last `period_start`, and the Parquet file as its `data` asset with
 `file:size` and `file:checksum`. It links each dataset it was computed from as `derived_from`, and
 their source pages as `via`. Its `README.md` lists the columns and gives a DuckDB query joining the
 table to its feature collection's GeoParquet on `collection_id` and `feature_id`. The dataset page

@@ -13,6 +13,7 @@ import {
     fetchCollection,
     fetchInstanceCollection,
     fetchJson,
+    isInstanceFile,
     type Kind,
 } from './catalog'
 import { formatLegendValue, type LegendStyle, rasterStyle, valueScale } from './colours'
@@ -212,7 +213,7 @@ export async function showDataset(
         return null
     }
     if (entry.kind === 'table') {
-        return showTable(map, collection, entry.id, catalog, superseded)
+        return showTable(map, collection, entry, catalog, superseded)
     }
     return collection.assets?.data?.type === 'application/vnd.apache.parquet'
         ? showFeatures(map, collection, entry, superseded)
@@ -338,7 +339,7 @@ async function featureStyle(collection: Collection, entry: CatalogEntry): Promis
         return await styleOf(collection, entry.id)
     } catch (error) {
         const styleHref = collection.assets?.style?.href
-        if (!styleHref || new URL(styleHref).origin === window.location.origin) {
+        if (!styleHref || isInstanceFile(styleHref, entry.href)) {
             throw error
         }
         return styleOf(await fetchInstanceCollection(entry.href), entry.id)
@@ -389,6 +390,36 @@ function addStyle(map: MapLibreMap, { sources, layers, tiles }: FeatureStyle): v
 const NO_VALUE_COLOUR = 'rgba(0, 0, 0, 0)'
 
 /**
+ * A table's rows, read from its Parquet file. Read from GeoService when the bucket's copy refuses,
+ * as a feature collection's style is (`featureStyle`).
+ */
+async function tableRows(collection: Collection, entry: CatalogEntry): Promise<Row[]> {
+    try {
+        return await rowsOf(collection)
+    } catch (error) {
+        const href = collection.assets?.data?.href
+        if (!href || isInstanceFile(href, entry.href)) {
+            throw error
+        }
+        return rowsOf(await fetchInstanceCollection(entry.href))
+    }
+}
+
+async function rowsOf(collection: Collection): Promise<Row[]> {
+    const href = collection.assets?.data?.href
+    if (!href) {
+        throw new Error('No Parquet file found in this collection.')
+    }
+    const response = await fetch(href)
+    if (!response.ok) {
+        throw new ApiError(response.status, undefined)
+    }
+    // Loaded only when a table is drawn: the Parquet reader and its codecs, which nothing else needs.
+    const { parquetRows } = await import('./parquet')
+    return parquetRows(await response.arrayBuffer(), collection)
+}
+
+/**
  * A table dataset over the feature collection its rows report on (CLIM-2126): each feature
  * coloured by its value for one period, with a slider over the periods and a dropdown for each
  * other choice its rows hold (the value column, a class). Every row is read once, and the
@@ -397,14 +428,14 @@ const NO_VALUE_COLOUR = 'rgba(0, 0, 0, 0)'
 async function showTable(
     map: MapLibreMap,
     collection: Collection,
-    datasetId: string,
+    entry: CatalogEntry,
     catalog: CatalogEntry[],
     superseded: () => boolean,
 ): Promise<Shown | null> {
     const meanings = columnMeanings(collection)
     let all: Row[]
     try {
-        all = (await fetchJson<{ items: Row[] }>(instanceUrl(`/tables/${encodeURIComponent(datasetId)}/rows`))).items
+        all = await tableRows(collection, entry)
     } catch (error) {
         throw new Error(`Failed to load the table's rows: ${(error as Error).message}`, { cause: error })
     }
