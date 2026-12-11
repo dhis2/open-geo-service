@@ -20,13 +20,21 @@
   }
 
   // Reopen the sections the reader left open, and remember the one this page opened.
+  // Without the expand animation, so a kept section is simply open when the page shows.
   function restore() {
+    var root = document.documentElement;
+    root.classList.add("ogs-nav-restoring");
     var ids = load();
     toggles().forEach(function (toggle) {
       if (ids.indexOf(toggle.id) !== -1) toggle.checked = true;
       else if (toggle.checked) ids.push(toggle.id);
     });
     save(ids);
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        root.classList.remove("ogs-nav-restoring");
+      });
+    });
   }
 
   document.addEventListener("change", function (event) {

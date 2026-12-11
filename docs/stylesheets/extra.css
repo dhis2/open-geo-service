@@ -567,3 +567,7 @@
 
 /* ── Home: about links ───────────────────────────────────────────────── */
 
+
+/* Sidebar sections reopened on page load (javascripts/nav-state.js) appear without animating. */
+.ogs-nav-restoring .md-sidebar--primary,
+.ogs-nav-restoring .md-sidebar--primary * { transition: none !important; }
