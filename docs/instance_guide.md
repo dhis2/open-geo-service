@@ -27,7 +27,7 @@ my-geoservice/
 ├── uv.lock                 # locked dependency tree for reproducible installs
 ├── Makefile                # install / run shortcuts
 ├── geoservice.yaml        # instance config: extent, CRS, data_dir, plugins_dir
-├── .env.example            # committed template for environment variables
+├── .env                    # gitignored — environment variables, data source keys among them
 ├── .gitignore
 ├── plugins/
 │   ├── rasters/           # raster dataset templates (.yaml) + plugin classes (.py)
@@ -150,17 +150,14 @@ plugins_dir: ./plugins/
 
 To find the bounding box for a region, [bboxfinder.com](http://bboxfinder.com) is a useful tool.
 
-Create `.env`:
+Create `.env`, which the Makefile loads:
 
 ```bash
 GEOSERVICE_CONFIG=/absolute/path/to/my-geoservice/geoservice.yaml
 ```
 
-And a committed `.env.example` as a template:
-
-```bash
-GEOSERVICE_CONFIG=/path/to/my-geoservice/geoservice.yaml
-```
+Add the keys of the data sources you ingest to it: see [Data source credentials](credentials.md).
+`.env` holds those keys, so keep it out of version control ([step 5](#step-5-add-a-gitignore)).
 
 ## Step 5: Add a .gitignore
 
@@ -303,10 +300,12 @@ For production deployments, the same repository can be used directly on a server
 ```bash
 git clone https://github.com/your-org/my-geoservice.git
 cd my-geoservice
-cp .env.example .env   # fill in absolute paths and credentials
 uv sync
 make run
 ```
+
+`.env` is not in the repository, so create it on the server first, as in
+[step 4](#step-4-configure-the-instance).
 
 For containerised deployment, the core open-geo-service repository ships a `Dockerfile`
 and a `compose.yml` that can serve as a starting point for packaging an instance. A

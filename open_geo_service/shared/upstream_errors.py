@@ -29,7 +29,7 @@ def upstream_failure(exc: BaseException) -> str | None:
     if isinstance(exc, PermissionError):
         # The operating system's own carries an errno: a local file, not a provider.
         return str(exc) if exc.errno is None else None
-    status, url, reason = _http_failure(exc)
+    status, url, reason = http_failure(exc)
     if status is None:
         return None
     host = urlsplit(url).hostname if url else None
@@ -41,8 +41,11 @@ def upstream_failure(exc: BaseException) -> str | None:
     return f"{message}: {reason}" if reason else message
 
 
-def _http_failure(exc: BaseException) -> tuple[int | None, str | None, str | None]:
-    """The status, URL and provider's own explanation of an HTTP error from any client used here."""
+def http_failure(exc: BaseException) -> tuple[int | None, str | None, str | None]:
+    """The status, URL and provider's own explanation of an HTTP error from any client used here.
+
+    All ``None`` when ``exc`` is not an HTTP error. Plugins use the status to say what to fix.
+    """
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code, exc.url, None
     # aiohttp.ClientResponseError, as fsspec raises it reading a remote Zarr store.
