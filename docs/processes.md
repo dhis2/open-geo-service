@@ -44,4 +44,6 @@ Temporal resampling (e.g. daily → monthly, hourly → daily) is handled by the
 }
 ```
 
+With `sum` as the reducer, a cell with no data in any step of a period is no-data, not 0, as the openEO `sum` process specifies; a cell missing only some steps gets the sum of the steps it has.
+
 See the [openEO guide](openeo.md) and the [openEO process specification](https://processes.openeo.org/#aggregate_temporal_period) for the full parameter reference.
