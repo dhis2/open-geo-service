@@ -26,6 +26,14 @@ from open_geo_service.shared.geozarr import (
 )
 from open_geo_service.shared.provisional import FETCHED_AT
 from open_geo_service.shared.raster_contract import prepare_for_publication
+from open_geo_service.shared.statistics import (
+    SUMMARY,
+    record_summaries,
+    refuse_reserved_names,
+    summarise_full_write,
+    summarise_stored,
+    summarised_variable,
+)
 from open_geo_service.storage import layout, writer_lease
 
 logger = logging.getLogger(__name__)
@@ -614,6 +622,7 @@ def write_to_icechunk_store(
     crs: str | None = None,
     pyramid_method: str = "mean",
     class_values: Collection[int] = (),
+    variable: str | None = None,
     commit_message: str = "Materialized dataset",
     before_commit: Callable[[], None] | None = None,
     branch: str = WRITE_BRANCH,
@@ -624,6 +633,11 @@ def write_to_icechunk_store(
 
     ``class_values`` are the codes a categorical dataset declares, which a ``mode`` pyramid's
     fill value must not take.
+
+    Each period of *variable* is summarised for the statistics (`shared.statistics`): *ds*'s own
+    ``summary`` rows when it carries them for *variable*, as a store reopened for a rebuild does,
+    or from the written data. *variable* defaults to the one the rows summarise, or the only
+    data variable on the grid.
 
     ``before_commit`` runs after every write and immediately before the single commit. If it
     raises, nothing is committed and the store keeps its previous state.
@@ -704,6 +718,12 @@ def write_to_icechunk_store(
     ds = ds.proj.assign_crs(spatial_ref=crs)
     ds = ds.rio.write_crs(crs)
     ds = ds.proj.assign_crs(spatial_ref=crs)
+    # Written to the full-resolution data alone, after it, so taken out of what is written.
+    refuse_reserved_names(ds)
+    carried = ds.coords.get(SUMMARY)
+    ds = ds.drop_vars(SUMMARY, errors="ignore")
+    if variable is None:
+        variable = summarised_variable(ds, carried, x_dim=x_dim, y_dim=y_dim)
 
     from open_geo_service import storage
 
@@ -840,6 +860,10 @@ def write_to_icechunk_store(
         if geometry is not None:
             write_gdal_geotransform(root_flat, geometry["transform"])
 
+    if variable is not None:
+        group = "0" if _needs_pyramid(ds, x_dim, y_dim) else None
+        summarise_full_write(session.store, group=group, variable=variable, carried=carried)
+
     if before_commit is not None:
         before_commit()
     return str(_commit(session, commit_message, amend=amend, metadata=metadata))
@@ -852,6 +876,7 @@ def merge_into_icechunk_store(
     y_dim: str = "y",
     *,
     period_type: str,
+    variable: str,
     crs: str | None = None,
     pyramid_method: str = "mean",
     commit_message: str = "Merged periods",
@@ -865,9 +890,10 @@ def merge_into_icechunk_store(
     result's March dated the 15th is the store's March. A period the store holds is written
     in its place and keeps its stored date; a later one is appended. Both use the write a sync
     makes (`streaming.store.write_periods`); a pyramid's coarser levels follow those periods
-    only. The caller makes sure the new periods follow the store's last one with no gap
-    (`openeo.jobs._plan_merge`). One commit, with ``before_commit`` run just before it, as in
-    `write_to_icechunk_store`. Returns the committed snapshot id.
+    only, and so does the summary of *variable* (`shared.statistics`). The caller makes sure the
+    new periods follow the store's last one with no gap (`openeo.jobs._plan_merge`). One commit,
+    with ``before_commit`` run just before it, as in `write_to_icechunk_store`. Returns the
+    committed snapshot id.
 
     Raises ValueError, writing nothing, when *ds*'s grid or time-aligned variables differ from
     the store's, or the pyramid's levels cannot be updated in place: such a result needs a full
@@ -878,6 +904,7 @@ def merge_into_icechunk_store(
     from open_geo_service.shared.time import numpy_datetime_to_period_string
     from open_geo_service.streaming.store import assert_appendable_axes, committed_data_group, write_periods
 
+    refuse_reserved_names(ds)
     t_dim = "t"  # the published time axis, whatever *ds* names it
     prepared = prepare_for_publication(ds, fallback_crs=crs, time_dim=t_dim, x_dim=x_dim, y_dim=y_dim)
     # As `write_to_icechunk_store` describes the CRS, since an append rewrites `spatial_ref`.
@@ -911,6 +938,9 @@ def merge_into_icechunk_store(
         write_periods(session.store, ds.isel({t_dim: [step]}), group=group, time_dim=t_dim, at=index)
     if appended:
         write_periods(session.store, ds.isel({t_dim: appended}), group=group, time_dim=t_dim)
+    written = [index for _, index in in_place] + list(range(len(stored_periods), len(stored_periods) + len(appended)))
+    rows = summarise_stored(session.store, group=group, time_dim=t_dim, variable=variable, indices=written)
+    record_summaries(session.store, group=group, time_dim=t_dim, variable=variable, rows=rows)
 
     if group is not None:
         pyramid = _open_pyramid_levels(

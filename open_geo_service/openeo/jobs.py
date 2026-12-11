@@ -1437,11 +1437,14 @@ def publication_event_id(job_id: str, artifact_id: str, snapshot_id: str) -> str
     return f"{job_id}:publication:{artifact_id}:{snapshot_id}"
 
 
-def _measured_after_commit(store_path: Path, variable: str | None) -> dict[str, Any]:
+def _measured_after_commit(store_path: Path, dataset_id: str, variable: str | None) -> dict[str, Any]:
     """The record fields measured from the committed store, which a publish may have merged into."""
+    from open_geo_service.ingestions import services as ingestion_services
+
+    recorded = ingestion_services.recorded_statistics(dataset_id, store_path)
     return {
         "size_bytes": stored_bytes(store_path),
-        "statistics": measure_statistics(store_path, variable) if variable is not None else None,
+        "statistics": measure_statistics(store_path, variable, unsummarised=recorded) if variable is not None else None,
     }
 
 
@@ -1474,7 +1477,10 @@ def complete_managed_publication(job_id: str, snapshot_id: str) -> OpenEOJobReco
     provenance = planned.provenance or job_provenance(job_id)
     provenance = provenance.model_copy(update={"output_snapshot_id": snapshot_id})
     record = planned.model_copy(
-        update={**_measured_after_commit(Path(publication.store_path), planned.variable), "provenance": provenance}
+        update={
+            **_measured_after_commit(Path(publication.store_path), planned.dataset_id, planned.variable),
+            "provenance": provenance,
+        }
     )
     stored = ingestion_services.register_artifact_record(
         record, publish=publication.publish_requested, replace_store=True
@@ -1833,6 +1839,7 @@ def _write_managed_zarr(
                     x_dim,
                     y_dim,
                     period_type=period_type,
+                    variable=variable,
                     crs=crs,
                     pyramid_method=downloader.resampling_method_from_template(template),
                     commit_message=commit_message,
@@ -1850,6 +1857,7 @@ def _write_managed_zarr(
                     crs=crs,
                     pyramid_method=downloader.resampling_method_from_template(template),
                     class_values=downloader.class_values_from_template(template),
+                    variable=variable,
                     commit_message=commit_message,
                     # The point of no return: a cancelled job stops here, before the commit, so
                     # the store keeps its previous state and nothing is published.
@@ -1875,7 +1883,7 @@ def _write_managed_zarr(
         if job_id is not None:
             complete_managed_publication(job_id, snapshot_id)
         else:
-            update = _measured_after_commit(store_path, variable)
+            update = _measured_after_commit(store_path, dataset_id, variable)
             if record.provenance is not None:
                 update["provenance"] = record.provenance.model_copy(update={"output_snapshot_id": snapshot_id})
             record = record.model_copy(update=update)

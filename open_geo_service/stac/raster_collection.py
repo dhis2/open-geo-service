@@ -172,8 +172,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
         source_dataset, where, provenance._processor_provider(artifact, where)
     )
     datacube._remove_helper_variables(collection_payload)
-    # No band `statistics`: STAC defines them over every value, and the recorded ones are
-    # measured from a sample of periods (CLIM-2086). They reach clients as `renders` rescale.
+    datacube._add_band_statistics(collection_payload, artifact)
     datacube._round_spatial_steps(collection_payload)
     # Prefer an explicit extents.temporal.resolution; fall back to the dataset's
     # period_type so openEO save_result outputs (which omit the extents block) still
@@ -472,7 +471,7 @@ def _build_collection_with_xstac(
         ds.close()
 
 
-def data_group(artifact: ArtifactRecord) -> dict[str, str]:
+def data_group(artifact: ArtifactRecord) -> dict[str, Any]:
     """The `xarray:open_kwargs` that reach the artifact's data: its full-resolution level, for a pyramid.
 
     What every asset naming the store says, the STAC collection's and an openEO job result's. A

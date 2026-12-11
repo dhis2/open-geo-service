@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 from matplotlib import colormaps
 from matplotlib.colors import to_hex
 
+from open_geo_service.data_accessor.services import accessor
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.shared import thumbnails
@@ -41,9 +42,22 @@ from open_geo_service.shared.thumbnails import (
     write_dataset_thumbnail,
 )
 from open_geo_service.storage import layout
-from tests.test_artifact_statistics import recording_opens
 
 from .conftest import stub_records
+
+
+def recording_opens(monkeypatch: pytest.MonkeyPatch) -> list[xr.Dataset]:
+    """Every dataset `open_icechunk_dataset` returns from here on, to see how it was chunked."""
+    opened: list[xr.Dataset] = []
+    real_open = accessor.open_icechunk_dataset
+
+    def recording_open(*args: Any, **kwargs: Any) -> xr.Dataset:
+        opened.append(real_open(*args, **kwargs))
+        return opened[-1]
+
+    monkeypatch.setattr(accessor, "open_icechunk_dataset", recording_open)
+    return opened
+
 
 # A date the tests pin so "nearest to now" is a fixed answer rather than a moving one.
 GENERATED_AT = datetime(2026, 3, 1, tzinfo=UTC)

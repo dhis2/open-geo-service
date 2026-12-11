@@ -93,6 +93,7 @@ from open_geo_service.streaming.store import (
     read_fetched_at,
     read_snapshot,
     seal_version,
+    summarise_unsummarised,
 )
 
 logger = logging.getLogger(__name__)
@@ -1603,7 +1604,11 @@ def _create_streaming_artifact(
                 if wrote_this_run and replacement_branch is None and not rewritten and not amended_periods
                 else None,
             ),
-            statistics=measure_statistics(store_path, str(dataset["variable"])),
+            statistics=measure_statistics(
+                store_path,
+                str(dataset["variable"]),
+                unsummarised=recorded_statistics(str(dataset["id"]), store_path),
+            ),
             variables=[str(dataset["variable"])],
             request_scope=request_scope,
             coverage=coverage,
@@ -1831,8 +1836,8 @@ def _maybe_build_pyramid(
         # so a shard several periods wide would be rewritten on every append (CLIM-879).
         # Splitting merged chunks afterwards instead made the build five times slower and
         # larger in memory, since every split re-reads its merged block (CLIM-1765).
-        # With `fetched_at`, so the rebuilt store keeps it on every level.
-        ds = open_icechunk_dataset(store_path, merge_time=False, branch=branch, with_fetched_at=True)
+        # With `fetched_at` and `summary`, so the rebuilt store keeps them.
+        ds = open_icechunk_dataset(store_path, merge_time=False, branch=branch, with_bookkeeping=True)
     except Exception:
         logger.warning("Could not open Icechunk store for GeoZarr write; skipping", exc_info=True)
         return _StoreNormalizationResult(completed=False)
@@ -1872,6 +1877,7 @@ def _maybe_build_pyramid(
                 t_dim=t_dim,
                 pyramid_method=downloader.resampling_method_from_template(dataset),
                 class_values=downloader.class_values_from_template(dataset),
+                variable=str(dataset["variable"]) if dataset.get("variable") else None,
                 commit_message="Applied GeoZarr conventions",
                 branch=branch,
                 amend=amend,
@@ -1986,7 +1992,11 @@ def _describing_published(record: ArtifactRecord, store_path: Path) -> ArtifactR
     coverage = get_data_coverage_for_paths(
         {"period_type": record.period_type}, icechunk_path=str(store_path), branch=PUBLISHED_BRANCH
     )
-    statistics = measure_statistics(store_path, record.variable, branch=PUBLISHED_BRANCH) if record.variable else None
+    statistics = (
+        measure_statistics(store_path, record.variable, branch=PUBLISHED_BRANCH, unsummarised=record.statistics)
+        if record.variable
+        else None
+    )
     return record.model_copy(update={"coverage": _artifact_coverage(coverage), "statistics": statistics})
 
 
@@ -2407,13 +2417,17 @@ def _refresh_recorded_size(store_path: Path) -> None:
 
 
 def measure_missing_statistics(should_stop: Callable[[], bool] = lambda: False) -> int:
-    """Measure each Icechunk store whose newest record lacks a statistic; return how many were filled.
+    """Summarise and measure each Icechunk store that needs it; return how many records were filled.
 
-    Run in the background at startup, so a dataset written before statistics were measured, or
-    whose measurement failed, gets them without waiting for its next sync, and a static one
-    without being ingested again. Kept rather than run once: it is also how a statistic a later
-    release adds reaches existing datasets, since a record measured before it holds None for it,
-    and with nothing missing it only reads the records.
+    Run in the background at startup. A store with periods written before periods were summarised
+    gets their rows first, in a commit of its own (`summarise_unsummarised`); a sync never reads
+    earlier periods for them. Then every record whose statistics differ from those its store's rows
+    give gets theirs: one measured from a sample before periods were summarised, one whose
+    measurement failed or that was written before statistics were measured, without waiting for
+    its next sync, and a static one without being ingested again. Compared rather than marked, so
+    a pass stopped between the two steps is finished by the next. Kept rather than run once: it is
+    also how a statistic a later release adds reaches existing datasets. With nothing to do it
+    reads each store's summary rows only.
 
     One store at a time, each holding a job slot, so it waits behind running ingests instead of
     adding to them. Only the newest record of a store is measured, as only it is read. Written
@@ -2429,39 +2443,72 @@ def measure_missing_statistics(should_stop: Callable[[], bool] = lambda: False) 
     slots = get_job_slots()
     filled = 0
     for record in newest.values():
-        if record.format != ArtifactFormat.ICECHUNK or _fully_measured(record.statistics) or record.variable is None:
+        if record.format != ArtifactFormat.ICECHUNK or record.variable is None:
             continue
         if record.path is None or not storage.repository_exists(record.path):
             continue
         if not slots.acquire(should_stop):
             break
         try:
-            # A published record describes `main`, which a rollback leaves behind the write branch.
-            published = record.publication.status == PublicationStatus.PUBLISHED
-            statistics = measure_statistics(
-                record.path, record.variable, branch=PUBLISHED_BRANCH if published else WRITE_BRANCH
-            )
+            filled += _summarise_and_measure(record, Path(record.path), record.variable)
         finally:
             slots.release()
-        if statistics is not None and _fill_statistics(record, statistics):
-            filled += 1
     return filled
 
 
-def _fully_measured(statistics: ArtifactStatistics | None) -> bool:
-    """Whether *statistics* holds every statistic this release measures."""
-    return statistics is not None and all(value is not None for value in statistics.model_dump().values())
+def _summarise_and_measure(record: ArtifactRecord, store_path: Path, variable: str) -> bool:
+    """Summarise *record*'s store if it needs it, then record its statistics if they differ; return whether recorded.
+
+    Under the store lock throughout, so it never reads a sync's commits that the sync may still
+    roll back; skipped while another writer holds the store, which leaves it to the next start.
+    Never raises: a store that cannot be summarised keeps the statistics it has.
+    """
+    lock = retention.store_lock(store_path)
+    if not lock.acquire(blocking=False):
+        return False
+    try:
+        try:
+            served = summarise_unsummarised(store_path, variable)
+        except Exception:
+            logger.warning("Could not summarise the stored periods of '%s'", store_path, exc_info=True)
+            served = None
+        # A published record describes `main`, which a rollback leaves behind the write branch.
+        published = record.publication.status == PublicationStatus.PUBLISHED
+        statistics = measure_statistics(store_path, variable, branch=PUBLISHED_BRANCH if published else WRITE_BRANCH)
+        if statistics is None or (statistics == record.statistics and served is None):
+            return False
+        return _fill_statistics(record, statistics, served=served if published else None)
+    finally:
+        lock.release()
 
 
-def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics) -> bool:
-    """Record *statistics* on *measured* if it is still stored unchanged and still lacks one."""
+def recorded_statistics(dataset_id: str, store_path: str | Path) -> ArtifactStatistics | None:
+    """The statistics on the newest record of *dataset_id* for the store at *store_path*, if any.
+
+    What a write keeps while its store is not summarised in full (`measure_statistics`).
+    """
+    path = os.path.abspath(store_path)
+    records = [record for record in record_store.dataset_records(dataset_id) if record.path == path]
+    return max(records, key=lambda record: record.created_at).statistics if records else None
+
+
+def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics, *, served: str | None = None) -> bool:
+    """Record *statistics* on *measured* if its statistics and publication are as when it was measured.
+
+    So statistics a rollback recorded meanwhile, for the version it published, are kept; a size
+    refresh in between is not a change. With *served*, the snapshot `main` was moved to, which
+    the record then names as published.
+    """
 
     def fill(records: list[ArtifactRecord]) -> bool:
         for index, current in enumerate(records):
             if current.artifact_id == measured.artifact_id and current.created_at == measured.created_at:
-                if _fully_measured(current.statistics):
+                if current.statistics != measured.statistics or current.publication != measured.publication:
                     return False
-                records[index] = current.model_copy(update={"statistics": statistics})
+                publication = current.publication
+                if served is not None:
+                    publication = publication.model_copy(update={"snapshot_id": served})
+                records[index] = current.model_copy(update={"statistics": statistics, "publication": publication})
                 return True
         return False
 

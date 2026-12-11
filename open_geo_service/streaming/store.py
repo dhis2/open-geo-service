@@ -28,6 +28,7 @@ from open_geo_service.shared.geozarr import (
     name_grid_mapping,
     write_gdal_geotransform,
 )
+from open_geo_service.shared.statistics import SUMMARY, fill_missing_summaries, stored_time_dim
 from open_geo_service.stac.media_types import is_multiscales_convention
 from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import GridSpec
@@ -146,6 +147,38 @@ def publish_snapshot(store_path: Path, snapshot_id: str | None = None) -> str | 
     return before
 
 
+_SUMMARISED = "Summarised the stored periods for the statistics"
+
+
+def summarise_unsummarised(store_path: Path, variable: str) -> str | None:
+    """Give the periods of *variable* on the write branch that have no summary row one.
+
+    For a store written before periods were summarised, in a commit of its own, read from the stored
+    data, so no sync has to. The commit is a complete version when the one it follows was, and
+    readers move to it when they were served that one: it adds rows, never changes a value. A
+    commit whose readers were not moved, as when a call stopped between the two, has them moved
+    by the next call. Returns the snapshot readers were moved to, or None. Call holding the store
+    lock.
+    """
+    repo = storage.open_repository(store_path)
+    tip = next(iter(repo.ancestry(branch=WRITE_BRANCH)))
+    served = published_snapshot(repo)
+    group = committed_data_group(store_path, branch=WRITE_BRANCH)
+    session = repo.writable_session(WRITE_BRANCH)
+    time_dim = stored_time_dim(session.store, group=group, variable=variable)
+    if not fill_missing_summaries(session.store, group=group, time_dim=time_dim, variable=variable):
+        if tip.message == _SUMMARISED and served is not None and served == tip.parent_id:
+            publish_snapshot(store_path)
+            return str(tip.id)
+        return None
+    writer_lease.ensure_held()
+    committed = session.commit(_SUMMARISED, metadata=COMPLETE_VERSION if tip.metadata.get("ogs_complete") else None)
+    if served != str(tip.id):
+        return None
+    publish_snapshot(store_path)
+    return str(committed)
+
+
 def committed_data_group(store_path: Path, *, branch: str = WRITE_BRANCH) -> str | None:
     """Return the group holding the committed data variables: ``"0"``, or ``None`` for the root.
 
@@ -165,14 +198,14 @@ def committed_data_group(store_path: Path, *, branch: str = WRITE_BRANCH) -> str
     try:
         repo = storage.open_or_create_repository(store_path)
         store = repo.readonly_session(branch).store
-        ds = xr.open_zarr(store)
+        ds = xr.open_zarr(store, drop_variables=[SUMMARY])
         try:
             if ds.data_vars:
                 return None
         finally:
             ds.close()
         # Confirm the level exists rather than assuming the layout.
-        level0 = xr.open_zarr(store, group="0")
+        level0 = xr.open_zarr(store, group="0", drop_variables=[SUMMARY])
         level0.close()
         return "0"
     except Exception:
@@ -187,7 +220,8 @@ def _open_committed(store_path: Path, branch: str) -> Any:
     repo = storage.open_or_create_repository(store_path)
     store = repo.readonly_session(branch).store
     group = committed_data_group(store_path, branch=branch)
-    return xr.open_zarr(store) if group is None else xr.open_zarr(store, group=group)
+    # Without the summary, which the planner never reads.
+    return xr.open_zarr(store, group=group, drop_variables=[SUMMARY])
 
 
 def coordinate_period_ids(coord: xr.DataArray, period_type: str) -> list[str]:
@@ -521,11 +555,14 @@ def write_geozarr_attrs(store: Any, *, spec: GridSpec, bbox: list[float]) -> Non
             declared = attrs.get("zarr_conventions")
             attrs["zarr_conventions"] = ([*declared] if isinstance(declared, list) else []) + preserved
 
-    # Keep `spatial_ref` a coordinate: an append replaces the root attrs, dropping `coordinates`.
-    if "spatial_ref" in root.array_keys():
-        coordinates = str(attrs.get("coordinates") or "").split()
-        if "spatial_ref" not in coordinates:
-            attrs["coordinates"] = " ".join([*coordinates, "spatial_ref"])
+    # Keep `spatial_ref` and `summary` coordinates: an append replaces the root attrs, dropping
+    # `coordinates`.
+    coordinates = str(root.attrs.get("coordinates") or "").split()
+    for name in ("spatial_ref", SUMMARY):
+        if name in root.array_keys() and name not in coordinates:
+            coordinates.append(name)
+    if coordinates:
+        attrs["coordinates"] = " ".join(coordinates)
 
     root.attrs.update(attrs)
     if geometry is not None:

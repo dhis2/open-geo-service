@@ -1,32 +1,21 @@
-"""Measure the statistics of a stored raster (CLIM-1439).
+"""The statistics of a stored raster, merged from a summary of each period (CLIM-1439, CLIM-2087).
 
-Measured once, when an ingest, sync or openEO publish has finished writing, and recorded on the
-artifact as `statistics`, like `size_bytes`. Never measured on a request.
+Every period is summarised when it is written, in the same commit, as one row of the store's
+`SUMMARY` coordinate: the count and sum of its finite values and its percentiles at `_LEVELS`. The
+statistics recorded on the artifact are merged from those rows, so a sync reads them and none of
+the data however long the record has grown, and they describe every period: the minimum, maximum
+and mean exactly, the percentiles as the distribution the rows describe. A replaced period
+replaces its row, and a rollback takes the rows back with the data. See "summary" in
+docs/zarr_and_geozarr.md.
 
-Measured from at most `SAMPLE_PERIODS` periods spread over the whole record, so a sync reads
-the same amount however long the store has grown: over every period, a one-day sync of ten
-years of daily data read the whole store (CLIM-2086). One period is drawn from each of
-`SAMPLE_PERIODS` equal stretches of the record, not at an even stride, which can fall on the
-same month every time: 32 evenly spaced months of 1981 to 2012 are all Januaries, and a wet
-season left out collapses a `[0, p98]` range. The statistics describe the sample,
-so the minimum and maximum can miss an extreme in a period left out; the percentiles that set
-the display range move little. Sampled afresh on every run rather than combined with the
-previous run's figures, because a sync can replace periods (CHIRPS preliminary by final) as well
-as append them. Measured on the full-resolution data, a pyramid's level 0: coarser levels are
-averaged and understate the extremes.
-
-Percentiles come from `dask.array.percentile`, in the same single pass as the exact minimum,
-maximum and mean. It summarises each chunk by its own percentiles and merges the summaries, so it
-is approximate, more so the more chunks differ (urban against rural tiles, wet against dry
-seasons). Asked for the seven percentiles alone it put WorldPop's p98 at 62 people against an
-exact 36.5; asked for 1001 evenly spaced percentiles and interpolated, it was within 0.15% of the
-range on the stores measured, well under one step of a 256-colour map.
+Summarised on the full-resolution data, a pyramid's level 0, where the coarser levels are averaged
+and understate the extremes; the coarser levels have no rows.
 """
 
 from __future__ import annotations
 
 import logging
-from contextlib import closing
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -37,96 +26,376 @@ from open_geo_service.shared.branches import WRITE_BRANCH
 
 logger = logging.getLogger(__name__)
 
+SUMMARY = "summary"
+"""The coordinate holding one row per period: `SUMMARY_COLUMNS` of the summarised variable.
+
+Stored as one dimension, the rows one after another in period order, not as a ``(t, statistic)``
+array: a second array of two dimensions beside the data makes GDAL list the group's arrays as
+subdatasets instead of opening the raster.
+"""
+
+SUMMARY_DIM = "summary_value"
+"""The summary's own dimension, `SUMMARY_COLUMNS` for each period in turn."""
+
+# Dense at both ends, where a display range is drawn (p2 to p98, say), and sparse between. On daily
+# rainfall, where the dry days and a long wet tail meet, merged percentiles from these are as close
+# to the exact ones as from every whole percentile, at an eighth of the size (CLIM-2087).
+_LEVELS = np.array(
+    [0, 1, 2, 3, 4, 5, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 95, 96, 97, 98, 99, 100], dtype="float64"
+)
+SUMMARY_COLUMNS = ("count", "sum", *(f"p{int(level)}" for level in _LEVELS))
+_COLUMNS_ATTR = " ".join(SUMMARY_COLUMNS)
+SUMMARY_DTYPE = "float32"
+"""Precise enough for a statistic of the data, which is float32 in most stores."""
+
+SUMMARY_ROWS_PER_CHUNK = 365
+"""Rows per stored chunk: a year of daily periods. A sync rewrites the last chunk, about 30 KB at
+most; a measurement reads them all, 30 objects for thirty years of daily periods."""
+
+_SUMMARISE_BATCH_BYTES = 64 * 2**20
+"""The most data `summarise_stored` loads at once, so periods of a small grid are summarised from
+memory in batches rather than one dask computation each, which took a minute and a half over
+thirty years of daily periods at 9 km."""
+
 _PERCENTILE_STATS = {name: float(name[1:]) for name in ArtifactStatistics.model_fields if name[0] == "p"}
-_PERCENTILE_SAMPLE_AT = np.linspace(0.0, 100.0, 1001)
+# A dask array's percentiles are merged from its chunks' own. Asked for the seven alone, that put
+# WorldPop's p98 at 62 people against an exact 36.5; from 1001, it was within 0.15% of the range.
+_DASK_PERCENTILES = np.linspace(0.0, 100.0, 1001)
 
-SAMPLE_PERIODS = 32
-"""The most periods a measurement reads."""
 
+def summarise(values: Any) -> np.ndarray:
+    """One summary row of the finite values of a numpy or dask array; count 0 and no percentiles without any.
 
-def measure_statistics(
-    store_path: str | Path, variable: str, *, branch: str = WRITE_BRANCH
-) -> ArtifactStatistics | None:
-    """The statistics of *variable* at *branch* of the Icechunk store at *store_path*, or None.
-
-    The write branch by default: a writer measures what it just committed, before publishing it.
-    A store with more than `SAMPLE_PERIODS` periods is measured from a sample of them.
-
-    Missing and infinite cells are skipped; the store's fill value is already decoded to NaN on open. None
-    when the variable is absent or has no finite value. **Never raises**: statistics feed the
-    display, and an ingest that otherwise succeeded must not fail over them, so a failure is
-    logged with its traceback and recorded as None.
+    Missing and infinite cells are left out: an infinity (a division by zero in a user's
+    process) would otherwise become the minimum or maximum and make the statistics
+    unserialisable as JSON.
     """
+    import dask.array as da
+    from dask.base import compute
+
+    if not isinstance(values, da.Array):
+        flat = np.asarray(values, dtype="float64").ravel()
+        finite = flat[np.isfinite(flat)]
+        if finite.size == 0:
+            return _empty_row()
+        return np.array([finite.size, finite.sum(), *np.percentile(finite, _LEVELS)])
+    flat = da.ravel(values.astype("float64"))
+    finite = da.isfinite(flat)
     try:
-        from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset
-
-        # One period per dask chunk, so the periods left out of the sample are never read.
-        with closing(open_icechunk_dataset(store_path, branch=branch, merge_time=False)) as ds:
-            if variable not in ds.data_vars:
-                logger.warning("No variable '%s' in %s to measure statistics from", variable, store_path)
-                return None
-            return statistics_of(_sample(ds[variable]).data)
-    except Exception:
-        logger.exception("Could not measure statistics of '%s' in %s", variable, store_path)
-        return None
-
-
-def _sample(values: Any) -> Any:
-    """*values* at the `sampled_periods` of its time dimension.
-
-    The time dimension need not lead: an openEO publication stores a multi-band or merged
-    result as ``(bands, t, y, x)`` or ``(__cubes__, t, y, x)``. Without one, as for a
-    climatology's ``dayofyear``, the leading dimension; a grid with neither is returned whole.
-    """
-    from open_geo_service.data_manager.services.utils import get_time_dim
-
-    if values.ndim <= 2:
-        return values
-    try:
-        dim = get_time_dim(values)
+        # In one pass, so the data is read once.
+        count, total, dense = compute(
+            finite.sum(), da.where(finite, flat, 0.0).sum(), da.percentile(flat[finite], _DASK_PERCENTILES)
+        )
     except ValueError:
-        dim = values.dims[0]
-    if dim not in values.dims:  # a scalar time coordinate
-        dim = values.dims[0]
-    return values.isel({dim: sampled_periods(values.sizes[dim])})
+        # Every value is missing, so `da.percentile` has no chunk summary to merge.
+        return _empty_row()
+    return np.array([count, total, *np.interp(_LEVELS, _DASK_PERCENTILES, dense)])
 
 
-def sampled_periods(count: int) -> list[int]:
-    """The indexes of the periods measured out of *count*.
+def _empty_row() -> np.ndarray:
+    return np.array([0.0, 0.0, *np.full(_LEVELS.size, np.nan)])
 
-    All of them, or one drawn from each of `SAMPLE_PERIODS` equal stretches. Drawn from a
-    generator seeded by *count*, so a store of the same length is measured from the same periods.
+
+def summarise_periods(values: Any, time_dim: str | None) -> np.ndarray:
+    """A row for each step of *values*' *time_dim*, or one row for the whole without it.
+
+    *values* is a DataArray. The time dimension need not lead: an openEO publication stores a
+    multi-band or merged result as ``(bands, t, y, x)``, and a period's row covers every band.
     """
-    if count <= SAMPLE_PERIODS:
-        return list(range(count))
-    edges = np.linspace(0, count, SAMPLE_PERIODS + 1).astype(int)
-    draw = np.random.default_rng(count)
-    return [int(draw.integers(low, high)) for low, high in zip(edges[:-1], edges[1:], strict=True)]
+    if time_dim is None or time_dim not in values.dims:
+        return summarise(values.data)[None, :]
+    return np.stack([summarise(values.isel({time_dim: index}).data) for index in range(values.sizes[time_dim])])
+
+
+def merge_summaries(rows: np.ndarray) -> ArtifactStatistics | None:
+    """The statistics of the values *rows* summarise, or None when none has a finite value.
+
+    The minimum, maximum and mean are exact. A percentile is where the periods' distributions,
+    weighted by their counts, reach it; each period's distribution is taken as linear between
+    its stored percentiles, so a merged percentile can differ from one over every value by
+    part of one percentile step of a single period.
+    """
+    rows = np.asarray(rows, dtype="float64").reshape(-1, len(SUMMARY_COLUMNS))
+    rows = rows[rows[:, 0] > 0]
+    if rows.size == 0:
+        return None
+    counts, quantiles = rows[:, 0], rows[:, 2:]
+    low, high = float(quantiles[:, 0].min()), float(quantiles[:, -1].max())
+    # Each step between two neighbouring percentiles of a period holds its share of the period's count.
+    starts, ends = quantiles[:, :-1].ravel(), quantiles[:, 1:].ravel()
+    mass = (counts[:, None] * np.diff(_LEVELS)[None, :] / 100.0).ravel()
+    width = ends - starts
+    spread = width > 0
+
+    def at_or_below(value: float) -> float:
+        share = np.where(spread, np.clip((value - starts) / np.where(spread, width, 1.0), 0.0, 1.0), starts <= value)
+        return float((mass * share).sum())
+
+    def percentile(level: float) -> float:
+        target, lo, hi = counts.sum() * level / 100.0, low, high
+        if at_or_below(low) >= target:
+            return low  # a share of values at the minimum, such as dry days
+        for _ in range(64):
+            middle = (lo + hi) / 2.0
+            if middle in (lo, hi):
+                break
+            lo, hi = (lo, middle) if at_or_below(middle) >= target else (middle, hi)
+        return hi
+
+    return ArtifactStatistics(
+        min=low,
+        max=high,
+        mean=float(rows[:, 1].sum() / counts.sum()),
+        **{name: percentile(level) for name, level in _PERCENTILE_STATS.items()},
+    )
 
 
 def statistics_of(values: Any) -> ArtifactStatistics | None:
     """The statistics of a dask or numpy array's finite values, or None if it has none."""
-    import dask.array as da
-    from dask.base import compute
+    return merge_summaries(summarise(values)[None, :])
 
-    array = da.asarray(values)
-    # As missing, so an infinity (a division by zero in a user's process) neither becomes the
-    # minimum or maximum nor makes the statistics unserialisable as JSON.
-    array = da.where(da.isfinite(array), array, np.nan)
-    flat = array.ravel()
-    try:
-        sampled, low, high, mean = compute(
-            da.percentile(flat[~da.isnan(flat)], _PERCENTILE_SAMPLE_AT),
-            da.nanmin(array),
-            da.nanmax(array),
-            da.nanmean(array),
+
+def record_summaries(
+    store: Any, *, group: str | None, time_dim: str | None, variable: str, rows: Mapping[int, np.ndarray]
+) -> None:
+    """Write *rows*, by period index, into the `SUMMARY` of a data group of an open store, uncommitted.
+
+    Creates the coordinate when the group has none, or one that summarises another variable or in
+    other columns, and resizes it to the group's time axis, which a write of periods has just
+    extended. Rows not written stay missing (NaN) until `fill_missing_summaries` fills them. A store
+    without time axis, or with a time coordinate without length, as a result reduced to one step
+    keeps, has one row. Raises ValueError, as `summary_of` does, rather than replace a raster
+    named `SUMMARY`.
+    """
+    import zarr
+
+    target = zarr.open_group(store, path=group or "", mode="r+", use_consolidated=False)
+    width = len(SUMMARY_COLUMNS)
+    shape = (_periods(target, time_dim) * width,)
+    existing = summary_of(target, variable)
+    if existing is not None:
+        summary = existing
+        if summary.shape != shape:
+            summary.resize(shape)
+    else:
+        if SUMMARY in target:
+            del target[SUMMARY]
+        summary = target.create_array(
+            SUMMARY,
+            shape=shape,
+            chunks=(SUMMARY_ROWS_PER_CHUNK * width,),
+            dtype=SUMMARY_DTYPE,
+            fill_value=np.nan,
+            dimension_names=(SUMMARY_DIM,),
+            attributes={"variable": variable, "columns": _COLUMNS_ATTR},
         )
-    except ValueError:
-        # Every value is missing, so `da.percentile` has no chunk summary to merge.
+        # Named as a coordinate, so xarray reads it as one rather than as a data variable.
+        coordinates = str(target.attrs.get("coordinates") or "").split()
+        if SUMMARY not in coordinates:
+            target.attrs["coordinates"] = " ".join([*coordinates, SUMMARY])
+    # A run of consecutive periods in one assignment: each assignment rewrites the chunks it
+    # touches, and Icechunk keeps every rewritten chunk until garbage collection, so a row at a
+    # time left a copy of the chunk for each period of a full write.
+    indices = sorted(rows)
+    runs = np.split(np.asarray(indices), np.flatnonzero(np.diff(indices) != 1) + 1) if indices else []
+    for run in runs:
+        first, last = int(run[0]), int(run[-1])
+        summary[first * width : (last + 1) * width] = np.concatenate([rows[int(index)] for index in run])
+
+
+def summary_of(group: Any, variable: str) -> Any:
+    """The `SUMMARY` array of an open zarr group holding rows of *variable*, or None.
+
+    None too when the rows summarise another variable or in other columns, as a store summarised
+    by an earlier release has them, so they are summarised again. Raises ValueError when
+    `SUMMARY` is not period summaries at all: a raster stored under that name by a write that
+    did not refuse it, which writing rows would replace.
+    """
+    import zarr
+
+    existing = group.get(SUMMARY)
+    if existing is None:
         return None
-    return ArtifactStatistics(
-        min=float(low),
-        max=float(high),
-        mean=float(mean),
-        **{name: float(np.interp(q, _PERCENTILE_SAMPLE_AT, sampled)) for name, q in _PERCENTILE_STATS.items()},
-    )
+    if not isinstance(existing, zarr.Array) or not {"variable", "columns"} <= set(existing.attrs):
+        raise ValueError(
+            f"The store holds a '{SUMMARY}' that is not period summaries, so it cannot be summarised: "
+            "the name is kept for the period summaries. Rename that variable and ingest it again."
+        )
+    return existing if _summarises(existing.attrs, variable) else None
+
+
+def _summarises(attrs: Mapping[str, Any], variable: str) -> bool:
+    """Whether a summary's attributes say it holds rows of *variable* in this release's columns."""
+    return attrs.get("variable") == variable and attrs.get("columns") == _COLUMNS_ATTR
+
+
+def _periods(group: Any, time_dim: str | None) -> int:
+    """How many periods, so summary rows, a data group holds: one without a time axis of its own."""
+    import zarr
+
+    axis = group.get(time_dim) if time_dim is not None else None
+    return int(axis.shape[0]) if isinstance(axis, zarr.Array) and axis.ndim == 1 else 1
+
+
+def summarise_stored(
+    store: Any, *, group: str | None, time_dim: str | None, variable: str, indices: Iterable[int] | None = None
+) -> dict[int, np.ndarray]:
+    """Rows for the periods at *indices* (by default every one) of *variable* as stored in an open store.
+
+    Read in its stored chunks: as many periods at a time as fit in `_SUMMARISE_BATCH_BYTES`, or
+    one period at a time, lazily, when one alone is larger. The summary is left out, as a write of
+    periods has extended the time axis but not yet it.
+    """
+    import math
+
+    import xarray as xr
+
+    with xr.open_zarr(
+        store, group=group, zarr_format=3, chunks={}, decode_timedelta=False, drop_variables=[SUMMARY]
+    ) as ds:
+        values = ds[variable]
+        if time_dim is None or time_dim not in values.dims:
+            return {0: summarise(values.data)}
+        wanted = list(range(values.sizes[time_dim])) if indices is None else sorted(set(indices))
+        period_bytes = values.dtype.itemsize * math.prod(n for dim, n in values.sizes.items() if dim != time_dim)
+        batch = _SUMMARISE_BATCH_BYTES // max(period_bytes, 1)
+        if batch <= 1:
+            return {index: summarise(values.isel({time_dim: index}).data) for index in wanted}
+        rows: dict[int, np.ndarray] = {}
+        for start in range(0, len(wanted), batch):
+            part = wanted[start : start + batch]
+            loaded = values.isel({time_dim: part}).transpose(time_dim, ...).values
+            rows.update({index: summarise(period) for index, period in zip(part, loaded, strict=True)})
+        return rows
+
+
+def fill_missing_summaries(store: Any, *, group: str | None, time_dim: str | None, variable: str) -> int:
+    """Summarise the stored periods of *variable* that have no row yet, uncommitted; return how many.
+
+    Every period after a full write, and in a store written before periods were summarised, the
+    periods it held before (`ingestions.services.summarise_unsummarised_stores`).
+    """
+    import zarr
+
+    target = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False)
+    if variable not in target:
+        return 0
+    existing = summary_of(target, variable)
+    missing: list[int] | None = None  # every period
+    if existing is not None:
+        counts = np.asarray(existing[...]).reshape(-1, len(SUMMARY_COLUMNS))[:, 0]
+        missing = [
+            index for index in range(_periods(target, time_dim)) if index >= counts.size or np.isnan(counts[index])
+        ]
+        if not missing:
+            return 0
+    rows = summarise_stored(store, group=group, time_dim=time_dim, variable=variable, indices=missing)
+    record_summaries(store, group=group, time_dim=time_dim, variable=variable, rows=rows)
+    return len(rows)
+
+
+def stored_time_dim(store: Any, *, group: str | None, variable: str) -> str | None:
+    """The time dimension of *variable* as stored, or None.
+
+    ``t`` or a source's name for it, else the leading dimension of a three-dimensional variable
+    (a climatology's ``dayofyear``).
+    """
+    import zarr
+
+    from open_geo_service.shared.raster_contract import TIME_ALIASES
+
+    array = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False).get(variable)
+    if not isinstance(array, zarr.Array):
+        return None
+    dims = tuple(str(name) for name in (array.metadata.dimension_names or ()))  # type: ignore[union-attr]
+    named = [name for name in dims if name in ("t", *TIME_ALIASES)]
+    if named:
+        return named[0]
+    return dims[0] if len(dims) == 3 else None
+
+
+def summarised_variable(ds: Any, carried: Any, *, x_dim: str, y_dim: str) -> str | None:
+    """The variable a full write summarises when its caller names none.
+
+    The one *carried* rows summarise, or the only data variable on the grid; None with several.
+    """
+    if carried is not None and carried.attrs.get("variable") in ds.data_vars:
+        return str(carried.attrs["variable"])
+    gridded = [str(name) for name, var in ds.data_vars.items() if {x_dim, y_dim} <= set(map(str, var.dims))]
+    return gridded[0] if len(gridded) == 1 else None
+
+
+def summarise_full_write(store: Any, *, group: str | None, variable: str, carried: Any) -> None:
+    """Give a store just written in full the rows of *variable*, uncommitted.
+
+    Along the time axis `stored_time_dim` finds, as the startup pass does, so both count the same
+    periods: a climatology's ``dayofyear`` too, which a full write is not told about. The
+    *carried* rows, when the written dataset brought one for each period of *variable*, as a store
+    reopened for a pyramid rebuild does; otherwise summarised from the written data.
+    """
+    import zarr
+
+    time_dim = stored_time_dim(store, group=group, variable=variable)
+    if carried is not None and _summarises(carried.attrs, variable):
+        rows = np.asarray(carried.values).reshape(-1, len(SUMMARY_COLUMNS))
+        target = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False)
+        if len(rows) == _periods(target, time_dim):
+            record_summaries(store, group=group, time_dim=time_dim, variable=variable, rows=dict(enumerate(rows)))
+    fill_missing_summaries(store, group=group, time_dim=time_dim, variable=variable)
+
+
+def refuse_reserved_names(ds: Any) -> None:
+    """Raise ValueError when a data variable of *ds* takes the name of the summary coordinate.
+
+    Written beside the data, the summary would take that variable's place.
+    """
+    if SUMMARY in ds.data_vars:
+        raise ValueError(f"A data variable cannot be named '{SUMMARY}': the name is kept for the period summaries")
+
+
+def summary_rows(store_path: str | Path, variable: str, *, branch: str) -> np.ndarray | None:
+    """The summary rows of *variable* at *branch*, or None when a period has none (or the store no summary).
+
+    Read from the group holding the full-resolution data, the root or a pyramid's level 0.
+    """
+    import zarr
+
+    from open_geo_service import storage
+
+    root = zarr.open_group(storage.open_repository(store_path).readonly_session(branch).store, mode="r")
+    group = root.get("0") if SUMMARY not in root and isinstance(root.get("0"), zarr.Group) else root
+    summary = summary_of(group, variable)
+    if summary is None:
+        return None
+    rows = np.asarray(summary[...], dtype="float64").reshape(-1, len(SUMMARY_COLUMNS))
+    return None if bool(np.isnan(rows[:, 0]).any()) else rows
+
+
+def measure_statistics(
+    store_path: str | Path,
+    variable: str,
+    *,
+    branch: str = WRITE_BRANCH,
+    unsummarised: ArtifactStatistics | None = None,
+) -> ArtifactStatistics | None:
+    """The statistics of *variable* at *branch* of the Icechunk store at *store_path*.
+
+    The write branch by default: a writer measures what it just committed, before publishing it.
+    Merged from the store's summary rows, so only they are read. None when no value is finite.
+
+    *unsummarised* when a period has no row: a store written before periods were summarised, until
+    the startup pass gives it its rows, or a version from before then that a rollback published.
+    Callers pass the statistics already recorded, so the display range is kept meanwhile.
+
+    **Never raises**: statistics feed the display, and an ingest that otherwise succeeded must not
+    fail over them, so a failure is logged with its traceback and gives *unsummarised*.
+    """
+    try:
+        rows = summary_rows(store_path, variable, branch=branch)
+        if rows is None:
+            logger.info("Not every period of '%s' in %s is summarised yet", variable, store_path)
+            return unsummarised
+        return merge_summaries(rows)
+    except Exception:
+        logger.exception("Could not measure statistics of '%s' in %s", variable, store_path)
+        return unsummarised

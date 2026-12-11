@@ -83,6 +83,14 @@ It is stored as float64 seconds since 1970, so a period with no known fetch time
 
 ---
 
+## `summary`: each period's statistics
+
+Every period an ingestion, sync or openEO publication writes is summarised in the same commit, as one row of a `summary` coordinate: the count and sum of the primary variable's finite values in that period, then 23 of its percentiles, dense from 0 to 5 and from 95 to 100 and sparse between (the `columns` attribute names them, and `variable` the variable summarised). A period of a multi-band result covers every band. The statistics recorded on the dataset, and the band `statistics` in STAC, are merged from these rows, so a sync reads them rather than the data: the minimum, maximum and mean exactly, and each percentile where the periods' distributions, weighted by their counts, reach it. A replaced period replaces its row, and a rollback takes the rows back with the data. A store without time axis has one row.
+
+The rows are stored one after another in period order, as one dimension of float32, 100 bytes a row, in chunks of 365 rows (a year of daily periods, which keeps the chunk a sync rewrites small), not as a `(t, statistic)` array: a second array of two dimensions beside the data makes GDAL list the store's arrays as subdatasets instead of opening the raster. They sit beside the full-resolution data: at the root of a flat store, on level 0 of a pyramid and on no other level. Like `fetched_at`, it is bookkeeping that the accessor leaves out unless a caller asks for it. The STAC asset's `xarray:open_kwargs` drop it too (`drop_variables`), so a client opening the store from the catalogue, `GeoService.open_dataset` among them, does not get its axis: `to_dataframe()` would repeat every value along it. A store written before it existed gets its rows when the service next starts: summarised once from the stored data, in a commit of its own that readers move to if they were served the version before it, as it changes no value. Until then, and on an older version a rollback publishes, the dataset keeps the statistics it has, and a sync reads none of the earlier periods. Rows in other columns, from an earlier release, are summarised again the same way. The name `summary` is kept for the rows: a write refuses a data variable so named, and a store already holding one is not summarised.
+
+---
+
 ## Multiscale pyramids
 
 For large spatial extents, a flat zarr would require a map viewer to download the entire spatial extent at full resolution on every tile request. The platform builds a multiscale pyramid when the grid has more than **1024 × 1024 pixels** (`nx * ny > 1,048,576`). A pyramid adds about a third to the store's size.

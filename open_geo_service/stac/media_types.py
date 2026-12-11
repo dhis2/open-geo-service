@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from open_geo_service import storage
+from open_geo_service.shared.statistics import SUMMARY
 
 # --- Media type: telling a STAC client whether the store is pyramided ---------------------#
 # STAC has no way to distinguish a flat store from a pyramided one through the plain Zarr
@@ -107,13 +108,15 @@ def zarr_media_type(store_path: str) -> str:
     return ZARR_V3_MEDIA_TYPE
 
 
-def data_group_open_kwargs(media_type: str) -> dict[str, str]:
+def data_group_open_kwargs(media_type: str) -> dict[str, Any]:
     """The ``xarray:open_kwargs`` that reach the data variables of a store with *media_type*.
 
     A pyramided root holds only the time coordinate and ``spatial_ref``, so a client opening it
     as-is gets a dataset with no variables and no error. Naming the full-resolution level sends
-    it to the data. Empty for a flat store, whose root is the data.
+    it to the data. The period summaries are left out: on their own axis, they would multiply
+    every value in a table such as ``to_dataframe()``.
     """
+    kwargs: dict[str, Any] = {"drop_variables": [SUMMARY]}
     if media_type == WEB_OPTIMIZED_ZARR_MEDIA_TYPE:
-        return {"group": FULL_RESOLUTION_GROUP}
-    return {}
+        kwargs["group"] = FULL_RESOLUTION_GROUP
+    return kwargs
