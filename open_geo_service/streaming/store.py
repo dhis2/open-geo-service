@@ -217,7 +217,14 @@ def read_committed_period_ids_ordered(
     Order matters to ingestion planning: a set can identify already-written
     periods, but cannot distinguish a safe forward append from a store whose time
     axis contains a gap or runs backwards.
+
+    A forecast store has no ``t``, and its committed steps are its issue times, so the default
+    ``time_dim`` resolves against ``reference_time`` there. Without that a caller reading the
+    store's progress sees an empty set and takes the coverage horizon as the answer instead —
+    which for a forecast is 35 days in the future, so no new run ever looks due.
     """
+    from open_geo_service.shared import forecast
+
     if not storage.repository_exists(store_path):
         return []
 
@@ -227,6 +234,8 @@ def read_committed_period_ids_ordered(
         # re-append periods that are already committed.
         ds = _open_committed(store_path, branch)
         try:
+            if time_dim not in ds.coords and forecast.is_forecast_cube(ds):
+                time_dim = forecast.REFERENCE_DIM
             if time_dim not in ds.coords:
                 return []
             return coordinate_period_ids(ds[time_dim], period_type)

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { Map as MapLibreMap } from 'maplibre-gl'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Fragment, useEffect, useRef, useState, type RefObject } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useExtent } from '../../api/queries'
 import { fetchCatalog, missingDatasetMessage, type CatalogEntry } from './catalog'
@@ -219,16 +219,25 @@ function DatasetSelect({
 
 function DatasetDetails({ view, onSelect }: { view: Shown; onSelect: (key: string, index: number) => void }) {
     const stepping = view.dimensions.filter((state) => state.count > 1)
+    const pinned = view.dimensions.filter((state) => state.count === 1 && state.key === 'reference_time')
     return (
         <>
             {stepping.length > 0 && (
                 <div className={styles.section}>
                     {stepping.map((state) => (
-                        <DimensionControl key={state.key} state={state} onSelect={onSelect} />
+                        <DimensionControl key={state.key} state={state} states={view.dimensions} onSelect={onSelect} />
                     ))}
                 </div>
             )}
             <dl className={styles.meta}>
+                {/* A single-step axis gets no control, but a forecast's issue time says which
+                    run is on screen, so a lone one is shown here. */}
+                {pinned.map((state) => (
+                    <Fragment key={state.key}>
+                        <dt>{state.label}</dt>
+                        <dd>{stepDisplay(state, 0)}</dd>
+                    </Fragment>
+                ))}
                 <dt>Source</dt>
                 <dd>{view.source}</dd>
                 {view.units !== null && (
@@ -255,9 +264,11 @@ function DatasetDetails({ view, onSelect }: { view: Shown; onSelect: (key: strin
 
 function DimensionControl({
     state,
+    states,
     onSelect,
 }: {
     state: DimensionState
+    states: DimensionState[]
     onSelect: (key: string, index: number) => void
 }) {
     const id = `dimension-${state.key}`
@@ -273,7 +284,7 @@ function DimensionControl({
             </div>
             {state.control === 'slider' ? (
                 <>
-                    <div className={styles.stepValue}>{stepDisplay(state, state.index)}</div>
+                    <div className={styles.stepValue}>{stepDisplay(state, state.index, states)}</div>
                     <input
                         id={id}
                         type="range"
@@ -292,7 +303,7 @@ function DimensionControl({
                 >
                     {Array.from({ length: state.count }, (_, i) => (
                         <option key={i} value={i}>
-                            {stepDisplay(state, i)}
+                            {stepDisplay(state, i, states)}
                         </option>
                     ))}
                 </select>

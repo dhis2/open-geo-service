@@ -450,6 +450,11 @@ def _build_collection_with_xstac(
         ordinal_dims = datacube._build_ordinal_dimensions(ds, x_dimension, y_dimension, time_dimension)
         if ordinal_dims:
             payload.setdefault("cube:dimensions", {}).update(ordinal_dims)
+        # After the ordinal dims, so the forecast axes replace the anonymous integer entry the
+        # ordinal builder makes for `lead_time` and add the `reference_time` xstac cannot see.
+        forecast_dims = datacube._build_forecast_dimensions(ds)
+        if forecast_dims:
+            payload.setdefault("cube:dimensions", {}).update(forecast_dims)
         # WGS84 spatial extent from the live store — consistent with cube:dimensions and
         # immune to a stale/native-CRS cached coverage record (see _wgs84_extent_from_store).
         extent_bbox = _wgs84_extent_from_store(ds, store_crs or "EPSG:4326", x_dimension, y_dimension)

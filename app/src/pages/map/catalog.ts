@@ -21,6 +21,7 @@ export type Dimension = {
     values?: (string | number)[]
     extent?: (string | number | null)[]
     step?: string | number | null
+    unit?: string
     'ogs:control'?: string
 }
 
