@@ -52,4 +52,4 @@ public host: the folder holds every dataset, unpublished and restricted ones inc
 the whole data folder is how an instance moves, not how its catalog is published.
 
 How the catalog is written and laid out on disk is in
-[Data folder layout](../reference/data-folder-layout.md#the-catalog).
+[Data folder layout](../data/data-folder-layout.md#the-catalog).

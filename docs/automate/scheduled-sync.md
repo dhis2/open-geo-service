@@ -17,7 +17,7 @@ scheduler:
 
 The configuration is read at startup. UTC is the default and is recommended for checks that
 follow upstream publication times. The schedules themselves are kept in the state database
-([data folder layout](../reference/data-folder-layout.md#the-state-database)), not in the configuration;
+([data folder layout](../data/data-folder-layout.md#the-state-database)), not in the configuration;
 changing them takes effect without a restart.
 
 ## Set up a schedule
@@ -68,7 +68,7 @@ Every due check creates a native job, including checks that finish without findi
 
 A check that falls during a restart is not replayed; the next check catches up, since a sync
 fetches everything new since the last one. How the clock runs, reloads and reports across
-processes is in [Automation internals](../reference/automation-internals.md#scheduled-sync).
+processes is in [Automation internals](automation-internals.md#scheduled-sync).
 
 ## Failure alerts
 

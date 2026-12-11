@@ -152,7 +152,7 @@ plugins_dir: ./plugins/
 | `extent.name` | No | Human-readable label shown in API responses |
 | `extent.country_code` | No | ISO 3166-1 alpha-3 — required for WorldPop downloads |
 | `data_dir` | Yes | Directory for downloaded files and Zarr stores, resolved relative to the config file |
-| `storage` | No | Where `catalog/` is: in `data_dir` without it, or in an S3-compatible bucket with `backend: s3` — see [In an S3 bucket](../reference/data-folder-layout.md#in-an-s3-bucket) and [Run on an S3 bucket](s3-bucket.md). The rest of `data_dir` stays on the local disk |
+| `storage` | No | Where `catalog/` is: in `data_dir` without it, or in an S3-compatible bucket with `backend: s3` — see [In an S3 bucket](../data/data-folder-layout.md#in-an-s3-bucket) and [Run on an S3 bucket](s3-bucket.md). The rest of `data_dir` stays on the local disk |
 | `crs` | No | The CRS that thumbnails of feature collections and tables are drawn in. Datasets are always stored in their own CRS. Defaults to `EPSG:4326` |
 | `plugins_dir` | No | Directory containing `rasters/`, `vectors/`, `processes/` and `workflows/` plugin subdirectories |
 | `snapshot_retention_days` | No | How long a raster store keeps the versions it replaced, for rollback and for readers still on them. One snapshot per sync; about 1.8 MB a day for an appending daily store, so tens of MB per dataset at the default. `0` keeps only the current version. Defaults to `30` |
@@ -245,9 +245,9 @@ Pinning to a released version (`==X.Y.Z`) is recommended over tracking `main`: a
 ### Moving an instance to a new release
 
 Upgrade and start the server; it moves the instance itself. An instance keeps its datasets in
-`catalog/` ([data folder layout](../reference/data-folder-layout.md)) and GeoService's state (records, jobs,
+`catalog/` ([data folder layout](../data/data-folder-layout.md)) and GeoService's state (records, jobs,
 schedules, pipelines and the rest) in one database, `state.sqlite3`
-([The state database](../reference/data-folder-layout.md#the-state-database)). On its first start, the writer
+([The state database](../data/data-folder-layout.md#the-state-database)). On its first start, the writer
 of an instance from before `catalog/` and the state database:
 
 1. Moves each dataset from `rasters/`, `vectors/`, `tables/` and `thumbnails/` into its folder in
@@ -370,7 +370,7 @@ role: reader
 
 A reader takes no writer lease and runs no scheduler, job recovery or statistics pass. It reads
 the writer's state database, so it runs on the same machine (see
-[SQLite for operational storage](../reference/operational-state.md)). It answers every route
+[SQLite for operational storage](operational-state.md)). It answers every route
 above the public tier with `503`, except `POST /result`, after the caller's tier has been
 checked: who may call a route is decided by [Authentication](#authentication), on a reader as on
 a writer. The openEO capabilities document leaves out what a reader refuses, `GET /info` reports

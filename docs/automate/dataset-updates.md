@@ -113,7 +113,7 @@ derived dataset needs nothing special.
   the collection has a `via` link to each input's source page (its template's `source_url`).
 
 How such a job recovers its publication after a restart or an error is in
-[Automation internals](../reference/automation-internals.md#derived-dataset-publications).
+[Automation internals](automation-internals.md#derived-dataset-publications).
 
 ## Feature collections in workflow arguments
 
@@ -168,7 +168,7 @@ is refused.
 A pipeline run and a derived dataset refresh each run as an openEO batch job, visible under
 `GET /jobs`. Such a job runs up to 3 times, the first attempt included, and a restart picks up
 where it stopped; how attempts, backoff and restarts work is in
-[Automation internals](../reference/automation-internals.md#automation-jobs-retries-and-restarts).
+[Automation internals](automation-internals.md#automation-jobs-retries-and-restarts).
 
 ## Current boundary
 

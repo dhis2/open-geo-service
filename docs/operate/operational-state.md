@@ -130,12 +130,12 @@ writer serves every read itself. Reads therefore use their own connections, not 
 a request is not held behind a job's write.
 
 The writer's volume is backed up with snapshots (see the
-[instance guide](../operate/instance-guide.md)). A block snapshot is safe while the writer runs: it captures
+[instance guide](instance-guide.md)). A block snapshot is safe while the writer runs: it captures
 the database and its `-wal` file at one instant, and SQLite recovers it as after a power cut. A
 file copy of a live database is not, so use SQLite's backup, or copy `data_dir` with its `-wal`
 file only once every server on it has stopped, the read-only ones too: a committed change can
 stay in the `-wal` file until the last connection closes
-([Data folder layout](data-folder-layout.md#the-state-database)).
+([Data folder layout](../data/data-folder-layout.md#the-state-database)).
 
 ## What must not change
 
@@ -201,7 +201,7 @@ Rolling back depends on whether the new writer has written anything since the mo
 ## Bucket writer lease
 
 With `catalog/` in a bucket, the writer lease hands the next writer a digest of the records
-([One writer per instance](../operate/instance-guide.md)). A known mismatch refuses startup, even when
+([One writer per instance](instance-guide.md)). A known mismatch refuses startup, even when
 takeover is asked.
 
 The digest comes from one SQLite snapshot, as canonical JSON: the records in `seq` order, then

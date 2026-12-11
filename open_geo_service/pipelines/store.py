@@ -1,4 +1,4 @@
-"""Pipelines in the state database, one row each (docs/reference/operational-state.md).
+"""Pipelines in the state database, one row each (docs/operate/operational-state.md).
 
 Every change is a read-modify-write in one write transaction, so a run hand-off on a job thread
 and an edit in a request never write over each other. Callers pass a mutation, not a record they

@@ -49,7 +49,7 @@ optional `name` and an optional `country_code`. Every dataset is fetched for tha
 not chosen per request.
 
 Datasets are kept in `catalog/` in the instance's data folder, on the local disk or in an
-S3-compatible bucket ([Data folder layout](../reference/data-folder-layout.md),
+S3-compatible bucket ([Data folder layout](../data/data-folder-layout.md),
 [Run on an S3 bucket](../operate/s3-bucket.md)). The service's own state, such as records, jobs and
 schedules, is kept beside it in a SQLite database.
 

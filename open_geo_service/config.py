@@ -222,7 +222,7 @@ def get_data_root() -> Path:
 def get_storage() -> dict[str, Any]:
     """Return the `storage` block of GEOSERVICE_CONFIG, empty when there is none (the local backend).
 
-    `storage.backend` reads it; see docs/reference/data-folder-layout.md for its keys.
+    `storage.backend` reads it; see docs/data/data-folder-layout.md for its keys.
     """
     raw = get_config().get("storage") or {}
     if not isinstance(raw, dict):

@@ -552,7 +552,7 @@ Table schemas and table templates, for data that arrives already aggregated, are
 ## STAC
 
 `/stac` serves the STAC catalog the instance writes into its data folder (see
-[Data folder layout](data-folder-layout.md#the-catalog) and [The catalog](../deliver/catalog.md)):
+[Data folder layout](../data/data-folder-layout.md#the-catalog) and [The catalog](../deliver/catalog.md)):
 
 ```bash
 curl -s "http://127.0.0.1:9000/stac/catalog.json" | jq

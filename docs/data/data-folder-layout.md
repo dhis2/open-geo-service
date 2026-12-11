@@ -170,7 +170,7 @@ records and restrictions, native and openEO jobs, stored process graphs, pipelin
 their last results, the notification queue, delivery reservations, and the stores due for
 collection. Each store is a table, and each write one short transaction, so a write killed part
 way leaves the previous state. The design is in
-[SQLite for operational state](operational-state.md).
+[SQLite for operational state](../operate/operational-state.md).
 
 - **The writer creates it** when it takes the writer lease, and writes `state.initialized` beside
   it. A reader only reads it, and answers `503` until the writer has created it, on

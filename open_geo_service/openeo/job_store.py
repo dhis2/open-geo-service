@@ -1,4 +1,4 @@
-"""openEO job records in the state database, one row each (docs/reference/operational-state.md).
+"""openEO job records in the state database, one row each (docs/operate/operational-state.md).
 
 A job's result files stay under `openeo_jobs/<id>/` (`openeo/jobs.py`).
 """

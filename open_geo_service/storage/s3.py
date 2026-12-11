@@ -3,7 +3,7 @@
 One settings block builds the three clients that reach the bucket: obstore for the object
 interface, Icechunk for raster stores and pyarrow for Parquet reads, each with the same
 timeouts and retries, so an unreachable endpoint fails within seconds rather than hanging. Only
-`catalog/` is in the bucket; the writer's own state stays in `data_dir` (docs/reference/data-folder-layout.md).
+`catalog/` is in the bucket; the writer's own state stays in `data_dir` (docs/data/data-folder-layout.md).
 """
 
 from __future__ import annotations

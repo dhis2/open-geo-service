@@ -2,7 +2,7 @@
 
 This page is for operators who keep an instance's `catalog/` in an S3-compatible bucket rather
 than on the writer's disk. The `storage` block that sets it up, and what moves to the bucket, are
-in [Data folder layout](../reference/data-folder-layout.md#in-an-s3-bucket).
+in [Data folder layout](../data/data-folder-layout.md#in-an-s3-bucket).
 
 With `catalog/` in a bucket, the instance is two parts: the bucket, and the writer with its
 `data_dir`.
@@ -63,7 +63,7 @@ own see it:
 ## Public reads
 
 With `public_reads: true` in the `storage` block, clients read published,
-unrestricted datasets straight from the bucket ([In an S3 bucket](../reference/data-folder-layout.md#in-an-s3-bucket)).
+unrestricted datasets straight from the bucket ([In an S3 bucket](../data/data-folder-layout.md#in-an-s3-bucket)).
 
 - Set `public_url` to where clients read `catalog/` from, and the API sends them there:
   `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/catalog` on AWS, or a CDN's address. It
@@ -161,7 +161,7 @@ The bucket holds the data and `catalog/`; `data_dir` holds the records that say 
 is in it. Back up the writer's volume with the platform's snapshots (EBS snapshots, a provider's
 volume backups, a Kubernetes VolumeSnapshot). `cache/` and `tmp/` can be left out; everything
 else in `data_dir` is needed. To copy the state database on its own, use SQLite's backup, not a
-file copy ([The state database](../reference/data-folder-layout.md#the-state-database)). Also copy the dataset restrictions somewhere outside the volume
+file copy ([The state database](../data/data-folder-layout.md#the-state-database)). Also copy the dataset restrictions somewhere outside the volume
 whenever they change, as a snapshot's copy may grant a reader removed since:
 `python -m open_geo_service.restrictions export restrictions.json` writes them to a file, and
 runs beside the writer.

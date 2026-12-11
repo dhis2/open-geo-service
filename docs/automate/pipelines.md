@@ -126,7 +126,7 @@ is the only way a payload is sent a second time: an operator action, only for a 
 ended unconfirmed, and only where the destination declares that a repeat is harmless, as DHIS2
 does. Elsewhere, check what arrived at the destination, then acknowledge the delivery or run the
 interval again. How runs are submitted, recovered and retried, and the rules **Send again**
-follows, are in [Automation internals](../reference/automation-internals.md#pipeline-runs-and-deliveries).
+follows, are in [Automation internals](automation-internals.md#pipeline-runs-and-deliveries).
 
 ## Runs on dataset updates
 
@@ -173,7 +173,7 @@ paused are not run on resume: the checkpoint starts afresh, and the page lists t
 can run their intervals.
 
 How the checkpoint moves forward at startup, and the limits of its guarantee, are in
-[Automation internals](../reference/automation-internals.md#the-update-checkpoint).
+[Automation internals](automation-internals.md#the-update-checkpoint).
 
 ## Pause and resume
 
@@ -188,5 +188,5 @@ release time is not supported.
 
 **Delete** removes the pipeline and its run history after a confirmation; jobs and deliveries
 already made are kept. Everything on the page is also in the API: see
-[Pipeline records and the API](../reference/automation-internals.md#pipeline-records-and-the-api) and the API
+[Pipeline records and the API](automation-internals.md#pipeline-records-and-the-api) and the API
 reference.

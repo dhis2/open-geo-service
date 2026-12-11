@@ -83,7 +83,7 @@ country controls, as open file formats beside a [catalog](../deliver/catalog.md)
 Tools that read STAC, Zarr or GeoParquet read the data straight from the files, so moving an
 instance's data to another machine is copying a folder. To share data with others, publish it
 through the instance instead (see [Reading the catalog](../deliver/catalog.md#reading-the-catalog)). See
-[Data folder layout](../reference/data-folder-layout.md).
+[Data folder layout](data-folder-layout.md).
 
 Data is public by default. A private instance can require everyone to sign in, and an operator
 can restrict any dataset to named readers, so others see only its name. See

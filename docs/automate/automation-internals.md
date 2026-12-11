@@ -2,8 +2,8 @@
 
 How scheduled sync, pipelines and dataset-update automation work underneath, for an operator
 diagnosing a problem and for a developer changing them. To set them up, see
-[Scheduled sync](../automate/scheduled-sync.md), [Pipelines](../automate/pipelines.md) and
-[Dataset-update automation](../automate/dataset-updates.md).
+[Scheduled sync](scheduled-sync.md), [Pipelines](pipelines.md) and
+[Dataset-update automation](dataset-updates.md).
 
 ## Scheduled sync
 
@@ -29,7 +29,7 @@ sync plans from the store.
 ### Reloading the clock
 
 Schedules are rows in the state database
-([data folder layout](data-folder-layout.md#the-state-database)), one per dataset.
+([data folder layout](../data/data-folder-layout.md#the-state-database)), one per dataset.
 
 - Every change reloads the clock. The reload reads the stored schedules, then resolves every
   effective entry's dataset and builds its trigger, before any job is touched. When a stored
@@ -125,7 +125,7 @@ so a delivery the framework had already reserved is found rather than sent twice
 
 Each pipeline keeps a durable checkpoint of the updates it has decided on, written in the same
 write as the run an update starts (what each decision means is in
-[Pipelines](../automate/pipelines.md#runs-on-dataset-updates)).
+[Pipelines](pipelines.md#runs-on-dataset-updates)).
 
 At startup Open Geo Service decides any persisted update a pipeline missed, then moves the
 checkpoint forward only to the earliest of: the start of that pass, the creation of any ingestion
@@ -172,7 +172,7 @@ workflow job and the delivery report. The API reference lists the statuses.
 
 How an openEO job that publishes a managed dataset survives a restart or an error (what it
 publishes is in
-[Dataset-update automation](../automate/dataset-updates.md#updates-from-derived-datasets)).
+[Dataset-update automation](dataset-updates.md#updates-from-derived-datasets)).
 
 The job records its intent before writing, marks the publication `committing` at the
 cancellation gate just before the commit, and writes the outcome and event together after

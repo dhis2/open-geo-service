@@ -82,6 +82,7 @@ nav:
       - Data source credentials: operate/credentials.md
       - Using the web interface: operate/web-interface.md
       - AI assistants (MCP): operate/mcp.md
+      - Operational state (SQLite): operate/operational-state.md
   - Data:
       - Overview: data/index.md
       - Built-in data sources:
@@ -95,6 +96,7 @@ nav:
           - Overture Maps: data/sources/overture-maps.md
           - DHIS2 organisation units: data/sources/dhis2-org-units.md
       - Derived datasets: data/derived-datasets.md
+      - Data folder layout: data/data-folder-layout.md
   - Analyse:
       - Overview: analyse/index.md
       - Processes: analyse/processes.md
@@ -106,6 +108,7 @@ nav:
       - Scheduled sync: automate/scheduled-sync.md
       - Pipelines: automate/pipelines.md
       - Dataset-update automation: automate/dataset-updates.md
+      - Automation internals: automate/automation-internals.md
   - Deliver:
       - Overview: deliver/index.md
       - The catalog: deliver/catalog.md
@@ -131,10 +134,7 @@ nav:
       - Architecture: reference/architecture.md
       - Zarr and GeoZarr: reference/zarr-and-geozarr.md
       - Raster conventions: reference/raster-conventions.md
-      - Data folder layout: reference/data-folder-layout.md
-      - Operational state (SQLite): reference/operational-state.md
       - The web app: reference/web-app.md
-      - Automation internals: reference/automation-internals.md
   - About:
       - Project overview: about/project-overview.md
       - Roadmap: about/roadmap.md

@@ -42,9 +42,9 @@ An **artifact** is the internal record of a completed data ingestion. It is the 
 
 Multiple artifacts can exist for the same data source if data was ingested at different times (they form the version history). `/datasets` describes the newest artifact for a given `dataset_id`, published or not; the routes that serve published data (`/stac`, `/features`, `/tables`) serve the newest published one.
 
-Artifacts are stored in the state database, `{data_dir}/state.sqlite3`, where `data_dir` is the path configured in `geoservice.yaml` (see [Data folder layout](data-folder-layout.md#the-state-database)). This is an internal implementation detail — consumers should never depend on artifact IDs or artifact paths directly.
+Artifacts are stored in the state database, `{data_dir}/state.sqlite3`, where `data_dir` is the path configured in `geoservice.yaml` (see [Data folder layout](../data/data-folder-layout.md#the-state-database)). This is an internal implementation detail — consumers should never depend on artifact IDs or artifact paths directly.
 
-Store paths are persisted relative to `data_dir` (`catalog/rasters/foo/foo.icechunk`, see [Data folder layout](data-folder-layout.md)) and resolved to absolute paths when records are loaded, so the data directory stays portable: it can be moved, copied to another host, or written in a container at `/app/data` and read from the host. Records written before this convention hold absolute paths and are re-rooted onto the current `data_dir` on read, then rewritten in relative form on the next update. Stores kept outside `data_dir` are recorded as absolute paths.
+Store paths are persisted relative to `data_dir` (`catalog/rasters/foo/foo.icechunk`, see [Data folder layout](../data/data-folder-layout.md)) and resolved to absolute paths when records are loaded, so the data directory stays portable: it can be moved, copied to another host, or written in a container at `/app/data` and read from the host. Records written before this convention hold absolute paths and are re-rooted onto the current `data_dir` on read, then rewritten in relative form on the next update. Stores kept outside `data_dir` are recorded as absolute paths.
 
 ### Managed dataset
 
@@ -131,7 +131,7 @@ exits, and a store's lock lives in the writer's memory, so a crash never leaves 
 locked.
 
 Job, artifact and schedule records are rows of the state database, `{data_dir}/state.sqlite3`,
-and each write is one transaction (see [Operational state (SQLite)](operational-state.md)).
+and each write is one transaction (see [Operational state (SQLite)](../operate/operational-state.md)).
 They rely on one writer per instance, which the writer lease enforces: every write to a store or
 a record takes or checks it, so a process that is not the writer is refused. See
 [One writer per instance](../operate/instance-guide.md#one-writer-per-instance).
