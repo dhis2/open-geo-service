@@ -50,6 +50,9 @@ theme:
 extra_css:
   - stylesheets/extra.css
 
+extra_javascript:
+  - javascripts/nav-state.js
+
 markdown_extensions:
   - admonition
   - pymdownx.details
@@ -136,7 +139,7 @@ nav:
           - Zarr and GeoZarr: reference/zarr-and-geozarr.md
           - Raster conventions: reference/raster-conventions.md
           - The web app: reference/web-app.md
-      - About:
-          - Project overview: about/project-overview.md
-          - Roadmap: about/roadmap.md
-          - Team: about/team.md
+  - About:
+      - Project overview: about/project-overview.md
+      - Roadmap: about/roadmap.md
+      - Team: about/team.md
