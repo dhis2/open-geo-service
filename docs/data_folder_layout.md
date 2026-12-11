@@ -111,8 +111,8 @@ are written and read through the same storage package, with the same timeouts an
 every client, so an unreachable bucket fails a write within seconds. A file written in `tmp/`
 is uploaded, in parts when it is large, and appears in the bucket only whole. A create-only
 write is decided by the bucket's conditional write, which the server has to support: RustFS,
-which the tests run against, does. GeoService still serves `/stac`, `/icechunk` and the file
-downloads from the bucket.
+which the tests run against, does. GeoService still serves `/stac` and the file downloads from
+the bucket.
 
 Each file GeoService writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
 sends for it, so a client reading the bucket directly gets the same. The headers are set when an
@@ -219,16 +219,23 @@ writes none of it, so after an upgrade the writer starts first.
 datasets it holds those written but not yet published, such as an openEO result saved with
 `publish: false`, and every Icechunk store's write branch, which holds what a sync has written
 before it is published. `/stac` serves `catalog/` as a static host of it would, with one
-difference: it answers 404 for every file in a folder without a `collection.json`, as
-`/icechunk` does for an unpublished store. A published store is served whole, its write branch
-included, as Icechunk readers open the repository rather than one branch.
+difference: it answers 404 for every file in the folder of a dataset that is not published, an
+unpublished store included. A `collection.json` in the folder says it is published; without one
+the records decide, so a dataset the catalog could not describe is still served where openEO
+lists it, and its `collection.json` answers 503 with `Retry-After` until the catalog describes
+it. The writer tries such a dataset again after a minute, then waits twice as long after each
+failure, up to an hour, and `Retry-After` gives the wait. A published store is served whole, its
+write branch included, as Icechunk readers open the repository rather than one branch.
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the
 unpublished datasets too, and a restricted dataset's files, which `/stac` serves only to its
 readers. A public copy needs an export of the published datasets, which GeoService does not have
 yet. The documents of an instance that requires sign-in also name its
 sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. openEO's
-`/collections` are still built on request, with absolute links.
+`/collections` are still built on request, from the same builders, with absolute links. Their
+assets name the same files: in the bucket (`public_url`) once the catalog's documents for the
+dataset are there, and under `/stac` before, which serves a published dataset's files whether or
+not the catalog describes it.
 
 ## Icechunk format version
 

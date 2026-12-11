@@ -6,20 +6,20 @@ from rasterio.session import Session
 
 from open_geo_service.plugins.rasters.providers import require_env
 
+_MISSING_KEY_HINT = (
+    "Set the CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY environment variables to a key pair from the "
+    "CDSE S3 key manager, which expires on the date chosen when it was created."
+)
+
 
 def s3_access_key() -> str:
     """The CDSE S3 access key."""
-    hint = "Create free CDSE S3 keys at https://eodata-s3keysmanager.dataspace.copernicus.eu."
-    return require_env("CDSE_S3_ACCESS_KEY", hint=hint)
+    return require_env("CDSE_S3_ACCESS_KEY", hint=_MISSING_KEY_HINT, anchor="cdse")
 
 
 def s3_secret_key() -> str:
     """The CDSE S3 secret key."""
-    hint = (
-        "Create free CDSE S3 keys at https://eodata-s3keysmanager.dataspace.copernicus.eu; "
-        "the secret key is shown only once."
-    )
-    return require_env("CDSE_S3_SECRET_KEY", hint=hint)
+    return require_env("CDSE_S3_SECRET_KEY", hint=_MISSING_KEY_HINT, anchor="cdse")
 
 
 class _KeySession(Session):

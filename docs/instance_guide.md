@@ -27,7 +27,7 @@ my-geoservice/
 ├── uv.lock                 # locked dependency tree for reproducible installs
 ├── Makefile                # install / run shortcuts
 ├── geoservice.yaml        # instance config: extent, CRS, data_dir, plugins_dir
-├── .env.example            # committed template for environment variables
+├── .env                    # gitignored — environment variables, data source keys among them
 ├── .gitignore
 ├── plugins/
 │   ├── rasters/           # raster dataset templates (.yaml) + plugin classes (.py)
@@ -150,17 +150,14 @@ plugins_dir: ./plugins/
 
 To find the bounding box for a region, [bboxfinder.com](http://bboxfinder.com) is a useful tool.
 
-Create `.env`:
+Create `.env`, which the Makefile loads:
 
 ```bash
 GEOSERVICE_CONFIG=/absolute/path/to/my-geoservice/geoservice.yaml
 ```
 
-And a committed `.env.example` as a template:
-
-```bash
-GEOSERVICE_CONFIG=/path/to/my-geoservice/geoservice.yaml
-```
+Add the keys of the data sources you ingest to it: see [Data source credentials](credentials.md).
+`.env` holds those keys, so keep it out of version control ([step 5](#step-5-add-a-gitignore)).
 
 ## Step 5: Add a .gitignore
 
@@ -303,10 +300,12 @@ For production deployments, the same repository can be used directly on a server
 ```bash
 git clone https://github.com/your-org/my-geoservice.git
 cd my-geoservice
-cp .env.example .env   # fill in absolute paths and credentials
 uv sync
 make run
 ```
+
+`.env` is not in the repository, so create it on the server first, as in
+[step 4](#step-4-configure-the-instance).
 
 For containerised deployment, the core open-geo-service repository ships a `Dockerfile`
 and a `compose.yml` that can serve as a starting point for packaging an instance. A
@@ -321,6 +320,7 @@ laptop, so Open Geo Service bounds how much of it they take. The defaults are ch
 | --- | --- | --- |
 | `DASK_NUM_WORKERS` | half the cores | Threads for all dask computation in the process, shared by every job and request |
 | `GEOSERVICE_MAX_CONCURRENT_JOBS` | 2 | Ingestion, sync, feature refresh, export delivery and openEO batch jobs running at once, together |
+| `GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` | `GEOSERVICE_MAX_CONCURRENT_JOBS` | openEO batch jobs one caller may have queued or running, with authentication on ([Limits](authentication.md#limits)) |
 | `TOKIO_WORKER_THREADS` | cores | Worker threads of Icechunk's storage runtime |
 
 A job beyond the limit waits queued (`accepted` for ingestion jobs, with the message
@@ -411,6 +411,7 @@ authentication:
       openeo_grant_types: [authorization_code+pkce, refresh_token]
       operators: [admin, jane]                    # optional: subjects granted the operator tier
       sign_out_url: https://dhis2.example.org/dhis-web-commons-security/logout.action  # optional, see below
+      mcp_audience: [open-geo-service-mcp]        # optional: the audience /mcp accepts, see below
 ```
 
 Register `<public base URL>/sign-in/oidc/<id>/callback` as the client's sign-in redirect URI.
@@ -444,6 +445,14 @@ audience: the `audience` list when it is given, otherwise `client_id` and `opene
 token for any other application of the same provider is refused, and so is an ID token: what marks
 an access token apart differs by provider, so `access_tokens` names the rule.
 
+`/mcp` accepts a provider's token only when its audience is in `mcp_audience`, and the other routes
+never do, so an AI assistant's token reaches no more than the MCP tools. Startup refuses an
+`mcp_audience` the other routes accept too, such as `client_id`. Without `mcp_audience` the
+provider signs no one in to `/mcp`. List `<public base URL>/mcp` for a provider that issues tokens
+for the resource a client asks for (RFC 8707). DHIS2 2.43 ignores that request and gives a token its
+client as audience, so register a client for MCP clients there and list its id. See
+[AI assistants (MCP)](mcp.md#sign-in).
+
 | `access_tokens` | Access token | For |
 | --- | --- | --- |
 | `rfc9068` (default) | header `typ` is `at+jwt` or `application/at+jwt`, with the claims RFC 9068 requires | a provider issuing RFC 9068 access tokens |
@@ -468,7 +477,10 @@ openEO client's bearer token give the same DHIS2 user the same id):
 - Register two clients at `POST /api/oAuth2Clients`, both with `clientAuthenticationMethods: none`,
   `authorizationGrantTypes: authorization_code,refresh_token` and `scopes: openid,profile`:
   `open-geo-service` with the redirect URI above, and `openeo` with the openEO client's loopback
-  redirect. DHIS2 asks each person to consent the first time.
+  redirect. DHIS2 asks each person to consent the first time. For `/mcp`, register a third,
+  `open-geo-service-mcp`, with the MCP client's loopback redirect, and list it in `mcp_audience`.
+  DHIS2 2.43 refuses to register a client for an MCP client that asks it to, so each MCP client is
+  given this client's id.
 - Its issuer ends in a slash (`https://dhis2.example.org/`), the subject is the username, and a
   token carries the client it was issued to as its audience.
 - DHIS2 2.43 allows only `authorization_code` and `refresh_token` on a client, so it has no device
@@ -756,7 +768,7 @@ put a CDN in front and set `public_url` to the CDN's address. Three rules keep i
   makes that last.
 - **Keep Icechunk's write-once objects for good.** Files in an Icechunk store's `chunks/`,
   `manifests/`, `snapshots/` and `transactions/` folders are named by their content's id and never
-  rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/icechunk`
+  rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/stac`
   does.
 
 A cached object outlives a change to the policy. Restricting a dataset stops new reads from the

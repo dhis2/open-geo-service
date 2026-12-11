@@ -564,33 +564,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/icechunk/{dataset_id}/{file_path}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Serve Icechunk Store File
-         * @description Serve a raw Icechunk store file for native SDK access.
-         *
-         *     Enables clients to open the store directly with::
-         *
-         *         import icechunk, zarr
-         *
-         *         repo = icechunk.Repository.open(icechunk.http_storage("http://<host>/icechunk/<dataset_id>/"))
-         *         ds = zarr.open(repo.readonly_session("main").store, zarr_format=3)
-         */
-        get: operations["serve_icechunk_store_file_icechunk__dataset_id___file_path__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/info": {
         parameters: {
             query?: never;
@@ -769,7 +742,7 @@ export interface paths {
         put?: never;
         /**
          * Start Job
-         * @description Queue a job for processing.
+         * @description Queue a job for processing; 429 when its owner has as many queued or running as one may.
          */
         post: operations["start_job_jobs__job_id__results_post"];
         /**
@@ -2936,6 +2909,18 @@ export interface components {
             path: string;
         };
         /**
+         * OpenEOError
+         * @description An openEO error: `code` and `message` for an openEO client, and `detail` as FastAPI's own errors have.
+         */
+        OpenEOError: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Message */
+            message: string;
+        };
+        /**
          * OpenEOJobCreate
          * @description Request body for POST /jobs.
          */
@@ -4760,38 +4745,6 @@ export interface operations {
             };
         };
     };
-    serve_icechunk_store_file_icechunk__dataset_id___file_path__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-                file_path: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     info_info_get: {
         parameters: {
             query?: never;
@@ -5198,6 +5151,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Its owner has as many batch jobs queued or running as one may; code `JobLimitReached`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenEOError"];
                 };
             };
         };

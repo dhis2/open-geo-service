@@ -2578,6 +2578,30 @@
     "title": "OpenEOEndpoint",
     "type": "object"
    },
+   "OpenEOError": {
+    "description": "An openEO error: `code` and `message` for an openEO client, and `detail` as FastAPI's own errors have.",
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "message",
+     "detail"
+    ],
+    "title": "OpenEOError",
+    "type": "object"
+   },
    "OpenEOJobCreate": {
     "description": "Request body for POST /jobs.",
     "properties": {
@@ -5946,56 +5970,6 @@
     ]
    }
   },
-  "/icechunk/{dataset_id}/{file_path}": {
-   "get": {
-    "description": "Serve a raw Icechunk store file for native SDK access.\n\nEnables clients to open the store directly with::\n\n    import icechunk, zarr\n\n    repo = icechunk.Repository.open(icechunk.http_storage(\"http://<host>/icechunk/<dataset_id>/\"))\n    ds = zarr.open(repo.readonly_session(\"main\").store, zarr_format=3)",
-    "operationId": "serve_icechunk_store_file_icechunk__dataset_id___file_path__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "dataset_id",
-      "required": true,
-      "schema": {
-       "title": "Dataset Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "file_path",
-      "required": true,
-      "schema": {
-       "title": "File Path",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Serve Icechunk Store File",
-    "tags": [
-     "Icechunk"
-    ]
-   }
-  },
   "/info": {
    "get": {
     "description": "Return application version and environment info.",
@@ -6578,7 +6552,7 @@
     "x-closed-on-reader": true
    },
    "post": {
-    "description": "Queue a job for processing.",
+    "description": "Queue a job for processing; 429 when its owner has as many queued or running as one may.",
     "operationId": "start_job_jobs__job_id__results_post",
     "parameters": [
      {
@@ -6609,6 +6583,16 @@
        }
       },
       "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OpenEOError"
+        }
+       }
+      },
+      "description": "Its owner has as many batch jobs queued or running as one may; code `JobLimitReached`."
      }
     },
     "summary": "Start Job",

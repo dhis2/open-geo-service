@@ -18,7 +18,7 @@ from fastapi import HTTPException
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
-from open_geo_service.auth.tokens import Principal, Tier, owner_principal
+from open_geo_service.auth.tokens import Principal, Tier, authentication_on, owner_principal
 from open_geo_service.exports.retention import result_lease
 from open_geo_service.exports.tabular import (
     _NON_VALUE_FIELDS as _NON_VALUE_FIELDS,
@@ -50,6 +50,7 @@ from open_geo_service.exports.tabular import (
 from open_geo_service.ingestions import access
 from open_geo_service.jobs.models import JobEvent
 from open_geo_service.openeo.job_store import (
+    store_count_active,
     store_create_job,
     store_delete_job,
     store_get_job,
@@ -77,7 +78,7 @@ from open_geo_service.shared.cancellation import (
     raise_if_cancelled,
 )
 from open_geo_service.shared.cf import is_temperature_like
-from open_geo_service.shared.compute import get_job_slots, max_concurrent_jobs
+from open_geo_service.shared.compute import get_job_slots, max_concurrent_jobs, max_jobs_per_principal
 from open_geo_service.shared.display import display_midpoint, display_range, range_spec
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
 from open_geo_service.shared.netcdf import write_netcdf
@@ -231,6 +232,17 @@ def _as_utc(value: datetime) -> datetime:
 def triggered_job_id(source_event_id: str, trigger_id: str) -> str:
     """The deterministic id of the one job a durable event and trigger may create."""
     return str(uuid5(NAMESPACE_URL, f"geoservice:{source_event_id}:{trigger_id}"))
+
+
+class JobLimitReached(Exception):
+    """A start refused: the job's owner has as many batch jobs queued or running as one may (`start_job`)."""
+
+    def __init__(self, cap: int) -> None:
+        super().__init__(
+            f"The job's owner already has {cap} batch jobs queued or running, the most one caller may have "
+            "on this instance. Start it again when one of them has finished."
+        )
+        self.cap = cap
 
 
 class OpenEOJobService:
@@ -649,7 +661,13 @@ class OpenEOJobService:
         lease.with_suffix(lease.suffix + ".lock").unlink(missing_ok=True)
 
     def start_job(self, job_id: str) -> None:
-        """Queue a job for processing (POST /jobs/{id}/results)."""
+        """Queue a job for processing (POST /jobs/{id}/results).
+
+        Raises `JobLimitReached` when its owner already has `max_jobs_per_principal` jobs queued
+        (a retry's wait included) or running; the job stays as it was. Counted in the write that
+        queues the job, so two starts cannot both take the last place. Nothing is capped while
+        authentication is off, nor a job without an owner, nor automation's (`start_triggered_job`).
+        """
         # 404 first so an arbitrary or malformed ID never creates a lease file.
         self.get_job_or_404(job_id)
         with result_lease(job_id):
@@ -658,10 +676,15 @@ class OpenEOJobService:
                 raise HTTPException(status_code=400, detail="Job is already running")
             if record.status == OpenEOJobStatus.QUEUED:
                 return
-            # A deliberate re-run starts a fresh attempt budget.
-            store_update_job(
-                job_id,
-                lambda r: r.model_copy(
+            cap = max_jobs_per_principal()
+            # Not while authentication is off, for jobs an owner made before it was turned off too.
+            capped = authentication_on()
+
+            def queue(current: OpenEOJobRecord) -> OpenEOJobRecord:
+                if capped and current.owner is not None and store_count_active(current.owner, excluding=job_id) >= cap:
+                    raise JobLimitReached(cap)
+                # A deliberate re-run starts a fresh attempt budget.
+                return current.model_copy(
                     update={
                         "status": OpenEOJobStatus.QUEUED,
                         "updated": utc_now(),
@@ -670,8 +693,9 @@ class OpenEOJobService:
                         # A re-run is a new request: an earlier cancellation must not cancel it.
                         "cancel_requested": False,
                     }
-                ),
-            )
+                )
+
+            store_update_job(job_id, queue)
             self._enqueue(job_id)
 
     def cancel_job(self, job_id: str) -> None:
@@ -1276,7 +1300,7 @@ class OpenEOJobService:
                 _write_managed_zarr(result, options, job_id=job_id, provenance=provenance)
                 # Managed datasets are not served as job-local files; advertise the
                 # managed dataset via a marker that _result_assets expands into
-                # /datasets, /icechunk (and /stac when published) result links.
+                # /datasets and /stac result links.
                 return f"managed://{options['dataset_id']}"
             if fmt in _TABULAR_EXPORT_FORMATS:
                 return _write_dataset_tabular_export(result, results_dir, fmt, options)
@@ -2290,6 +2314,8 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 }
             return export_assets
     if output_path.startswith("managed://"):
+        from open_geo_service.stac import links as stac_links
+
         dataset_id = output_path[len("managed://") :]
         assets: dict[str, Any] = {
             "dataset": {
@@ -2299,7 +2325,7 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
                 "roles": ["metadata"],
             },
             "icechunk": {
-                "href": f"/icechunk/{dataset_id}/",
+                "href": f"/stac/{stac_links.raster_store(dataset_id)}",
                 "type": "application/vnd.zarr+icechunk",
                 "title": "Icechunk repository",
                 "roles": ["data"],
@@ -2311,7 +2337,8 @@ def _result_assets(record: OpenEOJobRecord) -> dict[str, Any]:
         # the record is dereferenced as a store just below, to name the group the collection's
         # own asset names.
         from open_geo_service.ingestions import services as _ingestion_services
-        from open_geo_service.stac.services import collection_path, data_group
+        from open_geo_service.stac.raster_collection import data_group
+        from open_geo_service.stac.services import collection_path
 
         try:
             artifact = _ingestion_services.latest_published_raster_artifact(dataset_id)

@@ -129,8 +129,8 @@ def test_policy_allows_public_reads(path: str) -> None:
 
 
 def test_policy_allows_data_endpoints() -> None:
-    assert not refuses("GET", "/icechunk/some_dataset/refs/branch.main/ref.json")
     assert not refuses("GET", "/stac/rasters/some_dataset/collection.json")
+    assert not refuses("GET", "/stac/rasters/some_dataset/some_dataset.icechunk/repo")
 
 
 def test_policy_never_blocks_cors_preflight() -> None:
@@ -156,7 +156,7 @@ def test_mutating_routes_are_refused_with_503(reader_client: TestClient, method:
     assert (body["id"], body["code"]) == ("reader", "ServiceUnavailable")
     # The message should name what the caller can do instead.
     assert "/result" in body["message"]
-    assert "/icechunk" in body["message"] and "/zarr" not in body["message"]
+    assert "/stac" in body["message"] and "/icechunk" not in body["message"]
 
 
 @pytest.mark.parametrize("path", ["/health", "/info", "/collections", "/processes"])

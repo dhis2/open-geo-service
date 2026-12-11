@@ -152,7 +152,7 @@ def test_coverage_omits_the_issue_times_for_a_plain_cube() -> None:
 
 
 def test_stac_declares_both_axes_with_the_issue_times_as_the_temporal_one() -> None:
-    from open_geo_service.stac.services import _build_forecast_dimensions
+    from open_geo_service.stac.datacube import _build_forecast_dimensions
 
     dims = _build_forecast_dimensions(_cube(["2026-03-01", "2026-03-02"], leads=3))
 
@@ -170,7 +170,7 @@ def test_stac_declares_both_axes_with_the_issue_times_as_the_temporal_one() -> N
 
 def test_stac_declares_nothing_for_a_plain_cube() -> None:
     plain = xr.Dataset({"v": ("t", [1.0])}, coords={"t": np.array(["2026-01-01"], dtype="datetime64[ns]")})
-    from open_geo_service.stac.services import _build_forecast_dimensions
+    from open_geo_service.stac.datacube import _build_forecast_dimensions
 
     assert _build_forecast_dimensions(plain) == {}
 
@@ -195,7 +195,7 @@ def test_lead_values_reads_both_spellings_of_the_lead_axis() -> None:
 
 def test_stac_publishes_days_not_nanoseconds() -> None:
     """`int()` on a decoded lead axis publishes 86400000000000 against `"unit": "day"`."""
-    from open_geo_service.stac.services import _build_forecast_dimensions
+    from open_geo_service.stac.datacube import _build_forecast_dimensions
 
     dims = _build_forecast_dimensions(_timedelta_lead_cube(["2026-03-01"], leads=3))
     assert dims[forecast.LEAD_DIM]["values"] == [1, 2, 3]
@@ -304,7 +304,7 @@ def test_coverage_of_a_seasonal_cube_spans_the_months_it_describes() -> None:
 
 
 def test_stac_declares_the_lead_unit_it_finds() -> None:
-    from open_geo_service.stac.services import _build_forecast_dimensions
+    from open_geo_service.stac.datacube import _build_forecast_dimensions
 
     daily = _build_forecast_dimensions(_cube(["2026-03-01"], leads=3))[forecast.LEAD_DIM]
     seasonal = _build_forecast_dimensions(_month_lead_cube(["2026-07-01"], leads=6))[forecast.LEAD_DIM]

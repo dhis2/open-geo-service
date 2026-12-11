@@ -46,8 +46,7 @@ from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo.jobs import _result_assets, reset_openeo_job_service  # noqa: E402
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus  # noqa: E402
 from open_geo_service.shared.time import utc_now  # noqa: E402
-from open_geo_service.stac import catalog_files  # noqa: E402
-from open_geo_service.stac import services as stac_services  # noqa: E402
+from open_geo_service.stac import catalog_files, raster_collection  # noqa: E402
 from open_geo_service.storage import layout  # noqa: E402
 from open_geo_service.streaming.store import publish_snapshot  # noqa: E402
 
@@ -119,14 +118,15 @@ def live_server() -> Generator[str, None, None]:
 
 @pytest.fixture
 def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
-    # In the suite's data folder, the only place `/icechunk` serves a repository from. Removed
+    # In the suite's data folder, the only place `/stac` serves a repository from. Removed
     # after, as a later test ingesting this data source would find its dates already stored.
     store_path = layout.raster_store(DATASET_ID)
     write_to_icechunk_store(pyramid, store_path, crs="EPSG:4326")
     publish_snapshot(store_path)
     artifact = _pyramid_artifact(store_path)
     store_records([artifact])
-    stac_services._clear_xstac_collection_cache()
+    raster_collection._clear_xstac_collection_cache()
+    catalog_files.write_catalog()  # as publishing does
     yield
     shutil.rmtree(store_path.parent, ignore_errors=True)
 
@@ -138,13 +138,8 @@ def _assert_full_resolution(ds: Any) -> None:
 
 @pytest.mark.usefixtures("published")
 def test_the_client_opens_a_pyramid_at_its_data(live_server: str) -> None:
-    """From openEO's collection before the catalog is written, and from the written catalog after."""
+    """From the written catalog, which serves the repository it names."""
     service = GeoService(live_server)
-    assert httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json").status_code == 404
-    with service.open_dataset(DATASET_ID) as ds:
-        _assert_full_resolution(ds)
-
-    catalog_files.write_catalog()
     collection = httpx.get(f"{live_server}/stac/rasters/{DATASET_ID}/collection.json", timeout=60).json()
     assert collection["assets"]["icechunk"]["xarray:open_kwargs"]["group"] == "0"
     with service.open_dataset(DATASET_ID) as ds:

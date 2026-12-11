@@ -21,6 +21,9 @@ from open_geo_service.stac import catalog_files
 from open_geo_service.stac import services as stac_services
 from tests.test_authentication import (
     CLIENT_SECRET,
+    ISSUER,
+    FakeProvider,
+    _configure_oidc,  # pyright: ignore[reportPrivateUsage]
     auth_on,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
 from tests.test_openeo_vector_collections import (
@@ -40,7 +43,7 @@ _RAIN_COLLECTION = {
     "title": "Rain",
     "description": "Synthetic rain.",
     "extent": {"spatial": {"bbox": [[0.0, 0.0, 4.0, 4.0]]}},
-    "assets": {"icechunk": {"href": "http://testserver/icechunk/rain/"}},
+    "assets": {"icechunk": {"href": "./rain.icechunk/"}},
     "renders": {"default": {"ogs:variable": "tp"}},
     "cube:variables": {"tp": {"unit": "mm/d"}},
     "cube:dimensions": {
@@ -81,8 +84,8 @@ def rain(monkeypatch: pytest.MonkeyPatch, regions: ArtifactRecord) -> None:  # n
     monkeypatch.setattr(
         stac_services,
         "build_collection_for_artifact",
-        lambda dataset_id, artifact, request, **kwargs: (
-            dict(_RAIN_COLLECTION) if dataset_id == "rain" else build(dataset_id, artifact, request, **kwargs)
+        lambda dataset_id, artifact, where, **kwargs: (
+            dict(_RAIN_COLLECTION) if dataset_id == "rain" else build(dataset_id, artifact, where, **kwargs)
         ),
     )
     catalog_files.write_catalog()  # `/stac` serves the written files
@@ -171,8 +174,44 @@ def test_tools_act_with_the_callers_credential(auth_on: None, mcp: TestClient, r
         mcp, "get_timeseries", {"Authorization": f"Bearer {CLIENT_SECRET}"}, dataset_id="rain", lon=0.5, lat=1.5
     )
 
-    assert "401" in anonymous["error"]
+    assert "401" in anonymous["error"] and "claude mcp login" in anonymous["error"]
     assert [row["value"] for row in signed["rows"]] == [1.0, 1.0]
+
+
+def test_a_person_signs_in_to_mcp_with_a_token_issued_for_it(
+    mcp: TestClient, rain: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a gated instance a client is sent to the provider, and its token is good on /mcp alone (CLIM-2031)."""
+
+    def refused() -> tuple[int, str]:
+        """The status and challenge of a call without a token."""
+        response = mcp.post("/mcp", headers=_HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        return response.status_code, response.headers["www-authenticate"]
+
+    metadata_url = "http://testserver/.well-known/oauth-protected-resource/mcp"
+    # A provider without mcp_audience signs no one in to /mcp, so there is nowhere to point the client.
+    _configure_oidc(monkeypatch, tokens=[], require_for_read=True)
+    assert refused() == (401, "Bearer")
+    assert mcp.get(metadata_url).status_code == 404
+
+    _configure_oidc(monkeypatch, tokens=[], require_for_read=True, mcp_audience=["ogs-mcp"])
+    provider = FakeProvider(monkeypatch)
+    for_mcp = {"Authorization": f"Bearer {provider.token('alice', aud='ogs-mcp')}"}
+    for_api = {"Authorization": f"Bearer {provider.token('alice')}"}
+
+    assert refused() == (401, f'Bearer resource_metadata="{metadata_url}"')
+    metadata = mcp.get(metadata_url).json()
+    assert metadata["resource"] == "http://testserver/mcp"
+    assert metadata["authorization_servers"] == [ISSUER]
+
+    assert _rpc(mcp, "tools/list", headers=for_mcp)["result"]["tools"]
+    # POST /result needs the authenticated tier, and would refuse the token itself.
+    series = _call(mcp, "get_timeseries", for_mcp, dataset_id="rain", lon=0.5, lat=1.5)
+    assert [row["value"] for row in series["rows"]] == [1.0, 1.0]
+
+    assert mcp.post("/mcp", headers={**_HEADERS, **for_api}, json={}).status_code == 401
+    assert mcp.get("/me", headers=for_mcp).status_code == 401
+    assert mcp.get("/me", headers=for_api).json()["name"] == "alice"
 
 
 # --- the tools ------------------------------------------------------------------------------

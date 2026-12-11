@@ -1,6 +1,8 @@
 # Built-in datasets
 
-The Open Geo Service ships with built-in data sources for commonly requested climate and population data. Each one describes an upstream dataset and the rules for downloading, transforming, and syncing it. They are available in every instance without any additional configuration.
+The Open Geo Service ships with built-in data sources for commonly requested climate and population data. Each one describes an upstream dataset and the rules for downloading, transforming, and syncing it. They are available in every instance.
+
+CHIRPS v3, WorldPop and Overture Maps work out of the box. The others read from providers that need a free account and key, set as environment variables: see [Data source credentials](credentials.md). The **Credentials** row of each data source's table says whether it needs one.
 
 To ingest a built-in dataset for your configured extent, see the [API reference](managed_data_api_guide.md). To add datasets beyond these, see [Adding custom datasets](adding_custom_datasets.md).
 
@@ -8,9 +10,9 @@ To ingest a built-in dataset for your configured extent, see the [API reference]
 
 ## ERA5-Land — temperature and precipitation
 
-ERA5-Land provides temperature and precipitation at daily and monthly resolution. Six data sources are available. Days and months run in UTC+0; the `utc_offset_hours` setting in `geoservice.yaml` is not applied to them yet.
+ERA5-Land provides temperature, precipitation, dewpoint and relative humidity at daily and monthly resolution. Days and months run in UTC+0; the `utc_offset_hours` setting in `geoservice.yaml` is not applied to them yet.
 
-See **[ERA5-Land datasets](era5_land_datasets.md)** for the full reference, including dataset IDs, coverage, lag times, and guidance on choosing the right dataset for your use case.
+See **[ERA5-Land datasets](era5_land_datasets.md)** for the full reference, including dataset IDs, coverage, lag times, credentials, and guidance on choosing the right dataset for your use case.
 
 ---
 
@@ -26,8 +28,9 @@ See **[ERA5-Land datasets](era5_land_datasets.md)** for the full reference, incl
 | **Spatial resolution** | 0.25° (~28 km)                                                                                                   |
 | **Record start**       | 1940-01-02                                                                                                       |
 | **Source**             | [CDS ERA5-Heat (derived-utci-historical)](https://cds.climate.copernicus.eu/datasets/derived-utci-historical?tab=overview) |
+| **Credentials**        | 1. Free provider key, see [Data source credentials](credentials.md)<br>2. Accept the licence on the [dataset's download page](https://cds.climate.copernicus.eu/datasets/derived-utci-historical?tab=download) |
 
-The Universal Thermal Climate Index: how hot or cold the outdoors feels to the body, from air temperature, humidity, wind and radiation. The daily mean is averaged from the hourly values of the UTC calendar day. `era5heat_utci_daily_max` and `era5heat_utci_daily_min` are the same, with the daily maximum and minimum. It reads from the Copernicus Climate Data Store and needs `CDS_API_KEY` in `.env`, as the [ERA5-Land daily datasets](era5_land_datasets.md#copernicus-climate-data-store-daily-datasets) do.
+The Universal Thermal Climate Index: how hot or cold the outdoors feels to the body, from air temperature, humidity, wind and radiation. The daily mean is averaged from the hourly values of the UTC calendar day. `era5heat_utci_daily_max` and `era5heat_utci_daily_min` are the same, with the daily maximum and minimum.
 
 **Sync behaviour** — new days are appended as the source publishes them, about five days behind. Recent days are the intermediate product, computed from ECMWF's preliminary ERA5T, and are replaced by the consolidated product from final ERA5 later. Each template declares `sync.refresh_after: P4M`, so a sync fetches a day again once, four months after it, when its final values are out. See [Preliminary periods](architecture.md#preliminary-periods). A store ingested before this existed takes its preliminary days as final; ingest it again to have them replaced.
 
@@ -51,6 +54,7 @@ All three CHIRPS3 datasets are read from [dynamical.org](https://dynamical.org/c
 | **Spatial resolution** | ~5 km                                              |
 | **Record start**       | 1981-01-01                                         |
 | **Source**             | [CHIRPS v3, via dynamical.org](https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/) |
+| **Credentials**        | None |
 
 CHIRPS (Climate Hazards Group InfraRed Precipitation with Station data) v3 is a quasi-global daily precipitation dataset merging satellite thermal infrared imagery with station observations. It is widely used for drought monitoring, food security analysis, and WASH planning in low- and middle-income countries.
 
@@ -72,6 +76,7 @@ CHIRPS (Climate Hazards Group InfraRed Precipitation with Station data) v3 is a 
 | **Spatial resolution** | ~5 km                                                                              |
 | **Record start**       | 2025-01-01                                                                         |
 | **Source**             | [CHIRPS v3 preliminary, via dynamical.org](https://dynamical.org/catalog/ucsb-chc-chirps-analysis-preliminary/) |
+| **Credentials**        | None |
 
 Daily rainfall a few days after it falls, including the current month, for in-season monitoring. It is satellite-only, without the station blending of the final product, and **provisional**: the final daily dataset replaces these values a month or so later.
 
@@ -100,6 +105,7 @@ DHIS2 then holds the best value available for each day. It does not show which v
 | **Spatial resolution** | ~5 km                                              |
 | **Record start**       | 1981-01                                            |
 | **Source**             | [CHIRPS v3, via dynamical.org](https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/) |
+| **Credentials**        | None |
 
 Monthly CHIRPS precipitation, computed from the final daily product. Prefer it over the daily dataset when you only need monthly values: the stored dataset is roughly 30× smaller, and drought indices such as SPI and SPEI are conventionally computed monthly.
 
@@ -122,6 +128,7 @@ Monthly CHIRPS precipitation, computed from the final daily product. Prefer it o
 | **Record start**       | 2015                                                                 |
 | **Record end**         | 2030                                                                 |
 | **Source**             | [WorldPop Global2](https://hub.worldpop.org/project/categories?id=3) |
+| **Credentials**        | None |
 
 WorldPop Global2 provides gridded population estimates and projections at 100 m resolution. Each raster year represents estimated residential population counts. Years up to and including the present are backward-modelled estimates; years beyond the present are forward projections.
 
@@ -212,15 +219,12 @@ national seasonal outlook, not for district-level maps.
 | **Record start**       | 1992                                                                  |
 | **Record end**         | Currently 2022; available years are discovered from the CDS catalogue |
 | **Source**             | [ESA CCI / C3S land cover](https://cds.climate.copernicus.eu/datasets/satellite-land-cover) |
+| **Credentials**        | 1. Free provider key, see [Data source credentials](credentials.md)<br>2. Accept the licence on the [dataset's download page](https://cds.climate.copernicus.eu/datasets/satellite-land-cover?tab=download) |
 
 Each yearly raster contains the ESA CCI / C3S land-cover map in its 37 Land Cover Classification
 System (LCCS) classes. This is a categorical dataset which uses categorical **mode**
 resampling when building overviews rather than averaging the class codes. The no-data code (0) is
 stored as missing data.
-
-**Setup** — register for a Copernicus Climate Data Store account, set its key as `CDS_API_KEY` in
-`.env`, and accept the dataset licence in the browser before ingesting. See the
-[CDS setup instructions](era5_land_datasets.md#copernicus-climate-data-store-daily-datasets).
 
 **Availability and sync** — the plugin discovers the allowed years from the CDS catalogue when
 listing available periods, so newly published years do not require a hardcoded plugin year limit.
@@ -240,6 +244,7 @@ the declared release; new catalogue years can be ingested when requested.
 | **Spatial coverage**   | Global                                                                                               |
 | **Spatial resolution** | ~30 m ([GLO-30](https://earthdatahub.destine.eu/collections/copernicus-dem/datasets/GLO-30)), ~90 m ([GLO-90](https://earthdatahub.destine.eu/collections/copernicus-dem/datasets/GLO-90)) |
 | **Source**             | [Copernicus / DestinE](https://earthdatahub.destine.eu/collections/copernicus-dem)                   |
+| **Credentials**        | Free provider key, see [Data source credentials](credentials.md) |
 
 Copernicus DEM Global, recording elevation height above sea level, at 30 m or 90 m. Both data
 sources use the same plugin, with `product: GLO-30` or `product: GLO-90` in `ingestion.params`.
@@ -247,9 +252,6 @@ The 90 m product holds a ninth of the pixels, so it ingests faster and stores sm
 country-sized extent; use the 30 m product where local detail matters.
 
 The datasets are static: they have no time axis, so each is ingested whole and shown without a time slider.
-
-It needs an [Earth Data Hub](https://earthdatahub.destine.eu) account, with its key set as
-`EDH_API_KEY` in `.env` as for [ERA5-Land](era5_land_datasets.md).
 
 ---
 
@@ -265,6 +267,7 @@ It needs an [Earth Data Hub](https://earthdatahub.destine.eu) account, with its 
 | **Spatial resolution** | ~300 m                                                                                                                      |
 | **Record start**       | 2014-01-01                                                                                                                  |
 | **Source**             | [Copernicus Land Monitoring Service](https://land.copernicus.eu/en/products/vegetation/normalised-difference-vegetation-index-v3-0-300m) |
+| **Credentials**        | Free provider key, see [Data source credentials](credentials.md) |
 
 The Normalized Difference Vegetation Index from the Copernicus Land Monitoring Service (CLMS), version 3, indicates how green the vegetation is. The series comes from PROBA-V until 2018 and Sentinel-3 OLCI from 2019, both corrected for viewing angle so they form one consistent record. Each dekad draws on observations from the 30 days ending with that dekad, so consecutive dekads overlap. It is read from the [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu/).
 
@@ -277,17 +280,6 @@ The Normalized Difference Vegetation Index from the Copernicus Land Monitoring S
 **Attribution** — the [CLMS data policy](https://land.copernicus.eu/en/data-policy) requires users to acknowledge the source when publishing or sharing the data or products made from it:
 
 > Generated using European Union's Copernicus Land Monitoring Service information; DOI: 10.2909/905223f4-2c3d-4cb6-ad8c-d6d065707465.
-
-It needs free Copernicus Data Space Ecosystem S3 keys:
-
-1. Create an account at [dataspace.copernicus.eu](https://dataspace.copernicus.eu/).
-2. Generate S3 keys at [eodata-s3keysmanager.dataspace.copernicus.eu](https://eodata-s3keysmanager.dataspace.copernicus.eu/). The secret key is shown only once.
-3. Set them in `.env`:
-
-```
-CDSE_S3_ACCESS_KEY=<your-access-key>
-CDSE_S3_SECRET_KEY=<your-secret-key>
-```
 
 ---
 
@@ -302,6 +294,7 @@ CDSE_S3_SECRET_KEY=<your-secret-key>
 | **Version**          | The Overture release read, e.g. `2026-11-18.0`                          |
 | **Licence**          | ODbL-1.0 — attribution **and** share-alike                              |
 | **Source**           | [Overture Maps divisions](https://docs.overturemaps.org/guides/divisions/) |
+| **Credentials**      | None |
 
 Registered collections are served under `GET /features` and loaded inside a process graph by id
 with `load_features`.

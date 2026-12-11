@@ -16,7 +16,7 @@ from starlette.routing import Route
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from open_geo_service import config as api_config
 from open_geo_service import reader, storage
-from open_geo_service.auth import account
+from open_geo_service.auth import account, protected_resource
 from open_geo_service.auth import routes as auth_routes
 from open_geo_service.auth.middleware import AccessMiddleware
 from open_geo_service.auth.tokens import access_settings
@@ -63,7 +63,7 @@ _MAINTENANCE_INTERVAL_S = 15 * 60
 
 async def _collect_pending_garbage_periodically() -> None:
     """Run due store collections in a worker thread, for as long as the service runs."""
-    from open_geo_service.storage.retention import collect_pending_garbage_everywhere
+    from open_geo_service.ingestions.services import collect_pending_garbage_everywhere
 
     while True:
         await asyncio.sleep(_MAINTENANCE_INTERVAL_S)
@@ -109,16 +109,12 @@ async def _refresh_derived_datasets_periodically() -> None:
             logger.exception("Starting waiting derived dataset refreshes failed; retrying at the next interval")
 
 
-# How often the writer retries a failed rewrite of the STAC catalog; between retries it lags the records.
-_CATALOG_RETRY_INTERVAL_S = 60
-
-
 async def _retry_catalog_periodically() -> None:
     """Rewrite the STAC catalog after a failed rewrite, for as long as the service runs, scheduler or not."""
-    from open_geo_service.stac.catalog_files import retry_catalog_if_behind
+    from open_geo_service.stac.catalog_files import RETRY_INTERVAL_S, retry_catalog_if_behind
 
     while True:
-        await asyncio.sleep(_CATALOG_RETRY_INTERVAL_S)
+        await asyncio.sleep(RETRY_INTERVAL_S)
         await asyncio.to_thread(retry_catalog_if_behind)  # logs its own failure
 
 
@@ -230,10 +226,10 @@ async def _services() -> AsyncGenerator[None]:
         # the stores alone.
         from open_geo_service.ingestions.services import (
             clean_up_interrupted_ingests,
+            collect_pending_garbage_everywhere,
             reconcile_published_branches,
             remove_files_no_record_names,
         )
-        from open_geo_service.storage.retention import collect_pending_garbage_everywhere
 
         try:
             clean_up_interrupted_ingests()
@@ -451,6 +447,7 @@ def create_service() -> FastAPI:
     _service.include_router(system_routes.router, tags=["System"])
     _service.include_router(app_files.router)
     _service.include_router(auth_routes.router, tags=["System"])
+    _service.include_router(protected_resource.router)
     _service.include_router(account.router)
     _service.include_router(editor_page.router)
     _service.include_router(openeo_routes.capabilities_router, tags=["openEO"])
@@ -467,7 +464,6 @@ def create_service() -> FastAPI:
     _service.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
     _service.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
     _service.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])
-    _service.include_router(ingestion_routes.icechunk_router, prefix="/icechunk", tags=["Icechunk"], dependencies=check)
     _service.include_router(ingestion_routes.sync_router, prefix="/sync", tags=["Sync"])
     _service.include_router(scheduler_routes.router, prefix="/schedules", tags=["Schedules"])
     _service.include_router(openeo_routes.processes_router, prefix="/processes", tags=["openEO"])

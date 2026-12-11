@@ -13,8 +13,9 @@ from open_geo_service.ingestions import access
 from open_geo_service.openeo import collections as collections_service
 from open_geo_service.openeo import processes as processes_service
 from open_geo_service.openeo import workflows as workflow_store
-from open_geo_service.openeo.jobs import get_openeo_job_service
+from open_geo_service.openeo.jobs import JobLimitReached, get_openeo_job_service
 from open_geo_service.openeo.schemas import (
+    OpenEOError,
     OpenEOJobCreate,
     OpenEOJobListResponse,
     OpenEOJobLogs,
@@ -321,10 +322,23 @@ def delete_job(job_id: OwnedJobId) -> Response:
     return Response(status_code=204)
 
 
-@jobs_router.post("/{job_id}/results", status_code=202)
+@jobs_router.post(
+    "/{job_id}/results",
+    status_code=202,
+    responses={
+        429: {
+            "model": OpenEOError,
+            "description": "Its owner has as many batch jobs queued or running as one may; code `JobLimitReached`.",
+        }
+    },
+)
 def start_job(job_id: OwnedJobId) -> Response:
-    """Queue a job for processing."""
-    get_openeo_job_service().start_job(job_id)
+    """Queue a job for processing; 429 when its owner has as many queued or running as one may."""
+    try:
+        get_openeo_job_service().start_job(job_id)
+    except JobLimitReached as exc:
+        refusal = OpenEOError(code="JobLimitReached", message=str(exc), detail=str(exc))
+        return JSONResponse(status_code=429, content=refusal.model_dump())
     return Response(status_code=202)
 
 
