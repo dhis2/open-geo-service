@@ -1,8 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from starlette.responses import Response
 
-from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.system.schemas import HealthStatus
 
 
@@ -54,13 +52,9 @@ def test_health_returns_healthy_status(client: TestClient) -> None:
     assert result.status == "healthy"
 
 
-def test_icechunk_route_exposes_the_range_headers_to_any_origin(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_stac_exposes_the_range_headers_to_any_origin(client: TestClient) -> None:
     """Set app-wide, so a chunk read from another origin sees them as an asset read does."""
-    monkeypatch.setattr(ingestion_services, "serve_icechunk_file", lambda _id, _path: Response(b"{}"))
-
-    response = client.get("/icechunk/dataset-1/repo", headers={"Origin": "https://example.org"})
+    response = client.get("/stac/catalog.json", headers={"Origin": "https://example.org"})
 
     exposed = {name.strip().lower() for name in response.headers["access-control-expose-headers"].split(",")}
     assert {"content-range", "content-length", "accept-ranges", "etag"} <= exposed

@@ -241,15 +241,16 @@ space, or to expose the instance on a public HTTPS origin.
 
 ## How rasters are served
 
-GeoService serves each published raster as its Icechunk repository, under
-`/icechunk/{dataset_id}/`. The files are served as they are, with HTTP range requests, so a client
-fetches only the byte ranges it needs from manifests and chunks:
+GeoService serves each published raster as its Icechunk repository, in the dataset's folder of
+the STAC catalog: `/stac/rasters/{dataset_id}/{dataset_id}.icechunk/`, the `icechunk` asset of its
+collection. The files are served as they are, with HTTP range requests, so a client fetches only
+the byte ranges it needs from manifests and chunks:
 
 ```
-GET /icechunk/{dataset_id}/repo              → the repository's branches and tags
-GET /icechunk/{dataset_id}/snapshots/...     → snapshot metadata
-GET /icechunk/{dataset_id}/manifests/...     → chunk manifests (HTTP range requests)
-GET /icechunk/{dataset_id}/chunks/...        → chunk data (HTTP range requests)
+GET /stac/rasters/{id}/{id}.icechunk/repo              → the repository's branches and tags
+GET /stac/rasters/{id}/{id}.icechunk/snapshots/...     → snapshot metadata
+GET /stac/rasters/{id}/{id}.icechunk/manifests/...     → chunk manifests (HTTP range requests)
+GET /stac/rasters/{id}/{id}.icechunk/chunks/...        → chunk data (HTTP range requests)
 ```
 
 SDK usage:
@@ -257,7 +258,11 @@ SDK usage:
 ```python
 import icechunk, xarray as xr
 
-repo = icechunk.Repository.open(icechunk.http_storage("https://host/icechunk/era5land_precipitation_daily/"))
+repo = icechunk.Repository.open(
+    icechunk.http_storage(
+        "https://host/stac/rasters/era5land_precipitation_daily/era5land_precipitation_daily.icechunk/"
+    )
+)
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
 
@@ -267,7 +272,7 @@ once it is published (see [the managed data API guide](managed_data_api_guide.md
 From GDAL 3.14, GDAL's Icechunk driver opens the repository through its `repo` file, since over HTTP it cannot tell that a URL is a directory without a listing, and opens `main`:
 
 ```bash
-gdalinfo "ICECHUNK:/vsicurl/https://host/icechunk/era5land_precipitation_daily/repo"
+gdalinfo "ICECHUNK:/vsicurl/https://host/stac/rasters/era5land_precipitation_daily/era5land_precipitation_daily.icechunk/repo"
 ```
 
 The STAC collection advertises the repository as its `icechunk` asset; `GeoService.open_dataset` in the Python client opens it as above. In the browser, [icechunk-js](https://github.com/EarthyScience/icechunk-js) reads it, as the map viewer does.

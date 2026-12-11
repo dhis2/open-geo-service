@@ -18,7 +18,6 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import Response
 from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
@@ -28,7 +27,6 @@ from open_geo_service import config as api_config
 from open_geo_service.auth import middleware, oidc, sessions
 from open_geo_service.auth.route_table import ROUTE_TABLE, UNGATED, route_tier
 from open_geo_service.auth.tokens import Tier, configured_tokens
-from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.main import service
 from open_geo_service.openeo import jobs as openeo_jobs
@@ -38,6 +36,7 @@ from open_geo_service.stac import catalog_files, raster_collection
 from open_geo_service.stac import documents as stac_documents
 from open_geo_service.stac import services as stac_services
 from open_geo_service.stac.document_parts import AUTHENTICATION_EXTENSION
+from open_geo_service.storage import headers as stac_headers
 from open_geo_service.storage import layout, writer_lease
 
 from .conftest import MountedClientFactory
@@ -941,13 +940,18 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
     assert client.get("/datasets", headers=cookie).status_code == 200
     assert "mapLocation" in _editor_settings(client, cookie)
     # A store's root too, as its asset names it, with a trailing slash.
-    assert client.get("/icechunk/abc/", headers=cookie).status_code not in (401, 403)
+    assert client.get("/stac/rasters/abc/abc.icechunk/", headers=cookie).status_code not in (401, 403)
     assert client.get("/datasets", headers=cookie).headers["cache-control"] == "private"
     # A route's own caching keeps for the browser, never for a shared cache in front.
-    for own, sent in (("max-age=60", "private, max-age=60"), ("no-store", "no-store")):
-        own_caching = Response(headers={"Cache-Control": own})
-        monkeypatch.setattr(ingestion_services, "serve_icechunk_file", lambda *_, r=own_caching: r)
-        assert client.get("/icechunk/abc/repo", headers=cookie).headers["cache-control"] == sent
+    served = layout.catalog_root() / "served.txt"
+    served.parent.mkdir(parents=True, exist_ok=True)
+    served.write_text("served")
+    with monkeypatch.context() as patched:
+        patched.setattr(catalog_files, "served_file", lambda _path: (served, "text/plain"))
+        for own, sent in (("max-age=60", "private, max-age=60"), ("no-store", "no-store")):
+            patched.setattr(stac_headers, "cache_control", lambda _file, own=own: own)
+            assert client.get("/stac/rasters/abc/abc.icechunk/repo", headers=cookie).headers["cache-control"] == sent
+    served.unlink()
 
     # A reader refuses writes by the table's tiers, so gated reads still answer a token.
     writer_lease.ensure_held()  # as the writer beside it, which sets the database up
@@ -967,7 +971,7 @@ def test_gated_reads_send_a_browser_to_sign_in_and_declare_the_schemes(
             {"rel": "via", "href": "https://source.example/rain"},
             {"rel": "license", "href": "//source.example/licence"},
         ],
-        "assets": {"icechunk": {"href": "https://testserver/icechunk/rain/"}},
+        "assets": {"icechunk": {"href": "https://testserver/stac/rasters/rain/rain.icechunk/"}},
     }
     synced = datetime(2026, 1, 1, tzinfo=UTC)
     published = {

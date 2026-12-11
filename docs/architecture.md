@@ -48,7 +48,7 @@ Store paths are persisted relative to `data_dir` (`catalog/rasters/foo/foo.icech
 
 ### Managed dataset
 
-A **managed dataset** is the public-facing view of the most recent artifact for a given template. It is what `/datasets`, `/icechunk`, and `/stac` expose. When an operator ingests or syncs a dataset, the managed dataset view updates to reflect the new artifact — the public ID stays stable.
+A **managed dataset** is the public-facing view of the most recent artifact for a given template. It is what `/datasets` and `/stac` expose. When an operator ingests or syncs a dataset, the managed dataset view updates to reflect the new artifact — the public ID stays stable.
 
 The relationship is: one template → many artifacts over time → one managed dataset (the latest).
 
@@ -157,8 +157,8 @@ Artifact (internal record)
     ▼
 Managed dataset (public API)
     ├── /datasets/{id}         — native metadata
-    ├── /icechunk/{id}/        — the Icechunk repository
-    └── /stac/{kind}/{id}/collection.json — STAC discovery
+    ├── /stac/{kind}/{id}/collection.json — STAC discovery
+    └── /stac/rasters/{id}/{id}.icechunk/ — the Icechunk repository, beside it
 ```
 
 The plugin owns source probing, period enumeration, and fetching one period as an `xarray.Dataset`. The framework owns job callbacks, artifact persistence, publication metadata, and all public API integration. Plugins do not need to know about Zarr conventions or STAC.

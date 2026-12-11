@@ -36,6 +36,8 @@ from open_geo_service.ingestions.access_policy import DatasetAccess  # noqa: E40
 from open_geo_service.ingestions.schemas import PublicationStatus  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.publications.services import managed_dataset_id_for  # noqa: E402
+from open_geo_service.stac import catalog_files  # noqa: E402
+from open_geo_service.stac import links as stac_links  # noqa: E402
 from open_geo_service.state import db, migrate  # noqa: E402
 from open_geo_service.storage import collection_markers, retention, writer_lease  # noqa: E402
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period  # noqa: E402
@@ -80,7 +82,7 @@ def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str)
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
     state: dict[str, Any] = {
         "plugin": _ValuePlugin(1.0),
-        "path": tmp_path / "catalog" / "rasters" / "tg" / "tg.icechunk",
+        "path": tmp_path / "catalog" / "rasters" / "tg_daily" / "tg_daily.icechunk",
     }
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: state["plugin"])
     monkeypatch.setattr(downloader, "get_icechunk_path", lambda _: state["path"])
@@ -130,10 +132,14 @@ def _repo(path: Path) -> Any:
     return storage.open_repository(path)
 
 
+_DATASET_FILES = {"AGENTS.md", "README.md", "collection.json", "thumbnail.png"}
+
+
 def _beside(path: Path) -> list[str]:
-    """The names of the files and folders in the folder holding *path*, on either backend."""
+    """The files and folders in the folder holding *path*, on either backend, but the catalog's and the thumbnail."""
     folder = path.parent
-    return sorted(found.name for found in [*storage.files(folder, ""), *storage.folders(folder)])
+    found = [*storage.files(folder, ""), *storage.folders(folder)]
+    return sorted(item.name for item in found if item.name not in _DATASET_FILES)
 
 
 def _branches(path: Path) -> set[str]:
@@ -155,8 +161,9 @@ def test_an_overwrite_moves_readers_to_the_new_version_in_one_step(
     reader = open_icechunk_dataset(store["path"])
     # Served over HTTP from either backend, with ranges.
     client, dataset_id = TestClient(service), managed_dataset_id_for(published)
-    repo = client.get(f"/icechunk/{dataset_id}/repo")
-    ranged = client.get(f"/icechunk/{dataset_id}/repo", headers={"Range": "bytes=0-3"})
+    catalog_files.write_catalog()  # as publishing does; tests turn the rewrite off
+    repo = client.get(f"/stac/{stac_links.raster_store(dataset_id)}repo")
+    ranged = client.get(f"/stac/{stac_links.raster_store(dataset_id)}repo", headers={"Range": "bytes=0-3"})
     assert (repo.status_code, ranged.status_code, ranged.content) == (200, 206, repo.content[:4])
 
     store["plugin"] = _ValuePlugin(2.0)
@@ -167,7 +174,7 @@ def test_an_overwrite_moves_readers_to_the_new_version_in_one_step(
     reader.close()
     assert _branches(store["path"]) == {"main", "ingest"}
     # Nothing beside the store but the note that unreachable data is due for collection.
-    assert _beside(store["path"]) == ["tg.icechunk"]
+    assert _beside(store["path"]) == ["tg_daily.icechunk"]
     assert collection_markers.marked_at(retention.dataset_of(Path(store["path"]))) is not None
 
     # The replaced version is kept for the retention period, so the dataset can be rolled back.
@@ -272,6 +279,7 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
 
     monkeypatch.setattr(services, "stored_bytes", measure_unless_unreadable)
     monkeypatch.setitem(globals(), "DAYS", [*DAYS, "2026-01-04"])
+    dataset = retention.dataset_of(Path(store["path"]))
 
     # Each one-day sync expires the version before it. Within a week of the last collection, a
     # sync that only appended is not collected and adds what it wrote to the size rather than
@@ -281,7 +289,7 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     # A size that could not be read is recorded as 0, which is no base to add to: measured in full.
     # (Without the first ingest's pending collection, which would measure it first.)
     unreadable[0], measured[:] = False, []
-    collection_markers.clear("tg")
+    collection_markers.clear(dataset)
     remeasured = _ingest(store, overwrite=False, end=DAYS[1])
     assert (measured, remeasured.size_bytes) == ([store["path"]], sizes[-1])
     collected_before, measured[:] = len(collections), []
@@ -296,19 +304,19 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     assert (len(collections), measured, opened) == (collected_before, [], [])
     assert appended.size_bytes is not None and appended.size_bytes >= measure(store["path"])
     # The skipped collection is left to the periodic sweep, for when it falls due, in case no sync follows.
-    marked = collection_markers.marked_at("tg")
+    marked = collection_markers.marked_at(dataset)
     assert marked is not None and marked > datetime.now(UTC) + timedelta(days=6)
     # Once due, the sweep collects it and records the size, so later appends add to a measured one.
-    collection_markers.mark("tg", datetime.now(UTC))
+    collection_markers.mark(dataset, datetime.now(UTC))
     measured[:] = []
     assert services.collect_pending_garbage_everywhere() == 1
     newest = max(services.list_artifacts().items, key=lambda r: r.created_at)
     assert (measured, newest.size_bytes) == ([store["path"]], sizes[-1])
     # So does a sync that reaches a due collection before the sweep, in its cleanup.
-    collection_markers.mark("tg", datetime.now(UTC))
+    collection_markers.mark(dataset, datetime.now(UTC))
     measured[:] = []
     _ingest(store, overwrite=False, end=DAYS[2])
-    assert (measured, collection_markers.marked_at("tg")) == ([store["path"]], None)
+    assert (measured, collection_markers.marked_at(dataset)) == ([store["path"]], None)
     # Once the week has passed, expiry is collected again and the size measured in full.
     monkeypatch.setattr(retention, "EXPIRY_COLLECTION_INTERVAL", timedelta(0))
     _ingest(store, overwrite=False, end=DAYS[3])
@@ -463,7 +471,8 @@ def test_startup_brings_branch_and_record_into_step(store: dict[str, Any]) -> No
         services.reconcile_published_branches()
     assert migrate_layout.main([]) == 0
     client = TestClient(service)
-    assert client.get(f"/icechunk/{record.dataset_id}/repo").status_code == 200
+    catalog_files.write_catalog()
+    assert client.get(f"/stac/{stac_links.raster_store(record.dataset_id)}repo").status_code == 200
     assert _branches(store["path"]) == {"main", "ingest"}
     assert _published(store["path"]) == published
     assert next(iter(_repo(store["path"]).ancestry(branch="ingest"))).message == "unmarked"
@@ -694,7 +703,7 @@ def test_a_killed_overwrite_leaves_the_store_readable(
     _ingest(store, overwrite=True)
     assert _read(store["path"]) == (3, 2.0)
     # The collection marker and staging files live outside the dataset's folder.
-    assert _beside(store["path"]) == ["tg.icechunk"]
+    assert _beside(store["path"]) == ["tg_daily.icechunk"]
 
 
 def _raise(*args: object, **kwargs: object) -> Any:
