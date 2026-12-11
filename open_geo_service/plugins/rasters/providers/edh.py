@@ -1,11 +1,10 @@
 """DestinE Earth Data Hub (EDH) credentials."""
 
 import base64
-from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 
-from open_geo_service.plugins.rasters.providers import credentials_url, require_env
-from open_geo_service.shared.upstream_errors import http_failure
+from open_geo_service.plugins.rasters import providers
+from open_geo_service.plugins.rasters.providers import require_env
 
 _MISSING_KEY_HINT = (
     "Set the EDH_API_KEY environment variable to your Earth Data Hub personal access token (Quota & API keys)."
@@ -36,17 +35,6 @@ def auth_headers() -> dict[str, str]:
     return {"Authorization": f"Basic {encoded}"}
 
 
-@contextmanager
-def permission_errors() -> Generator[None]:
-    """Raise an EDH refusal as a ``PermissionError`` saying what to fix.
-
-    The status decides, since the HTTP client may drop the body that says why (aiohttp, which fsspec
-    reads remote stores with, does). Any other error is raised as it is, for the generic handling.
-    """
-    try:
-        yield
-    except Exception as exc:
-        status, _, _ = http_failure(exc)
-        if status not in _REFUSALS:
-            raise
-        raise PermissionError(f"{_REFUSALS[status]} See {credentials_url('edh')}.") from exc
+def permission_errors() -> AbstractContextManager[None]:
+    """Raise an EDH refusal as a ``PermissionError`` saying what to fix (``providers.permission_errors``)."""
+    return providers.permission_errors(_REFUSALS, "edh")
