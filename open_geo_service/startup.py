@@ -7,9 +7,12 @@ environment variables and logging are configured before other imports.
 import logging
 import os
 
-from dotenv import load_dotenv  # noqa: E402
+from dotenv import find_dotenv, load_dotenv  # noqa: E402
 
-load_dotenv()
+# The `.env` of the directory the server starts in (or a parent), as the docs describe. Without
+# `usecwd` the search starts from this file instead, so an installed package finds an instance's
+# `.env` only when its environment happens to sit inside the instance folder.
+load_dotenv(find_dotenv(usecwd=True))
 
 # -- open_geo_service / third-party logging setup ---------------------------------------
 eo_logger = logging.getLogger("open_geo_service")
