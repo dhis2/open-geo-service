@@ -326,8 +326,13 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     assert sorted(old_data.rglob("*")) == files
 
 
+@pytest.mark.parametrize("writer", ["server", "script"])
 def test_a_store_named_by_its_dataset_is_renamed_when_the_writer_starts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: TestClient, restart_writer: Callable[[], None]
+    writer: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
+    restart_writer: Callable[[], None],
 ) -> None:
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.state import db
@@ -348,7 +353,10 @@ def test_a_store_named_by_its_dataset_is_renamed_when_the_writer_starts(
     connection.close()
     db._local.opened = None
 
-    restart_writer()
+    if writer == "server":
+        restart_writer()
+    else:
+        writer_lease.ensure_held()  # as a script's first write takes it
 
     assert sorted(p.name for p in store.parent.glob("*.icechunk")) == [layout.RASTER_STORE]
     assert layout.raster_store("data").is_dir()

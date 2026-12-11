@@ -151,8 +151,7 @@ async def _measure_missing_statistics(stop: threading.Event) -> None:
 async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
     """Take the writer lease, or refuse every write on a reader, then run the services.
 
-    The writer first moves a data folder from before ``catalog/`` into it, and renames raster
-    repositories from before ``data.icechunk``, under the lease too.
+    The writer first moves a data folder from before ``catalog/`` into it, under the lease too.
     The lease is taken first, so a refused second writer starts nothing. A lease in a bucket is
     released once the services have stopped; job workers are stopped without waiting, and one still running is
     refused its next write. The lock in the data folder is kept until the process exits. A
@@ -163,10 +162,8 @@ async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
         writer_lease.refuse_writes()
     else:
         from open_geo_service.migrate_layout import migrate_on_start
-        from open_geo_service.storage.store_rename import rename_on_start
 
         migrate_on_start()
-        rename_on_start()
         writer_lease.ensure_held("server")
     try:
         async with _services():

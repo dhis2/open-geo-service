@@ -68,6 +68,9 @@ def prepare(data_root: Path) -> Startup:
     :class:`LayoutMigrationPending` before `migrate_layout` has moved the data folder, and
     :class:`LegacyStateUnreadable` naming a file that cannot be imported.
     """
+    from open_geo_service.storage.store_rename import rename_stores
+
+    rename_stores(data_root)  # before the database's paths are rewritten to the new names
     path = db.database_path(data_root)
     marker = data_root / MARKER
     present: list[str] = []
