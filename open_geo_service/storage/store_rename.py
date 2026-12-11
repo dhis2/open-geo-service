@@ -32,7 +32,12 @@ def pending_renames() -> list[tuple[Path, Path]]:
     if not rasters.is_dir():
         return []
     old = ((folder / f"{folder.name}.icechunk", folder) for folder in sorted(rasters.iterdir()))
-    return [(store, folder / layout.RASTER_STORE) for store, folder in old if store.is_dir()]
+    # A dataset whose id is `data` has the new name already.
+    return [
+        (store, folder / layout.RASTER_STORE)
+        for store, folder in old
+        if store.is_dir() and store.name != layout.RASTER_STORE
+    ]
 
 
 def rename_on_start() -> None:

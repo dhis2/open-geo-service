@@ -339,6 +339,7 @@ def test_a_store_named_by_its_dataset_is_renamed_when_the_writer_starts(
     # at schema version 1 recording that name.
     store = layout.raster_store("rain")
     store.rename(store.with_name("rain.icechunk"))
+    layout.raster_store("data").mkdir(parents=True)  # the one id whose store had the new name already
     connection = db.connection()
     with db.write_transaction(connection):
         connection.execute("UPDATE records SET record = replace(record, 'rain/data.icechunk', 'rain/rain.icechunk')")
@@ -350,6 +351,7 @@ def test_a_store_named_by_its_dataset_is_renamed_when_the_writer_starts(
     restart_writer()
 
     assert sorted(p.name for p in store.parent.glob("*.icechunk")) == [layout.RASTER_STORE]
+    assert layout.raster_store("data").is_dir()
     [record] = [record for record in ingestion_services._load_records() if record.dataset_id == "rain"]
     assert record.path == str(store) and record.asset_paths == [str(store)]
     assert client.get("/stac/rasters/rain/data.icechunk/repo").status_code == 200
