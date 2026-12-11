@@ -87,7 +87,7 @@ its policy, as for `load_collection`. A pipeline on the table runs after each de
 over the periods that changed ([Dataset-update automation](workflow_automation.md)). A value that
 leaves the table is not deleted in DHIS2.
 
-The first two run `load_collection → aggregate_spatial_weighted → save_result`, and `aggregate_by_features` stops before `save_result`, so a pipeline or a process graph decides the format: they load the dataset over a time range, compute a spatial statistic of the variable within each feature, with each cell weighted by the share of it the feature covers, and emit one value per feature per time step. Each feature's GeoJSON `id` becomes the DHIS2 `orgUnit` (CHAP `location`), and each time step becomes the DHIS2 `period` (CHAP `time_period`).
+The first two run `load_collection → aggregate_spatial_weighted → save_result`, and `aggregate_by_features` stops before `save_result`, so a pipeline or a process graph decides the format: they load the dataset over a time range, compute a spatial statistic of the variable within each feature, with each cell weighted by the share of it the feature covers, and emit one value per feature per time step. Each value comes with its `coverage`, the share of the feature, from 0 to 1, with valid cells; a feature without valid cells has no value, for `sum` too, never 0. Each feature's GeoJSON `id` becomes the DHIS2 `orgUnit` (CHAP `location`), and each time step becomes the DHIS2 `period` (CHAP `time_period`).
 
 ### Parameters
 

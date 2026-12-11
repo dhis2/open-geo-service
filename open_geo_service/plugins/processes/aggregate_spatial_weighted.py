@@ -110,14 +110,17 @@ def aggregate_spatial_weighted(
     -------
     VectorCube
         Vector data cube (xr.DataArray named after the input variable) containing one aggregated
-        value per geometry, with the geometries on `geometry`, each feature's id as `feature_id`
-        and the non-spatial dimensions of the input cube preserved.
+        value per geometry, with the geometries on `geometry`, each feature's id as `feature_id`,
+        the share of the feature with valid cells as `coverage`, and the non-spatial dimensions
+        of the input cube preserved. A feature without valid cells has no value (NaN), whatever
+        the reducer.
     """
     # NOTE: adapted from openeo_processes_dask.processes.aggregate_spatial to support exactextract
     from open_geo_service.data_manager.services.utils import get_x_y_dims
     from open_geo_service.shared.classes import cube_classes
     from open_geo_service.shared.provenance import record_features, record_spatial_aggregation
     from open_geo_service.shared.vectors import (
+        COVERAGE_COORD,
         SPATIAL_REDUCER_ATTR,
         features_on_raster,
         single_raster,
@@ -153,18 +156,41 @@ def aggregate_spatial_weighted(
     if (x_dim, y_dim) != ("x", "y"):
         raster = raster.rename({x_dim: "x", y_dim: "y"}).rio.set_spatial_dims(x_dim="x", y_dim="y")
 
-    # Run xvec zonal stats with exactextract backend
+    # Run xvec zonal stats with exactextract backend. `count` is the valid share of each cell
+    # summed over the feature, for its coverage.
     dim, reads = _read_chunks(raster)
     parts = [
         (raster if dim is None else raster.isel({dim: read}))
         .load()
-        .xvec.zonal_stats(frame.geometry, x_coords="x", y_coords="y", method="exactextract", stats=reducer)
+        .xvec.zonal_stats(frame.geometry, x_coords="x", y_coords="y", method="exactextract", stats=[reducer, "count"])
         for read in reads
     ]
-    vec_cube: xr.DataArray = parts[0] if len(parts) == 1 else cast(xr.DataArray, xr.concat(parts, dim=str(dim)))
+    stats: xr.DataArray = parts[0] if len(parts) == 1 else cast(xr.DataArray, xr.concat(parts, dim=str(dim)))
+    count = stats.sel(zonal_statistics="count", drop=True)
+    # A feature without valid cells has no value: exactextract gives such a feature a sum of 0.
+    vec_cube = stats.sel(zonal_statistics=reducer, drop=True).where(count > 0)
+    vec_cube.coords[COVERAGE_COORD] = _coverage(count, frame, raster)
 
     # The named method, so a DHIS2 export can check the aggregation it declares against this one.
     record_spatial_aggregation(reducer)
     result = vector_result(vec_cube, raster, frame.index)
     result.attrs[SPATIAL_REDUCER_ATTR] = reducer
     return result
+
+
+def _coverage(count: xr.DataArray, frame: Any, raster: xr.DataArray) -> xr.DataArray:
+    """The share of each feature's area with valid cells, 0 to 1, from exactextract's `count`.
+
+    Both areas are planar in the raster's CRS, as exactextract measures cell coverage, so the
+    share is exact for a geographic grid too. A feature partly outside the raster counts the part
+    outside as not covered. A feature without area (a point) has no coverage.
+    """
+    import warnings
+
+    x_res, y_res = raster.rio.resolution()
+    with warnings.catch_warnings():
+        # Planar degrees on purpose, see above.
+        warnings.filterwarnings("ignore", message="Geometry is in a geographic CRS", category=UserWarning)
+        areas = frame.geometry.area.to_numpy()
+    area = xr.DataArray(areas, dims="geometry").where(areas > 0)
+    return (count * abs(float(x_res) * float(y_res)) / area).clip(max=1.0)

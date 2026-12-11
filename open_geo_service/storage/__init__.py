@@ -26,6 +26,7 @@ from open_geo_service import config as api_config
 from open_geo_service.storage import s3
 from open_geo_service.storage.icechunk import (
     RefNotFoundError,
+    added_chunk_bytes,
     icechunk_storage,
     open_or_create_repository,
     open_repository,
@@ -41,6 +42,7 @@ __all__ = [
     "ObjectStore",
     "Objects",
     "RefNotFoundError",
+    "added_chunk_bytes",
     "backend_settings",
     "exists",
     "file_response",

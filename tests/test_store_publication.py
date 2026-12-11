@@ -260,6 +260,70 @@ def test_retention_zero_keeps_only_the_current_version(store: dict[str, Any], mo
     assert overwritten.size_bytes == services.stored_bytes(store["path"])
 
 
+def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
+    store: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Collecting and measuring a store walk all its kept versions; a daily sync does neither (CLIM-2181)."""
+    monkeypatch.setattr(retention, "GC_RETENTION", timedelta(0))
+    monkeypatch.setattr(api_config, "get_snapshot_retention", lambda: timedelta(0))
+    collections: list[Path] = []
+    measured: list[Path] = []
+    collect, measure = retention.collect_replaced_versions, services.stored_bytes
+    monkeypatch.setattr(retention, "collect_replaced_versions", lambda path: collections.append(path) or collect(path))
+    unreadable, sizes = [True], []
+
+    def measure_unless_unreadable(path: Path) -> int:
+        measured.append(path)
+        sizes.append(0 if unreadable[0] else measure(path))
+        return sizes[-1]
+
+    monkeypatch.setattr(services, "stored_bytes", measure_unless_unreadable)
+    monkeypatch.setitem(globals(), "DAYS", [*DAYS, "2026-01-04"])
+    dataset = retention.dataset_of(Path(store["path"]))
+
+    # Each one-day sync expires the version before it. Within a week of the last collection, a
+    # sync that only appended is not collected and adds what it wrote to the size rather than
+    # measuring the store; a rewritten chunk whose old version expired counts until the next
+    # collection, so the sum may run ahead of the store.
+    _ingest(store, overwrite=False, end=DAYS[0], publish=True)
+    # A size that could not be read is recorded as 0, which is no base to add to: measured in full.
+    # (Without the first ingest's pending collection, which would measure it first.)
+    unreadable[0], measured[:] = False, []
+    collection_markers.clear(dataset)
+    remeasured = _ingest(store, overwrite=False, end=DAYS[1])
+    assert (measured, remeasured.size_bytes) == ([store["path"]], sizes[-1])
+    collected_before, measured[:] = len(collections), []
+    # The store is opened once per process, so the sync neither opens it again nor asks whether it exists.
+    opened: list[str] = []
+    for name in ("open", "exists"):
+        found = getattr(icechunk.Repository, name)
+        monkeypatch.setattr(
+            icechunk.Repository, name, lambda *a, name=name, found=found, **k: opened.append(name) or found(*a, **k)
+        )
+    appended = _ingest(store, overwrite=False, end=DAYS[2])
+    assert (len(collections), measured, opened) == (collected_before, [], [])
+    assert appended.size_bytes is not None and appended.size_bytes >= measure(store["path"])
+    # The skipped collection is left to the periodic sweep, for when it falls due, in case no sync follows.
+    marked = collection_markers.marked_at(dataset)
+    assert marked is not None and marked > datetime.now(UTC) + timedelta(days=6)
+    # Once due, the sweep collects it and records the size, so later appends add to a measured one.
+    collection_markers.mark(dataset, datetime.now(UTC))
+    measured[:] = []
+    assert services.collect_pending_garbage_everywhere() == 1
+    newest = max(services.list_artifacts().items, key=lambda r: r.created_at)
+    assert (measured, newest.size_bytes) == ([store["path"]], sizes[-1])
+    # So does a sync that reaches a due collection before the sweep, in its cleanup.
+    collection_markers.mark(dataset, datetime.now(UTC))
+    measured[:] = []
+    _ingest(store, overwrite=False, end=DAYS[2])
+    assert (measured, collection_markers.marked_at(dataset)) == ([store["path"]], None)
+    # Once the week has passed, expiry is collected again and the size measured in full.
+    monkeypatch.setattr(retention, "EXPIRY_COLLECTION_INTERVAL", timedelta(0))
+    _ingest(store, overwrite=False, end=DAYS[3])
+    assert len(collections) == collected_before + 1
+    assert max(services.list_artifacts().items, key=lambda r: r.created_at).size_bytes == measure(store["path"])
+
+
 @pytest.mark.local_storage_only  # migrate_layout moves a local data folder once
 def test_main_decides_what_readers_see(store: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     _use_pyramids(monkeypatch)  # so a sync's normalization is a step of its own to fold in
