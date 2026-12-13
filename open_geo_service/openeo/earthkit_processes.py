@@ -311,6 +311,21 @@ def _metadata(func: Any, name: str, signature: inspect.Signature, units: dict[st
     }
 
 
+def _relabel_polar_angle(result: Any) -> Any:
+    """Drop the wind-from label earthkit 1.4 stamps on a polar angle too.
+
+    A polar angle is measured anticlockwise from east to where the vector points (a westerly
+    is 0°, not 270°), and CF has no standard name for it.
+    """
+    attrs = getattr(result, "attrs", None)
+    if attrs is None:
+        return result
+    result = result.copy()
+    result.attrs = {key: value for key, value in attrs.items() if key != "standard_name"}
+    result.attrs["long_name"] = "Wind vector angle, anticlockwise from east"
+    return result
+
+
 def _make_callable(func: Any, meta: dict[str, Any], units: dict[str, str]) -> Any:
     """Wrap an earthkit-meteo function as a bare callable with process metadata attached."""
     process_id = meta["id"]
@@ -328,6 +343,8 @@ def _make_callable(func: Any, meta: dict[str, Any], units: dict[str, str]) -> An
         # `data_vars` excludes a Dataset, whose `rename` takes a mapping rather than a name.
         if hasattr(result, "rename") and not hasattr(result, "data_vars"):
             result = result.rename(process_id)
+        if process_id == "wind_direction" and kwargs.get("convention") == "polar":
+            result = _relabel_polar_angle(result)
         return result
 
     setattr(_call, _GEOSERVICE_PROCESS_ATTR, meta)
