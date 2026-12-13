@@ -301,7 +301,7 @@ xclim 1.0 deprecated five indicators in favour of more general spell indicators,
 
 ## Derived meteorological variables (earthkit-meteo)
 
-Alongside the xclim indicators, the thermodynamic functions of ECMWF's [earthkit-meteo](https://earthkit.ecmwf.int) are auto-registered as processes, with its wind speed and direction. These are not indices but *derivations* — quantities computed from other quantities, useful as inputs to an index or a health model:
+Alongside the xclim indicators, the thermodynamic functions of ECMWF's [earthkit-meteo](https://earthkit.ecmwf.int) are auto-registered as processes. These are not indices but *derivations* — quantities computed from other quantities, useful as inputs to an index or a health model:
 
 | Process | Computes |
 |---|---|
