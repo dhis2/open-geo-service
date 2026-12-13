@@ -34,10 +34,22 @@ logger = logging.getLogger(__name__)
 
 _cache: list[Any] | None = None
 
-# Curated — extend as processes need it, rather than exposing the whole library. `wind`
-# and `solar` are the obvious next candidates; `score` is forecast verification, which
-# belongs with model evaluation rather than in the data-cube process catalogue.
-_MODULES: tuple[str, ...] = ("thermo",)
+# Curated — extend as processes need it, rather than exposing the whole library. A module
+# maps to the functions taken from it, or to None for all of them. Of `wind`, only speed and
+# direction apply to our surface cubes: `coriolis` takes latitudes and `w_from_omega` model
+# levels, and listing them would only log a refusal at every start. `solar` takes dates
+# rather than cubes; `score` is forecast verification, which belongs with model evaluation
+# rather than in the data-cube process catalogue.
+_MODULES: dict[str, tuple[str, ...] | None] = {
+    "thermo": None,
+    "wind": ("speed", "direction"),
+}
+
+# Process ids for functions whose upstream name says too little out of its module's context.
+_PROCESS_IDS: dict[str, str] = {
+    "speed": "wind_speed",
+    "direction": "wind_direction",
+}
 
 # The units earthkit-meteo declares in its numpydoc parameter descriptions. Only these are
 # read as unit declarations — other trailing parentheticals are prose (`method`, `eps`).
@@ -89,6 +101,17 @@ _CONVERSIONS: dict[str, dict[str, Callable[[Any], Any]]] = {
         # Dimensionless mass ratio — numerically identical to kg/kg.
         "1": lambda a: a,
     },
+    "m/s": {
+        "m/s": lambda a: a,
+        "m s-1": lambda a: a,
+        "m s**-1": lambda a: a,
+        "m.s-1": lambda a: a,
+        "km/h": lambda a: a / 3.6,
+        "km h-1": lambda a: a / 3.6,
+        "knot": lambda a: a * (1852.0 / 3600.0),
+        "knots": lambda a: a * (1852.0 / 3600.0),
+        "kt": lambda a: a * (1852.0 / 3600.0),
+    },
 }
 
 _PARAM_LINE = re.compile(r"^(\w+)\s*:")
@@ -105,8 +128,14 @@ _ARRAY_LIKE_TYPE = re.compile(r"array-like|DataArray|FieldList|\bField\b|ndarray
 # trailing "s" that defeats the end-of-line match. Without this the parameter gets no unit,
 # so a degC cube would be handed to earthkit as if it were Kelvin: a plausible number,
 # labelled Kelvin, wrong by 273.15. Drop entries here as upstream fixes them.
+#
+# The wind functions document no unit at all, only that `v` shares the unit of `u`. Their
+# xarray output is nevertheless stamped `m s-1`, so a km/h or knot cube would come back
+# with the right number under the wrong unit. Requiring m/s also makes `u` and `v` agree.
 _UNIT_OVERRIDES: dict[str, dict[str, str]] = {
     "virtual_temperature": {"t": "K"},
+    "speed": {"u": "m/s", "v": "m/s"},
+    "direction": {"u": "m/s", "v": "m/s"},
 }
 
 
@@ -209,9 +238,9 @@ def _collect() -> list[Any]:
     import importlib
 
     funcs: list[Any] = []
-    for module_name in _MODULES:
+    for module_name, selected in _MODULES.items():
         module = importlib.import_module(f"earthkit.meteo.{module_name}")
-        for name in sorted(dir(module)):
+        for name in sorted(dir(module) if selected is None else selected):
             if name.startswith("_"):
                 continue
             obj = getattr(module, name)
@@ -242,7 +271,8 @@ def _collect() -> list[Any]:
                     ", ".join(unitless_cubes),
                 )
                 continue
-            funcs.append(_make_callable(obj, _metadata(obj, name, signature, units), units))
+            process_id = _PROCESS_IDS.get(name, name)
+            funcs.append(_make_callable(obj, _metadata(obj, process_id, signature, units), units))
     return funcs
 
 
@@ -263,7 +293,10 @@ def _metadata(func: Any, name: str, signature: inspect.Signature, units: dict[st
             )
         else:
             # Non-physical arguments (`method`, `phase`, `eps`) — type from the default.
-            entry["schema"] = {"type": "string" if isinstance(param.default, str) else "number"}
+            if isinstance(param.default, bool):
+                entry["schema"] = {"type": "boolean"}
+            else:
+                entry["schema"] = {"type": "string" if isinstance(param.default, str) else "number"}
         if param.default is not inspect.Parameter.empty:
             entry["optional"] = True
             if param.default is not None:
