@@ -42,7 +42,6 @@
   display:
     colormap: blues
     range: [0, p98]
-    nodata: 0.0
 
 # A separate dataset from the final one, not an extension of it: preliminary values are replaced
 # when the final product appears a month or so later, and one store holding both would rewrite
@@ -90,7 +89,6 @@
   display:
     colormap: blues
     range: [0, p98]
-    nodata: 0.0
 
 - id: chirps3_precipitation_monthly
   name: Precipitation (CHIRPS3, monthly)
@@ -132,7 +130,6 @@
   display:
     colormap: blues
     range: [0, p98]
-    nodata: 0.0
 
 # ---------------------------------------------------------------------------
 # Climate-normal output templates for the `climate_normal` openEO workflow (normals
@@ -164,7 +161,6 @@
   display:
     colormap: blues
     range: [0, p98]
-    nodata: 0.0
 
 - id: chirps3_precipitation_monthly_normal_1991_2020
   name: Precipitation monthly normal (CHIRPS3, 1991–2020)
@@ -186,7 +182,6 @@
   display:
     colormap: blues
     range: [0, p98]
-    nodata: 0.0
 
 # Anomaly output template for the `climate_anomaly` workflow (observed − normal, by
 # day-of-year). No ingestion plugin — produced by the workflow; refresh by re-running.
