@@ -2,6 +2,7 @@
 FROM node:22-slim AS app
 WORKDIR /src/app
 COPY app/package.json app/package-lock.json ./
+COPY app/patches ./patches
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY app/ ./
 RUN npm run build
