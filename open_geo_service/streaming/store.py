@@ -28,6 +28,7 @@ from open_geo_service.shared.geozarr import (
     name_grid_mapping,
     write_gdal_geotransform,
 )
+from open_geo_service.shared.statistics import fill_missing_summaries, stored_time_dim
 from open_geo_service.stac.media_types import is_multiscales_convention
 from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import GridSpec
@@ -138,12 +139,44 @@ def publish_snapshot(store_path: Path, snapshot_id: str | None = None) -> str | 
     ):
         target = snapshot_id
     else:
-        raise ValueError(f"Snapshot '{snapshot_id}' is not a complete, kept version of {store_path.name}")
+        raise ValueError(f"Snapshot '{snapshot_id}' is not a complete, kept version of {store_path.parent.name}")
     before = published_snapshot(repo)
     current = str(repo.lookup_branch(PUBLISHED_BRANCH))
     if current != target:
         repo.reset_branch(PUBLISHED_BRANCH, target, from_snapshot_id=current)
     return before
+
+
+_SUMMARISED = "Summarised the stored periods for the statistics"
+
+
+def summarise_unsummarised(store_path: Path, variable: str) -> str | None:
+    """Give the periods of *variable* on the write branch that have no summary row one.
+
+    For a store written before periods were summarised, in a commit of its own, read from the stored
+    data, so no sync has to. The commit is a complete version when the one it follows was, and
+    readers move to it when they were served that one: it adds rows, never changes a value. A
+    commit whose readers were not moved, as when a call stopped between the two, has them moved
+    by the next call. Returns the snapshot readers were moved to, or None. Call holding the store
+    lock.
+    """
+    repo = storage.open_repository(store_path)
+    tip = next(iter(repo.ancestry(branch=WRITE_BRANCH)))
+    served = published_snapshot(repo)
+    group = committed_data_group(store_path, branch=WRITE_BRANCH)
+    session = repo.writable_session(WRITE_BRANCH)
+    time_dim = stored_time_dim(session.store, group=group, variable=variable)
+    if not fill_missing_summaries(session.store, group=group, time_dim=time_dim, variable=variable):
+        if tip.message == _SUMMARISED and served is not None and served == tip.parent_id:
+            publish_snapshot(store_path)
+            return str(tip.id)
+        return None
+    writer_lease.ensure_held()
+    committed = session.commit(_SUMMARISED, metadata=COMPLETE_VERSION if tip.metadata.get("ogs_complete") else None)
+    if served != str(tip.id):
+        return None
+    publish_snapshot(store_path)
+    return str(committed)
 
 
 def committed_data_group(store_path: Path, *, branch: str = WRITE_BRANCH) -> str | None:
@@ -406,7 +439,7 @@ def assert_appendable_axes(
         if spatial_coords_match(stored[axis], ds[axis], axis=axis):
             continue
         raise ValueError(
-            f"Cannot write to {store_path.name}: its committed {axis!r} coordinates do not match "
+            f"Cannot write to {store_path.parent.name}: its committed {axis!r} coordinates do not match "
             f"the normalised ones of these periods "
             f"(store {stored[axis][0]!r}…{stored[axis][-1]!r}, "
             f"periods {float(ds[axis].values[0])!r}…{float(ds[axis].values[-1])!r}). "

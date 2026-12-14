@@ -235,16 +235,14 @@ STAC collection names it as its `thumbnail` asset only while the image exists.
 
 ## Rasters: Icechunk repositories
 
-`/stac/rasters/{dataset_id}/{dataset_id}.icechunk/{path}` serves the files of a raster's Icechunk
+`/stac/rasters/{dataset_id}/data.icechunk/{path}` serves the files of a raster's Icechunk
 repository, beside its collection, which the Icechunk libraries in Python and JavaScript read:
 
 ```python
 import icechunk, xarray as xr
 
 repo = icechunk.Repository.open(
-    icechunk.http_storage(
-        "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
-    )
+    icechunk.http_storage("http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/")
 )
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
@@ -252,14 +250,14 @@ ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidat
 `GeoService("http://127.0.0.1:9000").open_dataset("chirps3_precipitation_daily")` in the Python
 client does the same (see [Accessing data](../deliver/accessing-data.md)). From GDAL 3.14, GDAL opens a repository
 through its `repo` file:
-`gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/repo"`.
+`gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/repo"`.
 
 The repository is the `icechunk` asset of the STAC collection, always of type
 `application/vnd.zarr+icechunk`, with a link relative to the written `collection.json` (abridged):
 
 ```json
 "icechunk": {
-  "href": "./chirps3_precipitation_daily.icechunk/",
+  "href": "./data.icechunk/",
   "type": "application/vnd.zarr+icechunk",
   "roles": ["data"],
   "zarr:node_type": "group",

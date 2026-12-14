@@ -27,7 +27,7 @@ collection, with everything needed to open it:
 {
   "assets": {
     "icechunk": {
-      "href": "./chirps3_precipitation_daily.icechunk/",
+      "href": "./data.icechunk/",
       "type": "application/vnd.zarr+icechunk",
       "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false }
     }

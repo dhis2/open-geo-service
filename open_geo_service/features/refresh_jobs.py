@@ -62,7 +62,7 @@ def refresh_collection(
     cursor = load_cursor() if load_cursor is not None else None
     earlier = cursor.get(_VERSION_MARKER) if isinstance(cursor, dict) else None
     if isinstance(earlier, dict) and isinstance(file := earlier.get("file"), str):
-        current = services.registered_collections().get(collection_id)
+        current = services.registered_collection(collection_id)
         if current is not None and storage.key(file) == storage.key(str(current.path)):
             return services.get_feature_collection_or_404(collection_id), [event(current)]
 

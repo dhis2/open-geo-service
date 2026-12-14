@@ -303,7 +303,7 @@ export interface paths {
          * Get Dataset Credentials
          * @description Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.
          *
-         *     For a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,
+         *     For a reader the dataset's access allows, as every read of it is (`docs/security/authentication.md`,
          *     "Private data"); the bucket then refuses anything outside the folder, and any write. A
          *     restricted dataset's collection links here, and its assets name their files in the bucket.
          *     404 for a dataset not published, one anyone may read without signing in, or on an instance that
@@ -3549,7 +3549,7 @@ export interface components {
          * @description Credentials that read one dataset's folder in an S3 bucket until they expire.
          *
          *     The AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from
-         *     the route itself (docs/instance_guide.md). Where the bucket and the files are is in the
+         *     the route itself (docs/operate/s3-bucket.md). Where the bucket and the files are is in the
          *     dataset's collection (`storage:schemes`, each asset's `alternate.s3`).
          */
         S3ReadCredentials: {

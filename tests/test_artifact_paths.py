@@ -61,8 +61,8 @@ def test_to_portable_strips_the_data_root(monkeypatch: pytest.MonkeyPatch, tmp_p
     data_dir = _use_data_dir(monkeypatch, tmp_path / "data")
 
     assert (
-        to_portable(str(data_dir / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk"))
-        == "catalog/rasters/chirps3/chirps3.icechunk"
+        to_portable(str(data_dir / "catalog" / "rasters" / "chirps3" / "data.icechunk"))
+        == "catalog/rasters/chirps3/data.icechunk"
     )
 
 
@@ -76,30 +76,30 @@ def test_to_portable_keeps_paths_outside_the_data_root(monkeypatch: pytest.Monke
 def test_to_absolute_resolves_against_the_current_data_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     data_dir = _use_data_dir(monkeypatch, tmp_path / "data")
 
-    assert to_absolute("catalog/rasters/chirps3/chirps3.icechunk") == str(
-        data_dir / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk"
+    assert to_absolute("catalog/rasters/chirps3/data.icechunk") == str(
+        data_dir / "catalog" / "rasters" / "chirps3" / "data.icechunk"
     )
 
 
 def test_to_absolute_keeps_an_absolute_path_as_recorded(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A path outside the data folder is not re-rooted onto it, even when a store there matches."""
     data_dir = _use_data_dir(monkeypatch, tmp_path / "data")
-    (data_dir / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk").mkdir(parents=True)
-    external = "/app/data/catalog/rasters/chirps3/chirps3.icechunk"
+    (data_dir / "catalog" / "rasters" / "chirps3" / "data.icechunk").mkdir(parents=True)
+    external = "/app/data/catalog/rasters/chirps3/data.icechunk"
 
     assert to_absolute(external) == external
 
 
 def test_records_are_persisted_relative_and_loaded_absolute(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     data_dir = _use_data_dir(monkeypatch, tmp_path / "data")
-    store = data_dir / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk"
+    store = data_dir / "catalog" / "rasters" / "chirps3" / "data.icechunk"
 
     store_records([_artifact(str(store))])
 
     [(stored,)] = db.connection().execute("SELECT record FROM records").fetchall()
     on_disk = json.loads(stored)
-    assert on_disk["path"] == "catalog/rasters/chirps3/chirps3.icechunk"
-    assert on_disk["asset_paths"] == ["catalog/rasters/chirps3/chirps3.icechunk"]
+    assert on_disk["path"] == "catalog/rasters/chirps3/data.icechunk"
+    assert on_disk["asset_paths"] == ["catalog/rasters/chirps3/data.icechunk"]
 
     loaded = services._load_records()
     assert loaded[0].path == str(store)
@@ -115,11 +115,11 @@ def test_records_are_persisted_relative_and_loaded_absolute(monkeypatch: pytest.
 def test_data_dir_survives_being_moved(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The whole point: an index written under one root reads correctly under another."""
     origin = _use_data_dir(monkeypatch, tmp_path / "origin" / "data")
-    store_records([_artifact(str(origin / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk"))])
+    store_records([_artifact(str(origin / "catalog" / "rasters" / "chirps3" / "data.icechunk"))])
 
     moved = tmp_path / "moved" / "data"
     moved.parent.mkdir(parents=True, exist_ok=True)
     origin.rename(moved)
     _use_data_dir(monkeypatch, moved)  # data_dir already exists; the helper only rewrites config
 
-    assert services._load_records()[0].path == str(moved / "catalog" / "rasters" / "chirps3" / "chirps3.icechunk")
+    assert services._load_records()[0].path == str(moved / "catalog" / "rasters" / "chirps3" / "data.icechunk")

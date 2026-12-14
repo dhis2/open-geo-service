@@ -213,7 +213,7 @@ def get_dataset_thumbnail(dataset_id: str) -> Response:
 def get_dataset_credentials(dataset_id: str, response: Response) -> S3ReadCredentials:
     """Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.
 
-    For a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,
+    For a reader the dataset's access allows, as every read of it is (`docs/security/authentication.md`,
     "Private data"); the bucket then refuses anything outside the folder, and any write. A
     restricted dataset's collection links here, and its assets name their files in the bucket.
     404 for a dataset not published, one anyone may read without signing in, or on an instance that

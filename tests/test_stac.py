@@ -266,7 +266,7 @@ def test_collection_uses_xstac_and_adds_expected_fields(
     payload = response.json()
     assert payload["type"] == "Collection"
     assert payload["description"] == "Published GeoZarr dataset for CHIRPS3 precipitation"
-    store = "/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    store = "/stac/rasters/chirps3_precipitation_daily/data.icechunk/"
     assert payload["assets"]["icechunk"]["href"].endswith(store)
     assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-10T00:00:00Z"]]
@@ -434,7 +434,7 @@ def test_collection_uses_root_href_for_icechunk_store(
 
     assert response.status_code == 200
     payload = response.json()
-    store = "/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    store = "/stac/rasters/chirps3_precipitation_daily/data.icechunk/"
     assert payload["assets"]["icechunk"]["href"].endswith(store)
     assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["assets"]["icechunk"]["zarr:zarr_format"] == 3
@@ -465,12 +465,11 @@ class DryDaysPlugin:
         )
 
 
-def test_an_ingested_collection_publishes_nodata_and_its_measured_range(
+def test_an_ingested_collection_publishes_measured_band_statistics(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Nodata describes the stored data on the bands; the measured statistics reach clients only
-    as the range in `renders`, never as band statistics, which STAC defines over every value
-    and which are measured from a sample (CLIM-2086).
+    """Band statistics and nodata describe the stored data, over every value (CLIM-2087); the
+    display hints stay in `renders`.
 
     Ingested as a store written before statistics were measured, so the startup backfill has to
     fill them in past the cached store metadata.
@@ -494,7 +493,7 @@ def test_an_ingested_collection_publishes_nodata_and_its_measured_range(
     (tmp_path / "dry.yaml").write_text(yaml.safe_dump([template]), encoding="utf-8")
     monkeypatch.setattr(registry, "CONFIGS_DIR", tmp_path)
     measure_statistics = ingestion_services.measure_statistics
-    monkeypatch.setattr(ingestion_services, "measure_statistics", lambda *_: None)
+    monkeypatch.setattr(ingestion_services, "measure_statistics", lambda *_, **__: None)
     response = client.post(
         "/ingestions",
         json={
@@ -516,13 +515,14 @@ def test_an_ingested_collection_publishes_nodata_and_its_measured_range(
     assert all(asset.get("title") and asset.get("description") for asset in assets.values()), assets
     # The Icechunk href needs no redirect, and the file a client joins to it is served.
     icechunk_href = urljoin(collection_url, assets["icechunk"]["href"])
-    assert icechunk_href.endswith(f"/{dataset_id}.icechunk/")
+    assert icechunk_href.endswith(f"/{dataset_id}/data.icechunk/")
     assert assets["icechunk"]["type"] == "application/vnd.zarr+icechunk"
     assert client.get(f"{icechunk_href}/repo", follow_redirects=False).status_code == 200
     bands = collection["assets"]["icechunk"]["bands"]
     assert [band["name"] for band in bands] == list(collection["cube:variables"])
     # The store's own fill value, not the display's 0.0, which would mark every dry cell missing.
     assert bands[0]["nodata"] == "nan"
+    assert "statistics" not in bands[0]
     assert "rescale" not in collection["renders"]["default"]
 
     monkeypatch.setattr(ingestion_services, "measure_statistics", measure_statistics)
@@ -531,7 +531,7 @@ def test_an_ingested_collection_publishes_nodata_and_its_measured_range(
     collection = client.get(f"/stac/rasters/{dataset_id}/collection.json").json()
 
     bands = collection["assets"]["icechunk"]["bands"]
-    assert "statistics" not in bands[0]
+    assert bands[0]["statistics"] == {"minimum": 0.0, "maximum": 6.0, "mean": pytest.approx(12.0 / 7)}
     # The default range, p2 to p98 of the stored values 0 to 6.
     low, high = collection["renders"]["default"]["rescale"][0]
     assert 0.0 <= low < high <= 6.0

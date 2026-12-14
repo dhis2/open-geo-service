@@ -289,8 +289,8 @@ def _store_bands(ds: xr.Dataset) -> list[dict[str, Any]]:
     """One STAC band per data variable, with the no-data value the store itself declares (CLIM-1860).
 
     `nodata` is the variable's `_FillValue` or `missing_value` as written, never the template's
-    `display.nodata`: that is a rendering choice, and ERA5-Land precipitation sets 0 there to hide
-    dry cells, which as band `nodata` would tell a client every dry day is missing. A variable
+    `display.nodata`: that is a rendering choice, which can hide a valid value such as 0, and as
+    band `nodata` would tell a client every such cell is missing. A variable
     without dimensions is a helper, left out as `_remove_helper_variables` leaves it out of
     `cube:variables`, so the band names match its keys.
     """
@@ -401,6 +401,28 @@ def _sanitize_variable_attrs(collection: dict[str, Any]) -> None:
                 kept_attrs[cf_key] = value
                 variable[f"cf:{cf_key}"] = _cf_field(cf_key, value)
         variable["attrs"] = kept_attrs
+
+
+def _add_band_statistics(collection: dict[str, Any], artifact: ArtifactRecord) -> None:
+    """The artifact's recorded statistics on its variable's band, under STAC's names.
+
+    Added after the cached store metadata rather than inside it, because the startup backfill
+    records statistics on an existing artifact, which a cached payload would never show.
+    Percentiles have no STAC field, so they stay on the record.
+    """
+    recorded = artifact.statistics
+    if recorded is None:
+        return
+    statistics = {
+        name: value
+        for name, value in (("minimum", recorded.min), ("maximum", recorded.max), ("mean", recorded.mean))
+        if value is not None
+    }
+    if not statistics:
+        return
+    for band in collection.get("assets", {}).get("icechunk", {}).get("bands", []):
+        if band["name"] == artifact.variable:
+            band["statistics"] = statistics
 
 
 def _remove_helper_variables(collection: dict[str, Any]) -> None:

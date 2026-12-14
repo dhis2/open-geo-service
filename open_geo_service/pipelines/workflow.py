@@ -22,6 +22,7 @@ from open_geo_service.openeo import workflows as workflow_registry
 from open_geo_service.openeo.schemas import WorkflowRecord
 from open_geo_service.pipelines.schemas import WorkflowReference
 from open_geo_service.shared.provenance import json_digest
+from open_geo_service.shared.time import period_days
 
 TEMPORAL_INTERVAL = "temporal-interval"
 COLLECTION_ID = "collection-id"
@@ -239,7 +240,10 @@ def build_process(
     save_format: str,
     export_id: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The process graph for one run, and the arguments it resolved.
+    """The process graph for one run over the periods *start* to *end*, and the arguments it resolved.
+
+    The periods are named as the source dataset names them, and passed as the days they span
+    (`period_days`), so a run named by years covers the whole of its last year.
 
     The workflow is called as one node, then frozen: the call, and any workflow it calls, is
     inlined from the registry as of now, with declared defaults applied. A queued or retried
@@ -250,7 +254,8 @@ def build_process(
     versions = feature_versions(reference.arguments)
     feature_nodes: dict[str, Any] = {}
     arguments: dict[str, Any] = resolve_feature_references(reference.arguments, feature_nodes, versions)
-    arguments[bound.interval_parameter] = [start, end]
+    interval = list(period_days(start, end))
+    arguments[bound.interval_parameter] = interval
     graph = {
         **feature_nodes,
         WORKFLOW_NODE: {"process_id": bound.record.id, "arguments": arguments},
@@ -270,7 +275,7 @@ def build_process(
             graph, resolve=lambda process_id: bound.record if process_id == bound.record.id else None
         )
     }
-    resolved = {**reference.arguments, bound.interval_parameter: [start, end]}
+    resolved = {**reference.arguments, bound.interval_parameter: interval}
     if versions:
         resolved["$feature_versions"] = versions
     return process, resolved

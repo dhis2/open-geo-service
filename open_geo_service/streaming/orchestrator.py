@@ -34,6 +34,13 @@ from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
 from open_geo_service.shared.raster_contract import TIME_ALIASES, prepare_for_publication
+from open_geo_service.shared.statistics import (
+    fill_missing_summaries,
+    record_summaries,
+    refuse_reserved_names,
+    summarise_periods,
+    summarise_stored,
+)
 from open_geo_service.shared.time import utc_now
 from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import (
@@ -90,6 +97,52 @@ def _stamp_fetched_at(ds: xr.Dataset, *, time_dim: str) -> xr.Dataset:
     ds = ds.assign_coords({FETCHED_AT: (time_dim, np.full(ds.sizes[time_dim], now))})
     ds[FETCHED_AT].encoding.update(FETCHED_AT_ENCODING)
     return ds
+
+
+_SUMMARY_WRITE_PERIODS = 365
+"""Periods a run summarises before it writes their statistics, and with its last period.
+
+Each write rewrites the store's whole `STATISTICS` group, which Icechunk keeps until garbage
+collection even when a later period amends the commit: written for every period, thirty years of
+daily periods wrote about 6 GB for a group of 1 MB, in batches about 17 MB."""
+
+
+def _period_summaries(
+    store: Any, ds: xr.Dataset, *, group: str | None, time_dim: str, variable: str, at: int | None, in_memory: bool
+) -> dict[int, np.ndarray]:
+    """The summary rows of *ds*'s periods, just written at index *at* or after the others, by index.
+
+    A period fetched lazily is summarised from what was written, not fetched from its source again;
+    one in memory as stored, so at the stored precision where an append casts it to that. A store
+    written before periods were summarised gets rows for its earlier periods at startup instead
+    (`ingestions.services.summarise_unsummarised_stores`), so a sync reads none of them.
+    """
+    import zarr
+
+    target = zarr.open_group(store, path=group or "", mode="r", use_consolidated=False)
+    count = ds.sizes[time_dim]
+    if at is None:
+        at = int(cast(zarr.Array, target[time_dim]).shape[0]) - count
+    indices = range(at, at + count)
+    values = ds[variable]
+    stored = np.dtype(cast(zarr.Array, target[variable]).dtype)
+    if values.dtype.kind == "f" and stored.kind == "f":
+        values = values.astype(stored)
+    if in_memory:
+        return dict(zip(indices, summarise_periods(values, time_dim), strict=True))
+    return summarise_stored(store, group=group, time_dim=time_dim, variable=variable, indices=indices)
+
+
+def _write_summaries(
+    store: Any, *, group: str | None, time_dim: str, variable: str, rows: dict[int, np.ndarray]
+) -> None:
+    """Write the run's *rows* not yet written, and empty them, uncommitted.
+
+    The periods of a run that stopped before it wrote their rows have none until the startup pass
+    summarises them, as it does those of a store written before periods were summarised.
+    """
+    record_summaries(store, group=group, time_dim=time_dim, variable=variable, rows=rows)
+    rows.clear()
 
 
 def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> None:
@@ -295,6 +348,9 @@ async def run_streaming_ingest(
     empty_tail: list[str] = []
     before_empty_tail: str | None = None
     refreshed_indices: list[int] = []
+    # The rows of periods written but whose statistics are not yet (`_SUMMARY_WRITE_PERIODS`).
+    unwritten_rows: dict[int, np.ndarray] = {}
+    commit_message = ""
     try:
         while in_flight:
             if is_cancel_requested and is_cancel_requested():
@@ -315,6 +371,7 @@ async def run_streaming_ingest(
                     ds, fallback_crs=fallback_crs, time_dim=time_dim, x_dim=x_dim, y_dim=y_dim
                 )
                 ds = prepared.dataset
+                refuse_reserved_names(ds)
                 if time_dim not in ds.coords:
                     names = [str(name)[:80] for name in islice(ds.coords, 8)]
                     suffix = f" (showing 8 of {len(ds.coords)})" if len(ds.coords) > 8 else ""
@@ -359,14 +416,27 @@ async def run_streaming_ingest(
                 # to_zarr reads a variable without dask chunks whole anyway, so loading it first
                 # costs no extra memory and spares a second read of the source. A dask-backed
                 # period stays lazy, so to_zarr can still write it chunk by chunk.
-                if all(var.chunks is None for var in ds.data_vars.values()):
+                in_memory = all(var.chunks is None for var in ds.data_vars.values())
+                if in_memory:
                     ds.load()
-                checked = template_variable if template_variable in ds.data_vars else next(iter(ds.data_vars))
+                checked = str(template_variable if template_variable in ds.data_vars else next(iter(ds.data_vars)))
                 # New periods only: the end of the series is where a source lists periods before
                 # their data. A refreshed period is written as it comes back.
                 if refresh_at is None:
                     if _all_values_missing(ds[checked]):
                         if not empty_tail:
+                            if unwritten_rows:
+                                # What the run resets to keeps the statistics of every period it keeps.
+                                session = repo.writable_session(branch)
+                                _write_summaries(
+                                    session.store,
+                                    group=append_group,
+                                    time_dim=spec.time_dim,
+                                    variable=checked,
+                                    rows=unwritten_rows,
+                                )
+                                writer_lease.ensure_held()
+                                session.amend(commit_message)
                             before_empty_tail = repo.lookup_branch(branch)
                         empty_tail.append(period_id)
                     else:
@@ -392,9 +462,11 @@ async def run_streaming_ingest(
                 # Every path below writes it: first write, append and refresh alike.
                 ds = _stamp_fetched_at(ds, time_dim=spec.time_dim)
                 session = repo.writable_session(branch)
+                written_at: int | None = refresh_at
                 if is_first_write:
                     ds.to_zarr(session.store, mode="w", zarr_format=3)
                     is_first_write = False
+                    written_at = 0
                 else:
                     if not axes_checked:
                         assert_appendable_axes(store_path, ds, x_dim=x_dim, y_dim=y_dim, branch=branch)
@@ -407,6 +479,21 @@ async def run_streaming_ingest(
                         axes_checked = True
                         ensure_fetched_at(session.store, group=append_group, time_dim=spec.time_dim)
                     write_periods(session.store, ds, group=append_group, time_dim=spec.time_dim, at=refresh_at)
+                unwritten_rows.update(
+                    _period_summaries(
+                        session.store,
+                        ds,
+                        group=append_group,
+                        time_dim=spec.time_dim,
+                        variable=checked,
+                        at=written_at,
+                        in_memory=in_memory,
+                    )
+                )
+                if len(unwritten_rows) >= _SUMMARY_WRITE_PERIODS or written + 1 == len(pending):
+                    _write_summaries(
+                        session.store, group=append_group, time_dim=spec.time_dim, variable=checked, rows=unwritten_rows
+                    )
                 # Root attrs are rewritten on every commit so later append sessions
                 # preserve GeoZarr metadata even if the underlying store layer only
                 # touches array content for the new period.
@@ -414,10 +501,12 @@ async def run_streaming_ingest(
                 kind = "refresh" if refresh_at is not None else "ingest"
                 writer_lease.ensure_held()  # a long ingest checks before each commit, not only at its start
                 if run_start is None:
-                    session.commit(f"{kind}: {period_id}")
+                    commit_message = f"{kind}: {period_id}"
+                    session.commit(commit_message)
                     run_start = period_id
                 else:
-                    session.amend(f"{kind}: {run_start} to {period_id}")
+                    commit_message = f"{kind}: {run_start} to {period_id}"
+                    session.amend(commit_message)
                 if refresh_at is not None:
                     refreshed_indices.append(refresh_at)
             finally:
@@ -592,6 +681,13 @@ def run_static_ingest_sync(
             _check_cancelled()
             session = storage.open_or_create_repository(store_path).writable_session(branch)
             ds.to_zarr(session.store, mode="w", zarr_format=3)
+            variable = (dataset or {}).get("variable")
+            fill_missing_summaries(
+                session.store,
+                group=None,
+                time_dim=None,
+                variable=str(variable) if variable in ds.data_vars else str(next(iter(ds.data_vars))),
+            )
             write_geozarr_attrs(session.store, spec=spec, bbox=bbox)
             writer_lease.ensure_held()
             session.commit("ingest: static")

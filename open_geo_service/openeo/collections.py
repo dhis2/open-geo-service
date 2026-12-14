@@ -173,7 +173,7 @@ def get_collection(dataset_id: str, request: Request) -> dict[str, Any]:
     # Gate the detail route on openEO's own set too. Without this it inherits STAC's gate
     # through build_collection, so /collections/{id} would keep serving anything STAC
     # serves even once the listing above stops advertising it.
-    artifact = _eligible_artifacts_by_dataset().get(dataset_id)
+    artifact = ingestion_services.openeo_collection_artifact(dataset_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Collection '{dataset_id}' not found")
     return _openeo_collection(dataset_id, artifact, request)

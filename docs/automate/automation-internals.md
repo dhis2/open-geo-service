@@ -157,7 +157,8 @@ graph is kept only until its job holds it.
 The API offers what the page does: `POST /pipelines` to create and `PUT /pipelines/{id}` to
 change (with the `revision` it read), `DELETE /pipelines/{id}`, `POST /pipelines/{id}/validate`,
 `POST /pipelines/{id}/dry-run` and `POST /pipelines/{id}/runs` with `start` and `end` (and `mode`
-for a run), `POST /pipelines/{id}/runs/{run_id}/deliver`,
+for a run; periods named as the source dataset names them, such as `2025`, `2025-03`, `2025-W05` or
+a date, and a run covers the whole of its end period), `POST /pipelines/{id}/runs/{run_id}/deliver`,
 `POST /pipelines/{id}/runs/{run_id}/redeliver`, `POST /pipelines/{id}/runs/{run_id}/retry`,
 `POST /pipelines/{id}/runs/{run_id}/acknowledge`, and
 `POST /pipelines/{id}/mode/{dry_run|live|paused}`. A pipeline read as JSON resolves what the page

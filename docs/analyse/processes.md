@@ -160,8 +160,7 @@ Temporal resampling, such as daily to monthly, is done with the standard openEO
             "total": {
               "process_id": "sum",
               "arguments": {
-                "data": { "from_parameter": "data" },
-                "ignore_nodata": false
+                "data": { "from_parameter": "data" }
               },
               "result": true
             }
@@ -175,9 +174,9 @@ Temporal resampling, such as daily to monthly, is done with the standard openEO
 ```
 
 Use `mean` for temperature and `sum` for precipitation: every precipitation dataset holds each
-period's total in mm, so the sum of the days is the month's total in mm. Set `ignore_nodata` to
-`false` with `sum`. By default it skips missing values, so a cell with no data in any day, such
-as one over the sea, sums to 0 instead of staying missing. Where a monthly dataset exists, such
+period's total in mm, so the sum of the days is the month's total in mm. A cell with no data in
+any step of a period, such as one over the sea, is no-data, not 0, as the openEO `sum` process
+specifies; a cell missing only some steps gets the sum of the steps it has. Where a monthly dataset exists, such
 as `era5land_precipitation_monthly`, read it instead: it is far smaller than the daily one.
 
 See the [openEO guide](openeo.md) and the [openEO process specification](https://processes.openeo.org/#aggregate_temporal_period) for the full parameter reference.

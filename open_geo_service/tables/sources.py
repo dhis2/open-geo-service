@@ -163,7 +163,6 @@ def table_sources(record: ArtifactRecord) -> TableSources:
 
     templates: list[dict[str, Any]] = []
     seen: set[str] = set()
-    published: dict[str, ArtifactRecord] | None = None
 
     def template_for(dataset_id: str | None) -> dict[str, Any]:
         if not dataset_id:
@@ -171,7 +170,6 @@ def table_sources(record: ArtifactRecord) -> TableSources:
         return registry_datasets.get_dataset(dataset_id) or feature_templates.get_feature_template(dataset_id) or {}
 
     def visit(current: ArtifactRecord) -> None:
-        nonlocal published
         for recorded in ingestion_services.recorded_inputs(current):
             input_id = str(recorded["collection_id"])
             if input_id in seen:
@@ -179,9 +177,7 @@ def table_sources(record: ArtifactRecord) -> TableSources:
             seen.add(input_id)
             template = template_for(input_id) or template_for(recorded.get("source_dataset_id"))
             if template.get("license") is None:
-                if published is None:
-                    published = ingestion_services.every_published_record()
-                upstream = published.get(input_id)
+                upstream = ingestion_services.every_published_artifact(input_id)
                 if upstream is not None and ingestion_services.recorded_inputs(upstream):
                     visit(upstream)
                     continue

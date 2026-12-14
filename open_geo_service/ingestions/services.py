@@ -67,7 +67,7 @@ from open_geo_service.shared.crs import transform_bbox
 from open_geo_service.shared.licences import DatasetLicence, declared_providers
 from open_geo_service.shared.provisional import provisional_periods, refresh_after_from_template
 from open_geo_service.shared.raster_contract import TIME_ALIASES
-from open_geo_service.shared.statistics import measure_statistics
+from open_geo_service.shared.statistics import measure_statistics, summary_rows
 from open_geo_service.shared.storage_size import stored_bytes
 from open_geo_service.shared.thumbnails import write_dataset_thumbnail
 from open_geo_service.shared.time import (
@@ -93,6 +93,7 @@ from open_geo_service.streaming.store import (
     read_fetched_at,
     read_snapshot,
     seal_version,
+    summarise_unsummarised,
 )
 
 logger = logging.getLogger(__name__)
@@ -137,6 +138,20 @@ def dataset_artifacts(dataset_id: str) -> list[ArtifactRecord]:
     if not access.readable(dataset_id):
         return []
     return _materialized_records(record_store.dataset_records(dataset_id))
+
+
+def newest_artifact(dataset_id: str, kind: Callable[[ArtifactRecord], bool]) -> ArtifactRecord | None:
+    """The dataset's newest record of *kind* whose storage exists, published or not, or None.
+
+    The first stored wins among records created at once, as in the listing. Storage is checked
+    newest first, up to the record returned.
+    """
+    if not access.readable(dataset_id):
+        return None
+    records = [record for record in record_store.dataset_records(dataset_id) if kind(record)]
+    # A stable sort, so equal timestamps keep the stored order.
+    records.sort(key=lambda record: record.created_at, reverse=True)
+    return next((record for record in records if _artifact_storage_exists(record)), None)
 
 
 def _latest_published_artifact(dataset_id: str) -> ArtifactRecord | None:
@@ -257,9 +272,9 @@ def reading_published_records(
     `stac_eligible_artifacts_by_dataset` answers from that reading until the block ends, so the
     documents of one rewrite describe one state of the records. *published* is that reading,
     when the caller has made it. *every* is the whole reading when *published* leaves datasets
-    out of the catalog: `every_published_record` still answers from it. A link names a dataset
+    out of the catalog: `every_published_artifact` still answers from it. A link names a dataset
     in *published*, which the catalog describes; provenance (licences, source pages) reads
-    `every_published_record`, as a derived dataset keeps its inputs' terms when they are left out.
+    `every_published_artifact`, as a derived dataset keeps its inputs' terms when they are left out.
     """
     token = _published_records_read.set(published if published is not None else stac_eligible_artifacts_by_dataset())
     every_token = _every_published_record_read.set(every)
@@ -270,14 +285,14 @@ def reading_published_records(
         _published_records_read.reset(token)
 
 
-def every_published_record() -> dict[str, ArtifactRecord]:
-    """The published records, with those a catalog rewrite leaves out of its links.
+def every_published_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's published record, even one a catalog rewrite leaves out of its links, or None.
 
     For provenance: a derived dataset's licences and source pages come from its inputs' records,
     whether or not the catalog could describe those inputs.
     """
     every = _every_published_record_read.get()
-    return every if every is not None else stac_eligible_artifacts_by_dataset()
+    return every.get(dataset_id) if every is not None else stac_eligible_artifact(dataset_id)
 
 
 OPENEO_COLLECTION_FORMATS = LOADABLE_RASTER_FORMATS | {ArtifactFormat.GEOPARQUET}
@@ -299,6 +314,12 @@ def openeo_collection_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     }
 
 
+def openeo_collection_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `openeo_collection_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in OPENEO_COLLECTION_FORMATS else None
+
+
 def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's entry in `latest_published_raster_artifacts_by_dataset`, from its own records."""
     latest = _latest_published_artifact(dataset_id)
@@ -306,7 +327,13 @@ def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
 
 
 def stac_eligible_artifact(dataset_id: str) -> ArtifactRecord | None:
-    """The dataset's entry in `stac_eligible_artifacts_by_dataset`, from its own records."""
+    """The dataset's entry in `stac_eligible_artifacts_by_dataset`, from its own records.
+
+    Inside `reading_published_records` it answers from that reading, as the listing does.
+    """
+    snapshot = _published_records_read.get()
+    if snapshot is not None:
+        return snapshot.get(dataset_id)
     latest = _latest_published_artifact(dataset_id)
     return latest if latest is not None and latest.format in CATALOGUED_FORMATS else None
 
@@ -376,10 +403,16 @@ def get_dataset_summary_for_artifact_or_404(artifact_id: str) -> DatasetRecord:
     """Return the managed dataset summary corresponding to an internal artifact id."""
     artifact = get_artifact_or_404(artifact_id)
     dataset_id = managed_dataset_id_for(artifact)
-    artifacts = dataset_artifacts(dataset_id)
-    if not artifacts:
+    summary = dataset_summary(dataset_id)
+    if summary is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    return _build_dataset_record(dataset_id, artifacts)
+    return summary
+
+
+def dataset_summary(dataset_id: str) -> DatasetRecord | None:
+    """The dataset's entry in `list_datasets`, from its own records, or None."""
+    artifacts = dataset_artifacts(dataset_id)
+    return _build_dataset_record(dataset_id, artifacts) if artifacts else None
 
 
 def get_ingestion_or_404(artifact_id: str) -> IngestionResponse:
@@ -1603,7 +1636,11 @@ def _create_streaming_artifact(
                 if wrote_this_run and replacement_branch is None and not rewritten and not amended_periods
                 else None,
             ),
-            statistics=measure_statistics(store_path, str(dataset["variable"])),
+            statistics=measure_statistics(
+                store_path,
+                str(dataset["variable"]),
+                unsummarised=recorded_statistics(str(dataset["id"]), store_path),
+            ),
             variables=[str(dataset["variable"])],
             request_scope=request_scope,
             coverage=coverage,
@@ -1820,7 +1857,7 @@ def _maybe_build_pyramid(
             )
     except Exception:
         # One commit each, so a failure leaves the store as the last one committed it.
-        logger.warning("Could not update the pyramid levels of '%s'; rebuilding", store_path.name, exc_info=True)
+        logger.warning("Could not update the pyramid levels of '%s'; rebuilding", store_path.parent.name, exc_info=True)
         appended = None
     if appended is not None:
         return _StoreNormalizationResult(completed=True)
@@ -1831,7 +1868,7 @@ def _maybe_build_pyramid(
         # so a shard several periods wide would be rewritten on every append (CLIM-879).
         # Splitting merged chunks afterwards instead made the build five times slower and
         # larger in memory, since every split re-reads its merged block (CLIM-1765).
-        # With `fetched_at`, so the rebuilt store keeps it on every level.
+        # With `fetched_at`, so the rebuilt levels keep it.
         ds = open_icechunk_dataset(store_path, merge_time=False, branch=branch, with_fetched_at=True)
     except Exception:
         logger.warning("Could not open Icechunk store for GeoZarr write; skipping", exc_info=True)
@@ -1851,10 +1888,10 @@ def _maybe_build_pyramid(
                 try:
                     downloader.ensure_time_coordinate_chunking(store_path, t_dim, branch=branch, amend=amend)
                 except Exception:
-                    logger.warning("Time-coordinate re-chunk failed for '%s'", store_path.name, exc_info=True)
+                    logger.warning("Time-coordinate re-chunk failed for '%s'", store_path.parent.name, exc_info=True)
             logger.info(
                 "Store '%s' is already GeoZarr-normalized and flat; skipping read-rewrite",
-                store_path.name,
+                store_path.parent.name,
             )
             return _StoreNormalizationResult(completed=True)
         # `ds` reads lazily from the version the branch held, which the commit leaves as it was.
@@ -1865,6 +1902,7 @@ def _maybe_build_pyramid(
         # chunks no snapshot references, which nothing else would collect on a first ingest. A
         # failure marks again once it has stopped writing; after a kill, the writer's startup does.
         retention.mark_collection_pending(store_path)
+        variable = str(dataset["variable"]) if dataset.get("variable") else None
         try:
             downloader.write_to_icechunk_store(
                 ds,
@@ -1872,6 +1910,9 @@ def _maybe_build_pyramid(
                 t_dim=t_dim,
                 pyramid_method=downloader.resampling_method_from_template(dataset),
                 class_values=downloader.class_values_from_template(dataset),
+                variable=variable,
+                # The stored data's own, so the rebuild does not summarise it again.
+                period_summaries=summary_rows(store_path, variable, branch=branch) if variable else None,
                 commit_message="Applied GeoZarr conventions",
                 branch=branch,
                 amend=amend,
@@ -1882,7 +1923,7 @@ def _maybe_build_pyramid(
     except Exception:
         logger.error(
             "GeoZarr/pyramid write failed for '%s'; flat Icechunk artifact will be used as-is",
-            store_path.name,
+            store_path.parent.name,
             exc_info=True,
         )
         return _StoreNormalizationResult(completed=False)
@@ -1986,7 +2027,11 @@ def _describing_published(record: ArtifactRecord, store_path: Path) -> ArtifactR
     coverage = get_data_coverage_for_paths(
         {"period_type": record.period_type}, icechunk_path=str(store_path), branch=PUBLISHED_BRANCH
     )
-    statistics = measure_statistics(store_path, record.variable, branch=PUBLISHED_BRANCH) if record.variable else None
+    statistics = (
+        measure_statistics(store_path, record.variable, branch=PUBLISHED_BRANCH, unsummarised=record.statistics)
+        if record.variable
+        else None
+    )
     return record.model_copy(update={"coverage": _artifact_coverage(coverage), "statistics": statistics})
 
 
@@ -2072,7 +2117,7 @@ def reconcile_published_branches() -> int:
             logger.warning("Could not reconcile the publication of '%s'", store_path, exc_info=True)
             continue
         changed += 1
-        logger.warning("Brought the publication of '%s' and its record into step", store_path.name)
+        logger.warning("Brought the publication of '%s' and its record into step", store_path.parent.name)
     registered = {Path(path).resolve() for path in by_store}
     for store_path in layout.raster_stores():
         if store_path.resolve() in registered or not storage.repository_exists(store_path):
@@ -2230,6 +2275,14 @@ def _refuse_non_raster_sync(artifact: ArtifactRecord) -> None:
 def _load_records() -> list[ArtifactRecord]:
     """The stored records, in the order they were stored."""
     return record_store.load_records()
+
+
+def stored_dataset_records(dataset_id: str) -> list[ArtifactRecord]:
+    """One dataset's stored records, in the order they were stored, by an indexed query.
+
+    For a writer: unlike `dataset_artifacts`, it neither filters by reader nor checks storage.
+    """
+    return record_store.dataset_records(dataset_id)
 
 
 def rewrite_catalog() -> None:
@@ -2407,13 +2460,17 @@ def _refresh_recorded_size(store_path: Path) -> None:
 
 
 def measure_missing_statistics(should_stop: Callable[[], bool] = lambda: False) -> int:
-    """Measure each Icechunk store whose newest record lacks a statistic; return how many were filled.
+    """Summarise and measure each Icechunk store that needs it; return how many records were filled.
 
-    Run in the background at startup, so a dataset written before statistics were measured, or
-    whose measurement failed, gets them without waiting for its next sync, and a static one
-    without being ingested again. Kept rather than run once: it is also how a statistic a later
-    release adds reaches existing datasets, since a record measured before it holds None for it,
-    and with nothing missing it only reads the records.
+    Run in the background at startup. A store with periods written before periods were summarised
+    gets their rows first, in a commit of its own (`summarise_unsummarised`); a sync never reads
+    earlier periods for them. Then every record whose statistics differ from those its store's rows
+    give gets theirs: one measured from a sample before periods were summarised, one whose
+    measurement failed or that was written before statistics were measured, without waiting for
+    its next sync, and a static one without being ingested again. Compared rather than marked, so
+    a pass stopped between the two steps is finished by the next. Kept rather than run once: it is
+    also how a statistic a later release adds reaches existing datasets. With nothing to do it
+    reads each store's summary rows only.
 
     One store at a time, each holding a job slot, so it waits behind running ingests instead of
     adding to them. Only the newest record of a store is measured, as only it is read. Written
@@ -2429,39 +2486,72 @@ def measure_missing_statistics(should_stop: Callable[[], bool] = lambda: False) 
     slots = get_job_slots()
     filled = 0
     for record in newest.values():
-        if record.format != ArtifactFormat.ICECHUNK or _fully_measured(record.statistics) or record.variable is None:
+        if record.format != ArtifactFormat.ICECHUNK or record.variable is None:
             continue
         if record.path is None or not storage.repository_exists(record.path):
             continue
         if not slots.acquire(should_stop):
             break
         try:
-            # A published record describes `main`, which a rollback leaves behind the write branch.
-            published = record.publication.status == PublicationStatus.PUBLISHED
-            statistics = measure_statistics(
-                record.path, record.variable, branch=PUBLISHED_BRANCH if published else WRITE_BRANCH
-            )
+            filled += _summarise_and_measure(record, Path(record.path), record.variable)
         finally:
             slots.release()
-        if statistics is not None and _fill_statistics(record, statistics):
-            filled += 1
     return filled
 
 
-def _fully_measured(statistics: ArtifactStatistics | None) -> bool:
-    """Whether *statistics* holds every statistic this release measures."""
-    return statistics is not None and all(value is not None for value in statistics.model_dump().values())
+def _summarise_and_measure(record: ArtifactRecord, store_path: Path, variable: str) -> bool:
+    """Summarise *record*'s store if it needs it, then record its statistics if they differ; return whether recorded.
+
+    Under the store lock throughout, so it never reads a sync's commits that the sync may still
+    roll back; skipped while another writer holds the store, which leaves it to the next start.
+    Never raises: a store that cannot be summarised keeps the statistics it has.
+    """
+    lock = retention.store_lock(store_path)
+    if not lock.acquire(blocking=False):
+        return False
+    try:
+        try:
+            served = summarise_unsummarised(store_path, variable)
+        except Exception:
+            logger.warning("Could not summarise the stored periods of '%s'", store_path, exc_info=True)
+            served = None
+        # A published record describes `main`, which a rollback leaves behind the write branch.
+        published = record.publication.status == PublicationStatus.PUBLISHED
+        statistics = measure_statistics(store_path, variable, branch=PUBLISHED_BRANCH if published else WRITE_BRANCH)
+        if statistics is None or (statistics == record.statistics and served is None):
+            return False
+        return _fill_statistics(record, statistics, served=served if published else None)
+    finally:
+        lock.release()
 
 
-def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics) -> bool:
-    """Record *statistics* on *measured* if it is still stored unchanged and still lacks one."""
+def recorded_statistics(dataset_id: str, store_path: str | Path) -> ArtifactStatistics | None:
+    """The statistics on the newest record of *dataset_id* for the store at *store_path*, if any.
+
+    What a write keeps while its store is not summarised in full (`measure_statistics`).
+    """
+    path = os.path.abspath(store_path)
+    records = [record for record in record_store.dataset_records(dataset_id) if record.path == path]
+    return max(records, key=lambda record: record.created_at).statistics if records else None
+
+
+def _fill_statistics(measured: ArtifactRecord, statistics: ArtifactStatistics, *, served: str | None = None) -> bool:
+    """Record *statistics* on *measured* if its statistics and publication are as when it was measured.
+
+    So statistics a rollback recorded meanwhile, for the version it published, are kept; a size
+    refresh in between is not a change. With *served*, the snapshot `main` was moved to, which
+    the record then names as published.
+    """
 
     def fill(records: list[ArtifactRecord]) -> bool:
         for index, current in enumerate(records):
             if current.artifact_id == measured.artifact_id and current.created_at == measured.created_at:
-                if _fully_measured(current.statistics):
+                if current.statistics != measured.statistics or current.publication != measured.publication:
                     return False
-                records[index] = current.model_copy(update={"statistics": statistics})
+                publication = current.publication
+                if served is not None:
+                    publication = publication.model_copy(update={"snapshot_id": served})
+                records[index] = current.model_copy(update={"statistics": statistics, "publication": publication})
                 return True
         return False
 
@@ -2660,9 +2750,8 @@ def _present_copies(record: ArtifactRecord) -> frozenset[str]:
     """
     return frozenset(
         stored.artifact_id
-        for stored in _load_records()
-        if stored.dataset_id == record.dataset_id
-        and stored.request_scope == record.request_scope
+        for stored in record_store.dataset_records(record.dataset_id)
+        if stored.request_scope == record.request_scope
         and stored.format == record.format
         and _artifact_storage_exists(stored)
     )

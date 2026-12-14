@@ -3969,7 +3969,7 @@
     "type": "object"
    },
    "S3ReadCredentials": {
-    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.\n\nThe AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from\nthe route itself (docs/instance_guide.md). Where the bucket and the files are is in the\ndataset's collection (`storage:schemes`, each asset's `alternate.s3`).",
+    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.\n\nThe AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from\nthe route itself (docs/operate/s3-bucket.md). Where the bucket and the files are is in the\ndataset's collection (`storage:schemes`, each asset's `alternate.s3`).",
     "properties": {
      "AccessKeyId": {
       "title": "Accesskeyid",
@@ -5519,7 +5519,7 @@
   },
   "/datasets/{dataset_id}/credentials": {
    "get": {
-    "description": "Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.\n\nFor a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,\n\"Private data\"); the bucket then refuses anything outside the folder, and any write. A\nrestricted dataset's collection links here, and its assets name their files in the bucket.\n404 for a dataset not published, one anyone may read without signing in, or on an instance that\nissues none (`storage.read_role`): read the dataset through GeoService there. 503 when the\nprovider does not issue one.",
+    "description": "Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.\n\nFor a reader the dataset's access allows, as every read of it is (`docs/security/authentication.md`,\n\"Private data\"); the bucket then refuses anything outside the folder, and any write. A\nrestricted dataset's collection links here, and its assets name their files in the bucket.\n404 for a dataset not published, one anyone may read without signing in, or on an instance that\nissues none (`storage.read_role`): read the dataset through GeoService there. 503 when the\nprovider does not issue one.",
     "operationId": "get_dataset_credentials_datasets__dataset_id__credentials_get",
     "parameters": [
      {

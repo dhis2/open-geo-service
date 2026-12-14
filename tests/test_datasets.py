@@ -6,6 +6,7 @@ import xarray as xr
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
+from open_geo_service.features import services as feature_services
 from open_geo_service.ingestions import services
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
@@ -18,12 +19,17 @@ from open_geo_service.ingestions.schemas import (
     DatasetDetailRecord,
     DatasetItemType,
     DatasetPublication,
+    FeatureDetail,
     PublicationStatus,
 )
+from open_geo_service.openeo import execution
+from open_geo_service.pipelines import service as pipeline_service
 from open_geo_service.plugins.rasters.chirps3 import CHIRPS3DailyPlugin
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared.time import daily_period_ids
+from open_geo_service.stac import provenance
 from open_geo_service.storage import collection_markers, retention
+from open_geo_service.tables import store as table_store
 
 from .conftest import store_records
 
@@ -216,6 +222,53 @@ def test_the_lookup_and_the_listings_pick_the_same_published_artifact(monkeypatc
     assert latest is not None and latest.artifact_id == "published"
     listed = services.latest_published_raster_artifacts_by_dataset()["chirps3_precipitation_daily"]
     assert listed.artifact_id == "published"
+
+
+def test_a_lookup_of_one_dataset_checks_the_storage_of_its_own_records_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each lookup returns its listing's entry for the dataset without checking another dataset's storage."""
+    raster = _artifact(artifact_id="raster")
+    collection = _artifact(artifact_id="collection", source_dataset_id="districts", managed_dataset_id="districts")
+    collection = collection.model_copy(
+        update={
+            "format": ArtifactFormat.GEOPARQUET,
+            "variable": None,
+            "variables": [],
+            "features": FeatureDetail(id_property="id", feature_count=1, primary_geometry="geometry", crs="EPSG:4326"),
+        }
+    )
+    table = _artifact(artifact_id="table", source_dataset_id="cases", managed_dataset_id="cases")
+    table = table.model_copy(update={"format": ArtifactFormat.PARQUET, "variable": None, "variables": []})
+    # A newer draft of another format under the table's id, as a batch job can leave one.
+    draft = _artifact(artifact_id="draft", source_dataset_id="cases", managed_dataset_id="cases").model_copy(
+        update={"created_at": datetime(2026, 2, 1, tzinfo=UTC)}
+    )
+    draft.publication.status = PublicationStatus.UNPUBLISHED
+    older = table.model_copy(update={"artifact_id": "older", "created_at": datetime(2026, 1, 1, tzinfo=UTC)})
+    store_records([raster, collection, older, table, draft])
+    checked: list[str] = []
+    monkeypatch.setattr(services, "_artifact_storage_exists", lambda artifact: not checked.append(artifact.artifact_id))
+
+    lookups = [
+        (lambda: services.openeo_collection_artifact("chirps3_precipitation_daily"), "raster", {"raster"}),
+        (lambda: execution._get_published_artifact("chirps3_precipitation_daily"), "raster", {"raster"}),
+        (lambda: services.stac_eligible_artifact("districts"), "collection", {"collection"}),
+        (lambda: feature_services.registered_collection("districts"), "collection", {"collection"}),
+        (lambda: table_store.latest_record("cases"), "table", {"table"}),
+    ]
+    for lookup, expected, own_records in lookups:
+        checked.clear()
+        found = lookup()
+        assert found is not None and found.artifact_id == expected
+        assert set(checked) == own_records
+    checked.clear()
+    assert provenance._source_pages("chirps3_precipitation_daily", {"source_url": "https://example.com"})
+    assert checked == [], "a template naming its source page reads no records"
+    summary = pipeline_service.dataset_record("chirps3_precipitation_daily")
+    assert checked == ["raster"]
+    assert services.openeo_collection_artifacts_by_dataset()["chirps3_precipitation_daily"] == raster
+    [listed] = [item for item in services.list_datasets().items if item.dataset_id == "chirps3_precipitation_daily"]
+    assert summary == listed
+    assert feature_services.registered_collections()["districts"] == collection
 
 
 def test_a_replace_refused_while_a_reader_holds_the_file_is_retried(

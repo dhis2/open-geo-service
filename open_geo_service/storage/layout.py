@@ -20,6 +20,8 @@ CATALOG = "catalog"
 """The catalog root, a folder of the data folder."""
 STAGING = "tmp"
 """The folder files are written in before they are moved into place (`staging_dir`)."""
+RASTER_STORE = "data.icechunk"
+"""The name of a raster's Icechunk repository in its dataset folder, which names the dataset."""
 
 
 class Kind(StrEnum):
@@ -66,7 +68,7 @@ def dataset_dir(kind: Kind, dataset_id: str) -> Path:
 
 def raster_store(dataset_id: str) -> Path:
     """The Icechunk store of the raster dataset *dataset_id*, whether or not it exists yet."""
-    return dataset_dir(Kind.RASTER, dataset_id) / f"{dataset_id}.icechunk"
+    return dataset_dir(Kind.RASTER, dataset_id) / RASTER_STORE
 
 
 def raster_stores() -> Iterator[Path]:

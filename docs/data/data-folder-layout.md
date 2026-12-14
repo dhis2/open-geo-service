@@ -13,7 +13,7 @@ data/
       <id>/                      from the dataset's first write
         collection.json  README.md  AGENTS.md
                                  once the dataset is published
-        <id>.icechunk/           the Icechunk store: `repo`, which each commit replaces, and
+        data.icechunk/           the Icechunk store: `repo`, which each commit replaces, and
                                  snapshots/ manifests/ chunks/ transactions/, written once
         thumbnail.png
     vectors/

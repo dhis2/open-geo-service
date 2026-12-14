@@ -43,7 +43,7 @@ _RAIN_COLLECTION = {
     "title": "Rain",
     "description": "Synthetic rain.",
     "extent": {"spatial": {"bbox": [[0.0, 0.0, 4.0, 4.0]]}},
-    "assets": {"icechunk": {"href": "./rain.icechunk/"}},
+    "assets": {"icechunk": {"href": "./data.icechunk/"}},
     "renders": {"default": {"ogs:variable": "tp"}},
     "cube:variables": {"tp": {"unit": "mm/d"}},
     "cube:dimensions": {
@@ -76,6 +76,8 @@ def rain(monkeypatch: pytest.MonkeyPatch, regions: ArtifactRecord) -> None:  # n
     record = _raster_record()
     published = {**ingestion_services.openeo_collection_artifacts_by_dataset(), "rain": record}
     monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", lambda: published)
+    real = ingestion_services.openeo_collection_artifact
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifact", lambda i: record if i == "rain" else real(i))
     monkeypatch.setattr(execution, "_open_artifact", _rain_cube)
 
     eligible = stac_services._eligible_artifacts_by_dataset  # pyright: ignore[reportPrivateUsage]
