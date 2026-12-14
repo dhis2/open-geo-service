@@ -278,8 +278,15 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
                 producer_job_id: 'job-1',
                 producer_job_href: '/jobs/job-1',
                 process_sha256: 'f'.repeat(64),
-                inputs: [],
+                // The raster it was computed from and the feature collection it reports on.
+                inputs: [
+                    { dataset_id: 'chirps3_monthly', href: '/datasets/chirps3_monthly' },
+                    { dataset_id: 'districts', href: '/datasets/districts' },
+                ],
             },
+        },
+        'GET /datasets': {
+            items: [chirps, { ...chirps, dataset_id: 'districts', dataset_name: 'Districts', itemType: 'feature' }],
         },
         'GET /data-sources/precip_districts': new Response(JSON.stringify({ detail: 'not found' }), { status: 404 }),
         // Drawn on the map because it has a render: it reports on features. How it was computed
@@ -309,9 +316,12 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(screen.getByText('Rows (CSV)').getAttribute('href')).toBe('/tables/precip_districts/rows?format=csv')
     expect(screen.getByText('Open in map viewer').getAttribute('href')).toBe('/map?dataset=precip_districts')
     expect(screen.queryByText('Create pipeline')).toBeNull()
-    // An operator sends the stored values on, through a pipeline on the table.
-    expect(screen.getByText('Send to DHIS2').closest('a')?.getAttribute('href')).toBe(
-        '/new-pipeline?dataset=precip_districts&workflow=values_from_table&destination=dhis2',
+    // An operator sends the stored values on, through a pipeline on the table and the feature
+    // collection its provenance names.
+    await waitFor(() =>
+        expect(screen.getByText('Send to DHIS2').closest('a')?.getAttribute('href')).toBe(
+            '/new-pipeline?dataset=precip_districts&workflow=values_from_table&destination=dhis2&features=districts',
+        ),
     )
     expect(screen.getByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()

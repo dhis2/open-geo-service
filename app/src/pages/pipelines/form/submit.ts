@@ -64,9 +64,9 @@ export type Prefill = { args?: Values['args'] }
 
 /**
  * The values the form opens with: the stored pipeline's, or those the query string preselects.
- * `?dataset=` binds the workflow's dataset parameters that take a dataset of its type, and a
- * run's arguments in the router state (`Prefill`) bind the rest; never the interval, which each
- * run of the pipeline gives.
+ * `?dataset=` binds the workflow's dataset parameters that take a dataset of its type,
+ * `?features=` its feature collection parameters, and a run's arguments in the router state
+ * (`Prefill`) the rest; never the interval, which each run of the pipeline gives.
  */
 export function useInitialValues(
     stored: Pipeline | undefined,
@@ -82,9 +82,13 @@ export function useInitialValues(
         const sameDestination = stored && destination?.id === stored.spec.destination.plugin
         const args = sameWorkflow ? fromArguments(stored.spec.workflow.arguments ?? {}, workflow.fields) : {}
         const dataset = datasets.find((d) => d.dataset_id === params.get('dataset'))
+        const features = params.get('features')
         for (const field of stored ? [] : (workflow?.fields ?? [])) {
             if (dataset && field.kind === 'dataset' && field.item_type === dataset.itemType && !args[field.name]) {
                 args[field.name] = dataset.dataset_id
+            }
+            if (features && field.kind === 'features' && !args[field.name]) {
+                args[field.name] = features
             }
             const given = prefill[field.name]
             if (field.kind !== 'interval' && given && !args[field.name]) {
