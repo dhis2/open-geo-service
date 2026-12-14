@@ -61,7 +61,8 @@ export function useChoiceLookup(offered: { workflows: Workflows; destinations: D
 
 /**
  * The values the form opens with: the stored pipeline's, or those the query string preselects.
- * `?dataset=` binds the workflow's dataset parameters that take a dataset of its type.
+ * `?dataset=` binds the workflow's dataset parameters that take a dataset of its type, and
+ * `?features=` its feature collection parameters.
  */
 export function useInitialValues(
     stored: Pipeline | undefined,
@@ -75,12 +76,14 @@ export function useInitialValues(
         const sameWorkflow = stored && workflow?.id === stored.spec.workflow.id
         const sameDestination = stored && destination?.id === stored.spec.destination.plugin
         const args = sameWorkflow ? fromArguments(stored.spec.workflow.arguments ?? {}, workflow.fields) : {}
-        const prefill = datasets.find((d) => d.dataset_id === params.get('dataset'))
-        if (prefill && !stored) {
-            for (const field of workflow?.fields ?? []) {
-                if (field.kind === 'dataset' && field.item_type === prefill.itemType && !args[field.name]) {
-                    args[field.name] = prefill.dataset_id
-                }
+        const dataset = datasets.find((d) => d.dataset_id === params.get('dataset'))
+        const features = params.get('features')
+        for (const field of stored ? [] : (workflow?.fields ?? [])) {
+            if (dataset && field.kind === 'dataset' && field.item_type === dataset.itemType && !args[field.name]) {
+                args[field.name] = dataset.dataset_id
+            }
+            if (features && field.kind === 'features' && !args[field.name]) {
+                args[field.name] = features
             }
         }
         return {

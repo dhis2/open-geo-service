@@ -281,8 +281,19 @@ function Derived({ dataset }: { dataset: Dataset }) {
     )
 }
 
+/**
+ * The feature collection a table was computed over: the one its provenance names among its
+ * inputs. A table from a template has no provenance, and the form then asks for it.
+ */
+function reportsOn(dataset: Dataset, datasets: Pick<Dataset, 'dataset_id' | 'itemType'>[]): string | null {
+    const collections = new Set(datasets.filter((d) => datasetKind(d.itemType) === 'vector').map((d) => d.dataset_id))
+    const inputs = (dataset.provenance?.inputs ?? []).filter((input) => collections.has(input.dataset_id))
+    return inputs.length === 1 ? inputs[0]!.dataset_id : null
+}
+
 function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const mayOperate = useMayOperate()
+    const collection = reportsOn(dataset, useDatasets().data?.items ?? [])
     const id = dataset.dataset_id
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
@@ -301,7 +312,11 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                 )}
                 {/* values_from_table sends the stored values as they are, so DHIS2 gets what the table holds. */}
                 {published && mayOperate && kind === 'table' && (
-                    <Link to={`/new-pipeline${query}&workflow=values_from_table&destination=dhis2`}>Send to DHIS2</Link>
+                    <Link
+                        to={`/new-pipeline${query}&workflow=values_from_table&destination=dhis2${collection ? `&features=${encodeURIComponent(collection)}` : ''}`}
+                    >
+                        Send to DHIS2
+                    </Link>
                 )}
                 {(dataset.links ?? [])
                     .filter((link) => link.rel !== 'self')
