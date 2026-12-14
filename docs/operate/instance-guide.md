@@ -20,6 +20,14 @@ This is the recommended path for running an actual geoservice instance. If you o
 try Open Geo Service locally with the built-in datasets, the [quick start](quick-start.md)
 (cloning open-geo-service directly) is faster.
 
+!!! warning "Before you ingest real data"
+    An open local trial is fine for public sample data. Before others use an instance, decide who
+    may read, publish and run jobs, and turn on [authentication](../security/authentication.md).
+    Who may read a dataset can change later: a [restriction](../security/restricting-data-access.md)
+    applies to every version of the dataset. Who owns a saved workflow or a batch job is recorded
+    when it is created: those created while authentication is off have no owner and stay with
+    operators.
+
 ---
 
 ## Repository structure

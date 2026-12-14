@@ -12,6 +12,7 @@ exclude_docs: |
 
 hooks:
   - docs/hooks/openapi_table.py
+  - docs/hooks/redirects.py
 
 theme:
   name: material

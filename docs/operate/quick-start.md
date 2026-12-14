@@ -10,6 +10,14 @@ from the web interface.
     path. Most people running a real geoservice instance should start there. This quick start
     is for evaluating the service or developing against the core repository.
 
+!!! warning "Before you ingest real data"
+    An open local trial is fine for public sample data. Before others use an instance, decide who
+    may read, publish and run jobs, and turn on [authentication](../security/authentication.md).
+    Who may read a dataset can change later: a [restriction](../security/restricting-data-access.md)
+    applies to every version of the dataset. Who owns a saved workflow or a batch job is recorded
+    when it is created: those created while authentication is off have no owner and stay with
+    operators.
+
 ## Prerequisites
 
 - Python 3.12 or higher
