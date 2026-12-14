@@ -326,7 +326,7 @@ def ownership_problem(collection_id: str, provider: str) -> str | None:
     ownership is read from what wrote the stored record, so editing `provider:` in a template
     does not transfer it.
     """
-    current = registered_collections().get(collection_id)
+    current = registered_collection(collection_id)
     if current is None:
         return None
     owner = current.features.provider if current.features is not None else None
@@ -521,13 +521,23 @@ def registered_collections() -> dict[str, ArtifactRecord]:
     """
     collections: dict[str, ArtifactRecord] = {}
     for record in ingestion_services.list_artifacts().items:
-        if record.format != ArtifactFormat.GEOPARQUET or record.features is None:
+        if not _is_collection(record):
             continue
         collection_id = managed_dataset_id_for(record)
         current = collections.get(collection_id)
         if current is None or record.created_at > current.created_at:
             collections[collection_id] = record
     return dict(sorted(collections.items()))
+
+
+def registered_collection(collection_id: str) -> ArtifactRecord | None:
+    """The collection's entry in `registered_collections`, from its own records."""
+    records = [record for record in ingestion_services.dataset_artifacts(collection_id) if _is_collection(record)]
+    return max(records, key=lambda record: record.created_at) if records else None
+
+
+def _is_collection(record: ArtifactRecord) -> bool:
+    return record.format == ArtifactFormat.GEOPARQUET and record.features is not None
 
 
 def list_feature_collections() -> FeatureCollectionListResponse:
@@ -548,7 +558,7 @@ def list_feature_collections() -> FeatureCollectionListResponse:
 
 def get_feature_collection_or_404(collection_id: str) -> FeatureCollectionRecord:
     """Return one registered feature collection, or raise 404."""
-    record = registered_collections().get(collection_id)
+    record = registered_collection(collection_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
     template = feature_templates.get_feature_template(record.dataset_id)
@@ -564,7 +574,7 @@ def _templates_by_id() -> dict[str, dict[str, Any]]:
 
 def get_collection_record_or_404(collection_id: str) -> ArtifactRecord:
     """Return the artifact record behind a registered collection, for callers that read it."""
-    record = registered_collections().get(collection_id)
+    record = registered_collection(collection_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
     return record
@@ -589,7 +599,7 @@ def published_collection_file_or_404(collection_id: str) -> Path:
     # older published collection and a newer unpublished one — the state `_dataset_links` and
     # the catalogue already handle — taking the newest first and then testing publication would
     # 404 the very asset the catalogue is advertising.
-    record = ingestion_services.stac_eligible_artifacts_by_dataset().get(collection_id)
+    record = ingestion_services.stac_eligible_artifact(collection_id)
     if record is None or record.format != ArtifactFormat.GEOPARQUET:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
     raw = record.path or (record.asset_paths[0] if record.asset_paths else None)
@@ -622,7 +632,9 @@ def published_collection_style_or_404(collection_id: str, tiles_url: str) -> dic
     `tiles_url` is the absolute URL of its archive, which the caller knows from the request.
     """
     published_collection_tiles_or_404(collection_id)
-    record = ingestion_services.stac_eligible_artifacts_by_dataset()[collection_id]
+    record = ingestion_services.stac_eligible_artifact(collection_id)
+    if record is None:  # unpublished since the line above
+        raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
     template = feature_templates.get_feature_template(record.dataset_id) or {}
     return tiles.style(record.dataset_name, tiles_url, _feature_attribution(template))
 
@@ -696,7 +708,7 @@ def feature_names(collection_id: str) -> dict[str, str]:
     from open_geo_service.features import store as feature_store
 
     try:
-        record = registered_collections().get(collection_id)
+        record = registered_collection(collection_id)
         if record is None or record.features is None:
             raise ValueError(f"'{collection_id}' is not a registered feature collection")
         id_property = record.features.id_property

@@ -86,8 +86,8 @@ def test_a_feature_collection_reports_whether_a_refresh_would_run(
     monkeypatch.setattr(feature_providers, "load_feature_providers", lambda: {"fake": object()})
     monkeypatch.setattr(
         feature_services,
-        "registered_collections",
-        lambda: {"districts": SimpleNamespace(dataset_id="districts", features=SimpleNamespace(provider=owner))},
+        "registered_collection",
+        lambda _: SimpleNamespace(dataset_id="districts", features=SimpleNamespace(provider=owner)),
     )
     monkeypatch.setattr(
         registry_datasets, "get_dataset", lambda dataset_id: {"id": dataset_id} if raster_collision else None

@@ -33,7 +33,7 @@ from open_geo_service.exports.base import (
     SettingsFormField,
     SettingsFormSection,
 )
-from open_geo_service.features.services import registered_collections as _registered_collections
+from open_geo_service.features.services import registered_collection as _registered_collection
 from open_geo_service.ingestions import access
 from open_geo_service.openeo import workflows as workflow_store
 from open_geo_service.pipelines import forms, runner, service, store
@@ -117,7 +117,7 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, datasets: list[Any
             items=[SimpleNamespace(id="districts", name="Districts", feature_count=2, geometry_types=["Polygon"])]
         ),
     )
-    monkeypatch.setattr(feature_services, "registered_collections", lambda: {"districts": SimpleNamespace()})
+    monkeypatch.setattr(feature_services, "registered_collection", {"districts": SimpleNamespace()}.get)
     monkeypatch.setattr(
         workflow_binding,
         "feature_versions",
@@ -2565,7 +2565,7 @@ def test_an_update_runs_each_range_it_changed_once(
     from open_geo_service.ingestions import services as ingestion_services
 
     source = SimpleNamespace(coverage=SimpleNamespace(temporal=SimpleNamespace(start="2024-01-01", end="2025-02-28")))
-    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", lambda: {"rain_monthly": source})
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifact", {"rain_monthly": source}.get)
     boundaries = _update_event("evt-boundaries", dataset_id="districts")
     boundaries.data.update({"action": "refresh", "changes": [], "coverage_start": None, "coverage_end": None})
     runner.consume([boundaries])
@@ -3219,7 +3219,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     from open_geo_service.tables import store as table_store
 
     # A real registered collection and record index, so the rows are checked against its ids.
-    monkeypatch.setattr(feature_services, "registered_collections", _registered_collections)
+    monkeypatch.setattr(feature_services, "registered_collection", _registered_collection)
     geometries = [_box(0.5, 0.5, 2.5, 2.5), _box(3.5, 2.5, 5.5, 4.5)]
     collection = {
         "type": "FeatureCollection",
@@ -3766,7 +3766,7 @@ def test_feature_names_read_only_the_id_and_name_columns(monkeypatch: pytest.Mon
     record = SimpleNamespace(
         dataset_id="districts", path=str(path), asset_paths=[], features=SimpleNamespace(id_property="id")
     )
-    monkeypatch.setattr(feature_services, "registered_collections", lambda: {"districts": record})
+    monkeypatch.setattr(feature_services, "registered_collection", {"districts": record}.get)
     read: list[list[str]] = []
     real_read_table = pq.read_table
 

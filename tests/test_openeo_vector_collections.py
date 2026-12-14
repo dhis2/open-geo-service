@@ -186,8 +186,8 @@ def test_three_dimensional_geometry_types_are_named_by_their_geojson_type(
 @pytest.fixture
 def rain_and_regions(monkeypatch: pytest.MonkeyPatch, regions: ArtifactRecord) -> None:
     """A published raster next to the published feature collection; only the raster's store is faked."""
-    published = {**ingestion_services.openeo_collection_artifacts_by_dataset(), "rain": _raster_record()}
-    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", lambda: published)
+    rain, stored = _raster_record(), ingestion_services.openeo_collection_artifact
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifact", lambda i: rain if i == "rain" else stored(i))
     monkeypatch.setattr(execution, "_open_artifact", _rain_cube)
 
 

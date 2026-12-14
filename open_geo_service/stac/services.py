@@ -182,7 +182,7 @@ def build_collection(kind: layout.Kind, dataset_id: str, where: stac_links.Links
 
 def published_artifact(kind: layout.Kind, dataset_id: str) -> ArtifactRecord:
     """The published record of *dataset_id*, or 404 unless it is one of *kind*."""
-    artifact = _eligible_artifacts_by_dataset().get(dataset_id)
+    artifact = ingestion_services.stac_eligible_artifact(dataset_id)
     if artifact is None or layout.kind_of(artifact.format) is not kind:
         raise HTTPException(status_code=404, detail=f"STAC collection '{kind.value}/{dataset_id}' not found")
     return artifact

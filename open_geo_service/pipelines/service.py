@@ -279,7 +279,7 @@ def _check_inputs(bound: BoundWorkflow, *, on_update: bool) -> Check:
     A pipeline that runs on updates must bind a source dataset, a ``collection-id``
     parameter, or no update could ever start it.
     """
-    from open_geo_service.features.services import registered_collections
+    from open_geo_service.features.services import registered_collection
 
     problems: list[str] = []
     if on_update and not bound.dataset_ids:
@@ -301,9 +301,8 @@ def _check_inputs(bound: BoundWorkflow, *, on_update: bool) -> Check:
         else:
             coverage = dataset.extent.temporal
             found.append(f"'{dataset_id}' published, {coverage.start} to {coverage.end}")
-    registered = registered_collections() if bound.feature_collections else {}
     for collection_id in bound.feature_collections:
-        if collection_id not in registered:
+        if registered_collection(collection_id) is None:
             problems.append(f"'{collection_id}' is not a registered feature collection; fetch it first")
         else:
             found.append(f"features '{collection_id}'")

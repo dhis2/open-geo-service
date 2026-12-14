@@ -413,6 +413,7 @@ def test_a_table_is_coloured_like_the_raster_its_values_come_from(
         return {**records, **rasters}
 
     monkeypatch.setattr(ingestion_services, "stac_eligible_artifacts_by_dataset", with_rasters)
+    monkeypatch.setattr(ingestion_services, "stac_eligible_artifact", lambda dataset_id: with_rasters().get(dataset_id))
     _computed("precip", "temperature", "districts")
 
     render = client.get("/stac/tables/precip_districts/collection.json").json()["renders"]["default"]
