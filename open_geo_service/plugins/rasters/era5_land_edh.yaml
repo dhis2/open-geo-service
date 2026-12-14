@@ -82,4 +82,3 @@
   display:
     colormap: blues
     range: [0, p98]
-    nodata: 0.0

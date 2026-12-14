@@ -119,13 +119,13 @@ run: ## Start the API with uvicorn
 Create `geoservice.yaml`:
 
 ```yaml
-id: rwanda-geo-service             # unique identifier for this instance
-name: Rwanda Geo Service           # display name shown in the web UI
+id: sierra-leone-geo-service       # unique identifier for this instance
+name: Sierra Leone Geo Service     # display name shown in the web UI
 
 extent:
-  name: Rwanda
-  bbox: [28.8, -2.9, 30.9, -1.0]    # [xmin, ymin, xmax, ymax] in WGS84
-  country_code: RWA                   # ISO 3166-1 alpha-3, required for WorldPop
+  name: Sierra Leone
+  bbox: [-13.5, 6.9, -10.1, 10.0]   # [xmin, ymin, xmax, ymax] in WGS84
+  country_code: SLE                   # ISO 3166-1 alpha-3, required for WorldPop
 
 data_dir: ./data
 plugins_dir: ./plugins/
@@ -133,7 +133,7 @@ plugins_dir: ./plugins/
 
 | Field | Required | Description |
 | ----- | -------- | ----------- |
-| `id` | No | Unique instance identifier used as the STAC catalog id. Lowercase, hyphen-separated (e.g. `rwanda-geoservice`). Defaults to `open-geo-service` |
+| `id` | No | Unique instance identifier used as the STAC catalog id. Lowercase, hyphen-separated (e.g. `sierra-leone-geoservice`). Defaults to `open-geo-service` |
 | `name` | No | Display name shown in the web UI. Defaults to `Open Geo Service` |
 | `extent.bbox` | Yes | Bounding box in WGS84 decimal degrees |
 | `extent.name` | No | Human-readable label shown in API responses |

@@ -102,13 +102,21 @@ def test_cds_daily_temperature_is_the_mean_of_the_utc_day_in_celsius(monkeypatch
 
 
 def test_cds_daily_precipitation_sums_the_hours_in_mm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cell with no data in any hour, such as the sea, stays no-data, while a dry cell is 0 mm."""
     store = _cds_store("tp", np.full(48, 0.001))  # 1 mm every hour
+    tp = store.tp.values
+    tp[:, 0, 0] = np.nan  # (-2.5, 28.5): no data
+    tp[1:13, 0, 1] = np.nan  # (-2.5, 29.0): the first 12 hours of the day missing
+    tp[:, 1, 0] = 0.0  # (-2.0, 28.5): dry
     monkeypatch.setattr(era5_land_cds, "_open_cds_zarr", lambda _url: store)
     plugin = ERA5LandCDSDailyFromHourlyPlugin(variable="tp", temporal_aggregation="sum", unit_transform="metres_to_mm")
 
-    day = plugin.fetch_period("2020-01-01", _CDS_BBOX)
+    day = plugin.fetch_period("2020-01-01", _CDS_BBOX).tp.isel(t=0)
 
-    assert float(day.tp.mean()) == pytest.approx(24.0)
+    assert np.isnan(float(day.sel(y=-2.5, x=28.5)))
+    assert float(day.sel(y=-2.5, x=29.0)) == pytest.approx(12.0)
+    assert float(day.sel(y=-2.0, x=28.5)) == 0.0
+    assert float(day.sel(y=-2.0, x=29.0)) == pytest.approx(24.0)
 
 
 def test_cds_daily_precipitation_runs_from_0100_through_the_next_midnight(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -234,17 +242,25 @@ def test_edh_monthly_temperature_is_the_mean_of_daily_means(monkeypatch: pytest.
 
 
 def test_edh_monthly_precipitation_is_the_months_total(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cell with no data on any day, such as the sea, stays no-data, while a dry cell is 0 mm."""
     store = _edh_store("tp", "2020-02-29", np.full(60, 0.002))  # 2 mm every day
+    tp = store.tp.values
+    tp[:, 0, 2] = np.nan  # (10.0, -1.0): no data
+    tp[:10, 0, 3] = np.nan  # (10.0, -0.5): the first 10 days of January missing
+    tp[:, 1, 0] = 0.0  # (9.5, 0.0): dry
     monkeypatch.setattr(era5_land_edh, "_open_edh_zarr", lambda _url: store)
     plugin = ERA5LandEDHMonthlyFromDailyPlugin(variable="tp", temporal_aggregation="sum", unit_transform="metres_to_mm")
 
-    january = plugin.fetch_period("2020-01", _EDH_BBOX)
-    february = plugin.fetch_period("2020-02", _EDH_BBOX)
+    january = plugin.fetch_period("2020-01", _EDH_BBOX).tp.isel(t=0)
+    february = plugin.fetch_period("2020-02", _EDH_BBOX).tp.isel(t=0)
 
     # On the values: bottleneck's mean is wrong on the summed array's transposed strides.
-    assert np.allclose(january.tp.values, 62.0)
-    assert np.allclose(february.tp.values, 58.0)  # a leap-year February
-    assert january.tp.attrs["units"] == "mm"
+    assert float(january.sel(y=10.0, x=0.5)) == pytest.approx(62.0)
+    assert float(february.sel(y=10.0, x=0.5)) == pytest.approx(58.0)  # a leap-year February
+    assert np.isnan(float(january.sel(y=10.0, x=-1.0)))
+    assert float(january.sel(y=10.0, x=-0.5)) == pytest.approx(42.0)
+    assert float(january.sel(y=9.5, x=0.0)) == 0.0
+    assert january.attrs["units"] == "mm"
 
 
 def test_edh_longitude_is_remapped_so_a_bbox_across_greenwich_runs_west_to_east(

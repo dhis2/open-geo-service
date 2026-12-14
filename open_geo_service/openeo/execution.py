@@ -24,6 +24,7 @@ from open_geo_service.data_manager.services.utils import get_time_dim
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
+from open_geo_service.openeo.reducers import no_data_sum
 from open_geo_service.shared.cancellation import ExecutionCancelled, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
@@ -473,6 +474,8 @@ def _new_process_registry() -> Any:
         # The module avoids shadowing builtins (`_sum`, `_min`, `_max`); the registry strips the
         # underscore, so the process id is the stripped name and that is what gets recorded.
         process_id = name.lstrip("_")
+        if process_id == "sum":
+            func = no_data_sum(func)
         if process_id in _RECORDED_REDUCERS:
             func = _recording_reducer(process_id, func)
         registry[name] = Process(spec=spec, implementation=func)
