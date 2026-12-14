@@ -15,7 +15,7 @@ from open_geo_service import storage
 from open_geo_service.data_accessor.services import accessor
 from open_geo_service.data_manager.services import downloader
 from open_geo_service.shared import statistics
-from open_geo_service.shared.statistics import measure_statistics, statistics_of
+from open_geo_service.shared.statistics import STATISTICS, measure_statistics, statistics_of
 from open_geo_service.streaming import BaseDatasetPlugin
 from open_geo_service.streaming.orchestrator import run_static_ingest_sync, run_streaming_ingest_sync
 from open_geo_service.streaming.store import summarise_unsummarised
@@ -87,7 +87,8 @@ def test_statistics_are_measured_over_the_whole_stored_variable(
 ) -> None:
     """The minimum, maximum and mean, which are exact; the percentiles are tested below. A store
     written in full leaves the startup pass nothing to summarise, and rebuilt from itself, as a
-    pyramid is, keeps its rows: both count the periods along the same axis."""
+    pyramid is, keeps its summaries: both count the periods along the same axis. The summaries
+    open on their own as a table of the periods, and plain readers of the data never see them."""
     path = _store(tmp_path, ds, t_dim=t_dim)
     measured = measure_statistics(path, variable)
 
@@ -97,33 +98,44 @@ def test_statistics_are_measured_over_the_whole_stored_variable(
         assert measured is not None
         assert (measured.min, measured.max, measured.mean) == pytest.approx(expected)
     assert not summarise_unsummarised(path, variable)
-    if measured is not None:
-        # Rows in the columns of an earlier release are not read, and the startup pass replaces them.
-        session = storage.open_repository(path).writable_session("ingest")
-        pyramid = "0" in zarr.open_group(session.store, mode="r", use_consolidated=False)
-        summary = zarr.open_array(session.store, path="0/summary" if pyramid else "summary", mode="r+")
-        summary.attrs["columns"] = "count sum p0 p100"
-        session.commit("rows of an earlier release")
-        assert measure_statistics(path, variable) is None
-        summarise_unsummarised(path, variable)
-        assert measure_statistics(path, variable) == measured
+    if measured is None:
+        return
+    session = storage.open_repository(path).writable_session("ingest")
+    data_group = "0" if "0" in zarr.open_group(session.store, mode="r", use_consolidated=False) else None
+    with xr.open_zarr(session.store, group=data_group, consolidated=False) as data:
+        assert set(data.dims) == set(ds.dims)
+    group = f"{data_group}/{STATISTICS}" if data_group else STATISTICS
+    with xr.open_zarr(session.store, group=group, consolidated=False) as table:
+        assert set(table.data_vars) == set(statistics.SUMMARY_COLUMNS)
+        assert table.attrs["variable"] == variable
+        time_dim = statistics.stored_time_dim(session.store, group=data_group, variable=variable)
+        if time_dim is not None and time_dim in ds.dims:
+            assert np.array_equal(table[time_dim].values, ds[time_dim].values)
+    # Summaries of other statistics, from an earlier release, are not read, and the startup pass replaces them.
+    del zarr.open_group(session.store, path=group, mode="r+", use_consolidated=False)["p1"]
+    session.commit("summaries of an earlier release")
+    assert measure_statistics(path, variable) is None
+    summarise_unsummarised(path, variable)
+    assert measure_statistics(path, variable) == measured
     if t_dim in ds.coords and t_dim not in ds.dims:
         return  # the accessor cannot yet reopen a store whose `t` has no length
-    with accessor.open_icechunk_dataset(path, branch="ingest", with_bookkeeping=True) as reopened:
-        downloader.write_to_icechunk_store(reopened, path, t_dim=t_dim, commit_message="rebuilt")
+    rows = statistics.summary_rows(path, variable, branch="ingest")
+    with accessor.open_icechunk_dataset(path, branch="ingest") as reopened:
+        downloader.write_to_icechunk_store(reopened, path, t_dim=t_dim, period_summaries=rows, commit_message="rebuilt")
     assert measure_statistics(path, variable) == measured
 
 
-def test_a_data_variable_cannot_take_the_summary_name(tmp_path: Path) -> None:
-    """Written beside it, the summary would take its place; refused by a full write, a stream, a
-    static ingest of a second raster so named, and the startup pass over a store holding one."""
-    with pytest.raises(ValueError, match="cannot be named 'summary'"):
-        _store(tmp_path, _daily().rename({"precip": "summary"}), t_dim="t")
+def test_a_variable_cannot_take_the_statistics_name(tmp_path: Path) -> None:
+    """Written beside the data, it would take the statistics group's place; refused by a full
+    write, a stream, a static ingest of a second raster so named, and the startup pass over a
+    store holding one."""
+    with pytest.raises(ValueError, match="cannot be named 'statistics'"):
+        _store(tmp_path, _daily().rename({"precip": "statistics"}), t_dim="t")
 
     class Static:
         def fetch(self, bbox: list[float], **params: object) -> xr.Dataset:
             static = _daily().isel(t=0, drop=True)
-            return static.assign(summary=static["precip"] * 2)
+            return static.assign(statistics=static["precip"] * 2)
 
     with pytest.raises(ValueError, match="not period summaries"):
         run_static_ingest_sync(
@@ -138,12 +150,12 @@ def test_a_data_variable_cannot_take_the_summary_name(tmp_path: Path) -> None:
     path = _store(tmp_path, _daily(), t_dim="t")
     session = storage.open_repository(path).writable_session("ingest")
     root = zarr.open_group(session.store, mode="r+", use_consolidated=False)
-    del root["summary"]
-    root.create_array("summary", data=np.ones((2, 2), dtype="float32"), dimension_names=("y", "x"))
-    session.commit("a raster named summary")
+    del root[STATISTICS]
+    root.create_array(STATISTICS, data=np.ones((2, 2), dtype="float32"), dimension_names=("y", "x"))
+    session.commit("a raster named statistics")
     with pytest.raises(ValueError, match="not period summaries"):
         summarise_unsummarised(path, "precip")
-    raster = zarr.open_array(storage.open_repository(path).readonly_session("ingest").store, path="summary", mode="r")
+    raster = zarr.open_array(storage.open_repository(path).readonly_session("ingest").store, path=STATISTICS, mode="r")
     assert raster.shape == (2, 2)
 
     class Plugin(BaseDatasetPlugin):
@@ -151,9 +163,9 @@ def test_a_data_variable_cannot_take_the_summary_name(tmp_path: Path) -> None:
             return ["2026-01-01"]
 
         def fetch_period(self, period_id: str, bbox: list[float], **params: object) -> xr.Dataset:
-            return _daily().isel(t=[0]).rename({"precip": "summary"})
+            return _daily().isel(t=[0]).rename({"precip": "statistics"})
 
-    with pytest.raises(ValueError, match="cannot be named 'summary'"):
+    with pytest.raises(ValueError, match="cannot be named 'statistics'"):
         run_streaming_ingest_sync(
             plugin=Plugin(),
             params={},
@@ -172,14 +184,14 @@ def _bands_first() -> xr.Dataset:
 
 
 @pytest.mark.parametrize("ds", [_daily(), _bands_first()], ids=["time-first", "bands-first"])
-def test_statistics_are_merged_from_the_summary_rows_alone(tmp_path: Path, ds: xr.Dataset) -> None:
-    """Values overwritten behind the summary's back do not change them, so the data is not read.
-    A period's row covers every band, wherever time lies (CLIM-2087)."""
+def test_statistics_are_merged_from_the_period_summaries_alone(tmp_path: Path, ds: xr.Dataset) -> None:
+    """Values overwritten behind the summaries' back do not change them, so the data is not read.
+    A period's summary covers every band, wherever time lies (CLIM-2087)."""
     path = _store(tmp_path, ds, t_dim="t")
     expected = statistics_of(ds["precip"].data)
     session = storage.open_repository(path).writable_session("ingest")
     zarr.open_array(session.store, path="precip", mode="r+")[:] = 1000.0
-    session.commit("values the summary does not know")
+    session.commit("values the summaries do not know")
 
     measured = measure_statistics(path, "precip")
 
@@ -211,9 +223,9 @@ def test_a_long_monthly_store_sees_every_season(
     assert (measured.p2, measured.p50, measured.p98) == (0.0, 0.0, 10.0)
 
 
-def test_a_full_write_writes_each_summary_chunk_once(tmp_path: Path) -> None:
-    """Icechunk keeps every chunk a session rewrites until garbage collection: written a row at a
-    time, a 30-year daily store at 9 km took 156 MB instead of 12 MB."""
+def test_a_full_write_writes_each_statistic_once(tmp_path: Path) -> None:
+    """Icechunk keeps every chunk a session rewrites until garbage collection: written a period at
+    a time, a 30-year daily store at 9 km took 156 MB instead of 12 MB."""
     rng = np.random.default_rng(0)
     days = pd.date_range("2026-01-01", periods=300, freq="D")
     ds = xr.Dataset(
@@ -223,9 +235,9 @@ def test_a_full_write_writes_each_summary_chunk_once(tmp_path: Path) -> None:
 
     path = _store(tmp_path, ds, t_dim="t")
 
-    # The data's chunks are small enough to sit in the manifest; the summary's one chunk is not.
-    # Written a row at a time, it left one object for each of the 300 periods.
-    assert len(list((path / "chunks").iterdir())) <= 2
+    # The data's chunks are small enough to sit in the manifest; each statistic's one chunk, and
+    # the copy of `t`, are not. Written a period at a time, they left one object each per period.
+    assert len(list((path / "chunks").iterdir())) <= len(statistics.SUMMARY_COLUMNS) + 2
 
 
 @pytest.mark.parametrize("merged", ["chunks", "periods"])

@@ -841,7 +841,7 @@ def test_sync_append_keeps_spatial_ref_a_coordinate(tmp_path: Path) -> None:
         icechunk.Repository.open(icechunk.local_filesystem_storage(str(store_path))).readonly_session("ingest").store
     )
     root = zarr.open_group(store, mode="r")
-    assert sorted(str(root.attrs["coordinates"]).split()) == ["spatial_ref", "summary"]
+    assert root.attrs.get("coordinates") == "spatial_ref"
     # GDAL's raster view finds a flat store's CRS only through its data array (CLIM-2127), and
     # opens it directly only while it is the one array of two or more dimensions (CLIM-2087).
     assert root["t2m"].attrs.get("grid_mapping") == "spatial_ref"

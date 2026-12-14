@@ -28,7 +28,7 @@ from open_geo_service.shared.geozarr import (
     name_grid_mapping,
     write_gdal_geotransform,
 )
-from open_geo_service.shared.statistics import SUMMARY, fill_missing_summaries, stored_time_dim
+from open_geo_service.shared.statistics import fill_missing_summaries, stored_time_dim
 from open_geo_service.stac.media_types import is_multiscales_convention
 from open_geo_service.storage import writer_lease
 from open_geo_service.streaming.protocol import GridSpec
@@ -198,14 +198,14 @@ def committed_data_group(store_path: Path, *, branch: str = WRITE_BRANCH) -> str
     try:
         repo = storage.open_or_create_repository(store_path)
         store = repo.readonly_session(branch).store
-        ds = xr.open_zarr(store, drop_variables=[SUMMARY])
+        ds = xr.open_zarr(store)
         try:
             if ds.data_vars:
                 return None
         finally:
             ds.close()
         # Confirm the level exists rather than assuming the layout.
-        level0 = xr.open_zarr(store, group="0", drop_variables=[SUMMARY])
+        level0 = xr.open_zarr(store, group="0")
         level0.close()
         return "0"
     except Exception:
@@ -220,8 +220,7 @@ def _open_committed(store_path: Path, branch: str) -> Any:
     repo = storage.open_or_create_repository(store_path)
     store = repo.readonly_session(branch).store
     group = committed_data_group(store_path, branch=branch)
-    # Without the summary, which the planner never reads.
-    return xr.open_zarr(store, group=group, drop_variables=[SUMMARY])
+    return xr.open_zarr(store) if group is None else xr.open_zarr(store, group=group)
 
 
 def coordinate_period_ids(coord: xr.DataArray, period_type: str) -> list[str]:
@@ -555,14 +554,11 @@ def write_geozarr_attrs(store: Any, *, spec: GridSpec, bbox: list[float]) -> Non
             declared = attrs.get("zarr_conventions")
             attrs["zarr_conventions"] = ([*declared] if isinstance(declared, list) else []) + preserved
 
-    # Keep `spatial_ref` and `summary` coordinates: an append replaces the root attrs, dropping
-    # `coordinates`.
-    coordinates = str(root.attrs.get("coordinates") or "").split()
-    for name in ("spatial_ref", SUMMARY):
-        if name in root.array_keys() and name not in coordinates:
-            coordinates.append(name)
-    if coordinates:
-        attrs["coordinates"] = " ".join(coordinates)
+    # Keep `spatial_ref` a coordinate: an append replaces the root attrs, dropping `coordinates`.
+    if "spatial_ref" in root.array_keys():
+        coordinates = str(attrs.get("coordinates") or "").split()
+        if "spatial_ref" not in coordinates:
+            attrs["coordinates"] = " ".join([*coordinates, "spatial_ref"])
 
     root.attrs.update(attrs)
     if geometry is not None:

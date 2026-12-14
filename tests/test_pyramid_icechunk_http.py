@@ -133,7 +133,7 @@ def published(pyramid: Any, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
 
 def _assert_full_resolution(ds: Any) -> None:
     assert list(ds.data_vars) == ["precip"]
-    # The store holds period summaries, on an axis a table of the values would multiply by.
+    # The store's period statistics are a subgroup, which a reader of the data never sees.
     assert set(ds.dims) == {"t", "y", "x"}
     assert ds.sizes["y"] == SIZE and ds.sizes["x"] == SIZE
 

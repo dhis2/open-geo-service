@@ -22,6 +22,7 @@ zarr = pytest.importorskip("zarr")
 from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset  # noqa: E402
 from open_geo_service.data_manager.services import downloader  # noqa: E402
 from open_geo_service.ingestions import services  # noqa: E402
+from open_geo_service.shared.statistics import STATISTICS, SUMMARY_COLUMNS  # noqa: E402
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period, orchestrator  # noqa: E402
 from open_geo_service.streaming.store import read_fetched_at  # noqa: E402
 
@@ -122,7 +123,9 @@ def _assert_same_store(synced: Path, rebuilt: Path, *, fetched_at_from_level_0: 
     assert sorted(a.group_keys()) == sorted(b.group_keys())
     assert len(list(a.group_keys())) >= 3, "precondition: a pyramid with several levels"
     assert "fetched_at" not in a, "the root carries the time axis alone"
-    for path in ["", *sorted(a.group_keys())]:
+    # Level 0's period statistics too, which only it has.
+    assert [name for name in a.group_keys() if STATISTICS in a[name]] == ["0"]
+    for path in ["", *sorted(a.group_keys()), f"0/{STATISTICS}"]:
         ga, gb = (a[path], b[path]) if path else (a, b)
         assert dict(ga.attrs) == dict(gb.attrs), path
         assert sorted(ga.array_keys()) == sorted(gb.array_keys()), path
@@ -288,7 +291,7 @@ def test_a_merge_writes_its_periods_in_place_and_after_the_end_and_matches_a_reb
     else:
         a, b = _root(merged), _root(rebuilt)
         assert dict(a.attrs) == dict(b.attrs)
-        for name in ("tg", "t", "summary"):
+        for name in ("tg", "t", *(f"{STATISTICS}/{column}" for column in ("t", *SUMMARY_COLUMNS))):
             assert np.array_equal(a[name][...], b[name][...], equal_nan=True), name
 
 

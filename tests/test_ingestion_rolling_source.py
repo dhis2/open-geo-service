@@ -19,7 +19,6 @@ from open_geo_service.ingestions.schemas import ArtifactStatistics, ArtifactVers
 from open_geo_service.openeo import execution as openeo_execution
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.provisional import FETCHED_AT
-from open_geo_service.shared.statistics import SUMMARY, SUMMARY_DIM
 from open_geo_service.storage import retention
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period, orchestrator
 from open_geo_service.streaming import store as streaming_store
@@ -516,13 +515,12 @@ def test_a_store_written_before_fetched_at_and_summaries_gets_them(
     assert published_snapshot(repo) == repo.lookup_branch(WRITE_BRANCH)
     assert services._load_records()[-1].publication.snapshot_id == published_snapshot(repo)
     assert services.measure_missing_statistics() == 0, "summarised once"
-    # Coordinates like any other written one, and kept from every reader but those asking for
-    # them: openEO loads, aggregation, exports and STAC all open the store as openEO does (CLIM-923).
-    with open_icechunk_dataset(store_path, with_bookkeeping=True) as stored:
-        assert {FETCHED_AT, SUMMARY} <= set(stored.coords)
+    # A coordinate like any other written one, and kept from every reader but those asking for
+    # it: openEO loads, aggregation, exports and STAC all open the store as openEO does (CLIM-923).
+    with open_icechunk_dataset(store_path, with_fetched_at=True) as stored:
+        assert FETCHED_AT in stored.coords
     with openeo_execution._open_artifact(services._load_records()[-1]) as cube:
-        assert not {FETCHED_AT, SUMMARY} & set(cube.variables)
-        assert SUMMARY_DIM not in cube.dims
+        assert FETCHED_AT not in cube.variables
 
 
 def test_append_record_failure_restores_existing_store(

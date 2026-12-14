@@ -471,7 +471,7 @@ def _build_collection_with_xstac(
         ds.close()
 
 
-def data_group(artifact: ArtifactRecord) -> dict[str, Any]:
+def data_group(artifact: ArtifactRecord) -> dict[str, str]:
     """The `xarray:open_kwargs` that reach the artifact's data: its full-resolution level, for a pyramid.
 
     What every asset naming the store says, the STAC collection's and an openEO job result's. A

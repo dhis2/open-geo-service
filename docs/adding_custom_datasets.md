@@ -545,7 +545,7 @@ The following parameters control how the datasets are displayed visually and in 
 The statistics a range can name are `min`, `max`, `mean`, and the percentiles `p2`, `p5`, `p25`,
 `p50`, `p75`, `p95` and `p98`, over every stored value, recorded at the end of every sync. They
 are merged from a summary of each period written with it (see
-[Zarr and GeoZarr](zarr_and_geozarr.md#summary-each-periods-statistics)), so a sync of a long
+[Zarr and GeoZarr](zarr_and_geozarr.md#statistics-each-periods-statistics)), so a sync of a long
 record reads no more than of a short one. `min` and `max` are exact, `mean` to float32 precision;
 a percentile can differ from one over every value by part of one percentile step of a period. A
 dataset written before a statistic was measured gets it in the background the next time the

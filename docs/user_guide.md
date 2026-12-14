@@ -29,7 +29,7 @@ collection, with everything needed to open it:
     "icechunk": {
       "href": "./data.icechunk/",
       "type": "application/vnd.zarr+icechunk",
-      "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false, "drop_variables": ["summary"] }
+      "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false }
     }
   }
 }

@@ -339,7 +339,7 @@ import icechunk, xarray as xr
 repo = icechunk.Repository.open(
     icechunk.http_storage("http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/")
 )
-ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False, drop_variables=["summary"])
+ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
 
 For a pyramid, add `group="0"`, as the STAC asset's `xarray:open_kwargs` say.
@@ -355,7 +355,7 @@ The repository is the `icechunk` asset of the STAC collection, relative to it:
   "icechunk": {
     "href": "./data.icechunk/",
     "type": "application/vnd.zarr+icechunk",
-    "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false, "drop_variables": ["summary"] }
+    "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false }
   },
   "thumbnail": {
     "href": "./thumbnail.png",

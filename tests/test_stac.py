@@ -268,11 +268,7 @@ def test_collection_uses_xstac_and_adds_expected_fields(
     assert payload["description"] == "Published GeoZarr dataset for CHIRPS3 precipitation"
     store = "/stac/rasters/chirps3_precipitation_daily/data.icechunk/"
     assert payload["assets"]["icechunk"]["href"].endswith(store)
-    assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {
-        "zarr_format": 3,
-        "consolidated": False,
-        "drop_variables": ["summary"],
-    }
+    assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-10T00:00:00Z"]]
     assert payload["cube:dimensions"]["x"]["step"] == 0.05
     assert payload["cube:dimensions"]["y"]["step"] == -0.05
@@ -440,11 +436,7 @@ def test_collection_uses_root_href_for_icechunk_store(
     payload = response.json()
     store = "/stac/rasters/chirps3_precipitation_daily/data.icechunk/"
     assert payload["assets"]["icechunk"]["href"].endswith(store)
-    assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {
-        "zarr_format": 3,
-        "consolidated": False,
-        "drop_variables": ["summary"],
-    }
+    assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {"zarr_format": 3, "consolidated": False}
     assert payload["assets"]["icechunk"]["zarr:zarr_format"] == 3
     # The template declares no range, so the map viewer is told the measured one, and before
     # it is measured still gets every hint that does not need it.

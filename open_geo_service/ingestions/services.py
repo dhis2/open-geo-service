@@ -67,7 +67,7 @@ from open_geo_service.shared.crs import transform_bbox
 from open_geo_service.shared.licences import DatasetLicence, declared_providers
 from open_geo_service.shared.provisional import provisional_periods, refresh_after_from_template
 from open_geo_service.shared.raster_contract import TIME_ALIASES
-from open_geo_service.shared.statistics import measure_statistics
+from open_geo_service.shared.statistics import measure_statistics, summary_rows
 from open_geo_service.shared.storage_size import stored_bytes
 from open_geo_service.shared.thumbnails import write_dataset_thumbnail
 from open_geo_service.shared.time import (
@@ -1868,8 +1868,8 @@ def _maybe_build_pyramid(
         # so a shard several periods wide would be rewritten on every append (CLIM-879).
         # Splitting merged chunks afterwards instead made the build five times slower and
         # larger in memory, since every split re-reads its merged block (CLIM-1765).
-        # With `fetched_at` and `summary`, so the rebuilt store keeps them.
-        ds = open_icechunk_dataset(store_path, merge_time=False, branch=branch, with_bookkeeping=True)
+        # With `fetched_at`, so the rebuilt levels keep it.
+        ds = open_icechunk_dataset(store_path, merge_time=False, branch=branch, with_fetched_at=True)
     except Exception:
         logger.warning("Could not open Icechunk store for GeoZarr write; skipping", exc_info=True)
         return _StoreNormalizationResult(completed=False)
@@ -1902,6 +1902,7 @@ def _maybe_build_pyramid(
         # chunks no snapshot references, which nothing else would collect on a first ingest. A
         # failure marks again once it has stopped writing; after a kill, the writer's startup does.
         retention.mark_collection_pending(store_path)
+        variable = str(dataset["variable"]) if dataset.get("variable") else None
         try:
             downloader.write_to_icechunk_store(
                 ds,
@@ -1909,7 +1910,9 @@ def _maybe_build_pyramid(
                 t_dim=t_dim,
                 pyramid_method=downloader.resampling_method_from_template(dataset),
                 class_values=downloader.class_values_from_template(dataset),
-                variable=str(dataset["variable"]) if dataset.get("variable") else None,
+                variable=variable,
+                # The stored data's own, so the rebuild does not summarise it again.
+                period_summaries=summary_rows(store_path, variable, branch=branch) if variable else None,
                 commit_message="Applied GeoZarr conventions",
                 branch=branch,
                 amend=amend,

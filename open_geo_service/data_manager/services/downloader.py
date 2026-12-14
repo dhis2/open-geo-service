@@ -27,7 +27,6 @@ from open_geo_service.shared.geozarr import (
 from open_geo_service.shared.provisional import FETCHED_AT
 from open_geo_service.shared.raster_contract import prepare_for_publication
 from open_geo_service.shared.statistics import (
-    SUMMARY,
     record_summaries,
     refuse_reserved_names,
     summarise_full_write,
@@ -623,6 +622,7 @@ def write_to_icechunk_store(
     pyramid_method: str = "mean",
     class_values: Collection[int] = (),
     variable: str | None = None,
+    period_summaries: np.ndarray | None = None,
     commit_message: str = "Materialized dataset",
     before_commit: Callable[[], None] | None = None,
     branch: str = WRITE_BRANCH,
@@ -634,10 +634,10 @@ def write_to_icechunk_store(
     ``class_values`` are the codes a categorical dataset declares, which a ``mode`` pyramid's
     fill value must not take.
 
-    Each period of *variable* is summarised for the statistics (`shared.statistics`): *ds*'s own
-    ``summary`` rows when it carries them for *variable*, as a store reopened for a rebuild does,
-    or from the written data. *variable* defaults to the one the rows summarise, or the only
-    data variable on the grid.
+    Each period of *variable* is summarised for the statistics (`shared.statistics`): with
+    *period_summaries* when the caller has a row for each period of *ds*, as a rebuild of a store
+    has from it, or from the written data. *variable* defaults to the only data variable on the
+    grid.
 
     ``before_commit`` runs after every write and immediately before the single commit. If it
     raises, nothing is committed and the store keeps its previous state.
@@ -718,12 +718,9 @@ def write_to_icechunk_store(
     ds = ds.proj.assign_crs(spatial_ref=crs)
     ds = ds.rio.write_crs(crs)
     ds = ds.proj.assign_crs(spatial_ref=crs)
-    # Written to the full-resolution data alone, after it, so taken out of what is written.
     refuse_reserved_names(ds)
-    carried = ds.coords.get(SUMMARY)
-    ds = ds.drop_vars(SUMMARY, errors="ignore")
     if variable is None:
-        variable = summarised_variable(ds, carried, x_dim=x_dim, y_dim=y_dim)
+        variable = summarised_variable(ds, x_dim=x_dim, y_dim=y_dim)
 
     from open_geo_service import storage
 
@@ -862,7 +859,7 @@ def write_to_icechunk_store(
 
     if variable is not None:
         group = "0" if _needs_pyramid(ds, x_dim, y_dim) else None
-        summarise_full_write(session.store, group=group, variable=variable, carried=carried)
+        summarise_full_write(session.store, group=group, variable=variable, rows=period_summaries)
 
     if before_commit is not None:
         before_commit()
