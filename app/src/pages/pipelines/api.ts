@@ -43,9 +43,9 @@ export function useRuns(id: string) {
     })
 }
 
-/** The workflows a pipeline can run, each parameter described as a field. */
-export function useWorkflows() {
-    return useQuery({ queryKey: keys.workflows, queryFn: () => unwrap(api.GET('/pipelines/workflows')) })
+/** The workflows a pipeline can run, each parameter described as a field; asked for only when `enabled`. */
+export function useWorkflows(enabled = true) {
+    return useQuery({ queryKey: keys.workflows, queryFn: () => unwrap(api.GET('/pipelines/workflows')), enabled })
 }
 
 /** The destinations a pipeline can deliver to, each with its settings form. */

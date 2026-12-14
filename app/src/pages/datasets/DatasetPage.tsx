@@ -3,10 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
-import { useDatasets, useInfo } from '../../api/queries'
+import { useDatasets } from '../../api/queries'
 import { useDerivedFrom, useStacCollection, useStacProcessing, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
-import { Actions } from '../../components/Actions'
+import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
 import { capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
@@ -282,8 +282,9 @@ function Derived({ dataset }: { dataset: Dataset }) {
 }
 
 function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
-    const info = useInfo()
+    const mayOperate = useMayOperate()
     const id = dataset.dataset_id
+    const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
     return (
@@ -295,10 +296,13 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     </Link>
                 )}
                 {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
-                {published &&
-                    datasetKind(dataset.itemType) === 'raster' &&
-                    info.data &&
-                    info.data.role !== 'reader' && <Link to={`/new-pipeline${query}`}>Create pipeline</Link>}
+                {published && mayOperate && kind === 'raster' && (
+                    <Link to={`/new-pipeline${query}`}>Create pipeline</Link>
+                )}
+                {/* values_from_table sends the stored values as they are, so DHIS2 gets what the table holds. */}
+                {published && mayOperate && kind === 'table' && (
+                    <Link to={`/new-pipeline${query}&workflow=values_from_table&destination=dhis2`}>Send to DHIS2</Link>
+                )}
                 {(dataset.links ?? [])
                     .filter((link) => link.rel !== 'self')
                     .map((link) => (

@@ -2,7 +2,9 @@ import { Link, useParams } from 'react-router-dom'
 import type { Schemas } from '../../api/client'
 import { useDatasets, useDataSources } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
-import { Code, Columns, LinkButtons, Loaded, Muted, PageHeader, Section } from '../../components/Page'
+import { useMayOperate } from '../../components/Actions'
+import { Code, Columns, LinkButtons, Loaded, Muted, PageHeader, primaryLink, Section } from '../../components/Page'
+import { useWorkflows as usePipelineWorkflows } from '../pipelines/api'
 import { Description, descriptionBlocks } from './description'
 import { Parameters, ResultTags } from './Parameters'
 import {
@@ -51,6 +53,7 @@ function Detail({ workflow }: { workflow: Workflow }) {
                         <Automation workflowId={workflow.id} />
                         <Section title="Links">
                             <LinkButtons>
+                                <KeepUpToDate workflowId={workflow.id} />
                                 <a href={instanceUrl(`/process_graphs/${encodeURIComponent(workflow.id)}`)}>
                                     Process graph (JSON)
                                 </a>
@@ -70,6 +73,25 @@ function Detail({ workflow }: { workflow: Workflow }) {
                 <Parameters parameters={(workflow.parameters ?? []) as Parameter[]} what="workflow" />
             </Columns>
         </>
+    )
+}
+
+/**
+ * A pipeline that keeps this workflow's values in a table dataset, for an operator, when a
+ * pipeline can run the workflow (GET /pipelines/workflows). A workflow that reads a table already
+ * has its values in one.
+ */
+function KeepUpToDate({ workflowId }: { workflowId: string }) {
+    const mayOperate = useMayOperate()
+    const offered = usePipelineWorkflows(mayOperate).data?.items.find((w) => w.id === workflowId)
+    if (!offered || offered.fields.some((f) => f.kind === 'dataset' && f.item_type === 'table')) {
+        return null
+    }
+    const query = `?workflow=${encodeURIComponent(workflowId)}&destination=table`
+    return (
+        <Link className={primaryLink} to={`/new-pipeline${query}`}>
+            Keep it up to date
+        </Link>
     )
 }
 

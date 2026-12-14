@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { FRAME, renderApp } from '../../test/render'
 
@@ -259,7 +259,7 @@ test('says why a vector dataset cannot be refreshed, and offers no colour scale'
 })
 
 test('a table computed by a pipeline: its size and the map from its STAC collection, its rows as CSV and JSON', async () => {
-    renderApp('/datasets/precip_districts', {
+    const api = {
         ...FRAME,
         'GET /datasets/precip_districts': {
             ...chirps,
@@ -302,12 +302,17 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
                 },
             ],
         },
-    })
+    }
+    renderApp('/datasets/precip_districts', api)
     expect(await screen.findByText('1,234')).toBeTruthy()
     expect(screen.queryByText(/Latest value/)).toBeNull()
     expect(screen.getByText('Rows (CSV)').getAttribute('href')).toBe('/tables/precip_districts/rows?format=csv')
     expect(screen.getByText('Open in map viewer').getAttribute('href')).toBe('/map?dataset=precip_districts')
     expect(screen.queryByText('Create pipeline')).toBeNull()
+    // An operator sends the stored values on, through a pipeline on the table.
+    expect(screen.getByText('Send to DHIS2').closest('a')?.getAttribute('href')).toBe(
+        '/new-pipeline?dataset=precip_districts&workflow=values_from_table&destination=dhis2',
+    )
     expect(screen.getByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()
     expect(
@@ -319,4 +324,21 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(screen.queryByText('f'.repeat(64))).toBeNull()
     // The job is not linked: only its owner may open it, and only until it is deleted.
     expect(screen.queryByText('Producing job')).toBeNull()
+
+    // A viewer who is not an operator is not offered the pipeline.
+    cleanup()
+    renderApp('/datasets/precip_districts', {
+        ...api,
+        'GET /account': {
+            authentication: true,
+            signed_in: false,
+            name: null,
+            tier: 'public',
+            actions_closed: 'sign-in',
+        },
+    })
+    expect(await screen.findByText('1,234')).toBeTruthy()
+    // The header's sign-in link: the account has been read.
+    expect(await screen.findByText('Sign in')).toBeTruthy()
+    expect(screen.queryByText('Send to DHIS2')).toBeNull()
 })

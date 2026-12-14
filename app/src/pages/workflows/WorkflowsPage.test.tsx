@@ -1,6 +1,7 @@
-import { screen } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { FRAME, renderApp } from '../../test/render'
+import { workflows as pipelineWorkflows } from '../pipelines/fixtures'
 
 const anomaly = {
     id: 'climate_anomaly',
@@ -104,6 +105,34 @@ test('shows a workflow: its description, parameters, outputs and the recipes tha
     expect(screen.getByText('Process graph (JSON)').closest('a')?.getAttribute('href')).toBe(
         '/process_graphs/climate_anomaly',
     )
+    // No pipeline runs it (GET /pipelines/workflows is not stubbed), so none is offered.
+    expect(screen.queryByText('Keep it up to date')).toBeNull()
+})
+
+test("offers an operator a pipeline that keeps a workflow's values in a table, unless it reads a table", async () => {
+    const aggregate = pipelineWorkflows.items[0]!
+    const fromTable = {
+        id: 'values_from_table',
+        summary: 'The values a table dataset holds',
+        fields: [{ name: 'dataset_id', kind: 'dataset', value_kind: 'string', item_type: 'table', required: true }],
+    }
+    const api = {
+        ...API,
+        'GET /pipelines/workflows': { items: [aggregate, fromTable], default: aggregate.id },
+        'GET /process_graphs/aggregate_by_features': { ...anomaly, id: 'aggregate_by_features' },
+        'GET /process_graphs/values_from_table': { ...anomaly, id: 'values_from_table' },
+    }
+    renderApp('/workflows/aggregate_by_features', api)
+    expect((await screen.findByText('Keep it up to date')).closest('a')?.getAttribute('href')).toBe(
+        '/new-pipeline?workflow=aggregate_by_features&destination=table',
+    )
+
+    cleanup()
+    const requests = renderApp('/workflows/values_from_table', api)
+    expect(await screen.findByRole('heading', { name: 'Values from table' })).toBeTruthy()
+    await waitFor(() => expect(requests.some((r) => r.call === 'GET /pipelines/workflows')).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText('Keep it up to date')).toBeNull()
 })
 
 test('says when a workflow does not exist, with the reason the server gave', async () => {
