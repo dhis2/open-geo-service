@@ -242,7 +242,8 @@ def test_a_lookup_of_one_dataset_checks_the_storage_of_its_own_records_only(monk
         update={"created_at": datetime(2026, 2, 1, tzinfo=UTC)}
     )
     draft.publication.status = PublicationStatus.UNPUBLISHED
-    store_records([raster, collection, table, draft])
+    older = table.model_copy(update={"artifact_id": "older", "created_at": datetime(2026, 1, 1, tzinfo=UTC)})
+    store_records([raster, collection, older, table, draft])
     checked: list[str] = []
     monkeypatch.setattr(services, "_artifact_storage_exists", lambda artifact: not checked.append(artifact.artifact_id))
 
@@ -251,7 +252,7 @@ def test_a_lookup_of_one_dataset_checks_the_storage_of_its_own_records_only(monk
         (lambda: execution._get_published_artifact("chirps3_precipitation_daily"), "raster", {"raster"}),
         (lambda: services.stac_eligible_artifact("districts"), "collection", {"collection"}),
         (lambda: feature_services.registered_collection("districts"), "collection", {"collection"}),
-        (lambda: table_store.latest_record("cases"), "table", {"table", "draft"}),
+        (lambda: table_store.latest_record("cases"), "table", {"table"}),
     ]
     for lookup, expected, own_records in lookups:
         checked.clear()

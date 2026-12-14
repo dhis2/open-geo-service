@@ -532,8 +532,7 @@ def registered_collections() -> dict[str, ArtifactRecord]:
 
 def registered_collection(collection_id: str) -> ArtifactRecord | None:
     """The collection's entry in `registered_collections`, from its own records."""
-    records = [record for record in ingestion_services.dataset_artifacts(collection_id) if _is_collection(record)]
-    return max(records, key=lambda record: record.created_at) if records else None
+    return ingestion_services.newest_artifact(collection_id, _is_collection)
 
 
 def _is_collection(record: ArtifactRecord) -> bool:

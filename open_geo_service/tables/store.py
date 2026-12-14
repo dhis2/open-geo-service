@@ -581,10 +581,7 @@ def latest_record(dataset_id: str) -> ArtifactRecord | None:
     """The table dataset's newest record, published or not, or None for a dataset never written."""
     from open_geo_service.ingestions import services as ingestion_services
 
-    records = [
-        record for record in ingestion_services.dataset_artifacts(dataset_id) if record.format == ArtifactFormat.PARQUET
-    ]
-    return max(records, key=lambda record: record.created_at) if records else None
+    return ingestion_services.newest_artifact(dataset_id, lambda record: record.format == ArtifactFormat.PARQUET)
 
 
 _WHOLE_WORLD = CoverageSpatial(xmin=-180, ymin=-90, xmax=180, ymax=90)

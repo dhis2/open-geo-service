@@ -139,6 +139,20 @@ def dataset_artifacts(dataset_id: str) -> list[ArtifactRecord]:
     return _materialized_records(record_store.dataset_records(dataset_id))
 
 
+def newest_artifact(dataset_id: str, kind: Callable[[ArtifactRecord], bool]) -> ArtifactRecord | None:
+    """The dataset's newest record of *kind* whose storage exists, published or not, or None.
+
+    The first stored wins among records created at once, as in the listing. Storage is checked
+    newest first, up to the record returned.
+    """
+    if not access.readable(dataset_id):
+        return None
+    records = [record for record in record_store.dataset_records(dataset_id) if kind(record)]
+    # A stable sort, so equal timestamps keep the stored order.
+    records.sort(key=lambda record: record.created_at, reverse=True)
+    return next((record for record in records if _artifact_storage_exists(record)), None)
+
+
 def _latest_published_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's newest published artifact whose storage exists, or None; each listing asks it per dataset.
 
