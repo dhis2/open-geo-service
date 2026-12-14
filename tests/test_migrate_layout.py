@@ -326,6 +326,25 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     assert sorted(old_data.rglob("*")) == files
 
 
+def _as_a_release_before_data_icechunk_left_it(data_root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The store named by its dataset, and the database at schema version 1 recording that name; the new path."""
+    from open_geo_service.state import db
+
+    from .test_catalog_files import write_one_of_each
+
+    write_one_of_each(data_root, monkeypatch)
+    store = layout.raster_store("rain")
+    store.rename(store.with_name("rain.icechunk"))
+    connection = db.connection()
+    with db.write_transaction(connection):
+        connection.execute("UPDATE records SET record = replace(record, 'rain/data.icechunk', 'rain/rain.icechunk')")
+        connection.execute("PRAGMA user_version = 1")
+    writer_lease.release_all()  # as the process it was stops
+    connection.close()
+    db._local.opened = None
+    return store
+
+
 @pytest.mark.parametrize("writer", ["server", "script"])
 def test_a_store_named_by_its_dataset_is_renamed_when_the_writer_starts(
     writer: str,
@@ -335,23 +354,9 @@ def test_a_store_named_by_its_dataset_is_renamed_when_the_writer_starts(
     restart_writer: Callable[[], None],
 ) -> None:
     from open_geo_service.ingestions import services as ingestion_services
-    from open_geo_service.state import db
 
-    from .test_catalog_files import write_one_of_each
-
-    write_one_of_each(tmp_path / "data", monkeypatch)
-    # As a release before data.icechunk left it: the store named by its dataset, and the database
-    # at schema version 1 recording that name.
-    store = layout.raster_store("rain")
-    store.rename(store.with_name("rain.icechunk"))
+    store = _as_a_release_before_data_icechunk_left_it(tmp_path / "data", monkeypatch)
     layout.raster_store("data").mkdir(parents=True)  # the one id whose store had the new name already
-    connection = db.connection()
-    with db.write_transaction(connection):
-        connection.execute("UPDATE records SET record = replace(record, 'rain/data.icechunk', 'rain/rain.icechunk')")
-        connection.execute("PRAGMA user_version = 1")
-    writer_lease.release_all()  # as the process it was stops
-    connection.close()
-    db._local.opened = None
 
     if writer == "server":
         restart_writer()
@@ -363,6 +368,30 @@ def test_a_store_named_by_its_dataset_is_renamed_when_the_writer_starts(
     [record] = [record for record in ingestion_services._load_records() if record.dataset_id == "rain"]
     assert record.path == str(store) and record.asset_paths == [str(store)]
     assert client.get("/stac/rasters/rain/data.icechunk/repo").status_code == 200
+
+
+@pytest.mark.parametrize("blocker", ["database missing", "both names"])
+def test_a_refused_start_renames_no_store(
+    blocker: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restart_writer: Callable[[], None]
+) -> None:
+    """The release before can still be run on the data folder, as the refusal may advise."""
+    from open_geo_service.state import db, migrate
+
+    store = _as_a_release_before_data_icechunk_left_it(tmp_path / "data", monkeypatch)
+    if blocker == "database missing":
+        for file in (tmp_path / "data").glob(f"{db.DATABASE_NAME}*"):
+            file.unlink()
+        refusal: type[Exception] = migrate.StateDatabaseMissing
+    else:
+        both = layout.raster_store("zone")  # after `rain`, which a check per store would have moved
+        both.mkdir(parents=True)
+        both.with_name("zone.icechunk").mkdir()
+        refusal = RuntimeError
+
+    with pytest.raises(refusal):
+        restart_writer()
+
+    assert store.with_name("rain.icechunk").is_dir() and not store.exists()
 
 
 def test_a_dataset_whose_id_breaks_the_rule_stops_the_migration(

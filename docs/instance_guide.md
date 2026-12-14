@@ -240,9 +240,9 @@ needs:
 1. Moves each dataset from `rasters/`, `vectors/`, `tables/` and `thumbnails/` into its folder in
    `catalog/`, by renaming, and rewrites the paths that name it. Each raster store written before
    the `ingest` branch existed gets that branch, with `main` as its published version.
-2. Renames each raster's Icechunk store from `<id>.icechunk` to `data.icechunk`.
-3. Imports the JSON files into the database and renames each `<name>.imported`, or upgrades the
+2. Imports the JSON files into the database and renames each `<name>.imported`, or upgrades the
    database it finds. Either way, the store paths recorded in it then name `data.icechunk`.
+3. Renames each raster's Icechunk store from `<id>.icechunk` to `data.icechunk`.
 
 The move downloads no dataset again, and existing API routes are unchanged. A client that opens a
 raster through its STAC `icechunk` asset follows the new name; a saved link to an
@@ -269,6 +269,8 @@ It refuses to start, says why, and changes nothing, when:
   `rasters/` layout first with `python -m open_geo_service.migrate_layout` of an earlier release
   that still handles it.
 - **A JSON file cannot be read.** It names the file. Put the file right and start it again.
+- **A raster has both `<id>.icechunk` and `data.icechunk`.** It names both: keep one, then start
+  it again.
 
 If a raster store cannot be given its write branch, startup stops naming it; start again, and it
 continues where it stopped.

@@ -68,9 +68,11 @@ def prepare(data_root: Path) -> Startup:
     :class:`LayoutMigrationPending` before `migrate_layout` has moved the data folder, and
     :class:`LegacyStateUnreadable` naming a file that cannot be imported.
     """
-    from open_geo_service.storage.store_rename import rename_stores
+    from open_geo_service.storage.store_rename import rename_stores, stores_to_rename
 
-    rename_stores(data_root)  # before the database's paths are rewritten to the new names
+    # Moved once the database names their new paths, so a start refused below moves none; a crash
+    # in between leaves them for the next start, which renames them on any version.
+    renames = stores_to_rename(data_root)
     path = db.database_path(data_root)
     marker = data_root / MARKER
     present: list[str] = []
@@ -82,6 +84,7 @@ def prepare(data_root: Path) -> Startup:
                 with db.write_transaction(connection):
                     db.upgrade(connection)
             # Either is left undone when a crash follows the commit that set the database up.
+            rename_stores(renames)
             _mark_initialized(marker)
             if _meta(connection, "imported_at") is not None:
                 _rename_imported(data_root)
@@ -105,6 +108,7 @@ def prepare(data_root: Path) -> Startup:
     finally:
         if connection is not None:
             connection.close()
+    rename_stores(renames)
     _mark_initialized(marker)
     if not present:
         return "created"
