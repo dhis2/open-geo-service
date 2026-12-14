@@ -679,8 +679,8 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
   `tmp/`. Network file storage such as EFS is not suitable.
 - **It serves the reads as well.** `catalog/` holds datasets that are not published, so the
   bucket stays private and every read goes through GeoService, which reads from the bucket,
-  unless public reads are on (below). Readers on other machines have no records to
-  serve from yet. Size the machine and its outgoing traffic for the readers.
+  unless public reads or reader credentials are on (below). Readers on other machines have no
+  records to serve from yet. Size the machine and its outgoing traffic for the readers.
 - **Time to stop.** A stopping writer releases the lease only after its open requests have
   finished, which can take longer than the 10 s Docker waits by default (30 s on Kubernetes)
   before it kills the process. Set `stop_grace_period: 60s` on the service in the compose
@@ -724,6 +724,66 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
   readable by naming that branch.
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
   Cloud Storage's S3 interface have none: keep `public_reads` off there.
+
+**Reads of what needs sign-in.** With `read_role` in the `storage` block, readers of a dataset
+that needs sign-in, a restricted dataset or any on an instance that requires sign-in for reads,
+read it from the bucket with temporary credentials GeoService issues them for its folder
+([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)). GDAL and boto3 take the credential
+as below; GeoService's own clients, the Python client and the map viewer, still read through
+GeoService. Turn on public reads as well, for the datasets anyone may read: credentials are
+issued only for what needs sign-in.
+
+- On AWS, create a role for the readers, which the writer assumes and narrows to one dataset's
+  folder for each credential. Its permissions are the most any credential gets: reading
+  `catalog/` under the prefix.
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      { "Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::<bucket>/<prefix>/catalog/*" },
+      {
+        "Effect": "Allow",
+        "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::<bucket>",
+        "Condition": { "StringLike": { "s3:prefix": "<prefix>/catalog/*" } }
+      }
+    ]
+  }
+  ```
+
+  Its trust policy lets the writer's IAM user or role assume it, and the writer's own policy
+  allows `sts:AssumeRole` on it:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      { "Effect": "Allow", "Principal": { "AWS": "<the writer's user or role ARN>" }, "Action": "sts:AssumeRole" }
+    ]
+  }
+  ```
+
+  Set `read_role` to the role's ARN, and `region`, as readers sign for it. A credential can do
+  no more than the role, so if it reads nothing, not even its own dataset's folder, the role's
+  policy does not cover the instance's `prefix`.
+- MinIO and RustFS issue the same credentials from the bucket's endpoint, for any `read_role`;
+  the writer's own permissions are their ceiling there. Readers reach the bucket at `endpoint`
+  too, so when the writer uses an address on the server's own network (`http://minio:9000`),
+  set `read_endpoint` to the one browsers and notebooks reach, such as `https://s3.example.org`.
+- Only published datasets get credentials, as only they have a collection that links to them.
+- A credential lasts 30 minutes, so a reader removed from a dataset can read it until theirs
+  expires. A raster's folder includes its store's write branch, so a reader can also read its
+  unpublished commits.
+- boto3 and GDAL (3.12 and later) fetch the credential themselves, and renew it, as container
+  credentials: set `AWS_CONTAINER_CREDENTIALS_FULL_URI` to the dataset's
+  `https://<instance>/datasets/<id>/credentials` and `AWS_CONTAINER_AUTHORIZATION_TOKEN` to
+  `Bearer <token>`, with `AWS_REGION`, and on MinIO or RustFS `AWS_S3_ENDPOINT` (GDAL) or
+  `AWS_ENDPOINT_URL_S3` (boto3) and, in GDAL, `AWS_VIRTUAL_HOSTING=FALSE`. They accept that URL
+  over HTTPS, or HTTP on `localhost`. GDAL keeps one credential for the whole process, so read
+  one such dataset per process. Then read the file's `alternate.s3` address in the
+  collection (`/vsis3/` in GDAL); the collection's `storage:schemes` says where the bucket is. Other
+  clients read the dataset through GeoService, which needs no credential.
 
 **Browser clients.** A web page reads the bucket only if the bucket's CORS allows the page's
 origin: the map viewer at the instance's own address, DHIS2's Maps app at the DHIS2 instance's,
@@ -853,4 +913,5 @@ GEOSERVICE_TEST_S3_ENDPOINT=          # empty for AWS S3
 GEOSERVICE_TEST_S3_REGION=
 GEOSERVICE_TEST_S3_ACCESS_KEY_ID=
 GEOSERVICE_TEST_S3_SECRET_ACCESS_KEY=
+GEOSERVICE_TEST_S3_READ_ROLE=         # optional: a role for reader credentials, as above
 ```
