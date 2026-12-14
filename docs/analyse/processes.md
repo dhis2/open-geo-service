@@ -40,10 +40,11 @@ Extend.
 
 ## Meteorological calculations (earthkit-meteo)
 
-The thermodynamic functions of ECMWF's [earthkit-meteo](https://earthkit.ecmwf.int) are
-processes too: quantities computed from other quantities, useful as inputs to an index or a
-health model. Every function earthkit-meteo documents with a single cube output is
-registered:
+The thermodynamic and wind functions of ECMWF's [earthkit-meteo](https://earthkit.ecmwf.int)
+are processes too: quantities computed from other quantities, useful as inputs to an index or a
+health model. Every thermodynamic function with a single cube output is registered; of the wind
+functions, only speed and direction are, since the others take latitudes or model levels rather
+than surface cubes:
 
 #### Humidity and vapour pressure
 
@@ -96,6 +97,13 @@ registered:
 | `virtual_potential_temperature` | Virtual potential temperature from temperature and specific humidity |
 | `virtual_temperature` | Virtual temperature from temperature and specific humidity |
 
+#### Wind
+
+| Process | Computes |
+|---|---|
+| `wind_speed` | Wind speed (m/s) from the eastward (`u`) and northward (`v`) components |
+| `wind_direction` | The direction the wind blows from, in degrees clockwise from north; no value where the air is calm (both components zero) |
+
 Relative humidity from temperature and dewpoint is the common case:
 
 ```python
@@ -117,7 +125,7 @@ accurate than an estimate from daily means (see
 
 These functions expect ECMWF's native units — temperature in **K**, pressure in **Pa** — and do no checking of their own. Our stores are usually not in those units: ERA5-Land temperature is converted to `degC` at ingest. Passing `degC` where `K` is expected produces no error, just a wrong number.
 
-The registered processes therefore enforce units on the way in. A cube in a compatible unit is converted (`degC` → `K`, `hPa` → `Pa`); a cube whose `units` attribute is missing or incompatible is rejected with an explanatory error.
+The registered processes therefore enforce units on the way in. A cube in a compatible unit is converted (`degC` → `K`, `hPa` → `Pa`, `km/h` or knots → `m/s`); a cube whose `units` attribute is missing or incompatible is rejected with an explanatory error.
 
 So the call above needs no change on a `degC` store: `era5land_temperature_daily` and `era5land_dewpoint_daily` are both converted to `K` on the way in, and the answer is correct without a manual conversion step.
 

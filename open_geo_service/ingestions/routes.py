@@ -24,7 +24,9 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.jobs.models import JobLink, JobRecord
 from open_geo_service.jobs.service import get_job_service
+from open_geo_service.stac import bucket_reads
 from open_geo_service.storage import bucket_policy, layout
+from open_geo_service.storage.read_credentials import CredentialsNotIssued, S3ReadCredentials
 
 ingestions_router = APIRouter()
 datasets_router = APIRouter()
@@ -205,6 +207,39 @@ def get_dataset_thumbnail(dataset_id: str) -> Response:
     if path is None:
         raise HTTPException(status_code=404, detail=f"No thumbnail for dataset '{dataset_id}'")
     return storage.file_response(path, media_type="image/png")
+
+
+@datasets_router.get("/{dataset_id}/credentials", response_model=S3ReadCredentials)
+def get_dataset_credentials(dataset_id: str, response: Response) -> S3ReadCredentials:
+    """Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.
+
+    For a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,
+    "Private data"); the bucket then refuses anything outside the folder, and any write. A
+    restricted dataset's collection links here, and its assets name their files in the bucket.
+    404 for a dataset not published, one anyone may read without signing in, or on an instance that
+    issues none (`storage.read_role`): read the dataset through GeoService there. 503 when the
+    provider does not issue one.
+    """
+    issuer = storage.read_credential_issuer()
+    if issuer is None:
+        raise HTTPException(404, "This instance issues no bucket credentials; read the dataset through GeoService")
+    # Only a published dataset, whose collection links here and whose folder `/stac` serves.
+    artifact = services.stac_eligible_artifact(dataset_id)
+    if artifact is None:
+        raise HTTPException(404, f"Dataset '{dataset_id}' is not published")
+    if bucket_reads.readable_by_anyone(dataset_id):
+        # Its collection does not link here: anyone reads it through GeoService or a public bucket.
+        raise HTTPException(404, f"Dataset '{dataset_id}' needs no sign-in, so no bucket credentials")
+    folder = storage.key(layout.dataset_dir(layout.kind_of(artifact.format), dataset_id))
+    reader = access.current_reader()
+    try:
+        issued = issuer.issue(folder, reader.id if reader is not None else "instance")
+    except CredentialsNotIssued as exc:
+        raise HTTPException(
+            503, f"The bucket issued no credentials; read the dataset through GeoService: {exc}"
+        ) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return issued
 
 
 @sync_router.post("/{dataset_id}")

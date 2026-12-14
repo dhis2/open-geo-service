@@ -104,6 +104,10 @@ storage:
   public_reads: false           # true: anyone reads what is published from the bucket
   # public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
                                 # optional, with public_reads: where clients read catalog/ from
+  # read_role: arn:aws:iam::123456789012:role/geoservice-read
+                                # optional: readers of what needs sign-in read it from the bucket
+  # read_endpoint: https://s3.example.org
+                                # optional, with read_role and endpoint: where readers reach it
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores
@@ -130,8 +134,8 @@ writer's lease and everything outside `catalog/` stay private, and nothing is pu
 read needs sign-in. As the bucket takes no sign-in, the catalog's links to a restricted dataset
 name it on GeoService, at `GEOSERVICE_BASE_URL`; without that setting they stay relative, and a
 client reading from the bucket cannot follow them. A policy the bucket refuses is not left as it was: the statement is removed,
-so the bucket is read through GeoService until a write succeeds. The instance guide has the
-setup ("Public reads").
+so the bucket is read through GeoService until a write succeeds. The setup is in
+[Run on an S3 bucket](../operate/s3-bucket.md#public-reads).
 
 With `public_url` as well, the address clients read `catalog/` from (the bucket's, or a CDN's in
 front of it), the API sends them there for those datasets: the `stac` link of `/datasets`, and the
@@ -142,9 +146,25 @@ there too. The API sends clients to the bucket for a dataset only once the catal
 for it are there. After the bucket refuses the policy, the API and the styles point at GeoService
 until a write is in force again.
 
+With `read_role`, readers of a dataset that needs sign-in can read it straight from the bucket
+too, restricted datasets included. GeoService decides who may read when a reader asks for a
+credential (`GET /datasets/{id}/credentials`), with the check every read of the dataset gets; the
+bucket enforces it on every read. The credential reads the dataset's folder,
+`catalog/{kind}/{id}/`, and nothing else, for 30 minutes: the writer assumes the role with STS and
+narrows the session to that folder, which AWS, MinIO and RustFS support alike. Such a dataset's
+collection links to the credential (`rel: credentials`, written only with `GEOSERVICE_BASE_URL`)
+and names each file's address in the bucket as the asset's `alternate.s3`, with where the bucket
+is in `storage:schemes`. How a reader uses it is in
+[Run on an S3 bucket](../operate/s3-bucket.md#reads-of-what-needs-sign-in). GeoService's own
+clients, the Python client and the map viewer, still read such a dataset through GeoService.
+
+Two costs come with it. Revoking a reader takes effect when their credential expires, up to 30
+minutes later. And a reader's credential reads the whole folder, so a raster's unpublished commits
+on its write branch too, which `/stac` serves as well.
+
 One writer per bucket holds across machines: the writer also holds a lease object,
-`writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per
-instance"). `migrate_layout` moves a local data folder only. The tests run against RustFS in
+`writer.json` beside `catalog/` under the prefix (see [One writer per
+instance](../operate/instance-guide.md#one-writer-per-instance)). `migrate_layout` moves a local data folder only. The tests run against RustFS in
 Docker when Docker is running, and are skipped otherwise.
 
 ## Records and the catalog
@@ -192,7 +212,7 @@ way leaves the previous state. The design is in
   when the last process with it open closes it, and a reader keeps it open after the
   writer stops. So copy the data folder as files only with every server on it stopped, the
   readers too, and with the `-wal` file. `state.sqlite3` alone holds everything only when
-  no `-wal` file is beside it, or it is empty. The instance guide's "Backups" has the rest.
+  no `-wal` file is beside it, or it is empty. [Backups](../operate/s3-bucket.md#backups) has the rest.
 
 ## The catalog
 

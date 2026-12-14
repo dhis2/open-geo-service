@@ -173,6 +173,7 @@ def _has_anchor(site: Path, target: str) -> bool:
 
 
 def on_post_build(config: Any, **kwargs: Any) -> None:
+    """Write a forwarding page at each old URL, once the site is built."""
     site = Path(config["site_dir"])
     for old, new in PAGES.items():
         if (site / old / "index.html").exists():

@@ -504,7 +504,8 @@ def _fields(frame: Any) -> tuple[str, str]:
 def _period(value: Any) -> date:
     import pandas as pd
 
-    return pd.Timestamp(value).date()
+    stamp: pd.Timestamp = pd.Timestamp(value)
+    return stamp.date()
 
 
 def _value(value: Any) -> Any:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
+import boto3
 import botocore.exceptions
 import httpx
 import numpy as np
@@ -27,6 +29,8 @@ import obstore
 import pandas as pd
 import pytest
 import xarray as xr
+from botocore.credentials import ContainerProvider
+from botocore.utils import ContainerMetadataFetcher
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -55,7 +59,9 @@ from open_geo_service.storage import bucket_policy, layout, writer_lease
 from open_geo_service.storage.s3 import S3Objects, S3Settings
 from open_geo_service.tables import store as table_store
 from tests.test_authentication import (
+    CLIENT_SECRET,
     OPERATOR_SECRET,
+    OTHER_SECRET,
     _bearer,  # pyright: ignore[reportPrivateUsage]
     _turn_on,  # pyright: ignore[reportPrivateUsage]
 )
@@ -785,6 +791,137 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     refusals[:] = [denied, denied]
     with pytest.raises(bucket_policy.PublicReadsNotClosed):
         restart_writer()
+
+
+def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credentials_geoservice_issues(
+    s3_backend: dict[str, Any], data: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    if request.config.getoption("--s3-hosted"):
+        role = os.environ.get("GEOSERVICE_TEST_S3_READ_ROLE")
+        if not role:
+            pytest.skip("GEOSERVICE_TEST_S3_READ_ROLE names no role for the hosted bucket")
+    else:
+        role = "arn:aws:iam::000000000000:role/geoservice-read"  # RustFS takes any
+    notebook, other = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET)
+    _turn_on(monkeypatch)
+    client = TestClient(service)
+    assert (
+        client.put(
+            "/datasets/rain/access", json={"mode": "restricted", "readers": ["token:notebook"]}, headers=OPERATOR
+        ).status_code
+        == 200
+    )
+    # Read through GeoService on an instance that issues no credentials.
+    assert client.get("/datasets/rain/credentials", headers=notebook).status_code == 404
+    collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+    assert "s3" not in collection["auth:schemes"] and "alternate" not in collection["assets"]["icechunk"]
+
+    s3_backend["read_role"] = role
+    settings = S3Settings.from_config(s3_backend)
+    catalog_files.write_catalog()  # as a writer restarted with the setting does
+    collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+    (link,) = [link for link in collection["links"] if link["rel"] == "credentials"]
+    assert link["href"] == f"{PUBLIC}/datasets/rain/credentials" and link["auth:refs"] == ["basic", "bearer"]
+    assert collection["auth:schemes"]["s3"]["auth:refs"] == ["basic", "bearer"]
+    in_bucket = f"s3://{settings.bucket}/{settings.under_prefix('catalog/rasters/rain/rain.icechunk/')}"
+    assert collection["assets"]["icechunk"]["alternate"] == {
+        "s3": {"href": in_bucket, "auth:refs": ["s3"], "storage:refs": ["bucket"]}
+    }
+    # The same in openEO's collection, built for the request.
+    openeo = client.get("/collections/rain", headers=notebook).json()
+    assert openeo["assets"]["icechunk"]["alternate"]["s3"]["href"] == in_bucket
+    # Where the bucket is, for a tool that reads `s3://` addresses.
+    assert collection["storage:schemes"]["bucket"]["bucket"] == settings.bucket
+    assert collection["storage:schemes"]["bucket"]["type"] == ("aws-s3" if settings.endpoint is None else "custom-s3")
+    # Not for a dataset anyone may read, which is read as it was.
+    assert "credentials" not in [
+        link["rel"] for link in client.get("/stac/vectors/districts/collection.json").json()["links"]
+    ]
+    assert client.get("/datasets/districts/credentials").status_code == 404
+    # A feature collection names its data and its tiles there once restricted, and a table its file.
+    restricted = {"mode": "restricted", "readers": ["token:notebook"]}
+    for kind, dataset_id, names in (
+        ("vectors", "districts", {"data": ".parquet", "tiles": ".pmtiles"}),
+        ("tables", "rain_districts", {"data": ".parquet"}),
+    ):
+        assert client.put(f"/datasets/{dataset_id}/access", json=restricted, headers=OPERATOR).status_code == 200
+        assets = client.get(f"/stac/{kind}/{dataset_id}/collection.json", headers=notebook).json()["assets"]
+        folder = f"s3://{settings.bucket}/{settings.under_prefix(f'catalog/{kind}/{dataset_id}/')}"
+        for name, suffix in names.items():
+            href = assets[name]["alternate"]["s3"]["href"]
+            assert href.startswith(folder) and href.endswith(suffix), (dataset_id, name)
+    # Kept in the written catalog, on the instance.
+    written = json.loads(storage.read(data / "catalog/rasters/rain/collection.json"))
+    assert f"{PUBLIC}/datasets/rain/credentials" in [link["href"] for link in written["links"]]
+
+    # Only for the dataset's readers.
+    assert client.get("/datasets/rain/credentials").status_code == 401
+    assert client.get("/datasets/rain/credentials", headers=other).status_code == 403
+    answer = client.get("/datasets/rain/credentials", headers=notebook)
+    assert answer.headers["cache-control"] == "no-store"
+    assert set(answer.json()) == {"AccessKeyId", "SecretAccessKey", "Token", "Expiration"}
+    # Read from its own record: another dataset whose storage cannot be checked does not fail it.
+    exists = ingestion_services._artifact_storage_exists  # pyright: ignore[reportPrivateUsage]
+
+    def other_storage_fails(record: ArtifactRecord) -> bool:
+        if record.dataset_id != "rain":
+            raise OSError("the bucket is unreachable")
+        return exists(record)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ingestion_services, "_artifact_storage_exists", other_storage_fails)
+        assert client.get("/datasets/rain/credentials", headers=notebook).status_code == 200
+    folder = settings.under_prefix("catalog/rasters/rain/")
+    # Not for a dataset before it is published, as `/stac` serves none of it then.
+    feature_services.refresh_feature_collection(
+        template={**DISTRICTS, "id": "regions", "name": "Regions"},
+        features={"type": "FeatureCollection", "features": [_box("R1")]},
+        publish=False,
+    )
+    assert client.get("/datasets/regions/credentials", headers=notebook).status_code == 404
+
+    # An AWS SDK gets the credential from the route itself, as its container credentials, and
+    # it reads the dataset's folder and nothing else, and writes nothing.
+    class ThroughTheApp(ContainerMetadataFetcher):
+        def retrieve_full_uri(self, full_url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
+            self._validate_allowed_url(full_url)  # pyright: ignore[reportAttributeAccessIssue]  # the SDK's URL check
+            return client.get(full_url, headers=headers).json()
+
+    environ = {
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI": f"{PUBLIC}/datasets/rain/credentials",
+        "AWS_CONTAINER_AUTHORIZATION_TOKEN": notebook["Authorization"],
+    }
+    # The stubs type `fetcher` as another provider's.
+    sdk = ContainerProvider(environ=environ, fetcher=ThroughTheApp()).load()  # pyright: ignore[reportArgumentType]
+    assert sdk is not None
+    # It keeps the credential rather than fetching one per request: it renews 15 minutes before expiry.
+    key = sdk.get_frozen_credentials()
+    assert sdk.get_frozen_credentials() == key
+    bucket = boto3.client(
+        "s3",
+        endpoint_url=settings.endpoint,
+        region_name=settings.region,
+        aws_access_key_id=key.access_key,
+        aws_secret_access_key=key.secret_key,
+        aws_session_token=key.token,
+    )
+    assert bucket.get_object(Bucket=settings.bucket, Key=f"{folder}rain.icechunk/repo")["Body"].read()
+    elsewhere = settings.under_prefix(
+        f"catalog/vectors/districts/{storage.files(data / 'catalog/vectors/districts', '.parquet')[0].name}"
+    )
+    for refused in (
+        lambda: bucket.get_object(Bucket=settings.bucket, Key=elsewhere),
+        lambda: bucket.put_object(Bucket=settings.bucket, Key=f"{folder}written", Body=b"x"),
+    ):
+        with pytest.raises(botocore.exceptions.ClientError, match="AccessDenied"):
+            refused()
+
+    # Readers are sent where they reach the bucket, when that is not where the writer does.
+    if settings.endpoint is not None:
+        s3_backend["read_endpoint"] = "https://s3.example.org"
+        catalog_files.write_catalog()
+        collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+        assert collection["storage:schemes"]["bucket"]["platform"] == "https://s3.example.org"
 
 
 def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> None:

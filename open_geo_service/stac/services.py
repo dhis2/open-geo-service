@@ -19,7 +19,7 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.urls import path_segment
-from open_geo_service.stac import document_parts, feature_collection, raster_collection, table_collection
+from open_geo_service.stac import credentials, document_parts, feature_collection, raster_collection, table_collection
 from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 from open_geo_service.storage.headers import MARKDOWN_MEDIA_TYPE
@@ -206,7 +206,8 @@ def build_collection_for_artifact(
         collection = raster_collection._build_raster_collection(dataset_id, artifact, where)
     collection["id"] = dataset_id if bare_id else collection_id(layout.kind_of(artifact.format), dataset_id)
     _drop_renders_of_missing_assets(collection)
-    return _declare_authentication(collection, where, restricted=dataset_id in access.restricted_datasets())
+    declared = _declare_authentication(collection, where, restricted=dataset_id in access.restricted_datasets())
+    return credentials.with_credentials(declared, dataset_id, where)
 
 
 def _drop_renders_of_missing_assets(collection: dict[str, Any]) -> None:

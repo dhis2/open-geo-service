@@ -663,7 +663,7 @@ def export_period_label(timestamp: Any, destination: str) -> str:
     """The DHIS2 period string a timestamp falls in: 20250131, 2025W05, 202501, 2025Q1, 2025."""
     import pandas as pd
 
-    stamp = pd.Timestamp(timestamp)
+    stamp: pd.Timestamp = pd.Timestamp(timestamp)
     if destination == "daily":
         return stamp.strftime("%Y%m%d")
     if destination == "weekly":

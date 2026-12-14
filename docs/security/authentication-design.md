@@ -13,6 +13,7 @@ To set it up, see [Authentication](authentication.md).
 | 4. OIDC sign-in and per-person ownership | Delivered |
 | 5. Operator grants for people, then per-principal job limits | Delivered |
 | 6. Per-dataset access: restricted reads and private results | Delivered |
+| 6. Per-dataset access: bucket credentials for readers (`read_role`) | Delivered |
 | 6. Per-dataset access: signed links | Design |
 | 7. DHIS2 routes, for the operations the first DHIS2 app names | Design |
 
@@ -202,7 +203,7 @@ started by hand.
 ## Private data
 
 One check, `refusal` in `ingestions/access.py`, a function of the caller and a dataset id, decides
-every read, so a proxy's check endpoint or a bucket credential issuer could ask it too. It is asked
+every read, so a proxy's check endpoint or the bucket credential issuer can ask it too. It is asked
 of the reader of the work being done:
 
 - a request is read as its caller: every route that names a dataset in its path (`/datasets`,
@@ -239,11 +240,15 @@ database starts, and answers `503` until it can read the restrictions; if it the
 no token or OIDC provider configured, it answers `503` to every read that consults them, and
 `GET /ready` fails.
 
-**Signed links (design).** Signed links would work in QGIS, Python and browser readers alike,
-where a cookie serves only the web interface: a Zarr store gets one signed path prefix, carried in
-the path because Zarr clients build chunk URLs by appending to the store path and drop a query
-string, and PMTiles, GeoParquet and thumbnails get short-lived signed URLs. A bucket gets
-prefix-scoped credentials. Until then, a reader that cannot send a header cannot load a gated or
+On a bucket with `read_role`, a reader gets temporary credentials for the dataset's folder, after
+the same check, and reads it from the bucket with GDAL or boto3
+([In an S3 bucket](../data/data-folder-layout.md#in-an-s3-bucket)).
+
+**Signed links (design).** Signed links, for browser map readers outside the web interface, would
+work in QGIS, Python and browser readers alike, where a cookie serves only the web interface: a
+Zarr store gets one signed path prefix, carried in the path because Zarr clients build chunk URLs
+by appending to the store path and drop a query string, and PMTiles, GeoParquet and thumbnails get
+short-lived signed URLs. Until then, a reader that cannot send a header cannot load a gated or
 restricted dataset's assets.
 
 ## Limits (design)
