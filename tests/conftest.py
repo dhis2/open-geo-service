@@ -186,14 +186,16 @@ def _integration(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 
 _JOB_THREADS = ("geoservice-job", "openeo-job", "job-takeover-", "openeo-takeover-")
 _JOB_THREADS_STOP_SECONDS = 5.0
+_JOB_THREADS_PASS_SECONDS = 0.1
 
 
 def _stop_job_threads() -> list[str]:
     """Shut both job services down and wait for their threads; name those still running.
 
     The next call to either service starts a new one, as a restarted writer would. A job that
-    finishes while this waits may start another, as a pipeline's delivery does, so it repeats
-    until no job thread is left.
+    finishes while this waits may start another, as a pipeline's delivery does, whose idle worker
+    never exits until its service is shut down; so each pass waits briefly and the next shuts
+    down whatever was started meanwhile, until no job thread is left.
     """
     from open_geo_service.jobs.service import reset_job_service
     from open_geo_service.openeo.jobs import reset_openeo_job_service
@@ -205,10 +207,10 @@ def _stop_job_threads() -> list[str]:
         threads = [thread for thread in threading.enumerate() if thread.name.startswith(_JOB_THREADS)]
         if not threads:
             return []
-        for thread in threads:
-            thread.join(max(0.0, deadline - time.monotonic()))
         if time.monotonic() >= deadline:
-            return [thread.name for thread in threading.enumerate() if thread.name.startswith(_JOB_THREADS)]
+            return [thread.name for thread in threads]
+        for thread in threads:
+            thread.join(min(_JOB_THREADS_PASS_SECONDS, max(0.0, deadline - time.monotonic())))
 
 
 @pytest.fixture(autouse=True)
