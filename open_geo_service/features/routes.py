@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 from open_geo_service import storage
 from open_geo_service.features import refresh_jobs, services
-from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord
+from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord, FeatureNames
 from open_geo_service.features.tiles import PMTILES_MEDIA_TYPE, STYLE_MEDIA_TYPE
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
@@ -38,6 +38,17 @@ def list_feature_collections() -> FeatureCollectionListResponse:
 def get_feature_collection(collection_id: str) -> FeatureCollectionRecord:
     """Return one registered feature collection."""
     return services.get_feature_collection_or_404(collection_id)
+
+
+@router.get("/{collection_id}/names", response_model=FeatureNames)
+def feature_collection_names(collection_id: str) -> FeatureNames:
+    """Each feature's display name by its id, as a pipeline names it when it keeps or sends values.
+
+    For a client that shows values per feature, which carry only the feature's id. Reads the
+    stored id and name columns, never the geometry.
+    """
+    services.get_feature_collection_or_404(collection_id)
+    return FeatureNames(names=services.feature_names(collection_id))
 
 
 @router.post(

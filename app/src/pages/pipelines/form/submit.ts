@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
 import { api, ApiError, type Schemas } from '../../../api/client'
 import { useInvalidatePipelines, type Destinations, type Pipeline, type SettingField, type Workflows } from '../api'
@@ -59,10 +59,14 @@ export function useChoiceLookup(offered: { workflows: Workflows; destinations: D
     return { workflows, destinations, pickWorkflow, pickDestination }
 }
 
+/** What a page can hand the create form in the router state: a run's arguments, as its fields show them. */
+export type Prefill = { args?: Values['args'] }
+
 /**
  * The values the form opens with: the stored pipeline's, or those the query string preselects.
- * `?dataset=` binds the workflow's dataset parameters that take a dataset of its type, and
- * `?features=` its feature collection parameters.
+ * `?dataset=` binds the workflow's dataset parameters that take a dataset of its type,
+ * `?features=` its feature collection parameters, and a run's arguments in the router state
+ * (`Prefill`) the rest; never the interval, which each run of the pipeline gives.
  */
 export function useInitialValues(
     stored: Pipeline | undefined,
@@ -70,6 +74,7 @@ export function useInitialValues(
     datasets: Schemas['DatasetRecord'][],
 ): Values {
     const [params] = useSearchParams()
+    const prefill = (useLocation().state as Prefill | null)?.args ?? {}
     return useMemo((): Values => {
         const workflow = pickWorkflow(params.get('workflow') ?? stored?.spec.workflow.id)
         const destination = pickDestination(params.get('destination') ?? stored?.spec.destination.plugin)
@@ -84,6 +89,10 @@ export function useInitialValues(
             }
             if (features && field.kind === 'features' && !args[field.name]) {
                 args[field.name] = features
+            }
+            const given = prefill[field.name]
+            if (field.kind !== 'interval' && given && !args[field.name]) {
+                args[field.name] = given
             }
         }
         return {

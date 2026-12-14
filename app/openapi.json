@@ -1760,6 +1760,29 @@
     "title": "FeatureCollectionRecord",
     "type": "object"
    },
+   "FeatureNames": {
+    "description": "Each feature's display name by its id, as `GET /features/{collection_id}/names` returns them.",
+    "properties": {
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Display name by feature id; a feature with no name is left out.",
+      "examples": [
+       {
+        "O6uvpzGd5pu": "Bo"
+       }
+      ],
+      "title": "Names",
+      "type": "object"
+     }
+    },
+    "required": [
+     "names"
+    ],
+    "title": "FeatureNames",
+    "type": "object"
+   },
    "GraphEdge": {
     "description": "How one step reaches the next.",
     "properties": {
@@ -5877,6 +5900,49 @@
      }
     },
     "summary": "Download Feature Tiles",
+    "tags": [
+     "Features"
+    ]
+   }
+  },
+  "/features/{collection_id}/names": {
+   "get": {
+    "description": "Each feature's display name by its id, as a pipeline names it when it keeps or sends values.\n\nFor a client that shows values per feature, which carry only the feature's id. Reads the\nstored id and name columns, never the geometry.",
+    "operationId": "feature_collection_names_features__collection_id__names_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "collection_id",
+      "required": true,
+      "schema": {
+       "title": "Collection Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeatureNames"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Feature Collection Names",
     "tags": [
      "Features"
     ]

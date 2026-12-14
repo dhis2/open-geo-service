@@ -4,9 +4,11 @@ import { useDatasets, useDataSources } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
 import { useMayOperate } from '../../components/Actions'
 import { Code, Columns, LinkButtons, Loaded, Muted, PageHeader, primaryLink, Section } from '../../components/Page'
-import { useWorkflows as usePipelineWorkflows } from '../pipelines/api'
+import { useWorkflows as usePipelineWorkflows, type ParameterField } from '../pipelines/api'
 import { Description, descriptionBlocks } from './description'
 import { Parameters, ResultTags } from './Parameters'
+import { RunSection } from './RunForm'
+import { keepPath, keepsInTable } from './run'
 import {
     recipesOf,
     useWorkflow,
@@ -36,6 +38,8 @@ export function WorkflowPage() {
 }
 
 function Detail({ workflow }: { workflow: Workflow }) {
+    // The workflows a pipeline can run are the ones a run here can save as CSV: they return data.
+    const offered = usePipelineWorkflows().data?.items.find((w) => w.id === workflow.id)
     const results = workflowResults(workflow)
     const blocks = descriptionBlocks(workflow.description)
     return (
@@ -53,7 +57,7 @@ function Detail({ workflow }: { workflow: Workflow }) {
                         <Automation workflowId={workflow.id} />
                         <Section title="Links">
                             <LinkButtons>
-                                <KeepUpToDate workflowId={workflow.id} />
+                                {offered && <KeepUpToDate workflow={offered} />}
                                 <a href={instanceUrl(`/process_graphs/${encodeURIComponent(workflow.id)}`)}>
                                     Process graph (JSON)
                                 </a>
@@ -71,26 +75,20 @@ function Detail({ workflow }: { workflow: Workflow }) {
                     )}
                 </Section>
                 <Parameters parameters={(workflow.parameters ?? []) as Parameter[]} what="workflow" />
+                {offered && <RunSection workflow={offered} />}
             </Columns>
         </>
     )
 }
 
-/**
- * A pipeline that keeps this workflow's values in a table dataset, for an operator, when a
- * pipeline can run the workflow (GET /pipelines/workflows). A workflow that reads a table already
- * has its values in one.
- */
-function KeepUpToDate({ workflowId }: { workflowId: string }) {
+/** A pipeline that keeps this workflow's values in a table dataset, for an operator (`keepsInTable`). */
+function KeepUpToDate({ workflow }: { workflow: { id: string; fields: ParameterField[] } }) {
     const mayOperate = useMayOperate()
-    const offered = usePipelineWorkflows(mayOperate).data?.items.find((w) => w.id === workflowId)
-    // Cached workflows outlive a sign-out, so the operator check stays in the guard.
-    if (!mayOperate || !offered || offered.fields.some((f) => f.kind === 'dataset' && f.item_type === 'table')) {
+    if (!mayOperate || !keepsInTable(workflow)) {
         return null
     }
-    const query = `?workflow=${encodeURIComponent(workflowId)}&destination=table`
     return (
-        <Link className={primaryLink} to={`/new-pipeline${query}`}>
+        <Link className={primaryLink} to={keepPath(workflow.id)}>
             Keep it up to date
         </Link>
     )
