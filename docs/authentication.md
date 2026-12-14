@@ -229,6 +229,17 @@ DHIS2 is an identity source, never a dependency. Open Geo Service runs without D
 DHIS2 never implies the right to operate the service: the operator tier comes only from the
 provider's `operators` list.
 
+### MCP clients
+
+`/mcp` is an OAuth protected resource. It publishes metadata naming the providers that issue
+tokens for it (RFC 9728), and a 401 from it points there, so an MCP client finds where to sign in.
+It accepts a token only for its own audience, `mcp_audience`, which the other routes do not accept,
+as the MCP specification requires. The tools call the API in-process as the principal `/mcp`
+authenticated, not with the token, so the token stays where it was issued for. DHIS2 2.43 ignores
+the RFC 8707 `resource` parameter, which would give a token `/mcp` as its audience, and refuses
+dynamic client registration, so on DHIS2 the audience is a client registered for MCP clients and
+each client is given its id. Setup is in [AI assistants (MCP)](mcp.md#sign-in).
+
 ## Apps inside DHIS2
 
 An app running inside DHIS2 can reach Open Geo Service through a
@@ -311,7 +322,7 @@ every read, so a proxy's check endpoint or a bucket credential issuer (CLIM-2054
 It is asked of the reader of the work being done:
 
 - a request is read as its caller: every route that names a dataset in its path (`/datasets`,
-  `/icechunk`, `/features`, `/tables`, openEO `/collections`), the dataset's folder under
+  `/features`, `/tables`, openEO `/collections`), the dataset's folder under
   `/stac`, `load_collection` and `load_features`, and MCP, whose tools call those routes. The openEO
   `/collections` listing leaves out what the caller may not read, since an openEO collection has no
   id-and-title form. An ingestion or sync job's details (`/ingestions/jobs/{id}`) are checked
@@ -346,19 +357,27 @@ without one. A reader started before the writer has set up the state database st
 `503` until it can read the restrictions; if it then finds some with no token or OIDC provider
 configured, it answers `503` to every read that consults them, and `GET /ready` fails.
 
-Browser map readers and object storage come later. Signed links work in QGIS, Python and browser
-readers alike, where a cookie serves only the Open Geo Service web interface: a Zarr store gets one
-signed path prefix, carried in the path because Zarr clients build chunk URLs by appending to the
-store path and drop a query string, and PMTiles, GeoParquet and thumbnails get short-lived signed
-URLs. A bucket gets the prefix-scoped credentials described in CLIM-2054. A STAC Browser on the
+On a bucket with `read_role`, a reader gets temporary credentials for the dataset's folder, after
+the same check, and reads it from the bucket with GDAL or boto3 (data_folder_layout.md, "In an S3
+bucket"). Signed links, for browser map readers outside the web interface, come later. They work
+in QGIS, Python and browser readers alike, where a cookie serves only the Open Geo Service web
+interface: a Zarr store gets one signed path prefix, carried in the path because Zarr clients
+build chunk URLs by appending to the store path and drop a query string, and PMTiles, GeoParquet
+and thumbnails get short-lived signed URLs. A STAC Browser on the
 instance's own origin sends the session cookie, so it shows a restricted collection's thumbnail
 to its readers without them.
 
 ## Limits
 
-Authentication alone does not protect a shared server. The design also calls for a size limit on
-`POST /result`, a cap on concurrent batch jobs per principal, and a rate limit on ingestion. These
-apply per IP address to anonymous callers and per principal once identity exists.
+Authentication alone does not protect a shared server. A principal may have at most
+`GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` batch jobs (by default `GEOSERVICE_MAX_CONCURRENT_JOBS`, as
+many as an instance runs at once) queued or running, a retry's wait included, so one caller can fill an idle instance but
+not queue work ahead of everyone else. A start over the cap is answered `429` with the openEO
+code `JobLimitReached`, and the job stays as it was, to start again once one of the others has
+finished.
+Operators are held to it too. Jobs that pipelines and derived datasets start are not counted, and
+nothing is capped while authentication is off. The design also calls for a size limit on
+`POST /result` and limits for anonymous callers (CLIM-864), and a rate limit on ingestion.
 
 ## Order of delivery
 

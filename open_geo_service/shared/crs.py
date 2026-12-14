@@ -155,7 +155,7 @@ def store_crs_attrs(code: str | int) -> dict[str, Any]:
     self-describing to *any* client, and what makes dropping the epsg.io fallback safe for
     an arbitrary CRS rather than only the ones proj4 happens to ship (CLIM-833).
 
-    The same two fields are published on the STAC collection by ``stac/services.py``, for
+    The same two fields are published on the STAC collection by ``stac/raster_collection.py``, for
     clients that read the catalogue; these are for the ones that only ever open the Zarr.
 
     A built-in code gets the code alone. Nothing has to resolve those — they *are* what a

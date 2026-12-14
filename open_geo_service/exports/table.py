@@ -30,7 +30,7 @@ from open_geo_service.ingestions.schemas import ArtifactProvenance, ArtifactReco
 from open_geo_service.jobs.models import JobEventDraft
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
 from open_geo_service.shared.urls import ID_RULE, SEGMENT_SAFE_ID_PATTERN, require_segment_safe_id
-from open_geo_service.shared.vectors import GEOMETRY_FIELD, SPATIAL_REDUCER_ATTR
+from open_geo_service.shared.vectors import COVERAGE_COORD, GEOMETRY_FIELD, SPATIAL_REDUCER_ATTR
 
 _PERIOD_FIELD = "t"
 # The class dimension of a per-class result, as aggregate_spatial_classes names it, and its labels.
@@ -116,7 +116,7 @@ class TableExportPlugin(BaseExportPlugin):
         return {key: value for key, value in definition.items() if value is not None}
 
     def check_destination(self, settings: dict[str, Any], context: DestinationContext) -> list[DestinationCheck]:
-        from open_geo_service.features.services import registered_collections
+        from open_geo_service.features.services import registered_collection
         from open_geo_service.tables import store
 
         try:
@@ -145,7 +145,7 @@ class TableExportPlugin(BaseExportPlugin):
                     ),
                 )
             )
-        elif collections[0] not in registered_collections():
+        elif registered_collection(collections[0]) is None:
             checks.append(
                 DestinationCheck(
                     id="feature_collection",
@@ -232,6 +232,7 @@ class TableExportPlugin(BaseExportPlugin):
                 "period_start": _period(record[_PERIOD_FIELD]),
                 "class": str(record[_CLASS_FIELD]) if _CLASS_FIELD in record else None,
                 "value": _value(record[value_field]),
+                "coverage": _value(record.get(COVERAGE_COORD)),
                 "reducer": reducer,
                 "unit": unit,
             }
@@ -503,7 +504,8 @@ def _fields(frame: Any) -> tuple[str, str]:
 def _period(value: Any) -> date:
     import pandas as pd
 
-    return pd.Timestamp(value).date()
+    stamp: pd.Timestamp = pd.Timestamp(value)
+    return stamp.date()
 
 
 def _value(value: Any) -> Any:

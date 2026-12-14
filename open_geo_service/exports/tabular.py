@@ -6,9 +6,9 @@ import re
 from decimal import Decimal
 from typing import Any
 
-from open_geo_service.shared.vectors import FEATURE_ID_COORD, feature_id_field, holds_shapes
+from open_geo_service.shared.vectors import COVERAGE_COORD, FEATURE_ID_COORD, feature_id_field, holds_shapes
 
-_NON_VALUE_FIELDS = frozenset({"geometry", FEATURE_ID_COORD, "spatial_ref", "index", "band", "bands"})
+_NON_VALUE_FIELDS = frozenset({"geometry", FEATURE_ID_COORD, COVERAGE_COORD, "spatial_ref", "index", "band", "bands"})
 """Columns that are never a data value once a cube is flattened to a dataframe.
 
 Shared by the tabular exports rather than repeated in each: they identify their value column by

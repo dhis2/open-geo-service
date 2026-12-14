@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import time
@@ -19,7 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from open_geo_service import config as api_config
 from open_geo_service import reader
-from open_geo_service.auth import oidc, sessions
+from open_geo_service.auth import oidc, protected_resource, sessions
 from open_geo_service.auth.route_table import gated, listed_tier
 from open_geo_service.auth.tokens import (
     ANONYMOUS,
@@ -49,6 +50,10 @@ _SIGN_IN_FORMS = frozenset({"/sign-in", "/sign-out"})
 
 _viewer: ContextVar[Principal | None] = ContextVar("viewer", default=None)
 
+# The scope key `as_principal` sets. No client can put a key in the ASGI scope, so a request that
+# carries it was made inside this process.
+_IN_PROCESS_PRINCIPAL = "open_geo_service.principal"
+
 
 def principal_of(request: Request) -> Principal:
     """The principal the access middleware resolved for this request."""
@@ -72,6 +77,19 @@ def current_viewer() -> Principal:
 def request_principal() -> Principal | None:
     """The principal of the request being handled, or None outside a request."""
     return _viewer.get()
+
+
+def as_principal(app: ASGIApp, principal: Principal) -> ASGIApp:
+    """*app*, answering every request as *principal* without a credential.
+
+    For calls made in-process on a caller's behalf, as MCP tools call the API: the caller was
+    authenticated once, at the route the call came in on, and their credential stays there.
+    """
+
+    async def wrapped(scope: Scope, receive: Receive, send: Send) -> None:
+        await app({**scope, _IN_PROCESS_PRINCIPAL: principal}, receive, send)
+
+    return wrapped
 
 
 def session_cookie_path(request: Request) -> str:
@@ -109,7 +127,11 @@ class AccessMiddleware:
             authorization = headers.get("authorization")
             session_id = _session_id(headers)
             by_session = _names_the_session(authorization)
-            if by_session or (authorization is None and session_id is not None):
+            in_process = scope.get(_IN_PROCESS_PRINCIPAL)
+            if isinstance(in_process, Principal):
+                principal = in_process
+                by_cookie = False
+            elif by_session or (authorization is None and session_id is not None):
                 session = sessions.resolve(session_id, settings) if session_id is not None else None
                 if session is None and session_id is not None:
                     # An expired or unknown cookie is no credential, not a refusal: refusing it
@@ -123,7 +145,7 @@ class AccessMiddleware:
                 by_cookie = session is not None
             else:
                 try:
-                    resolved = await _authenticate(authorization, settings)
+                    resolved = await _authenticate(authorization, settings, for_mcp=protected_resource.is_mcp(path))
                 except oidc.ProviderUnavailable as exc:
                     # Not a 401: a client would discard a token that may well be valid.
                     logger.warning("Could not check a token: %s", exc)
@@ -133,7 +155,9 @@ class AccessMiddleware:
                 if resolved is None:
                     log_rejected_credential()
                     message = "The credential is not valid for this instance."
-                    await _refuse(401, "authentication", "TokenInvalid", message)(scope, receive, send)
+                    await _refuse(401, "authentication", "TokenInvalid", message, _challenge(scope, path))(
+                        scope, receive, send
+                    )
                     return
                 principal = resolved
                 by_cookie = False
@@ -156,7 +180,9 @@ class AccessMiddleware:
                     await _to_sign_in(Request(scope), path)(scope, receive, send)
                 elif principal is ANONYMOUS:
                     message = f"{method} {path} needs a token with the {tier} tier."
-                    await _refuse(401, "authentication", "AuthenticationRequired", message)(scope, receive, send)
+                    await _refuse(401, "authentication", "AuthenticationRequired", message, _challenge(scope, path))(
+                        scope, receive, send
+                    )
                 else:
                     message = f"{method} {path} needs the {tier} tier, which {principal.id} does not have."
                     await _refuse(403, "authentication", "PermissionsInsufficient", message)(scope, receive, send)
@@ -177,20 +203,23 @@ class AccessMiddleware:
             _viewer.reset(reset)
 
 
-async def _authenticate(authorization: str | None, settings: AccessSettings) -> Principal | None:
+async def _authenticate(authorization: str | None, settings: AccessSettings, *, for_mcp: bool) -> Principal | None:
     """The principal an ``Authorization`` header names, as `tokens.authenticate` decides it, or a person.
 
     Raises oidc.ProviderUnavailable when the provider cannot be reached to check a token.
 
     A person sends an OIDC access token as openEO's ``Bearer oidc/<provider>/<token>``, or as a
     plain ``Bearer <token>`` that a configured provider issued. Checking it may fetch the
-    provider's keys, so it runs off the event loop.
+    provider's keys, so it runs off the event loop. *for_mcp* accepts only tokens issued for
+    `/mcp` (`oidc.person_from_access_token`).
     """
     provider, token = _oidc_credential(authorization, settings.providers)
     if provider is None:
         return authenticate(authorization, settings.tokens)
     try:
-        person = await anyio.to_thread.run_sync(oidc.person_from_access_token, token, provider)
+        person = await anyio.to_thread.run_sync(
+            functools.partial(oidc.person_from_access_token, token, provider, for_mcp=for_mcp)
+        )
     except oidc.ProviderUnavailable:
         raise
     except oidc.TokenRejected as exc:
@@ -318,10 +347,15 @@ def _served(scope: Scope) -> bool:
     return any(route.matches(scope)[0] is not Match.NONE for route in application.routes)
 
 
-def _refuse(status: int, error_id: str, code: str, message: str) -> JSONResponse:
+def _challenge(scope: Scope, path: str) -> str:
+    """The `WWW-Authenticate` value for a 401: on `/mcp`, where a client finds out how to sign in."""
+    return protected_resource.challenge(Request(scope)) if protected_resource.is_mcp(path) else "Bearer"
+
+
+def _refuse(status: int, error_id: str, code: str, message: str, challenge: str = "Bearer") -> JSONResponse:
     # `detail` matches FastAPI's HTTPException shape; `code` and `message` are the openEO error
     # fields, so openEO clients show the reason rather than a bare status.
-    headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+    headers = {"WWW-Authenticate": challenge} if status == 401 else None
     content = {"id": error_id, "code": code, "message": message, "detail": message}
     return JSONResponse(status_code=status, content=content, headers=headers)
 

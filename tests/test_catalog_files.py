@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
+import boto3
 import botocore.exceptions
 import httpx
 import numpy as np
@@ -27,6 +29,8 @@ import obstore
 import pandas as pd
 import pytest
 import xarray as xr
+from botocore.credentials import ContainerProvider
+from botocore.utils import ContainerMetadataFetcher
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -50,13 +54,14 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.main import service
 from open_geo_service.shared import versions
-from open_geo_service.stac import catalog_files
-from open_geo_service.stac import services as stac_services
+from open_geo_service.stac import catalog_files, document_parts, raster_collection
 from open_geo_service.storage import bucket_policy, layout, writer_lease
 from open_geo_service.storage.s3 import S3Objects, S3Settings
 from open_geo_service.tables import store as table_store
 from tests.test_authentication import (
+    CLIENT_SECRET,
     OPERATOR_SECRET,
+    OTHER_SECRET,
     _bearer,  # pyright: ignore[reportPrivateUsage]
     _turn_on,  # pyright: ignore[reportPrivateUsage]
 )
@@ -105,7 +110,7 @@ def write_one_of_each(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A data folder with a raster, a feature collection and a table, written through the real paths."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: data)
     monkeypatch.setattr(
-        stac_services.registry_datasets, "get_dataset", lambda dataset_id: RAIN if dataset_id == "rain" else None
+        raster_collection.registry_datasets, "get_dataset", lambda dataset_id: RAIN if dataset_id == "rain" else None
     )
     monkeypatch.setattr(
         feature_templates, "get_feature_template", lambda dataset_id: DISTRICTS if dataset_id == "districts" else None
@@ -316,7 +321,7 @@ def test_an_older_rewrite_finishing_last_does_not_clear_a_newer_failure(
             if threading.current_thread() is not newer:
                 newer.join(timeout=10)
 
-    def documents() -> dict[str, Any]:
+    def documents() -> tuple[dict[str, Any], set[str]]:
         if threading.current_thread() is newer:
             raise OSError("the disk is full")
         older_inside.set()
@@ -372,10 +377,10 @@ def test_the_style_follows_the_configured_address(
     assert not style.exists()
     assert "style" not in json.loads((style.parent.parent / "collection.json").read_text())["assets"]
     written = json.loads(collection.read_text())
-    assert written["assets"]["icechunk"]["href"] == "./rain.icechunk/"
+    assert written["assets"]["icechunk"]["href"] == "./data.icechunk/"
     # The colour scale stays, drawing the Icechunk asset the map viewer reads.
     assert written["renders"]["default"]["assets"] == ["icechunk"]
-    assert stac_services.RENDER_EXTENSION in written["stac_extensions"]
+    assert document_parts.RENDER_EXTENSION in written["stac_extensions"]
     assert [provider.get("url") for provider in written["providers"] if "host" in provider["roles"]] == [None]
     # The raster's AGENTS.md opens the store beside it, run in its folder as it says.
     agents = (collection.parent / "AGENTS.md").read_text()
@@ -400,9 +405,9 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     assert served.content == storage.read(data / "catalog" / "vectors" / "districts" / "collection.json")
     # A document and a store's `repo` change in place, so they are revalidated; a chunk never changes.
     assert served.headers["cache-control"] == "no-cache"
-    assert client.get("/stac/rasters/rain/rain.icechunk/repo").headers["cache-control"] == "no-cache"
-    snapshot = storage.files(data / "catalog" / "rasters" / "rain" / "rain.icechunk" / "snapshots", "")[0]
-    immutable = client.get(f"/stac/rasters/rain/rain.icechunk/snapshots/{snapshot.name}")
+    assert client.get("/stac/rasters/rain/data.icechunk/repo").headers["cache-control"] == "no-cache"
+    snapshot = storage.files(data / "catalog" / "rasters" / "rain" / "data.icechunk" / "snapshots", "")[0]
+    immutable = client.get(f"/stac/rasters/rain/data.icechunk/snapshots/{snapshot.name}")
     assert immutable.headers["cache-control"] == "max-age=31536000, immutable"
     assert client.head("/stac/README.md").headers["content-type"].startswith("text/markdown")
     assert client.head("/stac/vectors/districts/styles/default.json").headers["content-type"] == STYLE_MEDIA_TYPE
@@ -438,7 +443,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     assert client.get("/features/districts/data.parquet").status_code == 200
     assert not (data / "tmp").exists()
 
-    # Not served before it is published, as `/icechunk` serves no unpublished store.
+    # Not served before it is published.
     unpublished = storage.files(data / "catalog" / "vectors" / "regions", ".parquet")[0]
     assert client.get(f"/stac/vectors/regions/{unpublished.name}").status_code == 404
     assert client.get("/stac/vectors/regions/collection.json").status_code == 404
@@ -466,8 +471,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     elsewhere.parent.mkdir()
     (data / "catalog" / "rasters").rename(elsewhere)
     (data / "catalog" / "rasters").symlink_to(elsewhere, target_is_directory=True)
-    assert client.get("/stac/rasters/rain/rain.icechunk/repo").status_code == 200
-    assert client.get("/icechunk/rain/repo").status_code == 200
+    assert client.get("/stac/rasters/rain/data.icechunk/repo").status_code == 200
     assert client.get("/stac/rasters/rain/collection.json").status_code == 200
     assert client.get("/stac/rasters/districts/README.md").status_code == 404
     # Written through such a link too: a feature refresh and a table write, then read back.
@@ -575,8 +579,9 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         return named
 
     def parquet(dataset_id: str) -> str:
-        folder = f"catalog/vectors/{dataset_id}"
-        return f"{folder}/{storage.files(data / folder, '.parquet')[0].name}"
+        # The file the record names: a replaced one stays beside it for the grace period.
+        [record] = [record for record in ingestion_services._load_records() if record.dataset_id == dataset_id]
+        return f"catalog/vectors/{dataset_id}/{Path(record.asset_paths[0]).name}"
 
     # Another instance's statement, under another prefix, is kept by every write of this one's.
     elsewhere = dataclasses.replace(settings, prefix=_test_prefixes(settings)[1])
@@ -600,7 +605,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     )
     for key in ("catalog/catalog.json", "catalog/vectors/catalog.json", parquet("districts")):
         assert anonymous(key, 200), key
-    assert anonymous("catalog/rasters/rain/rain.icechunk/repo", 200)
+    assert anonymous("catalog/rasters/rain/data.icechunk/repo", 200)
     # Not a dataset before it is published.
     assert anonymous(parquet("regions"), 403)
     feature_services.refresh_feature_collection(
@@ -623,7 +628,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     # The map viewer reads a collection at its `stac` link, so its relative files from the bucket too.
     collection = read(stac_link("rain")).json()
     icechunk = urljoin(stac_link("rain"), collection["assets"]["icechunk"]["href"])
-    assert icechunk == f"{catalog}/rasters/rain/rain.icechunk/" and answers(f"{icechunk}repo", 200)
+    assert icechunk == f"{catalog}/rasters/rain/data.icechunk/" and answers(f"{icechunk}repo", 200)
 
     # Not before the catalog's documents for a dataset are in the bucket, nor for one left out of it.
     def data_href(dataset_id: str) -> str:
@@ -638,7 +643,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         feature_services.refresh_feature_collection(
             template=lakes, features={"type": "FeatureCollection", "features": [_box("L1")]}
         )
-    assert data_href("lakes") == f"{PUBLIC}/features/lakes/data.parquet"
+    assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
     # Nor to its style before that is written: a new collection's first write comes before its tiles.
     write = catalog_files.portolan.write
 
@@ -659,7 +664,8 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
     with monkeypatch.context() as patched:
         patched.setattr(catalog_files.documents, "collection_readme", fail)
         catalog_files.write_catalog()
-    assert data_href("lakes") == f"{PUBLIC}/features/lakes/data.parquet"
+    assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
+    assert TestClient(service).get(data_href("lakes").removeprefix(PUBLIC)).status_code == 200
     catalog_files.write_catalog()
     assert data_href("lakes").startswith(f"{catalog}/vectors/lakes/")
 
@@ -675,8 +681,8 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         on_geoservice = f"{PUBLIC}/stac/vectors/regions/collection.json"
         assert children()["regions"] == on_geoservice and children()["districts"] == "./districts/collection.json"
         assert f"({on_geoservice})" in read(f"{catalog}/vectors/README.md").text
-        data_href = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
-        assert data_href == f"{PUBLIC}/features/regions/data.parquet"
+        regions_data = client.get("/collections/regions", headers=OPERATOR).json()["assets"]["data"]["href"]
+        assert regions_data == f"{PUBLIC}/stac/{parquet('regions').removeprefix('catalog/')}"
         # A `stac` link on GeoService, not absolute: the viewer reads it from its own `/stac`.
         links = client.get("/datasets/regions", headers=OPERATOR).json()["links"]
         assert next(link["href"] for link in links if link["rel"] == "stac") == "/stac/vectors/regions/collection.json"
@@ -787,6 +793,137 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
         restart_writer()
 
 
+def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credentials_geoservice_issues(
+    s3_backend: dict[str, Any], data: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    if request.config.getoption("--s3-hosted"):
+        role = os.environ.get("GEOSERVICE_TEST_S3_READ_ROLE")
+        if not role:
+            pytest.skip("GEOSERVICE_TEST_S3_READ_ROLE names no role for the hosted bucket")
+    else:
+        role = "arn:aws:iam::000000000000:role/geoservice-read"  # RustFS takes any
+    notebook, other = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET)
+    _turn_on(monkeypatch)
+    client = TestClient(service)
+    assert (
+        client.put(
+            "/datasets/rain/access", json={"mode": "restricted", "readers": ["token:notebook"]}, headers=OPERATOR
+        ).status_code
+        == 200
+    )
+    # Read through GeoService on an instance that issues no credentials.
+    assert client.get("/datasets/rain/credentials", headers=notebook).status_code == 404
+    collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+    assert "s3" not in collection["auth:schemes"] and "alternate" not in collection["assets"]["icechunk"]
+
+    s3_backend["read_role"] = role
+    settings = S3Settings.from_config(s3_backend)
+    catalog_files.write_catalog()  # as a writer restarted with the setting does
+    collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+    (link,) = [link for link in collection["links"] if link["rel"] == "credentials"]
+    assert link["href"] == f"{PUBLIC}/datasets/rain/credentials" and link["auth:refs"] == ["basic", "bearer"]
+    assert collection["auth:schemes"]["s3"]["auth:refs"] == ["basic", "bearer"]
+    in_bucket = f"s3://{settings.bucket}/{settings.under_prefix('catalog/rasters/rain/data.icechunk/')}"
+    assert collection["assets"]["icechunk"]["alternate"] == {
+        "s3": {"href": in_bucket, "auth:refs": ["s3"], "storage:refs": ["bucket"]}
+    }
+    # The same in openEO's collection, built for the request.
+    openeo = client.get("/collections/rain", headers=notebook).json()
+    assert openeo["assets"]["icechunk"]["alternate"]["s3"]["href"] == in_bucket
+    # Where the bucket is, for a tool that reads `s3://` addresses.
+    assert collection["storage:schemes"]["bucket"]["bucket"] == settings.bucket
+    assert collection["storage:schemes"]["bucket"]["type"] == ("aws-s3" if settings.endpoint is None else "custom-s3")
+    # Not for a dataset anyone may read, which is read as it was.
+    assert "credentials" not in [
+        link["rel"] for link in client.get("/stac/vectors/districts/collection.json").json()["links"]
+    ]
+    assert client.get("/datasets/districts/credentials").status_code == 404
+    # A feature collection names its data and its tiles there once restricted, and a table its file.
+    restricted = {"mode": "restricted", "readers": ["token:notebook"]}
+    for kind, dataset_id, names in (
+        ("vectors", "districts", {"data": ".parquet", "tiles": ".pmtiles"}),
+        ("tables", "rain_districts", {"data": ".parquet"}),
+    ):
+        assert client.put(f"/datasets/{dataset_id}/access", json=restricted, headers=OPERATOR).status_code == 200
+        assets = client.get(f"/stac/{kind}/{dataset_id}/collection.json", headers=notebook).json()["assets"]
+        folder = f"s3://{settings.bucket}/{settings.under_prefix(f'catalog/{kind}/{dataset_id}/')}"
+        for name, suffix in names.items():
+            href = assets[name]["alternate"]["s3"]["href"]
+            assert href.startswith(folder) and href.endswith(suffix), (dataset_id, name)
+    # Kept in the written catalog, on the instance.
+    written = json.loads(storage.read(data / "catalog/rasters/rain/collection.json"))
+    assert f"{PUBLIC}/datasets/rain/credentials" in [link["href"] for link in written["links"]]
+
+    # Only for the dataset's readers.
+    assert client.get("/datasets/rain/credentials").status_code == 401
+    assert client.get("/datasets/rain/credentials", headers=other).status_code == 403
+    answer = client.get("/datasets/rain/credentials", headers=notebook)
+    assert answer.headers["cache-control"] == "no-store"
+    assert set(answer.json()) == {"AccessKeyId", "SecretAccessKey", "Token", "Expiration"}
+    # Read from its own record: another dataset whose storage cannot be checked does not fail it.
+    exists = ingestion_services._artifact_storage_exists  # pyright: ignore[reportPrivateUsage]
+
+    def other_storage_fails(record: ArtifactRecord) -> bool:
+        if record.dataset_id != "rain":
+            raise OSError("the bucket is unreachable")
+        return exists(record)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ingestion_services, "_artifact_storage_exists", other_storage_fails)
+        assert client.get("/datasets/rain/credentials", headers=notebook).status_code == 200
+    folder = settings.under_prefix("catalog/rasters/rain/")
+    # Not for a dataset before it is published, as `/stac` serves none of it then.
+    feature_services.refresh_feature_collection(
+        template={**DISTRICTS, "id": "regions", "name": "Regions"},
+        features={"type": "FeatureCollection", "features": [_box("R1")]},
+        publish=False,
+    )
+    assert client.get("/datasets/regions/credentials", headers=notebook).status_code == 404
+
+    # An AWS SDK gets the credential from the route itself, as its container credentials, and
+    # it reads the dataset's folder and nothing else, and writes nothing.
+    class ThroughTheApp(ContainerMetadataFetcher):
+        def retrieve_full_uri(self, full_url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
+            self._validate_allowed_url(full_url)  # pyright: ignore[reportAttributeAccessIssue]  # the SDK's URL check
+            return client.get(full_url, headers=headers).json()
+
+    environ = {
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI": f"{PUBLIC}/datasets/rain/credentials",
+        "AWS_CONTAINER_AUTHORIZATION_TOKEN": notebook["Authorization"],
+    }
+    # The stubs type `fetcher` as another provider's.
+    sdk = ContainerProvider(environ=environ, fetcher=ThroughTheApp()).load()  # pyright: ignore[reportArgumentType]
+    assert sdk is not None
+    # It keeps the credential rather than fetching one per request: it renews 15 minutes before expiry.
+    key = sdk.get_frozen_credentials()
+    assert sdk.get_frozen_credentials() == key
+    bucket = boto3.client(
+        "s3",
+        endpoint_url=settings.endpoint,
+        region_name=settings.region,
+        aws_access_key_id=key.access_key,
+        aws_secret_access_key=key.secret_key,
+        aws_session_token=key.token,
+    )
+    assert bucket.get_object(Bucket=settings.bucket, Key=f"{folder}data.icechunk/repo")["Body"].read()
+    elsewhere = settings.under_prefix(
+        f"catalog/vectors/districts/{storage.files(data / 'catalog/vectors/districts', '.parquet')[0].name}"
+    )
+    for refused in (
+        lambda: bucket.get_object(Bucket=settings.bucket, Key=elsewhere),
+        lambda: bucket.put_object(Bucket=settings.bucket, Key=f"{folder}written", Body=b"x"),
+    ):
+        with pytest.raises(botocore.exceptions.ClientError, match="AccessDenied"):
+            refused()
+
+    # Readers are sent where they reach the bucket, when that is not where the writer does.
+    if settings.endpoint is not None:
+        s3_backend["read_endpoint"] = "https://s3.example.org"
+        catalog_files.write_catalog()
+        collection = client.get("/stac/rasters/rain/collection.json", headers=notebook).json()
+        assert collection["storage:schemes"]["bucket"]["platform"] == "https://s3.example.org"
+
+
 def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> None:
     from .test_client import _service_on_app  # pyright: ignore[reportPrivateUsage]
 
@@ -807,15 +944,21 @@ def test_a_collection_that_cannot_be_described_leaves_no_link_to_it(
     from open_geo_service.stac import documents
 
     describe = documents.collection_readme
+    style = feature_services.published_collection_style_or_404
+    broken = [True]
 
     def failing(kind: layout.Kind, dataset_id: str, request: Any) -> str:
-        if dataset_id == "districts":
+        if broken[0] and dataset_id == "districts":
             raise ValueError("an unreadable footer")
         return describe(kind, dataset_id, request)
 
     def no_style(dataset_id: str, tiles_url: str) -> Any:
-        raise HTTPException(status_code=404, detail="its file is gone")
+        if broken[0]:
+            raise HTTPException(status_code=404, detail="its file is gone")
+        return style(dataset_id, tiles_url)
 
+    now = [0.0]
+    monkeypatch.setattr(catalog_files, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
     if failing_step == "readme":
         monkeypatch.setattr(documents, "collection_readme", failing)
     else:
@@ -829,6 +972,71 @@ def test_a_collection_that_cannot_be_described_leaves_no_link_to_it(
         assert "vectors/districts/" not in path.read_text(), path
         assert "vectors/catalog.json" not in path.read_text(), path
     assert [finding for finding in _rashid(catalog) if finding["severity"] == "error"] == []
+    # openEO lists it from the records, and its data answers where it says; its document, which
+    # a finished job links to as well, is to be asked for again.
+    client = TestClient(service)
+    href = client.get("/collections/districts").json()["assets"]["data"]["href"]
+    # Read from its own record: another dataset whose storage cannot be checked does not fail it.
+    exists = ingestion_services._artifact_storage_exists  # pyright: ignore[reportPrivateUsage]
+
+    def other_storage_fails(record: ArtifactRecord) -> bool:
+        if record.dataset_id != "districts":
+            raise OSError("the bucket is unreachable")
+        return exists(record)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ingestion_services, "_artifact_storage_exists", other_storage_fails)
+        assert client.get(href.removeprefix(PUBLIC)).status_code == 200
+
+    document = "/stac/vectors/districts/collection.json"
+    assert client.get(document).status_code == 503 and client.get(document).headers["retry-after"] == "60"
+    # Any other file it lacks is absent, as a store reader probing for a key takes a 404.
+    assert client.get("/stac/vectors/districts/README.md").status_code == 404
+    # The writer tries it again, waiting twice as long after each failure.
+    now[0] = 60
+    catalog_files.retry_catalog_if_behind()
+    assert client.get(document).headers["retry-after"] == "120"
+    broken[0] = False
+    now[0] = 120
+    catalog_files.retry_catalog_if_behind()
+    assert client.get(document).status_code == 503
+    now[0] = 180
+    catalog_files.retry_catalog_if_behind()
+    assert client.get(document).status_code == 200
+
+
+def test_a_dataset_derived_from_one_left_out_keeps_its_licence_and_sources(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its licence and source pages come from the records of its inputs, described or not."""
+    from open_geo_service.stac import documents
+
+    describe = documents.collection_readme
+
+    def failing(kind: layout.Kind, dataset_id: str, request: Any) -> str:
+        if dataset_id == "rain_districts":
+            raise ValueError("an unreadable footer")
+        return describe(kind, dataset_id, request)
+
+    monkeypatch.setattr(documents, "collection_readme", failing)
+    table_store.write_rows(
+        dataset_id="rain_districts_total",
+        dataset_name="Total",
+        collection_id="districts",
+        rows=[{"feature_id": "D1", "period_start": "2026-01-01", "value": 1.0, "reducer": "sum"}],
+        provenance=ArtifactProvenance(
+            producer_job_id="job-2",
+            execution={"process_sha256": "e" * 64, "sources": [{"collection_id": "rain_districts"}]},
+        ),
+    )
+    catalog_files.write_catalog()
+    catalog = data / "catalog"
+
+    assert not (catalog / "tables" / "rain_districts" / "collection.json").exists()
+    total = _documents(catalog)["tables/rain_districts_total/collection.json"]
+    assert total["license"] == "CC-BY-4.0"
+    assert SOURCE in [link["href"] for link in total["links"] if link["rel"] == "via"]
+    assert "rain_districts/" not in json.dumps(total)
 
 
 def test_a_raster_without_a_step_lists_its_timestamps(data: Path) -> None:

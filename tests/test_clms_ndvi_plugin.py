@@ -145,5 +145,9 @@ def test_refused_s3_read_names_the_cdse_keys(monkeypatch: pytest.MonkeyPatch) ->
     _fake_catalogue(monkeypatch, [[_item("2024-01-11", "s3://eodata/ndvi.tiff")]])
     monkeypatch.setattr(rioxarray, "open_rasterio", refuse)
 
-    with pytest.raises(PermissionError, match="Check CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY"):
+    with pytest.raises(
+        PermissionError, match="Check the CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY environment"
+    ) as raised:
         CLMSNDVIDekadalPlugin().fetch_period("2024-01-11", _BBOX)
+    assert "may have expired" in str(raised.value)
+    assert str(raised.value).endswith("See https://open-geo-service.dhis2.org/credentials/#cdse.")

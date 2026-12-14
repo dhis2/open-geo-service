@@ -203,16 +203,20 @@ def _person(claims: dict[str, Any], provider: OidcProvider) -> Person:
     return Person(provider.issuer, subject, name)
 
 
-def person_from_access_token(token: str, provider: OidcProvider) -> Person:
+def person_from_access_token(token: str, provider: OidcProvider, *, for_mcp: bool = False) -> Person:
     """The person an access token names, or TokenRejected.
 
     Checked: the signature against the provider's keys, the issuer, an audience this instance
     accepts, the subject, the expiry, and that the token is an access token under the provider's
     `access_tokens` profile. An ID token is refused: it is meant for the client that asked for it,
-    not for Open Geo Service.
+    not for Open Geo Service. *for_mcp* checks the audience against the provider's `mcp_audience`
+    in place of its `audience`, so a token is accepted on `/mcp` or on the other routes, not both.
     """
+    audience = provider.mcp_audience if for_mcp else provider.audience
+    if not audience:
+        raise TokenRejected(f"{provider.id}: signs no one in to /mcp (no mcp_audience)")
     header, claims = _decoded(token, provider)
-    _check(claims, provider, provider.audience)
+    _check(claims, provider, audience)
     _require_access_token(header, claims, provider)
     return _person(claims, provider)
 

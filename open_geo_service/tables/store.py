@@ -555,22 +555,24 @@ def _require_stored_file(dataset_id: str) -> None:
 
     records = [
         record
-        for record in ingestion_services._load_records()
-        if record.dataset_id == dataset_id and record.format == ArtifactFormat.PARQUET
+        for record in ingestion_services.stored_dataset_records(dataset_id)
+        if record.format == ArtifactFormat.PARQUET
     ]
     if not records:
         return
     [recorded] = max(records, key=lambda record: record.created_at).asset_paths
     newer = [path for path in storage.files(_dataset_root(dataset_id), ".parquet") if path.name > Path(recorded).name]
+    # Named by key, under the data folder or the bucket's prefix alike: the job status that shows
+    # the refusal is readable by the dataset's readers, who are not told where the data is kept.
     if newer:
         raise ValueError(
-            f"table dataset '{dataset_id}' is recorded in {recorded}, but its folder holds newer files: "
-            f"{', '.join(map(str, newer))}; put the file with the table's latest values under the recorded "
-            "name and remove the others before writing to the dataset (instance guide, Restoring)"
+            f"table dataset '{dataset_id}' is recorded in {storage.key(recorded)}, but its folder holds newer "
+            f"files: {', '.join(map(storage.key, newer))}; put the file with the table's latest values under "
+            "the recorded name and remove the others before writing to the dataset (instance guide, Restoring)"
         )
     if not storage.exists(recorded):
         raise ValueError(
-            f"table dataset '{dataset_id}' is recorded in {recorded}, which is missing; "
+            f"table dataset '{dataset_id}' is recorded in {storage.key(recorded)}, which is missing; "
             "restore the file before writing to the dataset"
         )
 
@@ -579,12 +581,7 @@ def latest_record(dataset_id: str) -> ArtifactRecord | None:
     """The table dataset's newest record, published or not, or None for a dataset never written."""
     from open_geo_service.ingestions import services as ingestion_services
 
-    records = [
-        record
-        for record in ingestion_services.list_artifacts().items
-        if record.dataset_id == dataset_id and record.format == ArtifactFormat.PARQUET
-    ]
-    return max(records, key=lambda record: record.created_at) if records else None
+    return ingestion_services.newest_artifact(dataset_id, lambda record: record.format == ArtifactFormat.PARQUET)
 
 
 _WHOLE_WORLD = CoverageSpatial(xmin=-180, ymin=-90, xmax=180, ymax=90)
@@ -597,7 +594,7 @@ def _coverage(table: pa.Table, declared: TableSchema, period_type: str | None) -
     Each from the column representing it: a table without a period column has no temporal extent,
     and one without a collection column covers the whole world.
     """
-    from open_geo_service.features.services import registered_collections
+    from open_geo_service.features.services import registered_collection
 
     temporal = CoverageTemporal()
     if period_column := declared.represented_by("period_start"):
@@ -607,11 +604,10 @@ def _coverage(table: pa.Table, declared: TableSchema, period_type: str | None) -
         )
     spatial = _WHOLE_WORLD
     if collection_column := declared.represented_by("collection_id"):
-        collections = registered_collections()
         boxes = [
             (record.coverage.spatial_wgs84 or record.coverage.spatial)
             for collection_id in sorted(table.column(collection_column).unique().to_pylist())
-            if (record := collections.get(collection_id)) is not None
+            if (record := registered_collection(collection_id)) is not None
         ]
         spatial = CoverageSpatial(
             xmin=min(box.xmin for box in boxes),
@@ -624,9 +620,9 @@ def _coverage(table: pa.Table, declared: TableSchema, period_type: str | None) -
 
 def _collection(collection_id: str) -> ArtifactRecord:
     """The registered record of a feature collection, or raise ValueError."""
-    from open_geo_service.features.services import registered_collections
+    from open_geo_service.features.services import registered_collection
 
-    record = registered_collections().get(collection_id)
+    record = registered_collection(collection_id)
     if record is None or record.features is None:
         raise ValueError(f"feature collection '{collection_id}' is not registered")
     return record

@@ -10,7 +10,7 @@ The current public story is:
 - discover vector feature collections with `/features`
 - read the rows of table datasets with `/tables/{dataset_id}/rows`
 - discover published datasets, rasters, vector datasets and tables, with `/stac/catalog.json`
-- read a raster's Icechunk repository with `/icechunk/{dataset_id}/` (the Icechunk libraries, the Python client, the map viewer)
+- read a raster's Icechunk repository beside its collection in `/stac` (the Icechunk libraries, the Python client, the map viewer)
 - preview a dataset with `/datasets/{dataset_id}/thumbnail.png` (also a STAC collection asset)
 
 Internal artifacts still exist as a storage and provenance model, but they are not part of the public API contract.
@@ -40,7 +40,7 @@ Operational note:
 - `GET /stac/{kind}/catalog.json`
 - `GET /stac/{kind}/{dataset_id}/collection.json`
 - `GET /stac/README.md`, `GET /stac/AGENTS.md`, and the same beside each sub-catalog and collection
-- `GET /icechunk/{dataset_id}/{path}`
+- `GET /stac/{kind}/{dataset_id}/{path}`, the dataset's files: a raster's Icechunk repository, a Parquet file
 - `GET /sync/{dataset_id}/plan`
 - `POST /sync/{dataset_id}`
 
@@ -352,13 +352,15 @@ variables. Its data is in level `0`, at full resolution, which the STAC asset's
 
 ## 8. Access the Icechunk repository
 
-`/icechunk/{dataset_id}/{path}` serves the files of a raster's Icechunk repository, which the
-Icechunk libraries in Python and JavaScript read:
+`/stac/rasters/{dataset_id}/data.icechunk/{path}` serves the files of a raster's Icechunk
+repository, beside its collection, which the Icechunk libraries in Python and JavaScript read:
 
 ```python
 import icechunk, xarray as xr
 
-repo = icechunk.Repository.open(icechunk.http_storage("http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/"))
+repo = icechunk.Repository.open(
+    icechunk.http_storage("http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/")
+)
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
 
@@ -366,19 +368,19 @@ For a pyramid, add `group="0"`, as the STAC asset's `xarray:open_kwargs` say.
 
 `main` holds the published version, which is what GeoService serves; the `ingest` branch can hold a sync in progress.
 
-From GDAL 3.14, GDAL opens it through its `repo` file: `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/repo"`.
+From GDAL 3.14, GDAL opens it through its `repo` file: `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/repo"`.
 
-The repository is the `icechunk` asset of the STAC collection:
+The repository is the `icechunk` asset of the STAC collection, relative to it:
 
 ```json
 "assets": {
   "icechunk": {
-    "href": "https://host/icechunk/chirps3_precipitation_daily/",
+    "href": "./data.icechunk/",
     "type": "application/vnd.zarr+icechunk",
     "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false }
   },
   "thumbnail": {
-    "href": "https://host/datasets/chirps3_precipitation_daily/thumbnail.png",
+    "href": "./thumbnail.png",
     "type": "image/png",
     "title": "Thumbnail",
     "roles": ["thumbnail"]
@@ -595,7 +597,8 @@ curl -s "http://127.0.0.1:9000/tables/precip_districts/rows?format=csv"
 ```
 
 Each row names its `collection_id`, `feature_id`, its period, `value`, `unit`, and, for computed
-rows, the `reducer`, the `weights` dataset and `coverage`, the share of the unit with valid cells. A
+rows, the `reducer` and `coverage`, the share of the unit with valid cells. `weights` is empty until
+weighted aggregation by a dataset such as population is available. A
 value per class (people per hazard class, say) has a `class`; other rows have none. A missing value
 is `null`, or an empty cell in CSV, never 0.
 
@@ -676,8 +679,9 @@ source that declares no licence and was itself computed is followed back to its 
 A published table dataset is a STAC collection too, with `table:columns` naming, typing and
 describing every column (the `value` column with its `unit`), and saying what a column represents
 (`ogs:represents`: `feature_id`, `period_start`, `value` and so on, as its schema says) and
-whether it is a key column (`ogs:key: true`), `table:row_count`, a temporal extent
-from the first to the last `period_start`, and the Parquet file as its `data` asset with
+whether it is a key column (`ogs:key: true`), the period type on the `period_start` column
+(`ogs:period_type: monthly`), so periods can be named from the file alone, `table:row_count`, a
+temporal extent from the first to the last `period_start`, and the Parquet file as its `data` asset with
 `file:size` and `file:checksum`. It links each dataset it was computed from as `derived_from`, and
 their source pages as `via`. Its `README.md` lists the columns and gives a DuckDB query joining the
 table to its feature collection's GeoParquet on `collection_id` and `feature_id`. The dataset page
@@ -741,7 +745,7 @@ holds something else under one of those names. At most one column represents eac
 | `period_start` | date | Must be `required` and not `nullable`; stored as its period's first day; one period type per dataset; `start` and `end` filters; `period` and `period_end` in the rows API, so no column may take those names; temporal extent |
 | `value` | number | A measured value: its unit in STAC; the thumbnail draws the first, and the map viewer offers each |
 | `unit` | string | One unit per dataset, given to the value columns in STAC |
-| `coverage` | double | From 0 to 1; a value with coverage 0 is refused |
+| `coverage` | double | From 0 to 1; a value with coverage 0 is refused; the pipeline destination fills it from `aggregate_spatial_weighted` |
 | `collection_version` | string | Filled with the collection's current version; a write removes the collection's rows of other versions, and rows computed for an earlier version are refused |
 
 A table without one of these skips what it adds: without a `feature_id` column, no collection is
@@ -971,8 +975,8 @@ Expected:
 
 ```bash
 curl -s "http://127.0.0.1:9000/datasets/chirps3_precipitation_daily" | jq
-curl -s "http://127.0.0.1:9000/stac/chirps3_precipitation_daily/collection.json" | jq
-curl -s "http://127.0.0.1:9000/icechunk/chirps3_precipitation_daily/repo" -o /dev/null -w "%{http_code}\n"
+curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/collection.json" | jq
+curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/repo" -o /dev/null -w "%{http_code}\n"
 ```
 
 ### 4. Dry-run a CHIRPS3 append sync
@@ -1005,7 +1009,7 @@ record from the store without querying or fetching historical source data. Recov
 validates and normalizes the store and honors the request's publication setting.
 
 Writers commit to the `ingest` branch; readers open `main`, which publishing moves. Every reader
-opens it: `/icechunk`, openEO, STAC, and tools outside GeoService. `main` is the branch
+opens it: STAC, openEO, and tools outside GeoService. `main` is the branch
 Icechunk readers open by default, so GDAL (`ICECHUNK:<path>`), the Icechunk libraries and QGIS
 get the published version without being told a branch. Until a dataset is first published, `main`
 is the repository's initial, empty snapshot, and GeoService's own pages read `ingest` for it.
@@ -1055,7 +1059,12 @@ snapshot that is not a complete, kept version of the store is refused.
 
 **Size.** A raster's recorded size is what Icechunk reports for the chunks any branch reaches,
 so it includes the versions kept for the retention period: a daily dataset grows by about a
-retention period's worth of syncs compared with keeping only the latest version.
+retention period's worth of syncs compared with keeping only the latest version. Measuring it
+reads every kept version, so a sync that only appended adds the chunks it wrote to the previous
+size instead, and the size is measured in full after each collection. In between it can run
+slightly ahead of the store, by chunks rewritten in place whose old versions have expired, or
+slightly behind, by the small chunks Icechunk keeps inside each version's metadata (about 0.01%
+of a store a sync).
 
 **Collection.** A rolled-back append, an abandoned replacement and an expired snapshot leave data that no branch
 reaches, and Icechunk keeps it until collected. Only data that no branch or tag reaches is
@@ -1063,10 +1072,14 @@ removed. Data committed in the last hour is kept as well, so a client that opene
 before it became unreachable can finish; one still reading it after that can fail with "object
 not found" and has to reopen the dataset.
 
-Collection runs right after a rollback or a replacement, and when the next ingest finds the
-branches of a killed one. What the hour kept is marked in the state database and collected once
-the hour has passed: at the next ingest of that store, at startup, and every 15 minutes on a
-writable instance.
+Collection runs right after a rollback, a replacement or a pyramid rebuild, and when the next
+ingest finds the branches of a killed one. Expiry alone, which on a dataset that only appends
+leaves a few small metadata files, is collected at most once a week per store, as collecting
+reads every kept version and lists every file of the store. A week after the last collection it
+runs whether or not another sync comes, so the data of a replaced version is freed at most a week
+after the version expires. What the hour kept is marked in the
+state database and collected once the hour has passed: at the next ingest of that store, at
+startup, and every 15 minutes on a writable instance.
 
 Where these timestamps come from:
 
@@ -1242,6 +1255,6 @@ The public contract is now:
 - discover the configured extent with `/extent`
 - discover managed datasets with `/datasets`
 - discover published Zarr-backed datasets with `/stac/catalog.json`
-- read a raster's Icechunk repository with `/icechunk/{dataset_id}/`
+- read a raster's Icechunk repository beside its collection in `/stac`
 
 Artifacts remain internal because Open Geo Service still needs storage and provenance records behind ingestion and publication, but those internals are no longer exposed as first-class public resources.

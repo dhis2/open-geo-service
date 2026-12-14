@@ -26,7 +26,7 @@ from typing import Any, cast
 import httpx
 import xarray as xr
 
-from open_geo_service.plugins.rasters.providers import cdse
+from open_geo_service.plugins.rasters.providers import cdse, credentials_url
 from open_geo_service.shared.time import dekad_period_ids
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
 
@@ -106,8 +106,9 @@ class CLMSNDVIDekadalPlugin(BaseDatasetPlugin):
             message = str(exc)
             if any(hint in message for hint in ("403", "AccessDenied", "InvalidAccessKeyId", "AWS_SECRET_ACCESS_KEY")):
                 raise PermissionError(
-                    f"CDSE S3 refused {path}. Check CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY in .env; "
-                    "new keys can be created at https://eodata-s3keysmanager.dataspace.copernicus.eu."
+                    f"CDSE S3 refused {path}. Check the CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY environment "
+                    "variables: the keys may have expired, so create new ones in the CDSE S3 key manager if so. "
+                    f"See {credentials_url('cdse')}."
                 ) from exc
             raise
 

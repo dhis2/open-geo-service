@@ -81,7 +81,8 @@ def _require_zarr_v3(url: str, ds: xr.Dataset) -> None:
 
 
 def _edh_open_zarr(url: str) -> xr.Dataset:
-    opened = xr.open_zarr(url, storage_options={"headers": edh.auth_headers()})
+    with edh.permission_errors():
+        opened = xr.open_zarr(url, storage_options={"headers": edh.auth_headers()})
     _require_zarr_v3(url, opened)
     return opened  # type: ignore[no-any-return]
 

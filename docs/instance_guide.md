@@ -27,7 +27,7 @@ my-geoservice/
 ├── uv.lock                 # locked dependency tree for reproducible installs
 ├── Makefile                # install / run shortcuts
 ├── geoservice.yaml        # instance config: extent, CRS, data_dir, plugins_dir
-├── .env.example            # committed template for environment variables
+├── .env                    # gitignored — environment variables, data source keys among them
 ├── .gitignore
 ├── plugins/
 │   ├── rasters/           # raster dataset templates (.yaml) + plugin classes (.py)
@@ -119,13 +119,13 @@ run: ## Start the API with uvicorn
 Create `geoservice.yaml`:
 
 ```yaml
-id: rwanda-geo-service             # unique identifier for this instance
-name: Rwanda Geo Service           # display name shown in the web UI
+id: sierra-leone-geo-service       # unique identifier for this instance
+name: Sierra Leone Geo Service     # display name shown in the web UI
 
 extent:
-  name: Rwanda
-  bbox: [28.8, -2.9, 30.9, -1.0]    # [xmin, ymin, xmax, ymax] in WGS84
-  country_code: RWA                   # ISO 3166-1 alpha-3, required for WorldPop
+  name: Sierra Leone
+  bbox: [-13.5, 6.9, -10.1, 10.0]   # [xmin, ymin, xmax, ymax] in WGS84
+  country_code: SLE                   # ISO 3166-1 alpha-3, required for WorldPop
 
 data_dir: ./data
 plugins_dir: ./plugins/
@@ -133,7 +133,7 @@ plugins_dir: ./plugins/
 
 | Field | Required | Description |
 | ----- | -------- | ----------- |
-| `id` | No | Unique instance identifier used as the STAC catalog id. Lowercase, hyphen-separated (e.g. `rwanda-geoservice`). Defaults to `open-geo-service` |
+| `id` | No | Unique instance identifier used as the STAC catalog id. Lowercase, hyphen-separated (e.g. `sierra-leone-geoservice`). Defaults to `open-geo-service` |
 | `name` | No | Display name shown in the web UI. Defaults to `Open Geo Service` |
 | `extent.bbox` | Yes | Bounding box in WGS84 decimal degrees |
 | `extent.name` | No | Human-readable label shown in API responses |
@@ -150,17 +150,14 @@ plugins_dir: ./plugins/
 
 To find the bounding box for a region, [bboxfinder.com](http://bboxfinder.com) is a useful tool.
 
-Create `.env`:
+Create `.env`, which the Makefile loads:
 
 ```bash
 GEOSERVICE_CONFIG=/absolute/path/to/my-geoservice/geoservice.yaml
 ```
 
-And a committed `.env.example` as a template:
-
-```bash
-GEOSERVICE_CONFIG=/path/to/my-geoservice/geoservice.yaml
-```
+Add the keys of the data sources you ingest to it: see [Data source credentials](credentials.md).
+`.env` holds those keys, so keep it out of version control ([step 5](#step-5-add-a-gitignore)).
 
 ## Step 5: Add a .gitignore
 
@@ -237,14 +234,19 @@ Upgrade and start the server; it moves the instance itself. An instance keeps it
 `catalog/` ([data folder layout](data_folder_layout.md)) and GeoService's state (records, jobs,
 schedules, pipelines and the rest) in one database, `state.sqlite3`
 ([The state database](data_folder_layout.md#the-state-database)). On its first start, the writer
-of an instance from before `catalog/` and the state database:
+of an instance from before `catalog/`, `data.icechunk` and the state database takes the steps it
+needs:
 
 1. Moves each dataset from `rasters/`, `vectors/`, `tables/` and `thumbnails/` into its folder in
    `catalog/`, by renaming, and rewrites the paths that name it. Each raster store written before
    the `ingest` branch existed gets that branch, with `main` as its published version.
-2. Imports the JSON files into the database, and renames each `<name>.imported`.
+2. Imports the JSON files into the database and renames each `<name>.imported`, or upgrades the
+   database it finds. Either way, the store paths recorded in it then name `data.icechunk`.
+3. Renames each raster's Icechunk store from `<id>.icechunk` to `data.icechunk`.
 
-The move downloads no dataset again, and existing API routes are unchanged. The log lists each
+The move downloads no dataset again, and existing API routes are unchanged. A client that opens a
+raster through its STAC `icechunk` asset follows the new name; a saved link to an
+`<id>.icechunk/` folder answers `404`. The log lists each
 move. Start the writer before any reader: a reader serves only what the writer has moved, and
 answers `503` until the database exists.
 
@@ -252,6 +254,9 @@ With `catalog/` in a bucket, the first start after the move to the state databas
 by hand: delete `writer.json` under the bucket's prefix, then start the writer once with
 `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. The lease names a digest of the JSON records, which the
 database's never matches, and a catalog with no lease needs the setting. Later starts need neither.
+Before that start, rename each raster store in the bucket from `rasters/<id>/<id>.icechunk/` to
+`rasters/<id>/data.icechunk/`, as the writer renames only stores on disk (for example
+`aws s3 mv --recursive s3://<bucket>/<prefix>/catalog/rasters/<id>/<id>.icechunk/ s3://<bucket>/<prefix>/catalog/rasters/<id>/data.icechunk/`).
 
 It refuses to start, says why, and changes nothing, when:
 
@@ -264,6 +269,8 @@ It refuses to start, says why, and changes nothing, when:
   `rasters/` layout first with `python -m open_geo_service.migrate_layout` of an earlier release
   that still handles it.
 - **A JSON file cannot be read.** It names the file. Put the file right and start it again.
+- **A raster has both `<id>.icechunk` and `data.icechunk`.** It names both: keep one, then start
+  it again.
 
 If a raster store cannot be given its write branch, startup stops naming it; start again, and it
 continues where it stopped.
@@ -303,10 +310,12 @@ For production deployments, the same repository can be used directly on a server
 ```bash
 git clone https://github.com/your-org/my-geoservice.git
 cd my-geoservice
-cp .env.example .env   # fill in absolute paths and credentials
 uv sync
 make run
 ```
+
+`.env` is not in the repository, so create it on the server first, as in
+[step 4](#step-4-configure-the-instance).
 
 For containerised deployment, the core open-geo-service repository ships a `Dockerfile`
 and a `compose.yml` that can serve as a starting point for packaging an instance. A
@@ -321,6 +330,7 @@ laptop, so Open Geo Service bounds how much of it they take. The defaults are ch
 | --- | --- | --- |
 | `DASK_NUM_WORKERS` | half the cores | Threads for all dask computation in the process, shared by every job and request |
 | `GEOSERVICE_MAX_CONCURRENT_JOBS` | 2 | Ingestion, sync, feature refresh, export delivery and openEO batch jobs running at once, together |
+| `GEOSERVICE_MAX_JOBS_PER_PRINCIPAL` | `GEOSERVICE_MAX_CONCURRENT_JOBS` | openEO batch jobs one caller may have queued or running, with authentication on ([Limits](authentication.md#limits)) |
 | `TOKIO_WORKER_THREADS` | cores | Worker threads of Icechunk's storage runtime |
 
 A job beyond the limit waits queued (`accepted` for ingestion jobs, with the message
@@ -411,6 +421,7 @@ authentication:
       openeo_grant_types: [authorization_code+pkce, refresh_token]
       operators: [admin, jane]                    # optional: subjects granted the operator tier
       sign_out_url: https://dhis2.example.org/dhis-web-commons-security/logout.action  # optional, see below
+      mcp_audience: [open-geo-service-mcp]        # optional: the audience /mcp accepts, see below
 ```
 
 Register `<public base URL>/sign-in/oidc/<id>/callback` as the client's sign-in redirect URI.
@@ -444,6 +455,14 @@ audience: the `audience` list when it is given, otherwise `client_id` and `opene
 token for any other application of the same provider is refused, and so is an ID token: what marks
 an access token apart differs by provider, so `access_tokens` names the rule.
 
+`/mcp` accepts a provider's token only when its audience is in `mcp_audience`, and the other routes
+never do, so an AI assistant's token reaches no more than the MCP tools. Startup refuses an
+`mcp_audience` the other routes accept too, such as `client_id`. Without `mcp_audience` the
+provider signs no one in to `/mcp`. List `<public base URL>/mcp` for a provider that issues tokens
+for the resource a client asks for (RFC 8707). DHIS2 2.43 ignores that request and gives a token its
+client as audience, so register a client for MCP clients there and list its id. See
+[AI assistants (MCP)](mcp.md#sign-in).
+
 | `access_tokens` | Access token | For |
 | --- | --- | --- |
 | `rfc9068` (default) | header `typ` is `at+jwt` or `application/at+jwt`, with the claims RFC 9068 requires | a provider issuing RFC 9068 access tokens |
@@ -468,7 +487,10 @@ openEO client's bearer token give the same DHIS2 user the same id):
 - Register two clients at `POST /api/oAuth2Clients`, both with `clientAuthenticationMethods: none`,
   `authorizationGrantTypes: authorization_code,refresh_token` and `scopes: openid,profile`:
   `open-geo-service` with the redirect URI above, and `openeo` with the openEO client's loopback
-  redirect. DHIS2 asks each person to consent the first time.
+  redirect. DHIS2 asks each person to consent the first time. For `/mcp`, register a third,
+  `open-geo-service-mcp`, with the MCP client's loopback redirect, and list it in `mcp_audience`.
+  DHIS2 2.43 refuses to register a client for an MCP client that asks it to, so each MCP client is
+  given this client's id.
 - Its issuer ends in a slash (`https://dhis2.example.org/`), the subject is the username, and a
   token carries the client it was issued to as its audience.
 - DHIS2 2.43 allows only `authorization_code` and `refresh_token` on a client, so it has no device
@@ -667,8 +689,8 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
   `tmp/`. Network file storage such as EFS is not suitable.
 - **It serves the reads as well.** `catalog/` holds datasets that are not published, so the
   bucket stays private and every read goes through GeoService, which reads from the bucket,
-  unless public reads are on (below). Readers on other machines have no records to
-  serve from yet. Size the machine and its outgoing traffic for the readers.
+  unless public reads or reader credentials are on (below). Readers on other machines have no
+  records to serve from yet. Size the machine and its outgoing traffic for the readers.
 - **Time to stop.** A stopping writer releases the lease only after its open requests have
   finished, which can take longer than the 10 s Docker waits by default (30 s on Kubernetes)
   before it kills the process. Set `stop_grace_period: 60s` on the service in the compose
@@ -713,6 +735,66 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](data_folder_la
 - RustFS, which the tests run against, and AWS S3 have bucket policies. Cloudflare R2 and Google
   Cloud Storage's S3 interface have none: keep `public_reads` off there.
 
+**Reads of what needs sign-in.** With `read_role` in the `storage` block, readers of a dataset
+that needs sign-in, a restricted dataset or any on an instance that requires sign-in for reads,
+read it from the bucket with temporary credentials GeoService issues them for its folder
+([In an S3 bucket](data_folder_layout.md#in-an-s3-bucket)). GDAL and boto3 take the credential
+as below; GeoService's own clients, the Python client and the map viewer, still read through
+GeoService. Turn on public reads as well, for the datasets anyone may read: credentials are
+issued only for what needs sign-in.
+
+- On AWS, create a role for the readers, which the writer assumes and narrows to one dataset's
+  folder for each credential. Its permissions are the most any credential gets: reading
+  `catalog/` under the prefix.
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      { "Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::<bucket>/<prefix>/catalog/*" },
+      {
+        "Effect": "Allow",
+        "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::<bucket>",
+        "Condition": { "StringLike": { "s3:prefix": "<prefix>/catalog/*" } }
+      }
+    ]
+  }
+  ```
+
+  Its trust policy lets the writer's IAM user or role assume it, and the writer's own policy
+  allows `sts:AssumeRole` on it:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      { "Effect": "Allow", "Principal": { "AWS": "<the writer's user or role ARN>" }, "Action": "sts:AssumeRole" }
+    ]
+  }
+  ```
+
+  Set `read_role` to the role's ARN, and `region`, as readers sign for it. A credential can do
+  no more than the role, so if it reads nothing, not even its own dataset's folder, the role's
+  policy does not cover the instance's `prefix`.
+- MinIO and RustFS issue the same credentials from the bucket's endpoint, for any `read_role`;
+  the writer's own permissions are their ceiling there. Readers reach the bucket at `endpoint`
+  too, so when the writer uses an address on the server's own network (`http://minio:9000`),
+  set `read_endpoint` to the one browsers and notebooks reach, such as `https://s3.example.org`.
+- Only published datasets get credentials, as only they have a collection that links to them.
+- A credential lasts 30 minutes, so a reader removed from a dataset can read it until theirs
+  expires. A raster's folder includes its store's write branch, so a reader can also read its
+  unpublished commits.
+- boto3 and GDAL (3.12 and later) fetch the credential themselves, and renew it, as container
+  credentials: set `AWS_CONTAINER_CREDENTIALS_FULL_URI` to the dataset's
+  `https://<instance>/datasets/<id>/credentials` and `AWS_CONTAINER_AUTHORIZATION_TOKEN` to
+  `Bearer <token>`, with `AWS_REGION`, and on MinIO or RustFS `AWS_S3_ENDPOINT` (GDAL) or
+  `AWS_ENDPOINT_URL_S3` (boto3) and, in GDAL, `AWS_VIRTUAL_HOSTING=FALSE`. They accept that URL
+  over HTTPS, or HTTP on `localhost`. GDAL keeps one credential for the whole process, so read
+  one such dataset per process. Then read the file's `alternate.s3` address in the
+  collection (`/vsis3/` in GDAL); the collection's `storage:schemes` says where the bucket is. Other
+  clients read the dataset through GeoService, which needs no credential.
+
 **Browser clients.** A web page reads the bucket only if the bucket's CORS allows the page's
 origin: the map viewer at the instance's own address, DHIS2's Maps app at the DHIS2 instance's,
 and GeoLibre on the web. Without it the browser refuses every read, and RustFS, like AWS S3, sends
@@ -756,7 +838,7 @@ put a CDN in front and set `public_url` to the CDN's address. Three rules keep i
   makes that last.
 - **Keep Icechunk's write-once objects for good.** Files in an Icechunk store's `chunks/`,
   `manifests/`, `snapshots/` and `transactions/` folders are named by their content's id and never
-  rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/icechunk`
+  rewritten, so a path rule such as `*.icechunk/chunks/*` can cache them for a year, as `/stac`
   does.
 
 A cached object outlives a change to the policy. Restricting a dataset stops new reads from the
@@ -841,4 +923,5 @@ GEOSERVICE_TEST_S3_ENDPOINT=          # empty for AWS S3
 GEOSERVICE_TEST_S3_REGION=
 GEOSERVICE_TEST_S3_ACCESS_KEY_ID=
 GEOSERVICE_TEST_S3_SECRET_ACCESS_KEY=
+GEOSERVICE_TEST_S3_READ_ROLE=         # optional: a role for reader credentials, as above
 ```

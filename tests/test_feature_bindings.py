@@ -187,8 +187,8 @@ def test_feature_versions_skips_registered_collection_lookup_without_references(
 ) -> None:
     monkeypatch.setattr(
         feature_services,
-        "registered_collections",
-        lambda: (_ for _ in ()).throw(AssertionError("collection registry should not be loaded")),
+        "registered_collection",
+        lambda _: (_ for _ in ()).throw(AssertionError("collection registry should not be loaded")),
     )
 
     assert bindings.feature_versions({"dataset_id": "chirps"}) == {}

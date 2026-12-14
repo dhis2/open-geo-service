@@ -93,12 +93,15 @@ def test_multi_series_merged_cube_pivots_away_internal_dimension(definition: dic
             "t": ["202501"],
             "geometry": ["DiszpKrYNg8"],
             "__cubes__": ["temperature", "precipitation", "population"],
+            # Each input of a merge has its own coverage; it must not split the feature's row.
+            "coverage": (("t", "geometry", "__cubes__"), [[[1.0, 0.75, 1.0]]]),
         },
         name="result",
     )
     rendered = _render(merged, definition)
     values = json.loads(rendered.content)["dataValues"]
     assert rendered.record_count == 3
+    assert rendered.skipped_count == 0
     assert {value["dataElement"] for value in values} == {"TEMP0000001", "PREC0000001", "POPU0000001"}
     by_element = {value["dataElement"]: value["value"] for value in values}
     assert by_element["TEMP0000001"] == "26.4"

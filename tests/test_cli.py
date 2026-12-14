@@ -5,6 +5,10 @@ loudly when it is not: a proxied deployment simply emits `http://` links. `ROOT_
 read by the app itself (see `test_absolute_urls`), so the entry point does not forward it.
 """
 
+import os
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -52,6 +56,25 @@ def test_the_environment_reaches_uvicorn(monkeypatch: pytest.MonkeyPatch, uvicor
     assert uvicorn_kwargs["host"] == "127.0.0.1"
     assert uvicorn_kwargs["port"] == 8080
     assert uvicorn_kwargs["forwarded_allow_ips"] == "10.0.0.0/8"
+
+
+def test_the_env_file_of_the_start_directory_is_read(tmp_path: Path) -> None:
+    """An instance outside the package's own folder tree, as with a tool install or a shared environment."""
+    (tmp_path / ".env").write_text("HOST=10.1.2.3\n", encoding="utf-8")
+    # A script file, not `python -c`: python-dotenv takes `-c` as interactive and searches the
+    # working directory whatever it is told, which would hide the difference.
+    launcher = tmp_path / "launch.py"
+    launcher.write_text(
+        "from open_geo_service import cli\ncli.uvicorn.run = lambda app, **kwargs: print(kwargs['host'])\ncli.main()\n",
+        encoding="utf-8",
+    )
+    environment = {name: value for name, value in os.environ.items() if name != "HOST"}
+
+    started = subprocess.run(
+        [sys.executable, str(launcher)], cwd=tmp_path, env=environment, capture_output=True, text=True, check=True
+    )
+
+    assert started.stdout.strip().splitlines()[-1] == "10.1.2.3"
 
 
 def test_the_entry_point_does_not_own_the_root_path(

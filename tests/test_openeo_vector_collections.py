@@ -27,7 +27,9 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.openeo import execution
+from open_geo_service.stac import raster_collection
 from open_geo_service.stac import services as stac_services
+from open_geo_service.storage import layout
 
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
 REGIONS_TEMPLATE = {"id": "regions", "name": "Regions", "id_property": "code"}
@@ -42,7 +44,7 @@ def _box(code: str, xmin: float, ymin: float, xmax: float, ymax: float) -> dict[
 def isolated_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     root = tmp_path / "catalog" / "vectors"
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    monkeypatch.setattr(stac_services, "_clear_xstac_collection_cache", lambda: None, raising=False)
+    monkeypatch.setattr(raster_collection, "_clear_xstac_collection_cache", lambda: None, raising=False)
     monkeypatch.setattr(feature_templates, "_load_builtin_feature_templates", lambda: [REGIONS_TEMPLATE])
     feature_templates.reset_feature_template_caches()
     return root
@@ -60,7 +62,7 @@ def regions(monkeypatch: pytest.MonkeyPatch) -> ArtifactRecord:
 
 
 def _raster_record(dataset_id: str = "rain") -> ArtifactRecord:
-    path = f"/tmp/{dataset_id}.icechunk"
+    path = str(layout.raster_store(dataset_id))
     return ArtifactRecord(
         artifact_id="r1",
         dataset_id=dataset_id,
@@ -184,8 +186,8 @@ def test_three_dimensional_geometry_types_are_named_by_their_geojson_type(
 @pytest.fixture
 def rain_and_regions(monkeypatch: pytest.MonkeyPatch, regions: ArtifactRecord) -> None:
     """A published raster next to the published feature collection; only the raster's store is faked."""
-    published = {**ingestion_services.openeo_collection_artifacts_by_dataset(), "rain": _raster_record()}
-    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", lambda: published)
+    rain, stored = _raster_record(), ingestion_services.openeo_collection_artifact
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifact", lambda i: rain if i == "rain" else stored(i))
     monkeypatch.setattr(execution, "_open_artifact", _rain_cube)
 
 

@@ -29,6 +29,7 @@ from pyproj import CRS, Transformer
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
+from open_geo_service.auth.middleware import as_principal, principal_of
 from open_geo_service.mcp_server.endpoint import current_scope
 from open_geo_service.shared.time import iso_step_to_approx_hours
 from open_geo_service.shared.urls import absolute_base, is_segment_safe_id, path_segment
@@ -158,20 +159,18 @@ class ZonalResult(_Provenance):
 async def _ocs() -> AsyncGenerator[httpx.AsyncClient]:
     """A client for this instance's API, reached in-process at the address the call came in on.
 
-    It carries the caller's credential, so a tool may do what the caller may and no more.
+    It runs as the principal `/mcp` authenticated, so a tool may do what the caller may and no
+    more. The caller's token is not passed on: it was issued for `/mcp` alone.
     """
     scope = current_scope.get()
     prefix = str(scope.get("root_path", "")).rstrip("/")
     request = Request(scope)
     url = request.url
-    authorization = request.headers.get("authorization")
+    app = as_principal(scope["app"], principal_of(request))
     # A route that fails comes back as its 500 response, reported like any other refusal.
-    transport = httpx.ASGITransport(app=scope["app"], root_path=prefix, raise_app_exceptions=False)
+    transport = httpx.ASGITransport(app=app, root_path=prefix, raise_app_exceptions=False)
     async with httpx.AsyncClient(
-        transport=transport,
-        base_url=f"{url.scheme}://{url.netloc}{prefix}",
-        headers={"Authorization": authorization} if authorization else None,
-        timeout=None,
+        transport=transport, base_url=f"{url.scheme}://{url.netloc}{prefix}", timeout=None
     ) as client:
         yield client
 
@@ -181,7 +180,11 @@ def _error_detail(response: httpx.Response) -> str:
         detail = response.json().get("detail")
     except (ValueError, AttributeError):
         detail = None
-    return str(detail) if detail else response.text
+    detail = str(detail) if detail else response.text
+    if response.status_code == 401:
+        # Where reads are public, /mcp itself never asks the client to sign in.
+        detail += " Sign the MCP client in to this instance first; in Claude Code: claude mcp login <server name>."
+    return detail
 
 
 async def _get_json(client: httpx.AsyncClient, path: str) -> Any:

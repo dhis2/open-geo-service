@@ -42,10 +42,9 @@ def source_colormap(record: ArtifactRecord) -> object | None:
     unit = unit_of(record, declared.values[0]) if declared.values else None
     if not unit:
         return None
-    published = ingestion_services.stac_eligible_artifacts_by_dataset()
     candidates: list[object] = []
     for source in ingestion_services.recorded_inputs(record):
-        raster = published.get(str(source["collection_id"]))
+        raster = ingestion_services.every_published_artifact(str(source["collection_id"]))
         if raster is None or layout.kind_of(raster.format) != layout.Kind.RASTER:
             continue
         template = registry_datasets.get_dataset(raster.source_dataset_id or raster.dataset_id)
@@ -228,7 +227,7 @@ def _render(
     if not access.readers_may_read(record.dataset_id, collection):
         logger.info("Table '%s' reports on restricted '%s'; no thumbnail", record.dataset_id, collection)
         return None
-    features = ingestion_services.stac_eligible_artifacts_by_dataset().get(collection)
+    features = ingestion_services.stac_eligible_artifact(collection)
     if features is None or features.features is None:
         logger.info("Table '%s' reports on '%s', which is not published; no thumbnail", record.dataset_id, collection)
         return None

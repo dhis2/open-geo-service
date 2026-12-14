@@ -82,10 +82,9 @@ def feature_versions(arguments: Any) -> dict[str, str]:
     feature_ids = sorted(set(iter_feature_references(arguments)))
     if not feature_ids:
         return {}
-    records = feature_services.registered_collections()
     versions: dict[str, str] = {}
     for feature_id in feature_ids:
-        record = records.get(feature_id)
+        record = feature_services.registered_collection(feature_id)
         if record is None:
             raise ValueError(
                 f"Feature collection {feature_id!r} is declared but unregistered; refresh it before submitting "

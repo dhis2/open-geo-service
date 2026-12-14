@@ -13,7 +13,7 @@ data/
       <id>/                      from the dataset's first write
         collection.json  README.md  AGENTS.md
                                  once the dataset is published
-        <id>.icechunk/           the Icechunk store: `repo`, which each commit replaces, and
+        data.icechunk/           the Icechunk store: `repo`, which each commit replaces, and
                                  snapshots/ manifests/ chunks/ transactions/, written once
         thumbnail.png
     vectors/
@@ -104,6 +104,10 @@ storage:
   public_reads: false           # true: anyone reads what is published from the bucket
   # public_url: https://geoservice.s3.eu-west-1.amazonaws.com/sierra-leone/catalog
                                 # optional, with public_reads: where clients read catalog/ from
+  # read_role: arn:aws:iam::123456789012:role/geoservice-read
+                                # optional: readers of what needs sign-in read it from the bucket
+  # read_endpoint: https://s3.example.org
+                                # optional, with read_role and endpoint: where readers reach it
 ```
 
 The layout in the bucket is the same as on disk. Data files, derived files and Icechunk stores
@@ -111,8 +115,8 @@ are written and read through the same storage package, with the same timeouts an
 every client, so an unreachable bucket fails a write within seconds. A file written in `tmp/`
 is uploaded, in parts when it is large, and appears in the bucket only whole. A create-only
 write is decided by the bucket's conditional write, which the server has to support: RustFS,
-which the tests run against, does. GeoService still serves `/stac`, `/icechunk` and the file
-downloads from the bucket.
+which the tests run against, does. GeoService still serves `/stac` and the file downloads from
+the bucket.
 
 Each file GeoService writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
 sends for it, so a client reading the bucket directly gets the same. The headers are set when an
@@ -141,6 +145,21 @@ read from there stay in the bucket. A feature collection's style in the catalog 
 there too. The API sends clients to the bucket for a dataset only once the catalog's documents
 for it are there. After the bucket refuses the policy, the API and the styles point at GeoService
 until a write is in force again.
+
+With `read_role`, readers of a dataset that needs sign-in can read it straight from the bucket
+too, restricted datasets included. GeoService decides who may read when a reader asks for a
+credential (`GET /datasets/{id}/credentials`), with the check every read of the dataset gets; the
+bucket enforces it on every read. The credential reads the dataset's folder,
+`catalog/{kind}/{id}/`, and nothing else, for 30 minutes: the writer assumes the role with STS and
+narrows the session to that folder, which AWS, MinIO and RustFS support alike. Such a dataset's
+collection links to the credential (`rel: credentials`, written only with `GEOSERVICE_BASE_URL`)
+and names each file's address in the bucket as the asset's `alternate.s3`, with where the bucket
+is in `storage:schemes`. How a reader uses it is in the instance guide. GeoService's own
+clients, the Python client and the map viewer, still read such a dataset through GeoService.
+
+Two costs come with it. Revoking a reader takes effect when their credential expires, up to 30
+minutes later. And a reader's credential reads the whole folder, so a raster's unpublished commits
+on its write branch too, which `/stac` serves as well.
 
 One writer per bucket holds across machines: the writer also holds a lease object,
 `writer.json` beside `catalog/` under the prefix (see the instance guide, "One writer per
@@ -219,16 +238,23 @@ writes none of it, so after an upgrade the writer starts first.
 datasets it holds those written but not yet published, such as an openEO result saved with
 `publish: false`, and every Icechunk store's write branch, which holds what a sync has written
 before it is published. `/stac` serves `catalog/` as a static host of it would, with one
-difference: it answers 404 for every file in a folder without a `collection.json`, as
-`/icechunk` does for an unpublished store. A published store is served whole, its write branch
-included, as Icechunk readers open the repository rather than one branch.
+difference: it answers 404 for every file in the folder of a dataset that is not published, an
+unpublished store included. A `collection.json` in the folder says it is published; without one
+the records decide, so a dataset the catalog could not describe is still served where openEO
+lists it, and its `collection.json` answers 503 with `Retry-After` until the catalog describes
+it. The writer tries such a dataset again after a minute, then waits twice as long after each
+failure, up to an hour, and `Retry-After` gives the wait. A published store is served whole, its
+write branch included, as Icechunk readers open the repository rather than one branch.
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the
 unpublished datasets too, and a restricted dataset's files, which `/stac` serves only to its
 readers. A public copy needs an export of the published datasets, which GeoService does not have
 yet. The documents of an instance that requires sign-in also name its
 sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. openEO's
-`/collections` are still built on request, with absolute links.
+`/collections` are still built on request, from the same builders, with absolute links. Their
+assets name the same files: in the bucket (`public_url`) once the catalog's documents for the
+dataset are there, and under `/stac` before, which serves a published dataset's files whether or
+not the catalog describes it.
 
 ## Icechunk format version
 

@@ -25,7 +25,8 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
-from open_geo_service.stac import catalog_files
+from open_geo_service.stac import document_parts, feature_collection, file_fields, raster_collection
+from open_geo_service.stac import links as stac_links
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import layout
 
@@ -70,7 +71,7 @@ def _public_address(monkeypatch: pytest.MonkeyPatch) -> None:
 def isolated_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     root = tmp_path / "catalog" / "vectors"
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    monkeypatch.setattr(stac_services, "_clear_xstac_collection_cache", lambda: None, raising=False)
+    monkeypatch.setattr(raster_collection, "_clear_xstac_collection_cache", lambda: None, raising=False)
     return root
 
 
@@ -114,7 +115,7 @@ def _declare_template(monkeypatch: pytest.MonkeyPatch, template: dict[str, Any] 
 
     Feature collections resolve metadata only through the feature template registry.
     """
-    monkeypatch.setattr(stac_services.feature_templates, "get_feature_template", lambda _: template)
+    monkeypatch.setattr(feature_collection.feature_templates, "get_feature_template", lambda _: template)
 
 
 # --- the collection document ---------------------------------------------------------------
@@ -258,7 +259,7 @@ def test_the_collection_renders_the_fields_stac_browser_navigates_by(
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
     assert doc["type"] == "Collection"
-    assert doc["stac_version"] == stac_services.STAC_VERSION
+    assert doc["stac_version"] == document_parts.STAC_VERSION
     for field in ("id", "title", "description", "license", "extent", "links", "assets"):
         assert doc.get(field), f"STAC Browser needs a non-empty {field}"
     # No `self`: STAC Browser takes the document's own URL instead.
@@ -520,8 +521,8 @@ def test_a_feature_collections_data_files_carry_their_size_but_are_not_hashed(
         hashed.append(1)
         return sha256(*args)  # pyright: ignore[reportArgumentType]
 
-    monkeypatch.setattr(stac_services.hashlib, "sha256", counting_sha256)
-    monkeypatch.setattr(stac_services, "_CHECKSUMS", {})
+    monkeypatch.setattr(file_fields.hashlib, "sha256", counting_sha256)
+    monkeypatch.setattr(file_fields, "_CHECKSUMS", {})
     layout.thumbnail(layout.Kind.VECTOR, "districts").unlink(missing_ok=True)
 
     doc = client.get("/stac/vectors/districts/collection.json").json()
@@ -547,9 +548,9 @@ def test_a_collection_with_no_file_left_does_not_declare_the_file_extension(
     data.unlink()
 
     # Built directly: the written catalog leaves out a collection it cannot describe in full.
-    doc: dict[str, Any] = stac_services.build_collection_for_artifact(
-        "districts", districts, catalog_files._catalog_request()
-    )
+    written = stac_links.WrittenCatalog(base=None, bucket_is_public=False, styled=())
+    where = written.at(stac_links.collection(layout.Kind.VECTOR, "districts"))
+    doc: dict[str, Any] = stac_services.build_collection_for_artifact("districts", districts, where)
 
     assert "file:size" not in doc["assets"]["data"]
     assert "https://stac-extensions.github.io/file/v2.1.0/schema.json" not in doc["stac_extensions"]
@@ -560,7 +561,7 @@ def test_a_replaced_file_gets_its_new_size_and_checksum(tmp_path: Path) -> None:
     import hashlib
     import os
 
-    from open_geo_service.stac.services import file_fields
+    from open_geo_service.stac.file_fields import file_fields
 
     path = tmp_path / "thumbnail.png"
     path.write_bytes(b"old")
@@ -716,7 +717,7 @@ def test_a_raster_collection_still_builds_with_its_datacube_fields(
     stub_records(monkeypatch, [raster])
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
     monkeypatch.setattr(
-        stac_services,
+        raster_collection,
         "_build_collection_with_xstac",
         lambda **_: {
             "type": "Collection",

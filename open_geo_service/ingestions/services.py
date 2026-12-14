@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, NoReturn, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException
-from starlette.responses import Response
 
 from open_geo_service import storage
 from open_geo_service.data_accessor.services.accessor import get_data_coverage_for_paths
@@ -82,7 +81,7 @@ from open_geo_service.shared.time import (
     utc_today,
 )
 from open_geo_service.shared.urls import path_segment as _segment
-from open_geo_service.storage import headers, layout, retention, writer_lease
+from open_geo_service.storage import layout, retention, writer_lease
 from open_geo_service.streaming.orchestrator import run_static_ingest_sync, run_streaming_ingest_sync
 from open_geo_service.streaming.protocol import IngestionPlugin, StaticIngestionPlugin, close_ingestion_plugin
 from open_geo_service.streaming.store import (
@@ -142,6 +141,20 @@ def dataset_artifacts(dataset_id: str) -> list[ArtifactRecord]:
     if not access.readable(dataset_id):
         return []
     return _materialized_records(record_store.dataset_records(dataset_id))
+
+
+def newest_artifact(dataset_id: str, kind: Callable[[ArtifactRecord], bool]) -> ArtifactRecord | None:
+    """The dataset's newest record of *kind* whose storage exists, published or not, or None.
+
+    The first stored wins among records created at once, as in the listing. Storage is checked
+    newest first, up to the record returned.
+    """
+    if not access.readable(dataset_id):
+        return None
+    records = [record for record in record_store.dataset_records(dataset_id) if kind(record)]
+    # A stable sort, so equal timestamps keep the stored order.
+    records.sort(key=lambda record: record.created_at, reverse=True)
+    return next((record for record in records if _artifact_storage_exists(record)), None)
 
 
 def _latest_published_artifact(dataset_id: str) -> ArtifactRecord | None:
@@ -226,7 +239,7 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
     Every published raster, feature collection and table dataset. Publication and recency are
     answered once, format-neutrally, by `_latest_published_artifacts_by_dataset`; this only
-    decides which formats the catalogue has a representation for. `stac/services.py` has one per
+    decides which formats the catalogue has a representation for. `stac/` has a builder per
     format — a datacube document for a raster, a table document for a collection or a table
     dataset — so admitting GEOPARQUET and PARQUET here never advertises a child the catalogue
     cannot serve.
@@ -246,23 +259,43 @@ def stac_eligible_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
 
 _published_records_read: ContextVar[dict[str, ArtifactRecord] | None] = ContextVar("published_snapshot", default=None)
+_every_published_record_read: ContextVar[dict[str, ArtifactRecord] | None] = ContextVar(
+    "every_published_record", default=None
+)
 
 
 @contextmanager
 def reading_published_records(
     published: dict[str, ArtifactRecord] | None = None,
+    *,
+    every: dict[str, ArtifactRecord] | None = None,
 ) -> Generator[dict[str, ArtifactRecord]]:
     """Read the published records once for everything in the block, as a catalog rewrite needs.
 
     `stac_eligible_artifacts_by_dataset` answers from that reading until the block ends, so the
     documents of one rewrite describe one state of the records. *published* is that reading,
-    when the caller has made it.
+    when the caller has made it. *every* is the whole reading when *published* leaves datasets
+    out of the catalog: `every_published_artifact` still answers from it. A link names a dataset
+    in *published*, which the catalog describes; provenance (licences, source pages) reads
+    `every_published_artifact`, as a derived dataset keeps its inputs' terms when they are left out.
     """
     token = _published_records_read.set(published if published is not None else stac_eligible_artifacts_by_dataset())
+    every_token = _every_published_record_read.set(every)
     try:
         yield stac_eligible_artifacts_by_dataset()
     finally:
+        _every_published_record_read.reset(every_token)
         _published_records_read.reset(token)
+
+
+def every_published_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's published record, even one a catalog rewrite leaves out of its links, or None.
+
+    For provenance: a derived dataset's licences and source pages come from its inputs' records,
+    whether or not the catalog could describe those inputs.
+    """
+    every = _every_published_record_read.get()
+    return every.get(dataset_id) if every is not None else stac_eligible_artifact(dataset_id)
 
 
 OPENEO_COLLECTION_FORMATS = LOADABLE_RASTER_FORMATS | {ArtifactFormat.GEOPARQUET}
@@ -294,6 +327,18 @@ def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's entry in `latest_published_raster_artifacts_by_dataset`, from its own records."""
     latest = _latest_published_artifact(dataset_id)
     return latest if latest is not None and latest.format in LOADABLE_RASTER_FORMATS else None
+
+
+def stac_eligible_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `stac_eligible_artifacts_by_dataset`, from its own records.
+
+    Inside `reading_published_records` it answers from that reading, as the listing does.
+    """
+    snapshot = _published_records_read.get()
+    if snapshot is not None:
+        return snapshot.get(dataset_id)
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in CATALOGUED_FORMATS else None
 
 
 def published_table_artifact(dataset_id: str) -> ArtifactRecord | None:
@@ -361,10 +406,16 @@ def get_dataset_summary_for_artifact_or_404(artifact_id: str) -> DatasetRecord:
     """Return the managed dataset summary corresponding to an internal artifact id."""
     artifact = get_artifact_or_404(artifact_id)
     dataset_id = managed_dataset_id_for(artifact)
-    artifacts = dataset_artifacts(dataset_id)
-    if not artifacts:
+    summary = dataset_summary(dataset_id)
+    if summary is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    return _build_dataset_record(dataset_id, artifacts)
+    return summary
+
+
+def dataset_summary(dataset_id: str) -> DatasetRecord | None:
+    """The dataset's entry in `list_datasets`, from its own records, or None."""
+    artifacts = dataset_artifacts(dataset_id)
+    return _build_dataset_record(dataset_id, artifacts) if artifacts else None
 
 
 def get_ingestion_or_404(artifact_id: str) -> IngestionResponse:
@@ -1638,7 +1689,13 @@ def _create_streaming_artifact(
             path=os.path.abspath(store_path),
             asset_paths=[os.path.abspath(store_path)],
             # After the write branch has moved, like the thumbnail: the size and statistics of the new version.
-            size_bytes=stored_bytes(store_path),
+            size_bytes=_size_after_update(
+                str(dataset["id"]),
+                store_path,
+                appended_since=rollback_snapshot
+                if wrote_this_run and replacement_branch is None and not rewritten and not amended_periods
+                else None,
+            ),
             statistics=measure_statistics(store_path, str(dataset["variable"])),
             variables=[str(dataset["variable"])],
             request_scope=request_scope,
@@ -1695,14 +1752,20 @@ def _create_streaming_artifact(
                     retention.delete_branch(repo, branch, store_path)
             expired = rollback_error is None and repo is not None and retention.expire_replaced_versions(store_path)
             collected = rollback_error is None and (
-                rolled_back or replacement_branch is not None or rewritten or expired or amended_periods
+                rolled_back
+                or replacement_branch is not None
+                or rewritten
+                or amended_periods
+                or (expired and retention.collection_due_after_expiry(store_path))
             )
             if collected:
                 # Still under the store lock, so nothing is mid-write. Only when something became
-                # unreachable: what this ingest replaced, abandoned or expired, or the periods it
-                # amended away. Once the retention window is full, a daily sync expires a
-                # snapshot a day, so this runs on most of them: 8 s on a 21 GB store of 415,000 files.
+                # unreachable: what this ingest replaced or abandoned, or the periods it amended
+                # away, at once; what expiry alone left, at most weekly, as a daily sync expires a
+                # version a day once the retention window is full.
                 retention.collect_replaced_versions(store_path)
+            elif expired:
+                retention.defer_expiry_collection(store_path)
             kept_partial_append = (
                 not store_committed and not ingest_completed and replacement_branch is None and repo is not None
             )
@@ -1739,6 +1802,15 @@ def _recorded_provisional_periods(store_path: Path, dataset: dict[str, object]) 
         ProvisionalPeriod(period=found.period, fetched_at=found.fetched_at, final_after=found.final_after)
         for found in provisional_periods(period_ids, fetched_at, period_type, window)
     ]
+
+
+def collect_pending_garbage_everywhere() -> int:
+    """Run every due collection (`retention`) and record each collected store's size; return how many ran.
+
+    A sync that only appended adds to the recorded size and relies on the next collection to
+    measure it in full, which this may be (`_size_after_update`).
+    """
+    return retention.collect_pending_garbage_everywhere(on_collected=_refresh_recorded_size)
 
 
 def clean_up_interrupted_ingests() -> int:
@@ -1841,7 +1913,7 @@ def _maybe_build_pyramid(
             )
     except Exception:
         # One commit each, so a failure leaves the store as the last one committed it.
-        logger.warning("Could not update the pyramid levels of '%s'; rebuilding", store_path.name, exc_info=True)
+        logger.warning("Could not update the pyramid levels of '%s'; rebuilding", store_path.parent.name, exc_info=True)
         appended = None
     if appended is not None:
         return _StoreNormalizationResult(completed=True)
@@ -1872,10 +1944,10 @@ def _maybe_build_pyramid(
                 try:
                     downloader.ensure_time_coordinate_chunking(store_path, t_dim, branch=branch, amend=amend)
                 except Exception:
-                    logger.warning("Time-coordinate re-chunk failed for '%s'", store_path.name, exc_info=True)
+                    logger.warning("Time-coordinate re-chunk failed for '%s'", store_path.parent.name, exc_info=True)
             logger.info(
                 "Store '%s' is already GeoZarr-normalized and flat; skipping read-rewrite",
-                store_path.name,
+                store_path.parent.name,
             )
             return _StoreNormalizationResult(completed=True)
         # `ds` reads lazily from the version the branch held, which the commit leaves as it was.
@@ -1903,7 +1975,7 @@ def _maybe_build_pyramid(
     except Exception:
         logger.error(
             "GeoZarr/pyramid write failed for '%s'; flat Icechunk artifact will be used as-is",
-            store_path.name,
+            store_path.parent.name,
             exc_info=True,
         )
         return _StoreNormalizationResult(completed=False)
@@ -2093,7 +2165,7 @@ def reconcile_published_branches() -> int:
             logger.warning("Could not reconcile the publication of '%s'", store_path, exc_info=True)
             continue
         changed += 1
-        logger.warning("Brought the publication of '%s' and its record into step", store_path.name)
+        logger.warning("Brought the publication of '%s' and its record into step", store_path.parent.name)
     registered = {Path(path).resolve() for path in by_store}
     for store_path in layout.raster_stores():
         if store_path.resolve() in registered or not storage.repository_exists(store_path):
@@ -2248,58 +2320,17 @@ def _refuse_non_raster_sync(artifact: ArtifactRecord) -> None:
     )
 
 
-def serve_icechunk_file(dataset_id: str, file_path: str) -> Response:
-    """Serve a raw Icechunk store file for native SDK access via icechunk.http_storage()."""
-    store_root, full_path = _store_file(dataset_id, file_path)
-    top = full_path.relative_to(store_root).parts[0]
-    if top == "repo":
-        # Every reader starts at `repo`, which names the branches; refused for a store whose `main`
-        # is not yet the published version (`read_snapshot`).
-        try:
-            read_snapshot(storage.open_repository(store_root))
-        except storage.RefNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="Icechunk store has no readable branch") from exc
-
-    cache = headers.IMMUTABLE_CACHE if top in headers.IMMUTABLE_ICECHUNK_FOLDERS else headers.REVALIDATE
-    return storage.file_response(full_path, media_type="application/octet-stream", headers={"Cache-Control": cache})
-
-
-def _store_file(dataset_id: str, file_path: str) -> tuple[Path, Path]:
-    """The store a route serves *dataset_id* from, and *file_path* in it, or 404.
-
-    The newest published raster the current reader may read, read from the dataset's own records
-    on every request. The store is checked to exist only when the file is missing, since a check
-    per request would cost a request to a bucket: a record that outlived its store is passed over
-    for the next newest, as the listings pass it over.
-    """
-    for artifact in _readable_stores(dataset_id):
-        # Normalised as written rather than resolved, so a linked folder of `catalog/` is served.
-        store_root = Path(os.path.abspath(artifact.path or artifact.asset_paths[0]))
-        # A client given the asset href, which ends in a slash, asks for `<href>/repo`; without the
-        # strip, `//repo` would name the absolute path /repo.
-        full_path = Path(os.path.abspath(store_root / file_path.lstrip("/")))
-        if not full_path.is_relative_to(store_root):
-            raise HTTPException(status_code=404, detail="Not found")
-        if storage.exists(full_path):
-            return store_root, full_path
-        if _artifact_storage_exists(artifact):
-            raise HTTPException(status_code=404, detail=f"Icechunk store file not found: {file_path}")
-    raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-
-
-def _readable_stores(dataset_id: str) -> Iterator[ArtifactRecord]:
-    """The published rasters the current reader may read, newest first; none if the newest is not a raster."""
-    if not access.readable(dataset_id):
-        return
-    for artifact in record_store.published_newest_first(dataset_id):
-        if artifact.format not in LOADABLE_RASTER_FORMATS:
-            return
-        yield artifact
-
-
 def _load_records() -> list[ArtifactRecord]:
     """The stored records, in the order they were stored."""
     return record_store.load_records()
+
+
+def stored_dataset_records(dataset_id: str) -> list[ArtifactRecord]:
+    """One dataset's stored records, in the order they were stored, by an indexed query.
+
+    For a writer: unlike `dataset_artifacts`, it neither filters by reader nor checks storage.
+    """
+    return record_store.dataset_records(dataset_id)
 
 
 def rewrite_catalog() -> None:
@@ -2423,6 +2454,31 @@ def replace_artifact_record(
     return _mutate_records(mutate_and_tell)
 
 
+def _size_after_update(dataset_id: str, store_path: Path, *, appended_since: str | None) -> int:
+    """The size to record for *store_path* after an update.
+
+    An update that only appended to the write branch since *appended_since* adds what it wrote to
+    the size of the dataset's newest record, without reading every kept version as `stored_bytes`
+    does (CLIM-2181); anything else, or a previous size of 0, is measured in full. The sum can
+    drift from the store until the next collection measures it ("Size" in
+    `docs/managed_data_api_guide.md`).
+    """
+    if appended_since is not None:
+        path = os.path.abspath(store_path)
+        previous = max(
+            (record for record in record_store.dataset_records(dataset_id) if record.path == path),
+            key=lambda record: record.created_at,
+            default=None,
+        )
+        # 0 is what `stored_bytes` records for a store it could not read; a store written to is never empty.
+        if previous is not None and previous.size_bytes:
+            try:
+                return previous.size_bytes + storage.added_chunk_bytes(store_path, appended_since, WRITE_BRANCH)
+            except Exception:
+                logger.warning("Could not add up what '%s' wrote; measuring it in full", store_path, exc_info=True)
+    return stored_bytes(store_path)
+
+
 def _refresh_recorded_size(store_path: Path) -> None:
     """Re-measure *store_path* and record it on the newest record for that path, if there is one.
 
@@ -2443,7 +2499,6 @@ def _refresh_recorded_size(store_path: Path) -> None:
             if index is not None:
                 records[index] = records[index].model_copy(update={"size_bytes": size})
 
-        # Rewriting the index empties every dataset's cached repositories and sessions.
         current = _load_records()
         index = newest(current)
         if index is not None and current[index].size_bytes != size:
@@ -2706,9 +2761,8 @@ def _present_copies(record: ArtifactRecord) -> frozenset[str]:
     """
     return frozenset(
         stored.artifact_id
-        for stored in _load_records()
-        if stored.dataset_id == record.dataset_id
-        and stored.request_scope == record.request_scope
+        for stored in record_store.dataset_records(record.dataset_id)
+        if stored.request_scope == record.request_scope
         and stored.format == record.format
         and _artifact_storage_exists(stored)
     )
@@ -2738,14 +2792,24 @@ def _find_artifact_by_request_scope(
     return None
 
 
+_reported_stale: set[str] = set()
+"""Records already warned about by `_materialized_records`, which most lookups run.
+
+Never cleared: a file restored and lost again is not warned about twice in one process, which is
+acceptable since a restore restarts the instance (docs/instance_guide.md).
+"""
+
+
 def _materialized_records(records: list[ArtifactRecord]) -> list[ArtifactRecord]:
-    """Return only artifact records whose backing storage still exists."""
+    """Return only artifact records whose backing storage still exists, warning once per process about each other."""
     materialized: list[ArtifactRecord] = []
     for record in records:
         if _artifact_storage_exists(record):
             materialized.append(record)
             continue
-        logger.warning("Ignoring stale artifact '%s' because backing storage is missing", record.artifact_id)
+        if record.artifact_id not in _reported_stale:
+            _reported_stale.add(record.artifact_id)
+            logger.warning("Ignoring stale artifact '%s' because backing storage is missing", record.artifact_id)
     return materialized
 
 

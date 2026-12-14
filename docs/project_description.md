@@ -110,7 +110,7 @@ This mirrors the approach used in the CHAP Modelling Platform, where generic mod
 ### 6.2 Data storage and serving
 
 - Store all datasets as GeoZarr — cloud-native, chunked, and multiscale — without reprojecting: the stored coordinates keep the source's native CRS, tagged in the GeoZarr metadata.
-- Expose each dataset's Icechunk repository via a `/icechunk/{dataset_id}/` endpoint using HTTP range requests, enabling chunk-level access by any Icechunk reader.
+- Expose each dataset's Icechunk repository in its folder of the STAC catalogue, served with HTTP range requests, enabling chunk-level access by any Icechunk reader.
 - Expose dataset discovery metadata via a `/datasets` endpoint and a STAC catalogue.
 
 ### 6.3 Visualisation
@@ -170,7 +170,6 @@ The API is built on FastAPI and exposes the following endpoint groups:
 | `/ingestions`        | Trigger data download from an upstream source for the configured extent and date range. Parameters: `dataset_id`, `start`, `end`, `extent_id`. Creates or updates the corresponding Zarr store. |
 | `/sync`              | Check for more recent data from the upstream source and append new time steps to the existing Zarr store. Validates temporal continuity before writing.                                         |
 | `/datasets`          | List and describe available published datasets — metadata, period type, extent, last updated, and access links.                                                                                 |
-| `/icechunk/{dataset_id}/` | Serve the files of the dataset's Icechunk repository, with range requests.                                                                                                                 |
 
 ### 8.2 Storage layer
 

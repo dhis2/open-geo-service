@@ -253,9 +253,10 @@ def _no_catalog_files_on_record_writes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _catalog_caught_up() -> Generator[None]:
-    """Forget a failed catalog rewrite, which would keep later tests' replaced files."""
+    """Forget a failed catalog rewrite, which would keep later tests' replaced files, and what it left out."""
     yield
     catalog_files._behind.clear()
+    catalog_files._left_out = catalog_files._LeftOut()
 
 
 LEASE_TIMINGS = {"RENEW_SECONDS": 1.0, "STOP_SECONDS": 6.0}

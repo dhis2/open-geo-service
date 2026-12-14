@@ -465,11 +465,11 @@ def _check_organisation_units(collection_id: str, connection: str, feature_ids: 
 def feature_binding(collection_id: str) -> FeatureBinding:
     """Resolve stored polygon identity and its declared DHIS2 source."""
     from open_geo_service.features import templates as feature_templates
-    from open_geo_service.features.services import get_feature_collection_or_404, registered_collections
+    from open_geo_service.features.services import get_feature_collection_or_404, registered_collection
     from open_geo_service.plugins.processes.load_features import load_features
     from open_geo_service.shared.features import validate_dhis2_feature_ids
 
-    if collection_id not in registered_collections():
+    if registered_collection(collection_id) is None:
         raise LookupError(f"'{collection_id}' is not a registered feature collection; fetch it first")
     record = get_feature_collection_or_404(collection_id)
     template = feature_templates.get_feature_template(collection_id) or {}

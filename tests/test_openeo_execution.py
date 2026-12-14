@@ -454,11 +454,11 @@ def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr("open_geo_service.ingestions.services.latest_published_raster_artifact", lambda _: None)
     assets = _result_assets(_record("managed://my_aggregate"))
     assert assets["dataset"]["href"] == "/datasets/my_aggregate"
-    assert assets["icechunk"]["href"] == "/icechunk/my_aggregate/"
+    assert assets["icechunk"]["href"] == "/stac/rasters/my_aggregate/data.icechunk/"
     assert "stac" not in assets
 
     # Published: STAC collection link is added, and a pyramid's asset names its data's level.
-    from open_geo_service.stac import services as stac_services
+    from open_geo_service.stac import raster_collection
 
     from .test_stac import _artifact
 
@@ -476,8 +476,8 @@ def test_result_assets_managed_dataset_exposes_links(monkeypatch: pytest.MonkeyP
             raise OSError("the bucket did not answer")
         return "application/vnd.zarr; version=3; profile=multiscales"
 
-    monkeypatch.setattr(stac_services, "zarr_media_type", pyramid_once_readable)
-    stac_services._clear_xstac_collection_cache()  # an earlier test may have described the same record
+    monkeypatch.setattr(raster_collection, "zarr_media_type", pyramid_once_readable)
+    raster_collection._clear_xstac_collection_cache()  # an earlier test may have described the same record
     # Not the empty root's arguments, when the root can't be read.
     with pytest.raises(HTTPException) as unreadable:
         _result_assets(_record("managed://my_aggregate"))
@@ -1704,7 +1704,7 @@ def test_persist_result_writes_icechunk_when_dataset_id_in_options(
     assert result == "managed://my_aggregate"
     # The dataset's folder holds its store and nothing GeoService keeps for itself.
     assert sorted(path.name for path in (tmp_path / "catalog" / "rasters" / "my_aggregate").iterdir()) == [
-        "my_aggregate.icechunk",
+        "data.icechunk",
         "thumbnail.png",
     ]
     assert len(registered) == 1
@@ -1763,7 +1763,7 @@ def test_persist_result_stamps_cf_attrs_from_template(
     envelope = SaveResultEnvelope(_small_dataset(), "Zarr", {"dataset_id": "cf_aggregate", "publish": False})
     job_service._persist_result("job-cf", envelope)
 
-    written = open_icechunk_dataset(str(tmp_path / "catalog" / "rasters" / "cf_aggregate" / "cf_aggregate.icechunk"))
+    written = open_icechunk_dataset(str(tmp_path / "catalog" / "rasters" / "cf_aggregate" / "data.icechunk"))
     try:
         attrs = written["precip"].attrs
         assert attrs.get("units") == "mm"
@@ -1812,7 +1812,7 @@ def test_persist_result_replaces_a_process_s_labels_with_the_template_s(
     options = {"dataset_id": "heat_days", "variable": "precip", "publish": False}
     job_service._persist_result("job-labels", SaveResultEnvelope(result, "Zarr", options))
 
-    written = open_icechunk_dataset(str(tmp_path / "catalog" / "rasters" / "heat_days" / "heat_days.icechunk"))
+    written = open_icechunk_dataset(str(tmp_path / "catalog" / "rasters" / "heat_days" / "data.icechunk"))
     try:
         attrs = written["precip"].attrs
         assert attrs["long_name"] == "Heat-stress days, WBGT max above 30 degrees C"
@@ -1908,7 +1908,7 @@ def test_persist_result_uses_icechunk_when_pyramid_needed(
 
     record, _ = registered[0]
     assert record.format == ArtifactFormat.ICECHUNK
-    assert record.path == str(tmp_path / "catalog" / "rasters" / "big_dataset" / "big_dataset.icechunk")
+    assert record.path == str(tmp_path / "catalog" / "rasters" / "big_dataset" / "data.icechunk")
 
 
 def test_persist_result_falls_through_to_ephemeral_zarr_without_dataset_id(

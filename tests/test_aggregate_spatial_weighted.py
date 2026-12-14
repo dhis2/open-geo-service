@@ -213,12 +213,18 @@ def test_aggregate_spatial_fully_outside():
     out = aggregate_spatial_weighted(da, geoms, "sum")
     assert out.sizes["geometry"] == 2
 
-    # weighted sum for nomatch = 0
-    assert float(out.isel(geometry=1).item()) == pytest.approx(0)
+    # No value for nomatch, whatever the reducer: exactextract's sum of 0 would read as a measured 0.
+    assert np.isnan(out.isel(geometry=1))
+    assert out["coverage"].values.tolist() == [1.0, 0.0]
 
-    # weighted mean for nomatch = nan
     out = aggregate_spatial_weighted(da, geoms, "mean")
     assert np.isnan(out.isel(geometry=1))
+
+    # A geometry half outside the grid is half covered, and so is one over a nodata cell.
+    da = da.astype(float)
+    da[0, 0] = np.nan
+    out = aggregate_spatial_weighted(da, [_box(-1, 1, 1, 2), _box(0, 0, 2, 1)], "mean")
+    assert out["coverage"].values.tolist() == pytest.approx([0.5, 0.5])
 
 
 def test_aggregate_spatial_nothing_inside_has_no_value_and_warns(caplog: pytest.LogCaptureFixture):

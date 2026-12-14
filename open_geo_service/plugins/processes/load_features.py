@@ -60,7 +60,7 @@ def load_features(id: str, spatial_extent: Any = None, version: str | None = Non
     if get_feature_template(id) is None:
         raise ValueError(f"load_features: '{id}' does not name a known feature collection")
 
-    record = feature_services.registered_collections().get(id)
+    record = feature_services.registered_collection(id)
     if record is None:
         raise ValueError(
             f"load_features: feature collection '{id}' is declared but has never been ingested; "

@@ -28,6 +28,7 @@ def _stopping_the_writer(monkeypatch: pytest.MonkeyPatch) -> None:
         raise writer_lease.WriterLeaseHeld("the writer has stopped")
 
     monkeypatch.setattr(writer_lease, "ensure_held", refuse)
+    monkeypatch.setattr(writer_lease, "require_held", refuse)  # the check inside a write
 
 
 def _increment(start: threading.Barrier, errors: list[BaseException]):

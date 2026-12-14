@@ -413,7 +413,7 @@ def test_a_refresh_loads_a_feature_collection_bound_by_id_at_its_current_version
 
     refreshed = datetime(2026, 9, 1, 6, tzinfo=UTC)
     monkeypatch.setattr(
-        feature_services, "registered_collections", lambda: {"districts": SimpleNamespace(created_at=refreshed)}
+        feature_services, "registered_collection", {"districts": SimpleNamespace(created_at=refreshed)}.get
     )
     # climate_anomaly takes no geometry, so the workflow drops the argument; the node it reads is what counts.
     bound = {**_ANOMALY.arguments, "geometries": {"from_features": "districts"}}

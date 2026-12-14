@@ -30,6 +30,8 @@ MAX_CONCURRENT_JOBS_ENV = "GEOSERVICE_MAX_CONCURRENT_JOBS"
 DEFAULT_MAX_CONCURRENT_JOBS = 2
 """An ingest and the workflow it triggers. Memory, not CPU, is what a laptop runs out of first."""
 
+MAX_JOBS_PER_PRINCIPAL_ENV = "GEOSERVICE_MAX_JOBS_PER_PRINCIPAL"
+
 _SLOT_POLL_SECONDS = 2.0
 
 
@@ -99,15 +101,28 @@ def install_shared_dask_pool() -> SharedDaskPool:
 
 def max_concurrent_jobs() -> int:
     """How many native and openEO jobs may run at once, from the environment."""
-    raw = os.environ.get(MAX_CONCURRENT_JOBS_ENV, "").strip()
+    return _positive_integer(MAX_CONCURRENT_JOBS_ENV, DEFAULT_MAX_CONCURRENT_JOBS)
+
+
+def max_jobs_per_principal() -> int:
+    """How many openEO batch jobs one principal may have queued or running, from the environment.
+
+    By default as many as run at once (`max_concurrent_jobs`): one caller can fill an idle
+    instance, but queue none behind.
+    """
+    return _positive_integer(MAX_JOBS_PER_PRINCIPAL_ENV, max_concurrent_jobs())
+
+
+def _positive_integer(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
     if not raw:
-        return DEFAULT_MAX_CONCURRENT_JOBS
+        return default
     try:
         value = int(raw)
     except ValueError:
-        raise ValueError(f"{MAX_CONCURRENT_JOBS_ENV} must be a positive integer, got {raw!r}") from None
+        raise ValueError(f"{name} must be a positive integer, got {raw!r}") from None
     if value < 1:
-        raise ValueError(f"{MAX_CONCURRENT_JOBS_ENV} must be a positive integer, got {raw!r}")
+        raise ValueError(f"{name} must be a positive integer, got {raw!r}")
     return value
 
 

@@ -10,8 +10,10 @@ functions say whether they freed anything.
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -114,23 +116,25 @@ def clean_up_interrupted_ingest(store_path: Path) -> bool:
     the write branch replaced, from being collected. A collection left pending by an earlier ingest runs here too,
     once its retention window has passed.
 
-    Call with the store's write lock held. Returns True when it removed a branch.
+    Call with the store's write lock held. Returns True when it removed a branch or ran a
+    collection, either of which calls for measuring the store again.
     """
     if not repository_exists(store_path):
         return False
-    removed = False
+    changed = False
     try:
         repo = open_or_create_repository(store_path)
         stale = [branch for branch in repo.list_branches() if branch.startswith(INGEST_BRANCH_PREFIX)]
         deleted = [branch for branch in stale if delete_branch(repo, branch, store_path)]
         if deleted:
-            removed = True
+            changed = True
             logger.warning("Removed %d branch(es) of an interrupted ingest from '%s'", len(deleted), store_path)
             collect_replaced_versions(store_path)
-        collect_pending_garbage(store_path)
+        if collect_pending_garbage(store_path):
+            changed = True
     except Exception:
         logger.warning("Could not clean up an interrupted ingest in '%s'", store_path, exc_info=True)
-    return removed
+    return changed
 
 
 def expire_replaced_versions(store_path: Path) -> bool:
@@ -145,7 +149,9 @@ def expire_replaced_versions(store_path: Path) -> bool:
         logger.warning("Could not expire old snapshots in '%s'", store_path, exc_info=True)
         return False
     if expired:
-        logger.info("Expired %d snapshots older than the retention setting from '%s'", len(expired), store_path.name)
+        logger.info(
+            "Expired %d snapshots older than the retention setting from '%s'", len(expired), store_path.parent.name
+        )
     return bool(expired)
 
 
@@ -187,6 +193,45 @@ def collect_replaced_versions(store_path: Path) -> None:
 # attempt, are never collected.
 GC_RETENTION = timedelta(hours=1)
 
+# How often a store whose only change is expiry is collected. Collecting walks every kept
+# version's manifests and lists every object in the store, while expiring a version of an
+# appending store makes only its snapshot and manifests unreachable, a few small files: once a
+# daily store's retention window is full, collecting after every sync was about a quarter of its
+# requests in a bucket (CLIM-2181). A rollback, replacement or rewrite, which can free a great
+# deal, is collected at once whatever this says.
+EXPIRY_COLLECTION_INTERVAL = timedelta(days=7)
+
+# When each store was last collected, by this process. Kept in memory: after a restart the first
+# expiry collects, which costs one collection and saves a table.
+_last_collected: dict[str, datetime] = {}
+
+
+def collection_due_after_expiry(store_path: Path) -> bool:
+    """Whether to collect *store_path* when its only change is expiry (`EXPIRY_COLLECTION_INTERVAL`)."""
+    last = _last_collected.get(os.path.abspath(store_path))
+    return last is None or datetime.now(UTC) - last >= EXPIRY_COLLECTION_INTERVAL
+
+
+def defer_expiry_collection(store_path: Path) -> None:
+    """Mark *store_path* pending for when its expiry collection falls due, after a sync skipped it.
+
+    The periodic sweep then collects it even if no later sync does, as for a dataset whose syncs
+    stop or find nothing new. What a replaced version kept is so freed at most
+    `EXPIRY_COLLECTION_INTERVAL` after the version expires. A pending collection due sooner, such
+    as a rollback's, is kept. Never raises.
+    """
+    last = _last_collected.get(os.path.abspath(store_path))
+    if last is None:
+        return  # not collected by this process, so the next expiry collects
+    due = last + EXPIRY_COLLECTION_INTERVAL - GC_RETENTION  # the sweep collects GC_RETENTION after the mark
+    try:
+        marked = collection_markers.marked_at(dataset_of(store_path))
+    except sqlite3.Error:
+        logger.warning("Could not read the pending collection of '%s'", store_path, exc_info=True)
+        return
+    if marked is None or marked > due:
+        mark_collection_pending(store_path, at=due)
+
 
 def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
     """Delete the snapshots, manifests and chunks that no branch or tag reaches.
@@ -207,12 +252,13 @@ def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
     except Exception:
         logger.warning("Could not collect unreachable objects in '%s'", store_path, exc_info=True)
         return False
+    _last_collected[os.path.abspath(store_path)] = datetime.now(UTC)
     freed = int(getattr(summary, "bytes_deleted", 0) or 0)
     if freed:
         logger.info(
             "Collected %.1f MB of unreachable data from '%s' (%d snapshots)",
             freed / 1e6,
-            store_path.name,
+            store_path.parent.name,
             int(getattr(summary, "snapshots_deleted", 0) or 0),
         )
     return True
@@ -220,7 +266,7 @@ def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
 
 def dataset_of(store_path: Path) -> str:
     """The id of the raster dataset whose store is *store_path*."""
-    return store_path.name.removesuffix(".icechunk")
+    return store_path.parent.name
 
 
 def mark_collection_pending(store_path: Path, *, at: datetime | None = None) -> None:
@@ -257,8 +303,9 @@ def collect_pending_garbage(store_path: Path) -> bool:
 
     Call with the store's write lock held. Everything the marked rollback or replacement left
     unreachable was committed before the marker's time, so a collection at least
-    :data:`GC_RETENTION` later frees all of it; the marker is then removed. The recorded size
-    counts only what a branch reaches, so it does not change. Returns True when a collection ran.
+    :data:`GC_RETENTION` later frees all of it; the marker is then removed. Returns True when a
+    collection ran, after which the caller measures the store again: a sync that only appended
+    adds to the recorded size, which can run ahead of the store until a collection.
     """
     dataset_id = dataset_of(store_path)
     marked = collection_markers.marked_at(dataset_id)
@@ -296,11 +343,12 @@ def clean_up_interrupted_ingests() -> list[Path]:
     return changed
 
 
-def collect_pending_garbage_everywhere() -> int:
+def collect_pending_garbage_everywhere(on_collected: Callable[[Path], None] = lambda _: None) -> int:
     """Run every collection that is due, skipping a store an ingest holds; returns how many ran.
 
     Called at startup and periodically on a writable instance, which is what guarantees a
     failed attempt's data is freed even when it was the last ingest the store will see.
+    *on_collected* is called with each collected store, under its lock.
     """
     collected = 0
     for dataset_id in collection_markers.pending():
@@ -309,7 +357,9 @@ def collect_pending_garbage_everywhere() -> int:
         if not lock.acquire(blocking=False):
             continue  # an ingest is running; its own recovery or the next sweep collects
         try:
-            collected += collect_pending_garbage(store_path)
+            if collect_pending_garbage(store_path):
+                collected += 1
+                on_collected(store_path)
         except Exception:
             logger.warning("Pending collection failed for '%s'", store_path, exc_info=True)
         finally:

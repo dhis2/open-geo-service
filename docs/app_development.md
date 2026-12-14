@@ -59,5 +59,6 @@ The stack follows Chap's frontend (CLIM-1694), so components can move between th
 - **Any deployment prefix.** The build uses relative paths. The server tells the page where the instance is mounted, so one build works at `/nepal/` too.
 - **Offline.** Everything the app loads comes from the instance, except the map viewer's base map from openfreemap.org. Without it, the map viewer draws the datasets on a blank map.
 - **DHIS2 UI without the app platform.** `@dhis2/ui` components work outside DHIS2. Its `HeaderBar` needs a DHIS2 server, so the header is the app's own. The app's own styles are CSS modules using the DHIS2 CSS variables (`--colors-grey900`, `--spacers-dp16`).
+- **Package overrides.** `@dhis2/ui` 10 requires `styled-jsx` 4, which pins a `loader-utils` with security alerts, so `overrides` in `app/package.json` raises it to 1.4.2. Remove the override once `@dhis2/ui` allows `styled-jsx` 5 or later.
 - **Size.** Each page is loaded when it is first opened; the first load is about 85 KB of JavaScript, gzipped.
 - **Licences.** The build lists the licence of every package it bundles in `/app/licenses.md`. All are BSD-3-Clause, MIT, ISC, Apache-2.0 or CC0.

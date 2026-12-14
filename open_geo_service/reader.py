@@ -20,7 +20,7 @@ from open_geo_service.auth.tokens import Tier
 
 MESSAGE = (
     "This server is a reader of data another GeoService process writes: {method} {path} is not "
-    "available here. Data can be browsed via /collections, /stac/catalog.json, /icechunk and /datasets, "
+    "available here. Data can be browsed via /collections, /stac/catalog.json and /datasets, "
     "and process graphs can be executed synchronously via POST /result."
 )
 

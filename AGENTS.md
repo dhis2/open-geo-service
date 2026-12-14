@@ -9,7 +9,7 @@ The Open Geo Service is a FastAPI-based REST API that downloads, processes, and 
 Key concepts:
 
 - **Data sources** — upstream datasets this instance can fetch, each described by a **dataset template**: a YAML entry in `plugins/rasters/` (variable, period type, download plugin), `plugins/vectors/` (feature provider and its params) or `plugins/tables/` (table schema and row plugin). These are blueprints; the data sources are listed at `GET /data-sources` and on the Data sources page.
-- **Artifacts / managed datasets** — ingested instances of a template for a specific spatial extent and time range. Exposed under `/datasets` and `/icechunk/{dataset_id}/`.
+- **Artifacts / managed datasets** — ingested instances of a template for a specific spatial extent and time range. Exposed under `/datasets` and `/stac`.
 - **Extent** — a single named spatial bounding box configured at instance setup time (`id`, `bbox`, optional `country_code`). Exposed at `GET /extent`.
 - **Data folder** — datasets in `<data_dir>/catalog/<kind>/<id>/`, GeoService's own state beside `catalog/`; every path is built in `storage/layout.py` (`docs/data_folder_layout.md`).
 - **GeoZarr stores** — datasets are stored as chunked Zarr v3 archives with GeoZarr spatial attributes. Flat stores for small extents; multiscale pyramids for large ones. Each is an Icechunk repository, served as files over HTTP with no specialised server middleware.

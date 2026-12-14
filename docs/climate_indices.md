@@ -311,6 +311,8 @@ Alongside the xclim indicators, the thermodynamic functions of ECMWF's [earthkit
 | `wet_bulb_temperature_from_dewpoint` | Wet-bulb temperature — a heat-stress input |
 | `saturation_vapour_pressure` | Saturation vapour pressure over water/ice/mixed phase |
 | `potential_temperature`, `virtual_temperature` | Thermodynamic temperatures |
+| `wind_speed` | Wind speed (m/s) from the eastward (`u`) and northward (`v`) components |
+| `wind_direction` | The direction the wind blows from, in degrees clockwise from north; no value where the air is calm (both components zero) |
 
 Relative humidity is the common case, since the ERA5-Land source carries temperature and dewpoint but not humidity directly:
 
@@ -329,13 +331,13 @@ which is a copy of the temperature one with `variable: d2m` — the same
 one-plugin-many-templates pattern described in
 [Architecture](architecture.md#streaming-plugin).
 
-Browse the full set in `GET /processes`; every function earthkit-meteo documents with a single cube output is registered.
+Browse the full set in `GET /processes`. Every thermodynamic function with a single cube output is registered; of the wind functions, only speed and direction are, since the others take latitudes or model levels rather than surface cubes.
 
 ### Units are converted for you
 
 These functions expect ECMWF's native units — temperature in **K**, pressure in **Pa** — and do no checking of their own. Our stores are usually not in those units: ERA5-Land temperature is converted to `degC` at ingest. Passing `degC` where `K` is expected produces no error, just a wrong number.
 
-The registered processes therefore enforce units on the way in. A cube in a compatible unit is converted (`degC` → `K`, `hPa` → `Pa`); a cube whose `units` attribute is missing or incompatible is rejected with an explanatory error.
+The registered processes therefore enforce units on the way in. A cube in a compatible unit is converted (`degC` → `K`, `hPa` → `Pa`, `km/h` or knots → `m/s`); a cube whose `units` attribute is missing or incompatible is rejected with an explanatory error.
 
 So the call above needs no change on a `degC` store: `era5land_temperature_daily` and `era5land_dewpoint_daily` are both converted to `K` on the way in, and the answer is correct without a manual conversion step.
 

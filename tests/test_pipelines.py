@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 from fastapi.testclient import TestClient
+from openeo_pg_parser_networkx.pg_schema import TemporalInterval
 
 from open_geo_service import config as api_config
 from open_geo_service.auth.tokens import Principal, Tier
@@ -33,7 +34,7 @@ from open_geo_service.exports.base import (
     SettingsFormField,
     SettingsFormSection,
 )
-from open_geo_service.features.services import registered_collections as _registered_collections
+from open_geo_service.features.services import registered_collection as _registered_collection
 from open_geo_service.ingestions import access
 from open_geo_service.openeo import workflows as workflow_store
 from open_geo_service.pipelines import forms, runner, service, store
@@ -111,13 +112,18 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, datasets: list[Any
     listing = SimpleNamespace(items=datasets)
     monkeypatch.setattr(ingestion_services, "list_datasets", lambda: listing)
     monkeypatch.setattr(
+        ingestion_services,
+        "dataset_summary",
+        lambda i: next((d for d in ingestion_services.list_datasets().items if d.dataset_id == i), None),
+    )
+    monkeypatch.setattr(
         feature_services,
         "list_feature_collections",
         lambda: SimpleNamespace(
             items=[SimpleNamespace(id="districts", name="Districts", feature_count=2, geometry_types=["Polygon"])]
         ),
     )
-    monkeypatch.setattr(feature_services, "registered_collections", lambda: {"districts": SimpleNamespace()})
+    monkeypatch.setattr(feature_services, "registered_collection", {"districts": SimpleNamespace()}.get)
     monkeypatch.setattr(
         workflow_binding,
         "feature_versions",
@@ -374,6 +380,10 @@ def test_a_multi_process_workflow_runs_without_the_pipeline_knowing_its_steps(
     }
     assert graph["workflow__load"]["arguments"]["temporal_extent"] == ["2025-01-01", "2025-03-31"]
     assert graph["workflow__scale"]["arguments"]["process"] == {"process_graph": {}}
+    weeks, _ = workflow_binding.build_process(
+        reference, bound, start="2025-W01", end="2025-W02", save_format="CSV", export_id="x"
+    )
+    assert weeks["process_graph"]["workflow__load"]["arguments"]["temporal_extent"] == ["2024-12-30", "2025-01-12"]
     assert graph["save"]["arguments"]["data"] == {"from_node": "workflow__zonal"}
     with pytest.raises(workflow_binding.WorkflowBindingError, match="'factor' must be number"):
         workflow_binding.bind(reference.model_copy(update={"arguments": {**reference.arguments, "factor": "x"}}))
@@ -1416,8 +1426,12 @@ def test_api_creates_dry_runs_and_switches_modes(
     assert client.post("/pipelines", json=_SPEC).status_code == 409
     early = client.post("/pipelines/rain-to-dhis2/mode/live", headers={"Accept": "application/json"})
     assert early.status_code == 409 and "dry run" in early.text
-    ran = client.post("/pipelines/rain-to-dhis2/dry-run", json={"start": "2025-01-01", "end": "2025-02-28"})
+    # Periods named as a yearly dataset names them run as the days of the whole year (CLIM-2133).
+    ran = client.post("/pipelines/rain-to-dhis2/dry-run", json={"start": "2025", "end": "2025"})
     assert ran.status_code == 200 and ran.json()["values"] == 4 and ran.json()["report"]["outcome"] == "dry_run"
+    assert (ran.json()["start"], ran.json()["end"]) == ("2025", "2025")
+    extent = executed[-1]["process_graph"]["workflow__load"]["arguments"]["temporal_extent"]
+    assert extent == ["2025-01-01", "2025-12-31"] and TemporalInterval.model_validate(extent)
     live = client.post("/pipelines/rain-to-dhis2/mode/live", headers={"Accept": "application/json"})
     assert live.status_code == 200 and live.json()["spec"]["delivery"]["mode"] == "live" and live.json()["approved"]
     assert live.json()["dry_run"]["passed"] is True
@@ -1693,7 +1707,7 @@ def test_run_once_stores_its_intent_first_and_delivers_once(
         refused = client.post("/pipelines/rain-to-dhis2/runs", json=body)
         assert refused.status_code == 422 and refused.json()["detail"][0]["loc"][-1] == field, refused.text
 
-    submitted = client.post("/pipelines/rain-to-dhis2/runs", json={"start": "2025-01-01", "end": "2025-01-31"})
+    submitted = client.post("/pipelines/rain-to-dhis2/runs", json={"start": "2025-01", "end": "2025"})
     assert submitted.status_code == 202, submitted.text
     run = submitted.json()
     assert submitted.headers["Location"] == run["links"]["self"] == f"/pipelines/rain-to-dhis2/runs/{run['run_id']}"
@@ -1702,11 +1716,13 @@ def test_run_once_stores_its_intent_first_and_delivers_once(
     assert openeo.intents[0].submission == "pending" and openeo.intents[0].job_id == run["job_id"]
     assert openeo.started == [run["job_id"]]
     graph = openeo.jobs[run["job_id"]].process["process_graph"]
-    assert graph["workflow__load"]["arguments"]["temporal_extent"] == ["2025-01-01", "2025-01-31"]
+    # A month and a year, which openEO cannot parse, are submitted as the days they span.
+    extent = graph["workflow__load"]["arguments"]["temporal_extent"]
+    assert extent == ["2025-01-01", "2025-12-31"] and TemporalInterval.model_validate(extent)
     assert graph["workflow__zonal"]["arguments"]["reducer"] == "mean"
     assert graph["save"]["arguments"]["options"] == {"export": "rain-to-dhis2"}
     assert run["arguments"]["method"] == "mean" and run["workflow_id"] == "aggregate_by_features"
-    assert (run["start"], run["end"]) == ("2025-01-01", "2025-01-31")
+    assert (run["start"], run["end"]) == ("2025-01", "2025")
 
     too_early = client.post(
         f"/pipelines/rain-to-dhis2/runs/{run['run_id']}/deliver", headers={"Accept": "application/json"}
@@ -2565,7 +2581,7 @@ def test_an_update_runs_each_range_it_changed_once(
     from open_geo_service.ingestions import services as ingestion_services
 
     source = SimpleNamespace(coverage=SimpleNamespace(temporal=SimpleNamespace(start="2024-01-01", end="2025-02-28")))
-    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", lambda: {"rain_monthly": source})
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifact", {"rain_monthly": source}.get)
     boundaries = _update_event("evt-boundaries", dataset_id="districts")
     boundaries.data.update({"action": "refresh", "changes": [], "coverage_start": None, "coverage_end": None})
     runner.consume([boundaries])
@@ -3219,7 +3235,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     from open_geo_service.tables import store as table_store
 
     # A real registered collection and record index, so the rows are checked against its ids.
-    monkeypatch.setattr(feature_services, "registered_collections", _registered_collections)
+    monkeypatch.setattr(feature_services, "registered_collection", _registered_collection)
     geometries = [_box(0.5, 0.5, 2.5, 2.5), _box(3.5, 2.5, 5.5, 4.5)]
     collection = {
         "type": "FeatureCollection",
@@ -3334,6 +3350,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         ]
         row = client.get("/tables/rain_districts/rows").json()["items"][0]
         assert row["feature_name"] == "Bo" and row["reducer"] == "mean" and row["collection_id"] == "districts"
+        assert row["coverage"] == 1.0  # the district lies inside the raster, where every cell has a value
         listed = client.get("/datasets/rain_districts").json()
         assert listed["itemType"] == "table" and listed["dataset_name"] == "Rain by district"
         assert listed["period_type"] == "monthly" and listed["units"] == "mm"
@@ -3455,7 +3472,11 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
             storage.write_file(path, staged)
 
         newer = folder / "99991231T000000000000Z-newer.parquet"
-        for case, expected in (("missing-file", f"{held}, which is missing"), ("newer-file", f"newer files: {newer}")):
+        cases = (
+            ("missing-file", f"{storage.key(held)}, which is missing"),
+            ("newer-file", f"newer files: {storage.key(newer)}"),
+        )
+        for case, expected in cases:
             if case == "missing-file":
                 storage.remove(Path(held))
             else:
@@ -3761,7 +3782,7 @@ def test_feature_names_read_only_the_id_and_name_columns(monkeypatch: pytest.Mon
     record = SimpleNamespace(
         dataset_id="districts", path=str(path), asset_paths=[], features=SimpleNamespace(id_property="id")
     )
-    monkeypatch.setattr(feature_services, "registered_collections", lambda: {"districts": record})
+    monkeypatch.setattr(feature_services, "registered_collection", {"districts": record}.get)
     read: list[list[str]] = []
     real_read_table = pq.read_table
 

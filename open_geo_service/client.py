@@ -99,20 +99,13 @@ def _child_links(catalog: Any, source: str, url: str) -> list[dict]:
 
 
 def _icechunk_asset_of(get: Callable[[str], Any], base_url: str, dataset_id: str) -> tuple[str, dict]:
-    """The Icechunk asset of a raster, from its STAC collection or, before it is written, openEO's.
+    """The Icechunk asset of a raster, from its STAC collection.
 
     The href is resolved against the collection, as the written catalog names the repository
     relative to it.
     """
     url = _collection_url(base_url, dataset_id)
-    try:
-        collection = get(url)
-    except httpx.HTTPStatusError as error:
-        if error.response.status_code != 404:
-            raise
-        url = f"{base_url}/collections/{dataset_id.rpartition('/')[2]}"
-        collection = get(url)
-    href, open_kwargs = _icechunk_asset(collection, dataset_id, url)
+    href, open_kwargs = _icechunk_asset(get(url), dataset_id, url)
     return urljoin(url, href), open_kwargs
 
 
