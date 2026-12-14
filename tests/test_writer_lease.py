@@ -249,7 +249,11 @@ def test_a_write_whose_lease_is_released_while_it_runs_is_refused_and_blocks_no_
         taking.start()
         if next_instance == "another":
             taking.join(timeout=10)  # nothing this write holds stops it
-        while taking.is_alive() and not writer_lease._held_mutex.locked():  # pyright: ignore[reportPrivateUsage]
+        while (
+            taking.is_alive()
+            and not writer_lease._held_mutex.locked()  # pyright: ignore[reportPrivateUsage]
+            and time.monotonic() - started < 5  # so a regression fails rather than hangs
+        ):
             time.sleep(0.01)
         with pytest.raises(WriterLeaseHeld), db.store_write():  # a write joining this one
             pass
