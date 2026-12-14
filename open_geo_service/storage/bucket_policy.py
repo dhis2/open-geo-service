@@ -17,7 +17,6 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 import boto3
-import botocore.config
 import botocore.exceptions
 
 from open_geo_service.storage import writer_lease
@@ -109,18 +108,11 @@ def _put(client: S3Client, bucket: str, policy: dict[str, Any], statements: list
 @functools.cache
 def _client(settings: S3Settings) -> S3Client:
     """A boto3 client of the bucket, with the timeouts and retries of GeoService's other clients."""
-    config = botocore.config.Config(
-        connect_timeout=settings.connect_timeout_seconds,
-        read_timeout=settings.timeout_seconds,
-        retries={"total_max_attempts": settings.retries + 1, "mode": "standard"},
-        # An endpoint of our own serves buckets under its path, as RustFS and most servers do.
-        s3={"addressing_style": "path" if settings.endpoint else "auto"},
-    )
     return boto3.client(
         "s3",
         endpoint_url=settings.endpoint,
         region_name=settings.region,
         aws_access_key_id=settings.access_key_id,
         aws_secret_access_key=settings.secret_access_key,
-        config=config,
+        config=settings.boto_config(),
     )

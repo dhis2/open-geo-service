@@ -294,15 +294,14 @@ def test_access_policies_and_the_records_digest(database: Path, monkeypatch: pyt
         access.set_policy(dataset_id, DatasetAccess(mode="unrestricted"))
     assert access.restricted_datasets() == {} and records.records_digest() == digest
 
-    checked, commit, checks = threading.Event(), threading.Event(), []
+    checked, commit = threading.Event(), threading.Event()
 
-    def pause_after_the_last_check() -> None:
-        if threading.current_thread() is writer and len(checks) == 1:
+    def pause_at_the_commit_check(data_root: Path) -> None:
+        if threading.current_thread() is writer:
             checked.set()
             commit.wait(10)
-        checks.append(threading.current_thread())
 
-    monkeypatch.setattr(writer_lease, "ensure_held", pause_after_the_last_check)
+    monkeypatch.setattr(writer_lease, "require_held", pause_at_the_commit_check)
     writer = threading.Thread(
         target=records.mutate_records, args=(lambda records: records.append(_record("a", database)),)
     )
