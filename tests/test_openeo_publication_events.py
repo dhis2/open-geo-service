@@ -1113,7 +1113,7 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     assert "(processor, host)" in readme
     agents = client.get(f"/stac/rasters/{_DATASET}/AGENTS.md").text
     # Without a configured public address, the store beside the file.
-    assert f'local_filesystem_storage("./{_DATASET}.icechunk/")' in agents
+    assert 'local_filesystem_storage("./data.icechunk/")' in agents
     assert client.get(f"/datasets/{source}").json()["provenance"] is None
 
     plugin.available.append("2026-01-03")

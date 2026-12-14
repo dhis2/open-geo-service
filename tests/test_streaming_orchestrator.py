@@ -12,6 +12,7 @@ import xarray as xr
 
 import open_geo_service.streaming.orchestrator as streaming_orchestrator
 from open_geo_service import storage
+from open_geo_service.shared.statistics import STATISTICS
 from open_geo_service.streaming.orchestrator import _grid_spec_from_dataset, run_streaming_ingest_sync
 
 
@@ -114,7 +115,7 @@ def _read_committed_periods_from_zarr(store_path: Path, period_type: str, *, tim
     _ = period_type
     if not store_path.exists():
         return set()
-    ds = xr.open_zarr(store_path, consolidated=None)
+    ds = xr.open_zarr(store_path, consolidated=False)
     try:
         if time_dim not in ds.coords:
             return set()
@@ -153,7 +154,7 @@ def test_orchestrator_uses_store_state_as_resume_truth(monkeypatch: pytest.Monke
 
     assert result.periods_written == 3
     assert store_path.exists()
-    first = xr.open_zarr(store_path, consolidated=None)
+    first = xr.open_zarr(store_path, consolidated=False)
     try:
         assert first["precip"].values[:, 0, 0].tolist() == [1.0, 2.0, 3.0]
     finally:
@@ -180,7 +181,7 @@ def test_orchestrator_uses_store_state_as_resume_truth(monkeypatch: pytest.Monke
         save_cursor=lambda cursor: cursor_saves.append(cursor),
     )
 
-    second = xr.open_zarr(store_path, consolidated=None)
+    second = xr.open_zarr(store_path, consolidated=False)
     try:
         assert second["precip"].values[:, 0, 0].tolist() == [1.0, 2.0, 3.0]
     finally:
@@ -264,7 +265,7 @@ def test_orchestrator_infers_grid_when_plugin_has_no_probe(monkeypatch: pytest.M
     )
 
     assert result.periods_written == 2
-    ds = xr.open_zarr(store_path, consolidated=None)
+    ds = xr.open_zarr(store_path, consolidated=False)
     try:
         assert ds["precip"].values[:, 0, 0].tolist() == [1.0, 2.0]
     finally:
@@ -372,7 +373,7 @@ def test_orchestrator_stamps_cf_attrs_from_template(monkeypatch: pytest.MonkeyPa
         period_type="daily",
     )
 
-    written = xr.open_zarr(store_path, consolidated=None)
+    written = xr.open_zarr(store_path, consolidated=False)
     try:
         attrs = written["precip"].attrs
         assert attrs.get("units") == "mm/d"  # template rate overrides source 'mm'
@@ -424,7 +425,7 @@ def test_orchestrator_stamps_the_template_on_its_variable_only(monkeypatch: pyte
         period_type="daily",
     )
 
-    written = xr.open_zarr(store_path, consolidated=None)
+    written = xr.open_zarr(store_path, consolidated=False)
     try:
         assert written["precip"].attrs.get("long_name") == "Precipitation rate"
         quality = written["quality"].attrs
@@ -530,7 +531,7 @@ def test_orchestrator_does_not_skip_uncommitted_gaps_before_cursor(
     )
 
     assert result.periods_written == 2
-    ds = xr.open_zarr(store_path, consolidated=None)
+    ds = xr.open_zarr(store_path, consolidated=False)
     try:
         assert {str(item)[:10] for item in ds["t"].values} == {"2026-01-01", "2026-01-02", "2026-01-03"}
     finally:
@@ -732,8 +733,12 @@ class _UnpublishedTailPlugin(_FakePlugin):
 
 
 @pytest.mark.parametrize(("dtype", "missing"), [("float32", np.nan), ("uint8", 255)])
-def test_orchestrator_refuses_empty_periods_at_the_end_of_a_run(tmp_path: Path, dtype: str, missing: float) -> None:
-    """Empty periods at the end are fetched again by the next sync; a gap before data is written (CLIM-1878)."""
+def test_orchestrator_refuses_empty_periods_at_the_end_of_a_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dtype: str, missing: float
+) -> None:
+    """Empty periods at the end are fetched again by the next sync; a gap before data is written (CLIM-1878).
+    The statistics, written every three periods here and with the last, cover every period kept."""
+    monkeypatch.setattr(streaming_orchestrator, "_SUMMARY_WRITE_PERIODS", 3)
     store_path = tmp_path / "streaming-store.icechunk"
     plugin = _UnpublishedTailPlugin(dtype, missing)
 
@@ -750,8 +755,12 @@ def test_orchestrator_refuses_empty_periods_at_the_end_of_a_run(tmp_path: Path, 
 
     def committed() -> tuple[list[str], list[float]]:
         repo = icechunk.Repository.open(icechunk.local_filesystem_storage(str(store_path)))
-        with xr.open_zarr(repo.readonly_session("ingest").store) as ds:
-            return [str(t)[:10] for t in ds["t"].values], ds["precip"].values[:, 0, 0].tolist()
+        store = repo.readonly_session("ingest").store
+        with xr.open_zarr(store) as ds, xr.open_zarr(store, group=STATISTICS) as statistics:
+            dates = [str(t)[:10] for t in ds["t"].values]
+            assert [str(t)[:10] for t in statistics["t"].values] == dates
+            assert not np.isnan(statistics["count"].values).any()
+            return dates, ds["precip"].values[:, 0, 0].tolist()
 
     # A run that fails after committing the empty 2026-01-05 does not keep it either.
     plugin.fails_on = "2026-01-06"
@@ -896,8 +905,10 @@ def test_sync_append_keeps_spatial_ref_a_coordinate(tmp_path: Path) -> None:
     )
     root = zarr.open_group(store, mode="r")
     assert root.attrs.get("coordinates") == "spatial_ref"
-    # GDAL's raster view finds a flat store's CRS only through its data array (CLIM-2127).
+    # GDAL's raster view finds a flat store's CRS only through its data array (CLIM-2127), and
+    # opens it directly only while it is the one array of two or more dimensions (CLIM-2087).
     assert root["t2m"].attrs.get("grid_mapping") == "spatial_ref"
+    assert [name for name, array in root.arrays() if array.ndim >= 2] == ["t2m"]
     ds = xr.open_zarr(store, zarr_format=3)
     try:
         assert list(ds.data_vars) == ["t2m"]

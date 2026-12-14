@@ -1782,6 +1782,7 @@ def test_maybe_build_pyramid_calls_write_to_icechunk_store(tmp_path: Path, monke
         written.append((ds_arg, path))
 
     monkeypatch.setattr(downloader, "write_to_icechunk_store", fake_write)
+    monkeypatch.setattr("open_geo_service.ingestions.services.summary_rows", lambda *_, **__: None)
 
     result = _maybe_build_pyramid(icechunk_path, {"id": "ds1", "variable": "precip"})
 

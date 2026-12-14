@@ -330,16 +330,14 @@ variables. Its data is in level `0`, at full resolution, which the STAC asset's
 
 ## 8. Access the Icechunk repository
 
-`/stac/rasters/{dataset_id}/{dataset_id}.icechunk/{path}` serves the files of a raster's Icechunk
+`/stac/rasters/{dataset_id}/data.icechunk/{path}` serves the files of a raster's Icechunk
 repository, beside its collection, which the Icechunk libraries in Python and JavaScript read:
 
 ```python
 import icechunk, xarray as xr
 
 repo = icechunk.Repository.open(
-    icechunk.http_storage(
-        "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
-    )
+    icechunk.http_storage("http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/")
 )
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
@@ -348,14 +346,14 @@ For a pyramid, add `group="0"`, as the STAC asset's `xarray:open_kwargs` say.
 
 `main` holds the published version, which is what GeoService serves; the `ingest` branch can hold a sync in progress.
 
-From GDAL 3.14, GDAL opens it through its `repo` file: `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/repo"`.
+From GDAL 3.14, GDAL opens it through its `repo` file: `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/repo"`.
 
 The repository is the `icechunk` asset of the STAC collection, relative to it:
 
 ```json
 "assets": {
   "icechunk": {
-    "href": "./chirps3_precipitation_daily.icechunk/",
+    "href": "./data.icechunk/",
     "type": "application/vnd.zarr+icechunk",
     "xarray:open_kwargs": { "zarr_format": 3, "consolidated": false }
   },
@@ -659,8 +657,9 @@ source that declares no licence and was itself computed is followed back to its 
 A published table dataset is a STAC collection too, with `table:columns` naming, typing and
 describing every column (the `value` column with its `unit`), and saying what a column represents
 (`ogs:represents`: `feature_id`, `period_start`, `value` and so on, as its schema says) and
-whether it is a key column (`ogs:key: true`), `table:row_count`, a temporal extent
-from the first to the last `period_start`, and the Parquet file as its `data` asset with
+whether it is a key column (`ogs:key: true`), the period type on the `period_start` column
+(`ogs:period_type: monthly`), so periods can be named from the file alone, `table:row_count`, a
+temporal extent from the first to the last `period_start`, and the Parquet file as its `data` asset with
 `file:size` and `file:checksum`. It links each dataset it was computed from as `derived_from`, and
 their source pages as `via`. Its `README.md` lists the columns and gives a DuckDB query joining the
 table to its feature collection's GeoParquet on `collection_id` and `feature_id`. The dataset page
@@ -955,7 +954,7 @@ Expected:
 ```bash
 curl -s "http://127.0.0.1:9000/datasets/chirps3_precipitation_daily" | jq
 curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/collection.json" | jq
-curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/repo" -o /dev/null -w "%{http_code}\n"
+curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/repo" -o /dev/null -w "%{http_code}\n"
 ```
 
 ### 4. Dry-run a CHIRPS3 append sync

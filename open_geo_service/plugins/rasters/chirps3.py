@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio
 import xarray as xr
+from earthkit.transforms.temporal import monthly_reduce
 
 from open_geo_service.shared.raster_contract import normalize_y_direction
 from open_geo_service.shared.time import daily_period_ids, monthly_period_ids, normalize_period_string
@@ -144,5 +145,9 @@ class CHIRPS3MonthlyPlugin(CHIRPS3DailyPlugin):
             raise ValueError(f"Invalid CHIRPS3 monthly period id {period_id!r}: expected YYYY-MM") from exc
         start = month.astype("datetime64[ns]")
         days = self._read_days(start, (month + np.timedelta64(1, "M")).astype("datetime64[ns]"), bbox)
-        # Every day is present (checked by _read_days), so no day is skipped.
-        return days.sum("t", skipna=False, keep_attrs=True).expand_dims(t=[start])
+        # Every day is present (checked by _read_days). A cell with no data on any day, such as the
+        # sea, stays no-data rather than a total of 0 mm (docs/adding_custom_datasets.md).
+        monthly = monthly_reduce(
+            days, how="sum", time_dim="t", remove_partial_periods=False, how_kwargs={"min_count": 1}
+        )
+        return cast(xr.Dataset, monthly)

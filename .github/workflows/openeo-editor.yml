@@ -30,7 +30,7 @@ jobs:
           grep -q '<script src="./instance.js"></script>' "$out/index.html"
           grep -q 'href="./geoservice.css"' "$out/index.html"
           test -f "$out/LICENSE" && test -f "$out/logo.svg"
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "latest"
           enable-cache: false

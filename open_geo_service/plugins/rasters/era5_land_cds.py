@@ -198,6 +198,8 @@ class ERA5LandCDSDailyFromHourlyPlugin(ERA5LandCDSHourlyPlugin):
                 how=self.temporal_aggregation,
                 time_shift={"hours": -shift},
                 remove_partial_periods=False,
+                # A sum over no data, such as at sea, is no data rather than 0 (docs/adding_custom_datasets.md).
+                how_kwargs={"min_count": 1} if self.temporal_aggregation == "sum" else None,
             ),
         )
         if self._fetch_accumulated() and self.temporal_aggregation != "sum":

@@ -25,7 +25,7 @@ overrides = [
     { name = "pyarrow", specifier = ">=21" },
     { name = "pystac", specifier = ">=1.10" },
     { name = "rioxarray", specifier = ">=0.17" },
-    { name = "xarray", specifier = ">=2025.12.0" },
+    { name = "xarray", specifier = ">=2025.12.0,<2026.12" },
     { name = "xvec", specifier = ">=0.3" },
     { name = "zarr", specifier = ">=3.1.6" },
 ]
@@ -351,16 +351,16 @@ wheels = [
 
 [[package]]
 name = "boto3"
-version = "1.44.17"
+version = "1.44.19"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "botocore" },
     { name = "jmespath" },
     { name = "s3transfer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/40/8e/472c0a53a6b486096d699fd1b7470e1a799b68507827837df4c7364289a8/boto3-1.44.17.tar.gz", hash = "sha256:80d1c0e1df3194d3c4ef1cddec3eaa9a1cb05ac8b3d71f4551ee817334c6ca3a", size = 113616, upload-time = "2026-12-01T16:39:05.185Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/44/c7/818162a4f641b24c30e04075256817fd8f781da0b7da3fbb47c635bff433/boto3-1.44.19.tar.gz", hash = "sha256:34e1d0fd923c25435c95131e9c2da4bef1c937d2fe2655d59f200601ab53f3fd", size = 113572, upload-time = "2026-12-04T20:21:46.104Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cf/1e/d8479fa75f6edaa7cf885ae99e433ecfa7157c7674870cec68fe5ecd28ad/boto3-1.44.17-py3-none-any.whl", hash = "sha256:ecd7ced3f141b2cbab6cfcf57184f6e4c1ce80983df2c0a89af6bf7902934caf", size = 140590, upload-time = "2026-12-01T16:39:03.261Z" },
+    { url = "https://files.pythonhosted.org/packages/96/6c/3e29cde4d4145bc5a9b550098694d8461b7c08f9925b37c92adc4d4e8b96/boto3-1.44.19-py3-none-any.whl", hash = "sha256:44a0df026f03730a3b075c0aa21262d2d8361d1457d6d9c86a038548f7e4b537", size = 140588, upload-time = "2026-12-04T20:21:44.886Z" },
 ]
 
 [[package]]
@@ -380,19 +380,22 @@ wheels = [
 s3 = [
     { name = "mypy-boto3-s3" },
 ]
+sts = [
+    { name = "mypy-boto3-sts" },
+]
 
 [[package]]
 name = "botocore"
-version = "1.44.17"
+version = "1.44.23"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jmespath" },
     { name = "python-dateutil" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b6/79/03635abae9b72f97dd13dd0b0a75f7bf20e44e7b6fa3770673d45d7cb8b7/botocore-1.44.17.tar.gz", hash = "sha256:3e1356f17ab45d2db18a34bfbf0a7830cd7997c30ef6e54d760d3eec58f49fcf", size = 17759524, upload-time = "2026-12-01T16:39:00.023Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/a0/ae8430c1282830e1e8dc23f34f56b15325389fec8ee0e975b44513c1b576/botocore-1.44.23.tar.gz", hash = "sha256:839b05f77d46b7c2fda003c7274ae55bc3751516ad6213b707abf1687c3a6f4b", size = 17889125, upload-time = "2026-12-10T20:18:18.268Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/22/45/035c7158b7eaf2813f90b0033e2af0d4e1e213eaafcb747d1ca197739c94/botocore-1.44.17-py3-none-any.whl", hash = "sha256:baea5535b4dbfd2fadfaefcfadffa55846f6884f6284f489787b874c97f0a89d", size = 17470503, upload-time = "2026-12-01T16:38:38.998Z" },
+    { url = "https://files.pythonhosted.org/packages/60/8a/c4f06447ec238413a350937f96ad88bd00f2b820a70a0e5a98f7a6f9f7b5/botocore-1.44.23-py3-none-any.whl", hash = "sha256:881ae605df66fd9e45da8c8147ca20807a553bdf253da7432321db5c51b4bac8", size = 17595107, upload-time = "2026-12-10T20:18:14.812Z" },
 ]
 
 [[package]]
@@ -992,16 +995,16 @@ wheels = [
 
 [[package]]
 name = "earthkit-meteo"
-version = "1.3.0"
+version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "deprecation" },
     { name = "earthkit-utils" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/76/05/0038c8cd4cda1422aa00cf55fd9e446fbfdc0bf13d709c48a19893912bc0/earthkit_meteo-1.3.0.tar.gz", hash = "sha256:120d8690a7eb2e3db76ba4ed2290fa271c5729f84c60c08c81b6eeb81acff4fd", size = 3306694, upload-time = "2026-10-28T15:17:22.543Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/83/d3/850cf0ef7d32753633ddbb4004d3fd957817638dd36c1ff4e72d5349d721/earthkit_meteo-1.4.0.tar.gz", hash = "sha256:0c740352a209482b43a633721d71ad444a79dec55b88cba269563dd8b4f6ebec", size = 3760536, upload-time = "2026-12-10T17:20:52.333Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/65/86/1d8d9a8584b86e7a6937d836fa56a25b2a68879d7c63443c2a9a2dd3344b/earthkit_meteo-1.3.0-py3-none-any.whl", hash = "sha256:491b8fa89b971333fa349c97363e1d96eab8f37a45b2d1096ff09edfd1f53c7e", size = 189886, upload-time = "2026-10-28T15:17:21.091Z" },
+    { url = "https://files.pythonhosted.org/packages/71/47/55e5778a9fa665a0b29ce9860432392f657cefcbf48d3defdfb0d479b455/earthkit_meteo-1.4.0-py3-none-any.whl", hash = "sha256:a5a605e3102842cebd53cc2d40db84d46a42f97cb1ddb2e5f45fc6c2a7b9e6a5", size = 209451, upload-time = "2026-12-10T17:20:51.008Z" },
 ]
 
 [[package]]
@@ -1020,16 +1023,17 @@ wheels = [
 
 [[package]]
 name = "earthkit-utils"
-version = "1.0.4"
+version = "1.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "array-api-compat" },
+    { name = "click" },
     { name = "numpy" },
     { name = "pint" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/dd/bc90bf9eebfbd2ff305342dd38a5b2b751bfc7d4703ee386a774e5c28683/earthkit_utils-1.0.4.tar.gz", hash = "sha256:4361c2f2072bb6d8883819ade7bb4db5e15f1e3d4612c9f398fc6f79f560ab86", size = 130955, upload-time = "2026-11-04T12:52:11.416Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f6/0f/3e420eb4b87d56469ba878945336b011fd3644a56ee7c986804b24269d19/earthkit_utils-1.1.0.tar.gz", hash = "sha256:16ff08353ad8f3397a0e47c1fe3f46740745e3aac03a027841cc5ed2f38cf393", size = 176999, upload-time = "2026-12-10T12:37:21.557Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c2/00/af0269271c4e773b58a128e6898c46b0301cbb68f67112468b923e5d5cc4/earthkit_utils-1.0.4-py3-none-any.whl", hash = "sha256:a125c73fded80229e389f84e098dc77f81c4f95084521bca1912e67f4d0d1e81", size = 45556, upload-time = "2026-11-04T12:52:10.214Z" },
+    { url = "https://files.pythonhosted.org/packages/58/34/83f4e1088d4a4b98c415204f7602a8f29a7170bf392bba80e0a0f10d9fcb/earthkit_utils-1.1.0-py3-none-any.whl", hash = "sha256:a8d277e64f8cde46aad7a355a98ac9528c936b91fc99f152b56eb46a56ab8bdc", size = 65564, upload-time = "2026-12-10T12:37:20.089Z" },
 ]
 
 [[package]]
@@ -1161,7 +1165,7 @@ wheels = [
 
 [[package]]
 name = "fastapi"
-version = "0.165.0"
+version = "0.165.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -1172,9 +1176,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/f9/e7820ef181026fea100bde02d811445bf8e883362d7092b6928767147056/fastapi-0.165.0.tar.gz", hash = "sha256:dd94d4128319c1e1d50535ab023ab698f850a4d2822f0e181747b46f4ff3c0ab", size = 557984, upload-time = "2026-11-18T19:15:37.076Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/c9/de721ad29209ed50c8a364d119462c02ff49e53c9116f31586f2b8443766/fastapi-0.165.2.tar.gz", hash = "sha256:ffafd88c235d7b710f37f4192ad1cb66ec893ca58dc4af7df7d40914ea703f16", size = 558982, upload-time = "2026-12-05T12:53:15.935Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c4/c1/3b74c030262a1b38b1fee180f80b4007bbc11c9ac12028cb18c7bcecaec9/fastapi-0.165.0-py3-none-any.whl", hash = "sha256:896f48462042bb4f162147eb8fac7e858753dc1f486765709baf105d70e4fc5b", size = 159475, upload-time = "2026-11-18T19:15:35.345Z" },
+    { url = "https://files.pythonhosted.org/packages/47/8b/384714796410f3b953ecd5487ba70d0df8ee5dd9021dd9165e598f962e16/fastapi-0.165.2-py3-none-any.whl", hash = "sha256:152bb705f68001b485d84082cd542b33629515ec6c17038e4bc868581de8a8c1", size = 160295, upload-time = "2026-12-05T12:53:14.663Z" },
 ]
 
 [[package]]
@@ -1408,7 +1412,7 @@ wheels = [
 
 [[package]]
 name = "geopandas"
-version = "1.2.0"
+version = "1.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
@@ -1418,9 +1422,9 @@ dependencies = [
     { name = "pyproj" },
     { name = "shapely" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d3/6b/079d42d468f6537b0e8ba04ad411d53fe6b03070801e5b85328b01d28772/geopandas-1.2.0.tar.gz", hash = "sha256:72425b0dec1b77122b1e00f72c2b3b91f320cf0331ae236d37e26865e8808628", size = 337713, upload-time = "2026-09-28T15:53:57.721Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/ba/2fad2bea7817f40ba023b23de9792194c67b3da92a148fe6916d63538780/geopandas-1.2.1.tar.gz", hash = "sha256:777f8925eae4c6203e9757ad8bdc45c3aba54a8ca1fcb61e9a977a55547bd38c", size = 342748, upload-time = "2026-12-02T11:07:26.279Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/26/10e1061c79b388621b7bae46fcd4942a8c62f960018adf4c38719e9e91ac/geopandas-1.2.0-py3-none-any.whl", hash = "sha256:948fd57df4f713697d5cce149333c0e4714965320c9f5ffa411666c577962eba", size = 368068, upload-time = "2026-09-28T15:53:55.62Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/2f/e1d2cf64e4583b7167603503ce067624e08e8d338e81ac773b584f48ab8c/geopandas-1.2.1-py3-none-any.whl", hash = "sha256:5a9504f96b645394b16c6c993349fc398eda8357f2b411af8bb09ee1e9d1c9f0", size = 368890, upload-time = "2026-12-02T11:07:24.596Z" },
 ]
 
 [[package]]
@@ -1637,34 +1641,34 @@ wheels = [
 
 [[package]]
 name = "icechunk"
-version = "2.4.0"
+version = "2.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "zarr" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/58/60/89530df4cdf2f1ce867328e2351d6542f5e3a274ddf1602069133c4dd86a/icechunk-2.4.0.tar.gz", hash = "sha256:717a65bb60eab9ef6d3e2daf777351cde70ea152abd6d4440f5f803ea4e6084a", size = 3891804, upload-time = "2026-11-25T21:24:05.887Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9d/4c/f7d1ed041133d2761608b29739328595a9698c4fffa606a90aff6e68540f/icechunk-2.4.1.tar.gz", hash = "sha256:3106c25a7b1ea29573853560e628d8570f5e7b5f8d6a84b67b1f8aa782c437e9", size = 3892189, upload-time = "2026-11-30T16:34:31.015Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4f/50/b94047477da71defa4a413d17740db7d9a4feba77069a620f788bdfe5f5c/icechunk-2.4.0-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:3965b1c3c5a2d2e77387eaa884f12f7d52f3c838ded15fd5802b237f56c7c69e", size = 15994628, upload-time = "2026-11-25T21:23:45.199Z" },
-    { url = "https://files.pythonhosted.org/packages/6a/46/5fca1cd0744829eebd51f68f277b8d74cfce200e5470ff535a2f7dd1f21d/icechunk-2.4.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:088c7375610475dcda5aa5f5f34a9a50f8b16becb59c37c341c7b50a2dae2310", size = 14715882, upload-time = "2026-11-25T21:23:38.487Z" },
-    { url = "https://files.pythonhosted.org/packages/c6/c6/eaa7213be3814d28c60abfe8f332e59be7e5ff31ff9b00101c133fea8ccf/icechunk-2.4.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a1ad8e3ce0e29ffb51fbe1ceb8c8cf3f5e7838c38ea06d63867acd0637cc352d", size = 16607727, upload-time = "2026-11-25T21:23:31.884Z" },
-    { url = "https://files.pythonhosted.org/packages/b5/23/f5d96564f730240d02ece41f08ef35956ac78d23e54be10fc326e1da9a67/icechunk-2.4.0-cp312-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:f87bf62667aa5d84f4d9f5e8ec49bc1e2e6092448c850d515efcbe78314deb7d", size = 16282893, upload-time = "2026-11-25T21:23:24.608Z" },
-    { url = "https://files.pythonhosted.org/packages/8f/d3/dc5112fae3b92f6a06fd86252af429138596c0e52646d3496bfceacd7215/icechunk-2.4.0-cp312-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:51b2a1c889243ae7a9b6d08177411e67e79fc0c6c014660d5fb5685ec5e04c36", size = 16486208, upload-time = "2026-11-25T21:23:52.088Z" },
-    { url = "https://files.pythonhosted.org/packages/75/9f/05a5a3bc12e6dc9b459beb8fa572e5df893d22abdc483fb57cdeacd404c1/icechunk-2.4.0-cp312-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:61089ce19947573b14da99bfe728e88b1beb48f343324c9b4e6aa91484c83995", size = 17049318, upload-time = "2026-11-25T21:23:58.965Z" },
-    { url = "https://files.pythonhosted.org/packages/2d/51/57a1499c776cebee78eeb0c7a67fc0a9de8a066ebff4c1a63416bf52960d/icechunk-2.4.0-cp312-abi3-win_amd64.whl", hash = "sha256:b10f53ed74200637cf24bea274058e5badb66111d38f6bc915cdfd318f506023", size = 15730353, upload-time = "2026-11-25T21:24:07.5Z" },
-    { url = "https://files.pythonhosted.org/packages/f4/c8/ef847c31af3a89af7d9ec623e6e613d20071432e3f8cd569bb5f76dd0464/icechunk-2.4.0-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:6610aa3353c9299cf05a11ee045318ed73bc2a3fe8c4daca7b505fbbb48d7547", size = 15978836, upload-time = "2026-11-25T21:23:47.46Z" },
-    { url = "https://files.pythonhosted.org/packages/b0/23/8af936e34abedccfb981c1de2f139e0ed0df41ccd1ba77ba5dc95fe65bbc/icechunk-2.4.0-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:28637f8f837f7f3a28a19ff5a7efcbf9083a6028c023bf9615922e67f5179bba", size = 14698573, upload-time = "2026-11-25T21:23:40.466Z" },
-    { url = "https://files.pythonhosted.org/packages/5f/ff/2f61cfd94c8db4270325ed2537829b42d783aaaf0684cb3bf5c9ffae1b39/icechunk-2.4.0-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:58bf381dbd30efd528626cc7775747fd72cd7e2ba8106b3ca036963937e2948e", size = 16594115, upload-time = "2026-11-25T21:23:34.109Z" },
-    { url = "https://files.pythonhosted.org/packages/15/e2/24c66b982e1fe728a50978132836eac8f53f5e5127eee8a8f4e19d880b9b/icechunk-2.4.0-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:ba230a8b4b7c095dc22b0b3e0d48b43bdbb17bdab6f1f319df33821b05ab67fd", size = 16269133, upload-time = "2026-11-25T21:23:27.038Z" },
-    { url = "https://files.pythonhosted.org/packages/bb/2f/5cf984dbe50613304bf74d405a6828c68b13b5158718a4d3ec9d90b5ea15/icechunk-2.4.0-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:2b8e3c24fca3fbc7cee37d423ae2df02a090b90ae4d57e8b3c4ea68d545e4971", size = 16474394, upload-time = "2026-11-25T21:23:54.331Z" },
-    { url = "https://files.pythonhosted.org/packages/f9/dd/4ace07a871a49930447a2d3eecafe67a6cf97679b5980c411f13fb5a4a5f/icechunk-2.4.0-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:37ab369c8e74d1f04b31f9a92d0ef9760e5c279855ba3639031ed5c8d6a28edd", size = 17038048, upload-time = "2026-11-25T21:24:01.283Z" },
-    { url = "https://files.pythonhosted.org/packages/e2/5b/41fe527a7a9e339da35929fe2238e37dffd672f6c02492352df8f29b5494/icechunk-2.4.0-cp314-cp314t-win_amd64.whl", hash = "sha256:d7349db2057bcc6e20e5d0d3b2bf972e7042578cbc905024cc9a6a777d01482a", size = 15712277, upload-time = "2026-11-25T21:24:09.562Z" },
-    { url = "https://files.pythonhosted.org/packages/e8/5a/463d70bb06f62dc79d091a8043a5bc5bfe66eeeb87ee869537e7e18b8f2b/icechunk-2.4.0-cp315-abi3.abi3t-macosx_10_12_x86_64.whl", hash = "sha256:ebc20f2172a2367bc58a9c976323968e0d8e70427fe4ef3c217166b221e22936", size = 16185110, upload-time = "2026-11-25T21:23:49.651Z" },
-    { url = "https://files.pythonhosted.org/packages/17/a0/239dc284d4ebdb60fa81e8b0db5aa771cfc75343ca848263390db1bf97ba/icechunk-2.4.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl", hash = "sha256:9ff817e894d1f9a9f12e22642f305e8572120e00e7d96941d668054b0ac68ab0", size = 14895210, upload-time = "2026-11-25T21:23:43.057Z" },
-    { url = "https://files.pythonhosted.org/packages/ba/0a/5a4c79f14684393f57cbef41e73e196d56c08471ae935c5e6df16aaf8d08/icechunk-2.4.0-cp315-abi3.abi3t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:d40f1247a60d32d740f53173a5ad6d496222ae93256d210c8ab332c2789c30f4", size = 16794861, upload-time = "2026-11-25T21:23:36.106Z" },
-    { url = "https://files.pythonhosted.org/packages/1c/55/91853d3693cd0ce8946edffb7b19fe8a0d214cfe03400419b86e3479f19a/icechunk-2.4.0-cp315-abi3.abi3t-manylinux_2_28_aarch64.whl", hash = "sha256:e8663df0ca18e8982cc789136a18d36803bc34b02681828623a521918788f629", size = 16453118, upload-time = "2026-11-25T21:23:29.145Z" },
-    { url = "https://files.pythonhosted.org/packages/01/5c/b11d9509aafca03d6322117ea26ac5c2b2ee4234bad2c8210c6037757994/icechunk-2.4.0-cp315-abi3.abi3t-musllinux_1_2_aarch64.whl", hash = "sha256:846b71442ec25dd8c917a409c5afbfb77634774981d3b1e9ba04604dec38a6b8", size = 16654878, upload-time = "2026-11-25T21:23:56.504Z" },
-    { url = "https://files.pythonhosted.org/packages/0a/2d/09c6dd1c1b777329775d0c9f9f84047cddec9be72380f47d86b4f674ae15/icechunk-2.4.0-cp315-abi3.abi3t-musllinux_1_2_x86_64.whl", hash = "sha256:286340696ff1fc246e8414abea2002926d08d1283576bd587d2fa652751cfa9f", size = 17241993, upload-time = "2026-11-25T21:24:03.699Z" },
-    { url = "https://files.pythonhosted.org/packages/87/e8/6c6e073524c40bdeb9e957f25eb0ccd75198a00ab6042ebd12a8e0b4d2ba/icechunk-2.4.0-cp315-abi3.abi3t-win_amd64.whl", hash = "sha256:0778539be3ea27a4bdefa16904fc4b9ee330f229cad021666230e708a06a3068", size = 15945110, upload-time = "2026-11-25T21:24:11.926Z" },
+    { url = "https://files.pythonhosted.org/packages/87/1e/c34beda8924d94fd2be34e940b06c7c9a5c74811109443233ef0d731f17b/icechunk-2.4.1-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:42334ae0bfd9f17315eed19acf558a2248f3eaa82e54eda5df5496830b309b79", size = 15995502, upload-time = "2026-11-30T16:34:00.105Z" },
+    { url = "https://files.pythonhosted.org/packages/86/d9/c27c2db2d2d97c805cd53b92da7c12ee455ffb4b8870d09fa70ddb0c114f/icechunk-2.4.1-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:2de41c792b2a96b9c1b011a4ec22ccf3f226bae6b3f1a944dcd82060886b0618", size = 14712906, upload-time = "2026-11-30T16:33:51.691Z" },
+    { url = "https://files.pythonhosted.org/packages/23/a3/f8d7c246138074f927d15ee151e2d910b5aac3f6dd0e2f0ff145062dec5d/icechunk-2.4.1-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:915b6d3f9489bd2a711a2d50e736b0b693a1e092325316867b3bc9e851c426d8", size = 16608157, upload-time = "2026-11-30T16:33:42.743Z" },
+    { url = "https://files.pythonhosted.org/packages/21/cb/b6b7083086c26d8c16ce02e755ce52d1ea822f14f952cb065525ddff46de/icechunk-2.4.1-cp312-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:ebc0028f01ffa4a7fdca1f5376fc45d9622eac4ce3b56094588c205a3a1473c3", size = 16281521, upload-time = "2026-11-30T16:33:33.643Z" },
+    { url = "https://files.pythonhosted.org/packages/48/a3/9a606c18d3a0217ed43af55693043a13e74c3a46e092bfde24306b54e654/icechunk-2.4.1-cp312-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:3de8ea6e7b6851dd8eda667365132bd11515b8d135c857c4f7c326b60178cd52", size = 16483556, upload-time = "2026-11-30T16:34:09.979Z" },
+    { url = "https://files.pythonhosted.org/packages/45/e2/8e5fbedc40501bb887721ddd60bf07202d8d13ff0ceb3e3c8d4972df907b/icechunk-2.4.1-cp312-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:a04edf05420a37570a34e73c54306024bdb2016aeef4438e7c18d73fa0ecd342", size = 17050692, upload-time = "2026-11-30T16:34:22.65Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/8a/e7fea70630c84377e57259b91bf39fd51e441b6e9a2b5eb97e0e56ba62f3/icechunk-2.4.1-cp312-abi3-win_amd64.whl", hash = "sha256:55c37a1692347c6da6083737458bc8dd4e5f213db7c6bb8dd0184d71485fea41", size = 15732317, upload-time = "2026-11-30T16:34:32.989Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/dd/7e7af28c1668860fbb926da9a1aa665152e6639b4aaa57762ab24fb40bb1/icechunk-2.4.1-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:37cfb9e73721d7e958949bd9a4efc136c8ff6249804810dede0e56d6c8b849cc", size = 15979337, upload-time = "2026-11-30T16:34:02.983Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/59/ff02f5f31e28c5245cd88ac7d07f90541c59804713096c90e22c00f8674a/icechunk-2.4.1-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:b8a507fed6db3f3190ae559a0198597777a9676220d7a7ed55be822e60d83b8d", size = 14696911, upload-time = "2026-11-30T16:33:54.661Z" },
+    { url = "https://files.pythonhosted.org/packages/40/da/fb4ee00acc1e6a340a90d2f0ecffb3262879f0fcebd4f9bbb4245f794739/icechunk-2.4.1-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:7d7a53aeb01c6dfa686230ceb95695e2a024be1eb397f7d5aab6c1d72cd92fa5", size = 16595910, upload-time = "2026-11-30T16:33:45.597Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/5e/12b3eedf9cb08d4750a4276f1cc06b9723bd6cdff03e9ee329c9a6295081/icechunk-2.4.1-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:109535ff5aa523a7ba4f4708b6d82585f3578e4b0dae45d896a7701ed05717bf", size = 16269233, upload-time = "2026-11-30T16:33:36.631Z" },
+    { url = "https://files.pythonhosted.org/packages/60/03/3c770586851e7a4d87802e15c84959275140a52c01f8795b900b9de5da33/icechunk-2.4.1-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:2900fd8e15b1da3aa3af7163286194db156160a8f133d7e1b7694d2f585c51f7", size = 16471759, upload-time = "2026-11-30T16:34:16.705Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/67/51f79eb558c69b0ba8c4741be0d35baddb715d2ce64b4f6f30bb813bbac8/icechunk-2.4.1-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:6cb2a07e7d28059e6ddc6d69205d7cacacc76ec0b84cb5c8b78c56404f7ac6ff", size = 17037686, upload-time = "2026-11-30T16:34:25.601Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/11/5f59cd0b08d5190186fdadf83b1ebf8f2f07dd09baddc7579842058dc1ee/icechunk-2.4.1-cp314-cp314t-win_amd64.whl", hash = "sha256:aa947334c86da4939f665fb16da07d3c19614086f4d6d99d6d777341626ad79a", size = 15712889, upload-time = "2026-11-30T16:34:35.452Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/ad/21fe09b5c0d2d38514bcbbc1a42365e98df862d2f1621734dbcae297af3c/icechunk-2.4.1-cp315-abi3.abi3t-macosx_10_12_x86_64.whl", hash = "sha256:15c275daecbc1a182139f2de82a3ffd154c96ee96c06169f85724a14447a7c15", size = 16187815, upload-time = "2026-11-30T16:34:06.354Z" },
+    { url = "https://files.pythonhosted.org/packages/31/19/3cb51016a0cafc2c4af689d7b19e24178cf40f1de93061671775505cb022/icechunk-2.4.1-cp315-abi3.abi3t-macosx_11_0_arm64.whl", hash = "sha256:4fb48ca470a695b7128b4b87b11ce46a161014fb0838015a742c957e3ac24d69", size = 14895341, upload-time = "2026-11-30T16:33:57.481Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/40/d96a25f5aafc90a11f60fd7ad0f3f2b650162b1afbc952fb95f96f9381df/icechunk-2.4.1-cp315-abi3.abi3t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:3e9767d60ce285b54150b5da8c1968fe2171e390bb7cb743481dced1d2da3b25", size = 16795180, upload-time = "2026-11-30T16:33:48.809Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/7f/057084512ffe0a8aabc8c6171f9e762d32e6d9689879f8158bcb468c1c98/icechunk-2.4.1-cp315-abi3.abi3t-manylinux_2_28_aarch64.whl", hash = "sha256:87c4e7ade7234fc4550127f64449856444aabe8bcd5804fd250ad399070825be", size = 16447431, upload-time = "2026-11-30T16:33:39.655Z" },
+    { url = "https://files.pythonhosted.org/packages/38/90/b96e50c721e59091df52f7202c9d0bcf1f60d49c9a03962d160d42a54878/icechunk-2.4.1-cp315-abi3.abi3t-musllinux_1_2_aarch64.whl", hash = "sha256:8f03c1576d994e35e6bfbe8a79e9afe9b5dfe70c6a977cbce0be7e0fe4b02d4b", size = 16650863, upload-time = "2026-11-30T16:34:19.579Z" },
+    { url = "https://files.pythonhosted.org/packages/75/d3/fe8c5e8957665a50b63688ef7648209eb2d76f12c53e71825971440c32f0/icechunk-2.4.1-cp315-abi3.abi3t-musllinux_1_2_x86_64.whl", hash = "sha256:cddff5c2310ea22183451ca4b06fb853335e242e77e0e1fb8fea850eb3786e7f", size = 17240818, upload-time = "2026-11-30T16:34:28.617Z" },
+    { url = "https://files.pythonhosted.org/packages/95/2b/b8486e7bac4643069dd1cc84d50a5d46ee7c0660a6934cb1072c397464e9/icechunk-2.4.1-cp315-abi3.abi3t-win_amd64.whl", hash = "sha256:9185842f645916b7111a0a6e0f2dcf2b1cade4972b7634223e840e013d6c1cf4", size = 15944963, upload-time = "2026-11-30T16:34:37.936Z" },
 ]
 
 [[package]]
@@ -2510,6 +2514,15 @@ wheels = [
 ]
 
 [[package]]
+name = "mypy-boto3-sts"
+version = "1.44.20"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/db/a0/7a668636ae5b77ca8e48329ff77eb40a6e0f72c173df6077f565e29da905/mypy_boto3_sts-1.44.20.tar.gz", hash = "sha256:1a27e43d2e33c0fa6901a480be984b6d34a0111b6a80bb29e07795e29ef05927", size = 18244, upload-time = "2026-12-07T23:28:05.65Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/8f/5b176b47109a7faae263402e93ddb87cc56e9adf25fdaff44724c9fd055c/mypy_boto3_sts-1.44.20-py3-none-any.whl", hash = "sha256:16a222c1b146695db115c8132dcc57587261d48bff709b2e6314d6300bacea5b", size = 23348, upload-time = "2026-12-07T23:28:03.557Z" },
+]
+
+[[package]]
 name = "mypy-extensions"
 version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2913,7 +2926,7 @@ xarray = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "boto3-stubs", extra = ["s3"] },
+    { name = "boto3-stubs", extra = ["s3", "sts"] },
     { name = "httpx" },
     { name = "import-linter" },
     { name = "mypy" },
@@ -2936,7 +2949,7 @@ requires-dist = [
     { name = "cfgrib", marker = "extra == 'server'", specifier = ">=0.9.15" },
     { name = "dask-geopandas", marker = "extra == 'server'", specifier = ">=0.4" },
     { name = "dhis2-client", marker = "extra == 'dhis2'", specifier = ">=0.3.2" },
-    { name = "earthkit-meteo", marker = "extra == 'server'", specifier = ">=1.0" },
+    { name = "earthkit-meteo", marker = "extra == 'server'", specifier = ">=1.4" },
     { name = "earthkit-transforms", marker = "extra == 'server'", specifier = ">=1.0" },
     { name = "earthkit-utils", marker = "extra == 'server'", specifier = ">=1.0" },
     { name = "eccodeslib", marker = "sys_platform != 'win32' and extra == 'server'", specifier = ">=2.42" },
@@ -2978,7 +2991,7 @@ requires-dist = [
     { name = "topozarr", marker = "extra == 'server'", specifier = ">=0.4.1,<0.5" },
     { name = "tylertoo", marker = "extra == 'server'", specifier = "==0.9.2" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.41.0" },
-    { name = "xarray", marker = "extra == 'server'", specifier = ">=2025.12.0" },
+    { name = "xarray", marker = "extra == 'server'", specifier = ">=2025.12.0,<2026.12" },
     { name = "xarray", marker = "extra == 'xarray'", specifier = ">=2025.12.0" },
     { name = "xclim", marker = "extra == 'server'", specifier = ">=1.0.1" },
     { name = "xstac", marker = "extra == 'server'", specifier = ">=1.0,<2" },
@@ -2990,7 +3003,7 @@ provides-extras = ["xarray", "dhis2", "server"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.40" },
+    { name = "boto3-stubs", extras = ["s3", "sts"], specifier = ">=1.40" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "import-linter", specifier = ">=2.17" },
     { name = "mypy", specifier = ">=1.19.1" },
@@ -3228,14 +3241,14 @@ wheels = [
 
 [[package]]
 name = "pandas-stubs"
-version = "3.1.0.261029"
+version = "3.1.2.261202"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f9/f8/0346629264426a6693affbc9a0fb52143acfa38112d569f68da514ea503a/pandas_stubs-3.1.0.261029.tar.gz", hash = "sha256:dcfb5b14d399beae72cce558db6d2a0d89c10301275557f1c00d5393e9cb190e", size = 119466, upload-time = "2026-10-29T17:09:31.352Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b0/31/dcfb313334a0f528a40ae33db05ddb2b5e5eb55002f2393418fb5dd3868a/pandas_stubs-3.1.2.261202.tar.gz", hash = "sha256:56bcb00b225e9226d7541b0db94f6644af1874a7b520624f038725e919f8eb49", size = 123201, upload-time = "2026-12-02T23:34:18.548Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c0/2c/ecbc04b2a8d05d737351a54398f843223cb66edf42ec5c0fcc6198f17d3a/pandas_stubs-3.1.0.261029-py3-none-any.whl", hash = "sha256:70f631f2d0781c4500b1cd5f84cab7d7279a3d114674d69655536a4a99a3a67f", size = 179851, upload-time = "2026-10-29T17:09:30.112Z" },
+    { url = "https://files.pythonhosted.org/packages/bd/b7/dd19b78bd7425b317571f01b3beb154dfbe492b92b41dfac17863c989a34/pandas_stubs-3.1.2.261202-py3-none-any.whl", hash = "sha256:062b0a108edc34b058e05b0cd3a6a9ee5d61be2648574b7d9ab4ebf546dffec5", size = 182517, upload-time = "2026-12-02T23:34:17.422Z" },
 ]
 
 [[package]]
@@ -4982,7 +4995,7 @@ wheels = [
 
 [[package]]
 name = "stac-valid"
-version = "4.7.1"
+version = "4.9.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -4993,21 +5006,21 @@ dependencies = [
     { name = "requests" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/28/53/b11a46316b9a4c5223fdfc17db300454d3083aac3d007f739c5b05b7c55e/stac_valid-4.7.1.tar.gz", hash = "sha256:ad77bb3e13875c35979fa319ebb1089a0d28750c7daf8b5d202d583f2ba594e6", size = 113978, upload-time = "2026-11-28T12:02:38.622Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/dc/ac/116a2c805aa349201c20bcf4925ac37dc1afec33118362888b522252ec3f/stac_valid-4.9.1.tar.gz", hash = "sha256:82bdcc60f6f16bae9f55dd6427ee69496b3c7887195a2c463495e94c8ffb3615", size = 127582, upload-time = "2026-12-03T03:48:27.682Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b3/87/48e802b4873502b5ce4264f86c61572875a6a28fba4f5a4aedd410e47ea1/stac_valid-4.7.1-py3-none-any.whl", hash = "sha256:2d470e26e843885c5572c2f8fd9b489cd67faefbae07ea1864a1d99b17d2edb3", size = 63445, upload-time = "2026-11-28T12:02:37.366Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/36/7763255c86447eaf5bbeceddb6a2310fc9b0480fe65838bba325fe1287bf/stac_valid-4.9.1-py3-none-any.whl", hash = "sha256:eacb5ea75866a01b5bd2c3424e08efac278f20c58a55a2b8ba08eb896deef092", size = 68121, upload-time = "2026-12-03T03:48:25.732Z" },
 ]
 
 [[package]]
 name = "stac-validator"
-version = "4.7.1"
+version = "4.9.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "stac-valid" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/fd/0b5880d3d923d0be00711dff66c622a38a6d89aeeb79b8dcc705a16eeeb0/stac_validator-4.7.1.tar.gz", hash = "sha256:ed06121256db4d9cf3408deb81ea5c6736886d9015c2c8afd9fa57e397b9483e", size = 1567, upload-time = "2026-11-28T12:02:40.521Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/48/e5/c5ee5dc7a4719362cf8bc860fc2709712c119c9bbbd33c273186b770b27c/stac_validator-4.9.1.tar.gz", hash = "sha256:996b6d286ff800e11c971506a2b409a1a647e8c8626b94ddad9c6587fc93f8cc", size = 1547, upload-time = "2026-12-03T03:48:28.424Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d2/b4/4918b17420c84b94facd7def7f6207f174e0300ef591aa428d741f0ab537/stac_validator-4.7.1-py3-none-any.whl", hash = "sha256:2c40d5e90d18a9049c8fde06cfd2d7aafc6caf7752c15f8a7cca9b8b36111784", size = 1406, upload-time = "2026-11-28T12:02:39.778Z" },
+    { url = "https://files.pythonhosted.org/packages/48/83/51614ae833a4f9f30fdcae81a4a7650bf0b360c66015955af78f56190c52/stac_validator-4.9.1-py3-none-any.whl", hash = "sha256:2b50766093ee4775fc836d43f4afb13d133d12e678ddc95ce1f3e3cd4ca5a7e7", size = 1407, upload-time = "2026-12-03T03:48:26.797Z" },
 ]
 
 [[package]]
@@ -5167,14 +5180,14 @@ wheels = [
 
 [[package]]
 name = "types-shapely"
-version = "2.2.0.20261122"
+version = "2.2.0.20261204"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f4/5a/508ed77840d77e954b21cefbae28eea1cf14538b03bcb4ad4ae11ffb85b0/types_shapely-2.2.0.20261122.tar.gz", hash = "sha256:7a0a32e172fd4f403c09512e0659acdf4ee8b5484d9b83f55906e022e9a289ea", size = 28548, upload-time = "2026-11-22T09:00:24.328Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a6/71/32bd0c51704af79c76b012fd0d827ba8a01f7e35d7ad551bab717ea12714/types_shapely-2.2.0.20261204.tar.gz", hash = "sha256:9ec75472951c57f6d1abe1b98db642ec693b71829c911820c3fc8da84abc8ae2", size = 28616, upload-time = "2026-12-04T02:38:26.876Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fc/ca/4cff01adb3b1b204c396b5fd66c16f4ee2b9ca143015deaf17eb19faf42b/types_shapely-2.2.0.20261122-py3-none-any.whl", hash = "sha256:b6bbcd5556f5c3c171210891a9fa73f67f528c2a88f07bf49ecc17a1f3745094", size = 39444, upload-time = "2026-11-22T09:00:23.551Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/3a/b04296452d18c43234420897d4fb7ed06b411a9802e2b47e3c7adaff84b9/types_shapely-2.2.0.20261204-py3-none-any.whl", hash = "sha256:05f098924ee83cbfd665fed3e79b81c8274afe80c63e6c9633d54ffa17cd7c2a", size = 39450, upload-time = "2026-12-04T02:38:26.078Z" },
 ]
 
 [[package]]

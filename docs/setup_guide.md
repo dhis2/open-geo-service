@@ -54,13 +54,13 @@ cp geoservice.yaml.example geoservice.yaml
 ```
 
 ```yaml
-id: rwanda-geo-service
-name: Rwanda Geo Service
+id: sierra-leone-geo-service
+name: Sierra Leone Geo Service
 
 extent:
-  name: Rwanda
-  bbox: [28.8, -2.9, 30.9, -1.0]    # [xmin, ymin, xmax, ymax] in WGS84
-  country_code: RWA                   # ISO 3166-1 alpha-3, required for WorldPop
+  name: Sierra Leone
+  bbox: [-13.5, 6.9, -10.1, 10.0]   # [xmin, ymin, xmax, ymax] in WGS84
+  country_code: SLE                   # ISO 3166-1 alpha-3, required for WorldPop
 
 data_dir: ./data
 ```

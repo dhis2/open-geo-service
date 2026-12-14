@@ -39,6 +39,12 @@ class StateDatabaseTooNew(RuntimeError):
     """The database was written by a newer release, whose schema this release would misread."""
 
 
+# The raster repositories renamed to data.icechunk (storage/store_rename.py), in every record naming one.
+RENAME_STORE_PATHS = tuple(
+    f"UPDATE {table} SET record = renamed_store_paths(record) WHERE record LIKE '%.icechunk%'"
+    for table in ("records", "jobs", "openeo_jobs")
+)
+
 # Each step is the statements that take the schema from the version before it to its own,
 # applied by `upgrade` in the transaction that sets `PRAGMA user_version`. A table keeps the
 # record as its model stores it today (`record`), and copies out the columns queries need.
@@ -74,6 +80,7 @@ SCHEMA_STEPS: tuple[tuple[str, ...], ...] = (
         "CREATE TABLE gc_pending (dataset_id TEXT PRIMARY KEY, marked_at TEXT NOT NULL) STRICT",
         "CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT",
     ),
+    RENAME_STORE_PATHS,
 )
 SCHEMA_VERSION = len(SCHEMA_STEPS)
 
@@ -109,14 +116,14 @@ def connection() -> sqlite3.Connection:
     not keep the writer from starting; before the database is set up, it raises
     :class:`StateDatabaseUnavailable`.
     """
-    path = database_path(api_config.get_data_root())
-    key = (path, api_config.is_reader())
+    key = (api_config.get_data_root(), api_config.is_reader())
     opened: tuple[tuple[Path, bool], sqlite3.Connection] | None = getattr(_local, "opened", None)
     if opened is not None and opened[0] == key:
         return opened[1]
     if opened is not None:
         opened[1].close()  # the configured instance changed, as between tests
         _local.opened = None
+    path = database_path(key[0])
     connection = connect_read_only(path) if key[1] else _connect_writer(path)
     _local.opened = (key, connection)
     return connection
@@ -193,15 +200,17 @@ def write_transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Conne
 def store_write() -> Generator[sqlite3.Connection]:
     """One store write on this thread's connection, committed only while this process holds the writer lease.
 
-    The lease is checked before waiting for SQLite's write lock and again just before the commit,
-    as the JSON stores check it before and after their lock, so a writer that has stopped
-    holding it commits nothing. Inside another store write on this thread, it joins that one:
-    its changes commit with the outer write's, or not at all, and one that raises undoes its own
-    even when the outer write catches the error and goes on.
+    The lease is taken if need be before waiting for SQLite's write lock, and checked again just
+    before the commit, as the JSON stores check it before and after their lock, so a writer that
+    has stopped holding it commits nothing. Inside another store write on this thread, it joins
+    that one: its changes commit with the outer write's, or not at all, and one that raises undoes
+    its own even when the outer write catches the error and goes on. Within a write the lease is
+    only checked, never taken, and against the instance the write opened (`writer_lease.require_held`).
     """
-    writer_lease.ensure_held()
-    opened = connection()
-    if opened.in_transaction:
+    outer = _open_write()
+    if outer is not None:
+        data_root, opened = outer
+        writer_lease.require_held(data_root)
         opened.execute("SAVEPOINT store_write")
         try:
             yield opened
@@ -211,9 +220,20 @@ def store_write() -> Generator[sqlite3.Connection]:
         finally:
             opened.execute("RELEASE store_write")
         return
-    with write_transaction(opened):
+    # The instance this write opens, which the configuration may no longer name by its commit.
+    data_root = api_config.get_data_root()
+    writer_lease.ensure_held()  # before opening: taking the lease sets the database up
+    with write_transaction(connection()) as opened:
         yield opened
-        writer_lease.ensure_held()
+        writer_lease.require_held(data_root)
+
+
+def _open_write() -> tuple[Path, sqlite3.Connection] | None:
+    """The data folder and connection of this thread's open write, without opening one."""
+    opened: tuple[tuple[Path, bool], sqlite3.Connection] | None = getattr(_local, "opened", None)
+    if opened is None or not opened[1].in_transaction:
+        return None
+    return opened[0][0], opened[1]
 
 
 def bump_version(connection: sqlite3.Connection, key: str) -> None:
@@ -249,10 +269,25 @@ def upgrade(connection: sqlite3.Connection) -> None:
             f"The state database is at schema version {current}, written by a newer release, and this "
             f"release knows up to version {SCHEMA_VERSION}: run the newer release, or restore a backup taken before it"
         )
+    _register_functions(connection)
     for version in range(current, SCHEMA_VERSION):
         for statement in SCHEMA_STEPS[version]:
             connection.execute(statement)
     connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def rename_store_paths(connection: sqlite3.Connection) -> None:
+    """Apply step 2 again, to records imported from the files the database replaces. Call inside `write_transaction`."""
+    _register_functions(connection)
+    for statement in RENAME_STORE_PATHS:
+        connection.execute(statement)
+
+
+def _register_functions(connection: sqlite3.Connection) -> None:
+    """The Python functions the schema steps call."""
+    from open_geo_service.storage.store_rename import renamed_paths
+
+    connection.create_function("renamed_store_paths", 1, renamed_paths, deterministic=True)
 
 
 def utc_text(value: datetime) -> str:

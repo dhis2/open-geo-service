@@ -353,7 +353,8 @@ kept only until its job holds it.
 already made are kept. The API offers the same: `POST /pipelines` to create and `PUT /pipelines/{id}`
 to change (with the `revision` it read), `DELETE /pipelines/{id}`, `POST /pipelines/{id}/validate`,
 `POST /pipelines/{id}/dry-run` and `POST /pipelines/{id}/runs` with `start` and `end` (and `mode`
-for a run), `POST /pipelines/{id}/runs/{run_id}/deliver`, `POST /pipelines/{id}/runs/{run_id}/redeliver`,
+for a run; periods named as the source dataset names them, such as `2025`, `2025-03`, `2025-W05` or
+a date, and a run covers the whole of its end period), `POST /pipelines/{id}/runs/{run_id}/deliver`, `POST /pipelines/{id}/runs/{run_id}/redeliver`,
 `POST /pipelines/{id}/runs/{run_id}/retry`,
 `POST /pipelines/{id}/runs/{run_id}/acknowledge`,
 and `POST /pipelines/{id}/mode/{dry_run|live|paused}`. A pipeline read as JSON resolves what the
@@ -427,7 +428,8 @@ raster, vector and table catalogs it links), as any STAC client would, so what t
 the catalog describes. A dataset anyone may read from the bucket, with `storage.public_url`
 set, is read from there, its collection and files alike, without GeoService
 ([instance guide](instance_guide.md)). Rasters are read from their Icechunk repositories at the
-`main` branch, and vector datasets from vector tiles. The browser reads a raster's chunks
+`main` branch, vector datasets from vector tiles, and table datasets from their Parquet file,
+read whole, their periods named from the period type in the collection. The browser reads a raster's chunks
 itself, fetching only those in view. It keeps the files Icechunk names by id (chunks, manifests,
 snapshots and transactions) in its cache, and checks the `repo` file, which changes when a
 branch moves, on every open.

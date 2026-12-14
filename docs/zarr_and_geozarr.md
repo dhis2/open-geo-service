@@ -49,7 +49,7 @@ The Open Geo Service targets the same access pattern at country scale for arbitr
 
 ## Store layout on disk
 
-Each managed dataset has exactly one store on disk, `{data_dir}/catalog/rasters/{dataset_id}/{dataset_id}.icechunk` (see [Data folder layout](data_folder_layout.md)). All stores use the [Icechunk](https://icechunk.io) versioned Zarr v3 format.
+Each managed dataset has exactly one store on disk, `{data_dir}/catalog/rasters/{dataset_id}/data.icechunk` (see [Data folder layout](data_folder_layout.md)). All stores use the [Icechunk](https://icechunk.io) versioned Zarr v3 format.
 
 Inside the store, the layout is either:
 
@@ -80,6 +80,25 @@ Dimensions are normalised before writing, regardless of the source naming conven
 Every period an ingestion or sync writes carries a `fetched_at` coordinate along `t`: the UTC instant it was fetched. The sync uses it to fetch preliminary periods again once their final values are expected; see [Preliminary periods](architecture.md#preliminary-periods).
 
 It is stored as float64 seconds since 1970, so a period with no known fetch time is NaN (NaT when decoded). A pyramid holds it on every level, not at the root. It is chunked as `t` is beside it: in blocks of up to 4096 values on a flat store, rechunked at the end of each sync, and in blocks of 4096 on every level of a pyramid, set when the pyramid is built, so the planner reads it in a few requests. A pyramid built before then keeps one value per chunk until it is rebuilt. It is bookkeeping, so the accessor drops it unless a caller asks for it: it does not reach aggregation, openEO, exports, STAC or the map. Stores written before it existed get it at their next sync, NaT for the periods they already hold.
+
+---
+
+## `statistics`: each period's statistics
+
+Every period an ingestion, sync or openEO publication writes is summarised in the same commit, in a `statistics` group inside the group holding the full-resolution data (the root of a flat store, level `0` of a pyramid; the coarser levels have none). The group holds one float32 array per statistic along the time axis, and a copy of the time coordinate, so it opens on its own as a table of the periods:
+
+```python
+stats = xr.open_zarr(store, group="statistics")  # group="0/statistics" for a pyramid
+stats[["count", "sum", "p2", "p98"]].to_dataframe()
+```
+
+`count` and `sum` are of the primary variable's finite values in that period; `p0` to `p100` are 23 of its percentiles, dense from 0 to 5 and from 95 to 100 and sparse between (`p0` is the minimum, `p100` the maximum). The group's `variable` attribute names the variable summarised. A period of a multi-band result covers every band; a store without time axis has one value per statistic. A period not yet summarised is missing (NaN).
+
+The statistics recorded on the dataset, and the band `statistics` in STAC, are merged from these, so a sync reads them rather than the data: the minimum and maximum exactly, the mean to float32 precision, and each percentile where the periods' distributions, weighted by their counts, reach it. A replaced period replaces its values, and a rollback takes them back with the data.
+
+A subgroup, so `xr.open_zarr(store)` and GDAL see the data alone. Each statistic is its own array of one dimension because GDAL lists an array of two or more dimensions as a subdataset of the store, in a subgroup too, instead of opening the raster. Each array is one chunk for the whole series, and each write rewrites the group: about 1 MB for 30 years of daily periods, and 26 objects plus their manifests. A run of many periods, such as a first ingest, writes it every 365 periods and with its last, not with each period, as Icechunk keeps every rewrite until garbage collection.
+
+A store written before the group existed gets it when the service next starts: summarised once from the stored data, in a commit of its own that readers move to if they were served the version before it, as it changes no value. Until then, and on an older version a rollback publishes, the dataset keeps the statistics it has, and a sync reads none of the earlier periods. A group of other statistics, from an earlier release, is summarised again the same way. The name `statistics` is kept for the group: a write refuses a variable so named, and a store already holding one is not summarised.
 
 ---
 
@@ -234,15 +253,15 @@ space, or to expose the instance on a public HTTPS origin.
 ## How rasters are served
 
 GeoService serves each published raster as its Icechunk repository, in the dataset's folder of
-the STAC catalog: `/stac/rasters/{dataset_id}/{dataset_id}.icechunk/`, the `icechunk` asset of its
+the STAC catalog: `/stac/rasters/{dataset_id}/data.icechunk/`, the `icechunk` asset of its
 collection. The files are served as they are, with HTTP range requests, so a client fetches only
 the byte ranges it needs from manifests and chunks:
 
 ```
-GET /stac/rasters/{id}/{id}.icechunk/repo              → the repository's branches and tags
-GET /stac/rasters/{id}/{id}.icechunk/snapshots/...     → snapshot metadata
-GET /stac/rasters/{id}/{id}.icechunk/manifests/...     → chunk manifests (HTTP range requests)
-GET /stac/rasters/{id}/{id}.icechunk/chunks/...        → chunk data (HTTP range requests)
+GET /stac/rasters/{id}/data.icechunk/repo              → the repository's branches and tags
+GET /stac/rasters/{id}/data.icechunk/snapshots/...     → snapshot metadata
+GET /stac/rasters/{id}/data.icechunk/manifests/...     → chunk manifests (HTTP range requests)
+GET /stac/rasters/{id}/data.icechunk/chunks/...        → chunk data (HTTP range requests)
 ```
 
 SDK usage:
@@ -251,9 +270,7 @@ SDK usage:
 import icechunk, xarray as xr
 
 repo = icechunk.Repository.open(
-    icechunk.http_storage(
-        "https://host/stac/rasters/era5land_precipitation_daily/era5land_precipitation_daily.icechunk/"
-    )
+    icechunk.http_storage("https://host/stac/rasters/era5land_precipitation_daily/data.icechunk/")
 )
 ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidated=False)
 ```
@@ -264,7 +281,7 @@ once it is published (see [the managed data API guide](managed_data_api_guide.md
 From GDAL 3.14, GDAL's Icechunk driver opens the repository through its `repo` file, since over HTTP it cannot tell that a URL is a directory without a listing, and opens `main`:
 
 ```bash
-gdalinfo "ICECHUNK:/vsicurl/https://host/stac/rasters/era5land_precipitation_daily/era5land_precipitation_daily.icechunk/repo"
+gdalinfo "ICECHUNK:/vsicurl/https://host/stac/rasters/era5land_precipitation_daily/data.icechunk/repo"
 ```
 
 The STAC collection advertises the repository as its `icechunk` asset; `GeoService.open_dataset` in the Python client opens it as above. In the browser, [icechunk-js](https://github.com/EarthyScience/icechunk-js) reads it, as the map viewer does.
