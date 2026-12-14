@@ -72,7 +72,7 @@ zonal = rain.aggregate_spatial_weighted(geometries=districts, reducer="mean")
 
 A vector collection has no time dimension and no bands: `temporal_extent` is ignored, and `bands` is refused. `spatial_extent` narrows the features loaded.
 
-Points, such as health facilities, can be in the same collection as polygons. A point takes the value of the cell it falls in, whatever the reducer, with a `coverage` of 1, or 0 when that cell has no data. A point on the edge between cells takes the cell to its north-east. Lines and multipoints are refused. openEO's `aggregate_spatial` takes points too, but goes over the whole grid once per geometry, so many points are faster with `aggregate_spatial_weighted`.
+Points can be in the same collection as polygons. A point takes the value of the cell it falls in, whatever the reducer, with a `coverage` of 1, or 0 when that cell has no data. A point on the edge between cells takes the cell to its north-east. Lines and multipoints are refused. openEO's `aggregate_spatial` takes points too, but goes over the whole grid once per geometry, so many points are faster with `aggregate_spatial_weighted`.
 
 ---
 
