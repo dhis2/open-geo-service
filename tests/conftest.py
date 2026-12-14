@@ -184,6 +184,35 @@ def _integration(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(socket, "getaddrinfo", _getaddrinfo)
 
 
+_JOB_THREADS = ("geoservice-job", "openeo-job", "job-takeover-", "openeo-takeover-")
+_JOB_THREADS_STOP_SECONDS = 5.0
+_JOB_THREADS_PASS_SECONDS = 0.1
+
+
+def _stop_job_threads() -> list[str]:
+    """Shut both job services down and wait for their threads; name those still running.
+
+    The next call to either service starts a new one, as a restarted writer would. A job that
+    finishes while this waits may start another, as a pipeline's delivery does, whose idle worker
+    never exits until its service is shut down; so each pass waits briefly and the next shuts
+    down whatever was started meanwhile, until no job thread is left.
+    """
+    from open_geo_service.jobs.service import reset_job_service
+    from open_geo_service.openeo.jobs import reset_openeo_job_service
+
+    deadline = time.monotonic() + _JOB_THREADS_STOP_SECONDS
+    while True:
+        reset_job_service()
+        reset_openeo_job_service()
+        threads = [thread for thread in threading.enumerate() if thread.name.startswith(_JOB_THREADS)]
+        if not threads:
+            return []
+        if time.monotonic() >= deadline:
+            return [thread.name for thread in threads]
+        for thread in threads:
+            thread.join(min(_JOB_THREADS_PASS_SECONDS, max(0.0, deadline - time.monotonic())))
+
+
 @pytest.fixture(autouse=True)
 def _reset_config_cache() -> Generator[None, None, None]:
     _use_own_data_folder()
@@ -199,6 +228,9 @@ def _reset_config_cache() -> Generator[None, None, None]:
     # A test that installs a plugin rescans; the plugins found before it are put back after.
     installed_plugins = plugin_discovery._installed_plugins()
     yield
+    # Before the lease goes and the next test's data folder is set: a job still running would
+    # write into it (CLIM-2185).
+    running = _stop_job_threads()
     # A store write takes the instance's writer lease for the rest of the process; each test
     # starts as a process that has written nothing.
     writer_lease.release_all()
@@ -207,6 +239,8 @@ def _reset_config_cache() -> Generator[None, None, None]:
     earthkit_processes._cache = None
     urls._forget_base_url_warnings()
     plugin_discovery._installed = installed_plugins
+    if running:
+        pytest.fail(f"the test left job threads running: {', '.join(running)}")
 
 
 @pytest.fixture(autouse=True)
@@ -362,21 +396,17 @@ def storage_backend(request: pytest.FixtureRequest) -> str:
 
 
 @pytest.fixture
-def restart_writer() -> Generator[Callable[[], None]]:
+def restart_writer() -> Callable[[], None]:
     """Start the app and stop it, as a writer that restarts does, for what it does at startup.
 
-    Stopping it shuts the job services down; they are made live again for the tests after this one.
+    Stopping it shuts the job services down; each test ends by replacing them (`_stop_job_threads`).
     """
-    from open_geo_service.jobs.service import reset_job_service
-    from open_geo_service.openeo.jobs import reset_openeo_job_service
 
     def restart() -> None:
         with TestClient(service):
             pass
 
-    yield restart
-    reset_job_service()
-    reset_openeo_job_service()
+    return restart
 
 
 def store_records(records: list[Any]) -> None:
