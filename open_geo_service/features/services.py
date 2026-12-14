@@ -127,8 +127,8 @@ def _refresh_feature_collection_locked(
 
     prior_records = [
         record
-        for record in ingestion_services._load_records()
-        if record.dataset_id == dataset_id and record.format == ArtifactFormat.GEOPARQUET
+        for record in ingestion_services.stored_dataset_records(dataset_id)
+        if record.format == ArtifactFormat.GEOPARQUET
     ]
     # The current record, whose file `written` replaces.
     latest = max(prior_records, key=lambda record: record.created_at) if prior_records else None

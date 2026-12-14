@@ -23,6 +23,7 @@ from open_geo_service.ingestions.schemas import (
     PublicationStatus,
 )
 from open_geo_service.openeo import execution
+from open_geo_service.pipelines import service as pipeline_service
 from open_geo_service.plugins.rasters.chirps3 import CHIRPS3DailyPlugin
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared.time import daily_period_ids
@@ -262,7 +263,11 @@ def test_a_lookup_of_one_dataset_checks_the_storage_of_its_own_records_only(monk
     checked.clear()
     assert provenance._source_pages("chirps3_precipitation_daily", {"source_url": "https://example.com"})
     assert checked == [], "a template naming its source page reads no records"
+    summary = pipeline_service.dataset_record("chirps3_precipitation_daily")
+    assert checked == ["raster"]
     assert services.openeo_collection_artifacts_by_dataset()["chirps3_precipitation_daily"] == raster
+    [listed] = [item for item in services.list_datasets().items if item.dataset_id == "chirps3_precipitation_daily"]
+    assert summary == listed
     assert feature_services.registered_collections()["districts"] == collection
 
 

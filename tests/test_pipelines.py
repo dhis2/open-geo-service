@@ -111,6 +111,11 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, datasets: list[Any
     listing = SimpleNamespace(items=datasets)
     monkeypatch.setattr(ingestion_services, "list_datasets", lambda: listing)
     monkeypatch.setattr(
+        ingestion_services,
+        "dataset_summary",
+        lambda i: next((d for d in ingestion_services.list_datasets().items if d.dataset_id == i), None),
+    )
+    monkeypatch.setattr(
         feature_services,
         "list_feature_collections",
         lambda: SimpleNamespace(

@@ -402,10 +402,16 @@ def get_dataset_summary_for_artifact_or_404(artifact_id: str) -> DatasetRecord:
     """Return the managed dataset summary corresponding to an internal artifact id."""
     artifact = get_artifact_or_404(artifact_id)
     dataset_id = managed_dataset_id_for(artifact)
-    artifacts = dataset_artifacts(dataset_id)
-    if not artifacts:
+    summary = dataset_summary(dataset_id)
+    if summary is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    return _build_dataset_record(dataset_id, artifacts)
+    return summary
+
+
+def dataset_summary(dataset_id: str) -> DatasetRecord | None:
+    """The dataset's entry in `list_datasets`, from its own records, or None."""
+    artifacts = dataset_artifacts(dataset_id)
+    return _build_dataset_record(dataset_id, artifacts) if artifacts else None
 
 
 def get_ingestion_or_404(artifact_id: str) -> IngestionResponse:
@@ -2258,6 +2264,14 @@ def _load_records() -> list[ArtifactRecord]:
     return record_store.load_records()
 
 
+def stored_dataset_records(dataset_id: str) -> list[ArtifactRecord]:
+    """One dataset's stored records, in the order they were stored, by an indexed query.
+
+    For a writer: unlike `dataset_artifacts`, it neither filters by reader nor checks storage.
+    """
+    return record_store.dataset_records(dataset_id)
+
+
 def rewrite_catalog() -> None:
     """Rewrite the catalog files, which describe the records and the files beside them.
 
@@ -2686,9 +2700,8 @@ def _present_copies(record: ArtifactRecord) -> frozenset[str]:
     """
     return frozenset(
         stored.artifact_id
-        for stored in _load_records()
-        if stored.dataset_id == record.dataset_id
-        and stored.request_scope == record.request_scope
+        for stored in record_store.dataset_records(record.dataset_id)
+        if stored.request_scope == record.request_scope
         and stored.format == record.format
         and _artifact_storage_exists(stored)
     )

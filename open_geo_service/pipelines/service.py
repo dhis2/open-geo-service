@@ -35,12 +35,9 @@ logger = logging.getLogger(__name__)
 
 def dataset_record(dataset_id: str) -> Any:
     """The managed dataset list entry, or None."""
-    from open_geo_service.ingestions.services import list_datasets
+    from open_geo_service.ingestions.services import dataset_summary
 
-    for item in list_datasets().items:
-        if item.dataset_id == dataset_id:
-            return item
-    return None
+    return dataset_summary(dataset_id)
 
 
 def destination_plugins() -> dict[str, BaseExportPlugin]:

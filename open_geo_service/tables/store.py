@@ -555,8 +555,8 @@ def _require_stored_file(dataset_id: str) -> None:
 
     records = [
         record
-        for record in ingestion_services._load_records()
-        if record.dataset_id == dataset_id and record.format == ArtifactFormat.PARQUET
+        for record in ingestion_services.stored_dataset_records(dataset_id)
+        if record.format == ArtifactFormat.PARQUET
     ]
     if not records:
         return
