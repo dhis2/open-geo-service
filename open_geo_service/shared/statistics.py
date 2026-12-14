@@ -3,10 +3,10 @@
 Every period is summarised when it is written, in the same commit, as one row of the store's
 `SUMMARY` coordinate: the count and sum of its finite values and its percentiles at `_LEVELS`. The
 statistics recorded on the artifact are merged from those rows, so a sync reads them and none of
-the data however long the record has grown, and they describe every period: the minimum, maximum
-and mean exactly, the percentiles as the distribution the rows describe. A replaced period
-replaces its row, and a rollback takes the rows back with the data. See "summary" in
-docs/zarr_and_geozarr.md.
+the data however long the record has grown, and they describe every period: the minimum and
+maximum exactly, the mean to the float32 precision of each period's sum, the percentiles as the
+distribution the rows describe. A replaced period replaces its row, and a rollback takes the rows
+back with the data. See "summary" in docs/zarr_and_geozarr.md.
 
 Summarised on the full-resolution data, a pyramid's level 0, where the coarser levels are averaged
 and understate the extremes; the coarser levels have no rows.
@@ -110,10 +110,11 @@ def summarise_periods(values: Any, time_dim: str | None) -> np.ndarray:
 def merge_summaries(rows: np.ndarray) -> ArtifactStatistics | None:
     """The statistics of the values *rows* summarise, or None when none has a finite value.
 
-    The minimum, maximum and mean are exact. A percentile is where the periods' distributions,
-    weighted by their counts, reach it; each period's distribution is taken as linear between
-    its stored percentiles, so a merged percentile can differ from one over every value by
-    part of one percentile step of a single period.
+    The minimum and maximum are exact, the mean to the float32 precision of each period's sum.
+    A percentile is where the periods' distributions, weighted by their counts, reach it; each
+    period's distribution is taken as linear between its stored percentiles, so a merged
+    percentile can differ from one over every value by part of one percentile step of a single
+    period.
     """
     rows = np.asarray(rows, dtype="float64").reshape(-1, len(SUMMARY_COLUMNS))
     rows = rows[rows[:, 0] > 0]
