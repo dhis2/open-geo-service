@@ -69,26 +69,16 @@ dependencies = [
 [tool.uv]
 package = false
 
-# Required for the [server] extra to resolve: these relax upstream transitive pins
-# that uv applies but pip cannot — openeo-pg-parser-networkx pins geojson-pydantic<2
-# (we need >=2.1.0), and openeo-processes-dask pins an older zarr
-# (Open-EO/openeo-processes-dask#376). Drop entries as upstream releases catch up.
+# Required for the [server] extra to resolve: openeo-pg-parser-networkx requires
+# geojson-pydantic<2, and GeoService needs >=2.1.0. uv applies an override, pip cannot.
+# Add no others: an override replaces the requirement it names, so a copied lower
+# bound can loosen what GeoService itself requires.
 override-dependencies = [
     "geojson-pydantic>=2.1.0",
-    "zarr>=3.1.6",
-    "pyarrow>=21",
-    "xarray>=2025.12.0",
-    "numpy>=2.2",
-    "dask>=2024.1.0",
-    "dask-geopandas>=0.4",
-    "geopandas>=1.2",
-    "xvec>=0.3",
-    "rioxarray>=0.17",
-    "pystac>=1.10",
 ]
 ```
 
-The `package = false` setting tells uv that this repository is not itself a Python package — it only declares dependencies. It depends on `open-geo-service[server,dhis2]` from PyPI, pinned here to `0.2.0`; the `dhis2` extra is available from that release. Bump the version to upgrade. The `override-dependencies` block is required for uv to resolve the `[server]` extra (see the comment above) — this is also why `pip install` is not a supported install path for `[server]`. To track the latest unreleased code instead of a release, add a `[tool.uv.sources]` entry pinning open-geo-service to git (`open-geo-service = { git = "https://github.com/dhis2/open-geo-service.git", branch = "main" }`) and change the dependency to `open-geo-service[server,dhis2]`.
+The `package = false` setting tells uv that this repository is not itself a Python package — it only declares dependencies. It depends on `open-geo-service[server,dhis2]` from PyPI, pinned here to `0.2.0`; the `dhis2` extra is available from that release. Bump the version to upgrade. The `override-dependencies` block is required for uv to resolve the `[server]` extra (see the comment above) — this is also why `pip install` is not a supported install path for `[server]`. Keep it to that one entry, and check it against the `override-dependencies` in GeoService's own `pyproject.toml` when you upgrade. To track the latest unreleased code instead of a release, add a `[tool.uv.sources]` entry pinning open-geo-service to git (`open-geo-service = { git = "https://github.com/dhis2/open-geo-service.git", branch = "main" }`) and change the dependency to `open-geo-service[server,dhis2]`.
 
 Install dependencies:
 

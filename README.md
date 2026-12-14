@@ -20,7 +20,7 @@ pip install open-geo-service[dhis2]     # + DHIS2 Web API client
 
 The client, `[xarray]` and `[dhis2]` extras install with `pip` on any platform.
 
-> **Running a server?** Don't `pip install` the `[server]` extra — it depends on packages with upstream version pins (e.g. `geojson-pydantic`, `zarr`) that need dependency **overrides** to resolve, which `uv` applies but `pip` cannot. Run an instance with **uv** or **Docker** instead — see [Run a server](#run-a-server), the [quick start](https://open-geo-service.dhis2.org/setup_guide/) (try it locally), and the [instance guide](https://open-geo-service.dhis2.org/instance_guide/) (operational deployments), which give you a ready-to-use `pyproject.toml` with the required overrides.
+> **Running a server?** Don't `pip install` the `[server]` extra — it depends on a package with an upstream version pin (`geojson-pydantic`) that needs a dependency **override** to resolve, which `uv` applies but `pip` cannot. Run an instance with **uv** or **Docker** instead — see [Run a server](#run-a-server), the [quick start](https://open-geo-service.dhis2.org/setup_guide/) (try it locally), and the [instance guide](https://open-geo-service.dhis2.org/instance_guide/) (operational deployments), which give you a ready-to-use `pyproject.toml` with the required override.
 
 ## Quick start (client)
 
