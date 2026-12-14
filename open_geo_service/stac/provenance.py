@@ -24,14 +24,10 @@ def _derived_from(artifact: ArtifactRecord, where: stac_links.Links) -> list[dic
 
     An input that is not published has no collection to link to, so it is left out.
     """
-    inputs = ingestion_services.recorded_inputs(artifact)
-    if not inputs:
-        return []  # most collections, and the records need not be read for them
-    published = ingestion_services.stac_eligible_artifacts_by_dataset()
     links: list[dict[str, str]] = []
-    for recorded in inputs:
+    for recorded in ingestion_services.recorded_inputs(artifact):
         input_id = str(recorded["collection_id"])
-        source = published.get(input_id)
+        source = ingestion_services.stac_eligible_artifact(input_id)
         if source is not None:
             href = where.document(stac_links.collection(layout.kind_of(source.format), input_id))
             links.append({"rel": "derived_from", "href": href, "type": "application/json", "title": input_id})
@@ -104,7 +100,6 @@ def _source_pages(dataset_id: str, template: dict[str, Any]) -> list[str]:
     (the built-in normals and anomalies) names the sources of the inputs it was made from,
     following an input that is itself derived back to where its data came from.
     """
-    published = ingestion_services.every_published_record()
     pages: list[str] = []
     seen: set[str] = set()
 
@@ -117,7 +112,7 @@ def _source_pages(dataset_id: str, template: dict[str, Any]) -> list[str]:
             if source_url.strip() not in pages:
                 pages.append(source_url.strip())
             return
-        artifact = published.get(current_id)
+        artifact = ingestion_services.every_published_artifact(current_id)
         for recorded in ingestion_services.recorded_inputs(artifact) if artifact is not None else []:
             input_id = str(recorded["collection_id"])
             input_template = (

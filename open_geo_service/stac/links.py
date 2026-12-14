@@ -6,8 +6,8 @@ GeoService serves by its path, such as `/datasets/rain`. A `Links` turns each in
 
 - `CatalogLinks`, for the catalog written into `catalog/`: a key becomes a path relative to the
   document, so a copied folder is a complete catalog wherever it is hosted. A route becomes the
-  instance's address only where a written document may name it, and only when
-  `GEOSERVICE_BASE_URL` is set.
+  instance's address only where a written document may name it (the instance itself, and a
+  dataset's bucket credentials), and only when `GEOSERVICE_BASE_URL` is set.
 - `RequestLinks`, for a document built on request (openEO `/collections`): a key becomes its URL
   under `/stac/`, or in the bucket while anyone may read the dataset there (`bucket_reads.py`).
 
@@ -101,6 +101,14 @@ class Links(Protocol):
         """A data file or thumbnail in a dataset's folder."""
         ...
 
+    def key_of(self, href: str) -> str | None:
+        """The key of a file in this document's own dataset folder that `file` named *href*; else None."""
+        ...
+
+    def credentials(self, dataset_id: str) -> str | None:
+        """Where a reader gets a credential for the dataset's folder in the bucket; None when it cannot be named."""
+        ...
+
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
         """A feature collection's MapLibre style; None when there is none to link."""
         ...
@@ -152,6 +160,12 @@ class CatalogLinks:
     def file(self, key: str) -> str:
         return self._relative(key)
 
+    def key_of(self, href: str) -> str | None:
+        if not href.startswith("./"):
+            return None
+        key = posixpath.normpath(posixpath.join(posixpath.dirname(self.key), href))
+        return key + ("/" if href.endswith("/") else "")
+
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
         return self._relative(style(kind, dataset_id)) if dataset_id in self.catalog.styled else None
 
@@ -159,6 +173,11 @@ class CatalogLinks:
         # Only the instance itself, as a provider: a written document names no other route.
         base = self.catalog.base
         return f"{base}/" if base and route == "/" else None
+
+    def credentials(self, dataset_id: str) -> str | None:
+        # The one other route a written document names, as only the instance issues credentials.
+        base = self.catalog.base
+        return f"{base}{_credentials_route(dataset_id)}" if base else None
 
     def shown(self, route: str) -> str:
         return self.instance(route) or route
@@ -205,6 +224,14 @@ class RequestLinks:
         bucket = bucket_reads.bucket_url(PurePosixPath(key).parts[1])
         return f"{bucket}/{key}" if bucket else self.document(key)
 
+    def key_of(self, href: str) -> str | None:
+        # Asked only of a dataset that needs sign-in, whose files are never named in the bucket.
+        stac = self.document("")
+        return href.removeprefix(stac) if href.startswith(stac) else None
+
+    def credentials(self, dataset_id: str) -> str | None:
+        return self.instance(_credentials_route(dataset_id))
+
     def style(self, kind: layout.Kind, dataset_id: str) -> str | None:
         bucket = bucket_reads.bucket_url(dataset_id)
         if bucket and bucket_reads.styled_in_bucket(dataset_id):
@@ -221,3 +248,7 @@ class RequestLinks:
     def on_instance(self, href: str) -> bool:
         split = urllib.parse.urlsplit(href)
         return not (split.scheme or split.netloc) or href.startswith(f"{absolute_base(self.request)}/")
+
+
+def _credentials_route(dataset_id: str) -> str:
+    return f"/datasets/{path_segment(dataset_id)}/credentials"

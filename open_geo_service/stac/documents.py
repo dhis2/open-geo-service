@@ -13,6 +13,7 @@ from open_geo_service.data_registry.services import datasets as registry_dataset
 from open_geo_service.features import store
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
+from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import path_segment
@@ -360,9 +361,8 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, w
         f"t.{_sql_identifier(name)}" for name in (feature, declared.represented_by("period_start")) if name
     )
     # The published record, as the collection's own document names its file from it.
-    published = services._eligible_artifacts_by_dataset()
     for collection_id in collection_ids:
-        record = published.get(collection_id)
+        record = ingestion_services.stac_eligible_artifact(collection_id)
         if record is None or record.features is None:
             continue
         features = _data_file(where, collection_id, record, f"/features/{path_segment(collection_id)}/data.parquet")

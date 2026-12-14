@@ -113,11 +113,15 @@ def test_a_missing_dekad_renormalises_per_pixel_rather_than_poisoning_the_month(
     assert float(monthly.isel(t=0, y=0, x=0)) == pytest.approx(renormalised, abs=1e-12)
 
 
-def test_an_all_missing_period_stays_nan_rather_than_becoming_zero() -> None:
+@pytest.mark.parametrize("method", ["mean", "sum"])
+def test_an_all_missing_period_stays_nan_rather_than_becoming_zero(method: str) -> None:
     ids = dekad_period_ids("2026-02-01", "2026-02-28")
-    cube = _cube(ids).where(False)  # every value missing
-    monthly = aggregate_dekads(cube, period="month", method="mean")
-    assert bool(monthly.isnull().all())
+    missing = _cube(ids).where(False)  # every value missing
+    dry = _cube(ids, values=np.zeros(3))
+
+    assert bool(aggregate_dekads(missing, period="month", method=method).isnull().all())
+    # A real 0 is data, not a gap.
+    assert bool((aggregate_dekads(dry, period="month", method=method) == 0).all())
 
 
 def test_a_partially_covered_month_is_computed_from_the_dekads_that_exist() -> None:

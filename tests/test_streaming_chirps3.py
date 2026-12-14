@@ -111,18 +111,32 @@ def test_monthly_periods_stop_at_the_newest_complete_month(monkeypatch: pytest.M
 
 @pytest.mark.parametrize("period", ["2025-01", "2025-02", "2025-04", "2025-04-17"])
 def test_a_month_is_the_total_of_its_days_on_its_first_day(monkeypatch: pytest.MonkeyPatch, period: str) -> None:
-    """Summed over the month's own number of days, as CHC's monthly total is."""
+    """Summed over the month's own number of days, as CHC's monthly total is.
+
+    A cell with no data on any day, such as the sea, stays no-data; a cell missing some days sums
+    the days it has; a dry cell is 0 mm.
+    """
     rain = np.arange(400, dtype="float32") % 7
-    _serve(monkeypatch, _store("2025-12-31", rain))
+    store = _store("2025-12-31", rain)
+    source = store.precipitation_surface.values
+    source[:, 0, 0] = np.nan  # (-1.5, 29.0): no data
+    source[::2, 0, 1] = np.nan  # (-1.5, 29.5): every other day missing
+    source[:, 2, 2] = 0.0  # (-2.5, 30.0): dry
+    _serve(monkeypatch, store)
 
     month = CHIRPS3MonthlyPlugin().fetch_period(period, _BBOX)
 
     first = np.datetime64(period[:7], "D")
-    days = calendar.monthrange(int(period[:4]), int(period[5:7]))[1]
+    days = np.arange(calendar.monthrange(int(period[:4]), int(period[5:7]))[1])
     offset = int((first - np.datetime64("2025-01-01", "D")) // np.timedelta64(1, "D"))
+    total = month.precip.isel(t=0)
     assert dict(month.sizes) == {"t": 1, "y": 3, "x": 3}
     assert month.t.values[0] == first.astype("datetime64[ns]")
-    assert float(month.precip.mean()) == pytest.approx(rain[offset : offset + days].sum(), rel=1e-6)
+    assert float(total.sel(y=-2.0, x=29.5)) == pytest.approx(rain[offset + days].sum(), rel=1e-6)
+    assert np.isnan(float(total.sel(y=-1.5, x=29.0)))
+    odd = days[(offset + days) % 2 == 1]
+    assert float(total.sel(y=-1.5, x=29.5)) == pytest.approx(rain[offset + odd].sum(), rel=1e-6)
+    assert float(total.sel(y=-2.5, x=30.0)) == 0.0
     assert month.precip.attrs["units"] == "mm"
     assert not [name for name in month.coords if "statistics_approximate" in month[name].attrs]
 

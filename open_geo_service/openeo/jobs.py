@@ -1619,9 +1619,8 @@ def _refuse_coverage_shrink(record: Any) -> None:
     store_path = str(Path(record.path).resolve())
     published = [
         stored
-        for stored in ingestion_services._load_records()
-        if stored.dataset_id == record.dataset_id
-        and stored.format == record.format
+        for stored in ingestion_services.stored_dataset_records(record.dataset_id)
+        if stored.format == record.format
         and stored.path is not None
         and str(Path(stored.path).resolve()) == store_path
         and stored.publication.status == PublicationStatus.PUBLISHED

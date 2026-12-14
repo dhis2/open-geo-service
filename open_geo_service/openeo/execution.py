@@ -24,6 +24,7 @@ from open_geo_service.data_manager.services.utils import get_time_dim
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
+from open_geo_service.openeo.reducers import no_data_sum
 from open_geo_service.shared.cancellation import ExecutionCancelled, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
@@ -473,6 +474,8 @@ def _new_process_registry() -> Any:
         # The module avoids shadowing builtins (`_sum`, `_min`, `_max`); the registry strips the
         # underscore, so the process id is the stripped name and that is what gets recorded.
         process_id = name.lstrip("_")
+        if process_id == "sum":
+            func = no_data_sum(func)
         if process_id in _RECORDED_REDUCERS:
             func = _recording_reducer(process_id, func)
         registry[name] = Process(spec=spec, implementation=func)
@@ -834,16 +837,12 @@ def _format_time_coverage(values: Any) -> str:
 
 def _get_published_artifact(collection_id: str) -> Any:
     access.load(collection_id)
-    artifact = _eligible_artifacts().get(collection_id)
+    # openEO's own gate: what /collections advertises is what load_collection loads, rasters
+    # as datacubes and feature collections as vector cubes (CLIM-1326).
+    artifact = ingestion_services.openeo_collection_artifact(collection_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Collection '{collection_id}' not found")
     return artifact
-
-
-def _eligible_artifacts() -> dict[str, Any]:
-    # openEO's own gate: what /collections advertises is what load_collection loads, rasters
-    # as datacubes and feature collections as vector cubes (CLIM-1326).
-    return ingestion_services.openeo_collection_artifacts_by_dataset()
 
 
 def _open_artifact(artifact: Any) -> xr.Dataset:

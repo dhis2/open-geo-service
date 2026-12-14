@@ -149,7 +149,9 @@ def expire_replaced_versions(store_path: Path) -> bool:
         logger.warning("Could not expire old snapshots in '%s'", store_path, exc_info=True)
         return False
     if expired:
-        logger.info("Expired %d snapshots older than the retention setting from '%s'", len(expired), store_path.name)
+        logger.info(
+            "Expired %d snapshots older than the retention setting from '%s'", len(expired), store_path.parent.name
+        )
     return bool(expired)
 
 
@@ -256,7 +258,7 @@ def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
         logger.info(
             "Collected %.1f MB of unreachable data from '%s' (%d snapshots)",
             freed / 1e6,
-            store_path.name,
+            store_path.parent.name,
             int(getattr(summary, "snapshots_deleted", 0) or 0),
         )
     return True
@@ -264,7 +266,7 @@ def collect_unreachable_objects(repo: Any, store_path: Path) -> bool:
 
 def dataset_of(store_path: Path) -> str:
     """The id of the raster dataset whose store is *store_path*."""
-    return store_path.name.removesuffix(".icechunk")
+    return store_path.parent.name
 
 
 def mark_collection_pending(store_path: Path, *, at: datetime | None = None) -> None:

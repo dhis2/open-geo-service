@@ -289,8 +289,8 @@ def _store_bands(ds: xr.Dataset) -> list[dict[str, Any]]:
     """One STAC band per data variable, with the no-data value the store itself declares (CLIM-1860).
 
     `nodata` is the variable's `_FillValue` or `missing_value` as written, never the template's
-    `display.nodata`: that is a rendering choice, and ERA5-Land precipitation sets 0 there to hide
-    dry cells, which as band `nodata` would tell a client every dry day is missing. A variable
+    `display.nodata`: that is a rendering choice, which can hide a valid value such as 0, and as
+    band `nodata` would tell a client every such cell is missing. A variable
     without dimensions is a helper, left out as `_remove_helper_variables` leaves it out of
     `cube:variables`, so the band names match its keys.
     """

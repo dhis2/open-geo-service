@@ -879,11 +879,11 @@ def _intervals(bound: workflow_binding.BoundWorkflow, event: Any) -> tuple[list[
 
     if event.data.get("dataset_id") in bound.dataset_ids:
         return update_intervals(event.data), "the update lists no changed periods"
-    from open_geo_service.ingestions.services import openeo_collection_artifacts_by_dataset
+    from open_geo_service.ingestions.services import openeo_collection_artifact
 
     if len(bound.dataset_ids) != 1:
         return [], f"new boundaries rerun a pipeline with one source dataset; this one has {len(bound.dataset_ids)}"
-    record = openeo_collection_artifacts_by_dataset().get(bound.dataset_ids[0])
+    record = openeo_collection_artifact(bound.dataset_ids[0])
     temporal = record.coverage.temporal if record is not None else None
     if temporal is None or temporal.start is None or temporal.end is None:
         return [], f"source dataset '{bound.dataset_ids[0]}' has no periods to run again"

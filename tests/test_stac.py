@@ -266,7 +266,7 @@ def test_collection_uses_xstac_and_adds_expected_fields(
     payload = response.json()
     assert payload["type"] == "Collection"
     assert payload["description"] == "Published GeoZarr dataset for CHIRPS3 precipitation"
-    store = "/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    store = "/stac/rasters/chirps3_precipitation_daily/data.icechunk/"
     assert payload["assets"]["icechunk"]["href"].endswith(store)
     assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {
         "zarr_format": 3,
@@ -438,7 +438,7 @@ def test_collection_uses_root_href_for_icechunk_store(
 
     assert response.status_code == 200
     payload = response.json()
-    store = "/stac/rasters/chirps3_precipitation_daily/chirps3_precipitation_daily.icechunk/"
+    store = "/stac/rasters/chirps3_precipitation_daily/data.icechunk/"
     assert payload["assets"]["icechunk"]["href"].endswith(store)
     assert payload["assets"]["icechunk"]["xarray:open_kwargs"] == {
         "zarr_format": 3,
@@ -523,7 +523,7 @@ def test_an_ingested_collection_publishes_measured_band_statistics(
     assert all(asset.get("title") and asset.get("description") for asset in assets.values()), assets
     # The Icechunk href needs no redirect, and the file a client joins to it is served.
     icechunk_href = urljoin(collection_url, assets["icechunk"]["href"])
-    assert icechunk_href.endswith(f"/{dataset_id}.icechunk/")
+    assert icechunk_href.endswith(f"/{dataset_id}/data.icechunk/")
     assert assets["icechunk"]["type"] == "application/vnd.zarr+icechunk"
     assert client.get(f"{icechunk_href}/repo", follow_redirects=False).status_code == 200
     bands = collection["assets"]["icechunk"]["bands"]

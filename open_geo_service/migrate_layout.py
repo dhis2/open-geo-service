@@ -95,7 +95,10 @@ def _catalog_key(key: PurePosixPath) -> PurePosixPath | None:
     match = pattern.fullmatch(name)
     if match is None:
         return None
-    return PurePosixPath(layout.CATALOG, layout.dataset_key(layout.Kind(kind), match["id"]), *parts[1:])
+    folder = PurePosixPath(layout.CATALOG, layout.dataset_key(layout.Kind(kind), match["id"]))
+    if name.endswith(".icechunk"):  # named by its folder in the catalog
+        return folder.joinpath(layout.RASTER_STORE, *parts[2:])
+    return folder.joinpath(*parts[1:])
 
 
 def _old_key(raw: str, root: Path) -> PurePosixPath | None:
@@ -207,7 +210,7 @@ def _plan_catalog_files(root: Path, kinds: dict[str, layout.Kind], plan: Catalog
                 dataset_id = name.removesuffix(".icechunk.gc-pending")
                 marker = root / "gc-pending" / dataset_id
                 # The store may already be in the catalog, moved by a run that stopped before its marker.
-                moved = root / layout.CATALOG / layout.dataset_key(kind, dataset_id) / f"{dataset_id}.icechunk"
+                moved = root / layout.CATALOG / layout.dataset_key(kind, dataset_id) / layout.RASTER_STORE
                 store_kept = (folder / f"{dataset_id}.icechunk").is_dir() or moved.is_dir()
                 if store_kept and not marker.exists():
                     plan.moves.append((path, marker))

@@ -204,7 +204,6 @@
   display:
     colormap: blues
     range: [0, p98]
-    nodata: 0.0
 
 - id: era5land_relative_humidity_daily
   name: 2m relative humidity (ERA5-Land)
