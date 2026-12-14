@@ -158,7 +158,11 @@ function RunValues({ workflow, run }: { workflow: { id: string; fields: Paramete
     const names = useFeatureNames(collection ? (run.args[collection.name] ?? null) : null)
     const idColumn = columns.indexOf('feature_id')
     const shownColumns: { label: string; cell: (row: string[]) => string }[] = columns.flatMap((label, index) => {
-        const column = { label, cell: (row: string[]) => shown(row[index] ?? '') }
+        // An id is text, though it may look like a number: `00123` is not `123`.
+        const column = {
+            label,
+            cell: (row: string[]) => (index === idColumn ? (row[index] ?? '') : shown(row[index] ?? '')),
+        }
         if (index !== idColumn || Object.keys(names).length === 0) {
             return [column]
         }

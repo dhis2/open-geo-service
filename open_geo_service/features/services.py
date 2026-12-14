@@ -719,6 +719,7 @@ def feature_names(collection_id: str) -> dict[str, str]:
     for row in rows:
         identifier = row.get(id_property)
         name = row.get("displayName") or row.get("name")
-        if isinstance(identifier, str) and isinstance(name, str) and name:
-            names[identifier] = name
+        # An integer id is accepted at ingest, and the values carry it as text.
+        if isinstance(identifier, (str, int)) and not isinstance(identifier, bool) and isinstance(name, str) and name:
+            names[str(identifier)] = name
     return names

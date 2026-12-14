@@ -1089,6 +1089,10 @@ def test_features_detail_returns_one_collection_and_its_feature_names(client: Te
     assert response.json()["id"] == "districts"
     # By the id the values carry; a feature with no name is left out.
     assert client.get("/features/districts/names").json() == {"names": {"SL-W": "Western Area"}}
+    # An integer id is named under its text, as the values carry it.
+    numbered = {**EAST, "properties": {"orgUnitCode": 7, "name": "Eastern"}}
+    _register(features=_collection(numbered), dataset_id="numbered")
+    assert client.get("/features/numbered/names").json() == {"names": {"7": "Eastern"}}
 
 
 def test_features_detail_404s_for_an_unknown_collection(client: TestClient) -> None:
