@@ -462,7 +462,7 @@ def test_a_store_written_before_fetched_at_and_summaries_gets_them(
     with monkeypatch.context() as legacy:
         legacy.setattr(orchestrator, "_stamp_fetched_at", lambda ds, **_: ds)
         legacy.setattr(orchestrator, "ensure_fetched_at", lambda *_, **__: None)
-        legacy.setattr(orchestrator, "_record_period_summaries", lambda *_, **__: None)
+        legacy.setattr(orchestrator, "_write_summaries", lambda *_, **__: None)
         legacy.setattr(services.downloader, "summarise_full_write", lambda *_, **__: None)
         services.create_artifact(
             dataset=dataset,

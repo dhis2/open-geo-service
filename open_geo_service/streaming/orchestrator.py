@@ -99,10 +99,18 @@ def _stamp_fetched_at(ds: xr.Dataset, *, time_dim: str) -> xr.Dataset:
     return ds
 
 
-def _record_period_summaries(
+_SUMMARY_WRITE_PERIODS = 365
+"""Periods a run summarises before it writes their statistics, and with its last period.
+
+Each write rewrites the store's whole `STATISTICS` group, which Icechunk keeps until garbage
+collection even when a later period amends the commit: written for every period, thirty years of
+daily periods wrote about 6 GB for a group of 1 MB, in batches about 17 MB."""
+
+
+def _period_summaries(
     store: Any, ds: xr.Dataset, *, group: str | None, time_dim: str, variable: str, at: int | None, in_memory: bool
-) -> None:
-    """Record the summary rows of *ds*'s periods, just written at index *at* or after the others.
+) -> dict[int, np.ndarray]:
+    """The summary rows of *ds*'s periods, just written at index *at* or after the others, by index.
 
     A period fetched lazily is summarised from what was written, not fetched from its source again;
     one in memory as stored, so at the stored precision where an append casts it to that. A store
@@ -120,12 +128,21 @@ def _record_period_summaries(
     stored = np.dtype(cast(zarr.Array, target[variable]).dtype)
     if values.dtype.kind == "f" and stored.kind == "f":
         values = values.astype(stored)
-    rows = (
-        dict(zip(indices, summarise_periods(values, time_dim), strict=True))
-        if in_memory
-        else summarise_stored(store, group=group, time_dim=time_dim, variable=variable, indices=indices)
-    )
+    if in_memory:
+        return dict(zip(indices, summarise_periods(values, time_dim), strict=True))
+    return summarise_stored(store, group=group, time_dim=time_dim, variable=variable, indices=indices)
+
+
+def _write_summaries(
+    store: Any, *, group: str | None, time_dim: str, variable: str, rows: dict[int, np.ndarray]
+) -> None:
+    """Write the run's *rows* not yet written, and empty them, uncommitted.
+
+    The periods of a run that stopped before it wrote their rows have none until the startup pass
+    summarises them, as it does those of a store written before periods were summarised.
+    """
     record_summaries(store, group=group, time_dim=time_dim, variable=variable, rows=rows)
+    rows.clear()
 
 
 def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> None:
@@ -331,6 +348,9 @@ async def run_streaming_ingest(
     empty_tail: list[str] = []
     before_empty_tail: str | None = None
     refreshed_indices: list[int] = []
+    # The rows of periods written but whose statistics are not yet (`_SUMMARY_WRITE_PERIODS`).
+    unwritten_rows: dict[int, np.ndarray] = {}
+    commit_message = ""
     try:
         while in_flight:
             if is_cancel_requested and is_cancel_requested():
@@ -405,6 +425,18 @@ async def run_streaming_ingest(
                 if refresh_at is None:
                     if _all_values_missing(ds[checked]):
                         if not empty_tail:
+                            if unwritten_rows:
+                                # What the run resets to keeps the statistics of every period it keeps.
+                                session = repo.writable_session(branch)
+                                _write_summaries(
+                                    session.store,
+                                    group=append_group,
+                                    time_dim=spec.time_dim,
+                                    variable=checked,
+                                    rows=unwritten_rows,
+                                )
+                                writer_lease.ensure_held()
+                                session.amend(commit_message)
                             before_empty_tail = repo.lookup_branch(branch)
                         empty_tail.append(period_id)
                     else:
@@ -447,15 +479,21 @@ async def run_streaming_ingest(
                         axes_checked = True
                         ensure_fetched_at(session.store, group=append_group, time_dim=spec.time_dim)
                     write_periods(session.store, ds, group=append_group, time_dim=spec.time_dim, at=refresh_at)
-                _record_period_summaries(
-                    session.store,
-                    ds,
-                    group=append_group,
-                    time_dim=spec.time_dim,
-                    variable=checked,
-                    at=written_at,
-                    in_memory=in_memory,
+                unwritten_rows.update(
+                    _period_summaries(
+                        session.store,
+                        ds,
+                        group=append_group,
+                        time_dim=spec.time_dim,
+                        variable=checked,
+                        at=written_at,
+                        in_memory=in_memory,
+                    )
                 )
+                if len(unwritten_rows) >= _SUMMARY_WRITE_PERIODS or written + 1 == len(pending):
+                    _write_summaries(
+                        session.store, group=append_group, time_dim=spec.time_dim, variable=checked, rows=unwritten_rows
+                    )
                 # Root attrs are rewritten on every commit so later append sessions
                 # preserve GeoZarr metadata even if the underlying store layer only
                 # touches array content for the new period.
@@ -463,10 +501,12 @@ async def run_streaming_ingest(
                 kind = "refresh" if refresh_at is not None else "ingest"
                 writer_lease.ensure_held()  # a long ingest checks before each commit, not only at its start
                 if run_start is None:
-                    session.commit(f"{kind}: {period_id}")
+                    commit_message = f"{kind}: {period_id}"
+                    session.commit(commit_message)
                     run_start = period_id
                 else:
-                    session.amend(f"{kind}: {run_start} to {period_id}")
+                    commit_message = f"{kind}: {run_start} to {period_id}"
+                    session.amend(commit_message)
                 if refresh_at is not None:
                     refreshed_indices.append(refresh_at)
             finally:

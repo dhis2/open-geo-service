@@ -12,6 +12,7 @@ import xarray as xr
 
 import open_geo_service.streaming.orchestrator as streaming_orchestrator
 from open_geo_service import storage
+from open_geo_service.shared.statistics import STATISTICS
 from open_geo_service.streaming.orchestrator import _grid_spec_from_dataset, run_streaming_ingest_sync
 
 
@@ -732,8 +733,12 @@ class _UnpublishedTailPlugin(_FakePlugin):
 
 
 @pytest.mark.parametrize(("dtype", "missing"), [("float32", np.nan), ("uint8", 255)])
-def test_orchestrator_refuses_empty_periods_at_the_end_of_a_run(tmp_path: Path, dtype: str, missing: float) -> None:
-    """Empty periods at the end are fetched again by the next sync; a gap before data is written (CLIM-1878)."""
+def test_orchestrator_refuses_empty_periods_at_the_end_of_a_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dtype: str, missing: float
+) -> None:
+    """Empty periods at the end are fetched again by the next sync; a gap before data is written (CLIM-1878).
+    The statistics, written every three periods here and with the last, cover every period kept."""
+    monkeypatch.setattr(streaming_orchestrator, "_SUMMARY_WRITE_PERIODS", 3)
     store_path = tmp_path / "streaming-store.icechunk"
     plugin = _UnpublishedTailPlugin(dtype, missing)
 
@@ -750,8 +755,12 @@ def test_orchestrator_refuses_empty_periods_at_the_end_of_a_run(tmp_path: Path, 
 
     def committed() -> tuple[list[str], list[float]]:
         repo = icechunk.Repository.open(icechunk.local_filesystem_storage(str(store_path)))
-        with xr.open_zarr(repo.readonly_session("ingest").store) as ds:
-            return [str(t)[:10] for t in ds["t"].values], ds["precip"].values[:, 0, 0].tolist()
+        store = repo.readonly_session("ingest").store
+        with xr.open_zarr(store) as ds, xr.open_zarr(store, group=STATISTICS) as statistics:
+            dates = [str(t)[:10] for t in ds["t"].values]
+            assert [str(t)[:10] for t in statistics["t"].values] == dates
+            assert not np.isnan(statistics["count"].values).any()
+            return dates, ds["precip"].values[:, 0, 0].tolist()
 
     # A run that fails after committing the empty 2026-01-05 does not keep it either.
     plugin.fails_on = "2026-01-06"
