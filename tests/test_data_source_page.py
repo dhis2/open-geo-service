@@ -183,9 +183,10 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     published: dict[str, Any] = {}
     held: dict[str, Any] = {}
     tables: dict[str, Any] = {}
-    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", lambda: published)
-    monkeypatch.setattr(ingestion_services, "published_table_artifacts_by_dataset", lambda: tables)
-    monkeypatch.setattr(ingestion_services, "group_datasets", lambda: held)
+    # Each input is looked up on its own, so a dataset's storage is never read for another's recipe.
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifact", published.get)
+    monkeypatch.setattr(ingestion_services, "published_table_artifact", tables.get)
+    monkeypatch.setattr(ingestion_services, "dataset_artifacts", lambda i: held.get(i, []))
 
     def recipe() -> dict[str, Any]:
         source = client.get("/data-sources/era5land_precipitation_monthly_anomaly_1991_2020").json()
@@ -218,6 +219,7 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
 
     # The inputs are what the workflow loads, not only what the recipe passes: here a raster named
     # by a parameter default, and a table named in the graph itself, each loadable by its own rule.
+    # The observed dataset is no longer loaded, but it still gives each run its range.
     from open_geo_service.openeo import workflows
 
     anomaly = workflows.get_workflow("climate_anomaly")
@@ -227,16 +229,18 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
             "parameters": [*anomaly.parameters, {"name": "mask_id", "schema": {"type": "string"}, "default": "mask"}],
             "process_graph": {
                 **anomaly.process_graph,
-                "mask": {"process_id": "load_collection", "arguments": {"id": {"from_parameter": "mask_id"}}},
+                "observed": {"process_id": "load_collection", "arguments": {"id": {"from_parameter": "mask_id"}}},
                 "cases": {"process_id": "load_table", "arguments": {"id": "cases", "geometries": None}},
             },
         }
     )
     real = workflows.get_workflow
     monkeypatch.setattr(workflows, "get_workflow", lambda i: extended if i == "climate_anomaly" else real(i))
-    assert recipe()["reads"] == [observed, normal, "mask", "cases"]
+    assert recipe()["reads"] == [observed, "mask", normal, "cases"]
     held["cases"] = [SimpleNamespace()]  # a draft table: `load_table` reads only a published one
     assert recipe()["missing"] == {"absent": ["mask"], "drafts": ["cases"]}
     assert status() == "waiting_for_input"
     published["mask"], tables["cases"] = SimpleNamespace(), SimpleNamespace()
     assert status() == "ready"
+    del published[observed]
+    assert recipe()["missing"] == {"absent": [], "drafts": [observed]}

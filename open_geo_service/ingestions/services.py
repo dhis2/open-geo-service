@@ -284,6 +284,12 @@ def openeo_collection_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     }
 
 
+def openeo_collection_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `openeo_collection_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in OPENEO_COLLECTION_FORMATS else None
+
+
 def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's entry in `latest_published_raster_artifacts_by_dataset`, from its own records."""
     latest = _latest_published_artifact(dataset_id)

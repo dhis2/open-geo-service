@@ -49,7 +49,7 @@ from fastapi import HTTPException
 from open_geo_service import config as api_config
 from open_geo_service.data_registry import recipes
 from open_geo_service.data_registry.recipes import OUTPUT_PARAMETER, Recipe
-from open_geo_service.derivations.inputs import Loadable, loadable_now, missing_inputs
+from open_geo_service.derivations.inputs import missing_inputs
 from open_geo_service.features.bindings import feature_versions, resolve_feature_references
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.openeo.schemas import OpenEOJobCreate, OpenEOJobRecord, OpenEOJobStatus, WorkflowRecord
@@ -217,12 +217,14 @@ def _definition(recipe: Recipe) -> _Definition:
     # and the submitted graph alike: the job runs what its id names, whatever is edited later.
     snapshot = binding.frozen(record)
     open_intervals = [name for name in binding.interval_parameters(snapshot) if name not in recipe.arguments]
+    # Both checked at startup, but a workflow can be edited while OGS runs.
     if len(open_intervals) != (0 if recipe.input is None else 1):
-        # Checked at startup, but a workflow can be edited while OGS runs.
         raise ValueError(
             f"workflow '{recipe.workflow}' must leave {'no' if recipe.input is None else 'exactly one'} "
             f"temporal-interval parameter open for this recipe, not {open_intervals}"
         )
+    if not _publishes_output(snapshot):
+        raise ValueError(f"workflow '{recipe.workflow}' no longer publishes a dataset named by {OUTPUT_PARAMETER}")
     return _Definition(snapshot, binding.definition_digest(snapshot), open_intervals[0] if open_intervals else None)
 
 
@@ -450,8 +452,8 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
         return created
 
 
-def _refuse_missing(recipe: Recipe, loadable: Loadable) -> None:
-    missing = missing_inputs(recipe, loadable)
+def _refuse_missing(recipe: Recipe) -> None:
+    missing = missing_inputs(recipe)
     reasons = []
     if missing.absent:
         reasons.append(
@@ -476,10 +478,11 @@ def run(recipe: Recipe) -> OpenEOJobRecord:
     The job is one of the dataset's refreshes: it waits behind one already running, and once it
     is created, updates of the input refresh the dataset (`consume`). Raises an HTTPException
     the caller can pass on: 409 while a data source it reads (its input, or another such as the
-    normal an anomaly compares with) is not published.
+    normal an anomaly compares with) cannot be loaded, or while its workflow no longer fits it.
     """
     from uuid import uuid4
 
+    from open_geo_service.ingestions.services import openeo_collection_artifact
     from open_geo_service.openeo.jobs import store_get_job
     from open_geo_service.shared.persistence import index_lock
 
@@ -487,17 +490,20 @@ def run(recipe: Recipe) -> OpenEOJobRecord:
         # Under the lock `_refresh` takes: an update of the input either lands before the
         # coverage is read, and this run covers it, or is handled after the job exists, and
         # queues behind it.
-        loadable = loadable_now()
-        _refuse_missing(recipe, loadable)
+        try:
+            definition = _definition(recipe)
+        except (LookupError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=f"'{recipe.output}' cannot run: {exc}") from None
+        _refuse_missing(recipe)
         interval: list[str] | None = None
         if recipe.input is not None:
-            temporal = loadable.collections[recipe.input].coverage.temporal
-            if temporal.start is None or temporal.end is None:
+            artifact = openeo_collection_artifact(recipe.input)
+            temporal = artifact.coverage.temporal if artifact is not None else None
+            if temporal is None or temporal.start is None or temporal.end is None:
                 raise HTTPException(
                     status_code=409, detail=f"'{recipe.input}' has no time range for '{recipe.output}' to follow"
                 )
             interval = [temporal.start, temporal.end]
-        definition = _definition(recipe)
         jobs = _jobs(recipe.output)
         # No event to name, so a fresh id: each request is its own run.
         source = _Source(f"{_RUN_PREFIX}{uuid4().hex}", _FULL, recipe.digest, definition.digest)

@@ -102,22 +102,7 @@ def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch
         replace(_ANOMALY, output="i", workflow="draft_anomaly"),
     ]
     monkeypatch.setattr(derivations, "list_recipes", lambda: broken)
-    # The anomaly workflow, saving its result as a draft: the page would promise a published dataset.
-    anomaly = workflows.get_workflow("climate_anomaly")
-    assert anomaly is not None
-    save = anomaly.process_graph["save"]
-    draft = anomaly.model_copy(
-        update={
-            "id": "draft_anomaly",
-            "process_graph": {
-                **anomaly.process_graph,
-                "save": {
-                    **save,
-                    "arguments": {**save["arguments"], "options": {**save["arguments"]["options"], "publish": False}},
-                },
-            },
-        }
-    )
+    draft = _draft_anomaly().model_copy(update={"id": "draft_anomaly"})
     real = workflows.get_workflow
     monkeypatch.setattr(workflows, "get_workflow", lambda i: draft if i == "draft_anomaly" else real(i))
 
@@ -137,6 +122,16 @@ def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch
         "'f': refresh_on names 'rain', which is not a dataset template",
     ):
         assert expected in message
+
+
+def _draft_anomaly() -> Any:
+    """The anomaly workflow saving its result as a draft: the page would promise a published dataset."""
+    anomaly = workflows.get_workflow("climate_anomaly")
+    assert anomaly is not None
+    save = anomaly.process_graph["save"]
+    options = {**save["arguments"]["options"], "publish": False}
+    graph = {**anomaly.process_graph, "save": {**save, "arguments": {**save["arguments"], "options": options}}}
+    return anomaly.model_copy(update={"process_graph": graph})
 
 
 class _FakeOpenEO:
@@ -342,8 +337,8 @@ def test_an_operator_creates_and_reruns_a_derived_dataset_by_ingesting_it(
         coverage = {i: SimpleNamespace(start=s, end=e) for i, (s, e, public) in stored.items() if public}
         return {i: SimpleNamespace(coverage=SimpleNamespace(temporal=t)) for i, t in coverage.items()}
 
-    monkeypatch.setattr(ingestion_services, "openeo_collection_artifacts_by_dataset", published)
-    monkeypatch.setattr(ingestion_services, "group_datasets", lambda: dict.fromkeys(stored, []))
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifact", lambda i: published().get(i))
+    monkeypatch.setattr(ingestion_services, "dataset_artifacts", lambda i: [SimpleNamespace()] if i in stored else [])
     monkeypatch.setattr(derivations, "_templates", lambda: [{"id": i} for i in ("rain", "rain_normal", *templates)])
 
     def ingest(dataset_id: str, **body: Any) -> Any:
@@ -398,6 +393,14 @@ def test_an_operator_creates_and_reruns_a_derived_dataset_by_ingesting_it(
     assert mounted.status_code == 202 and mounted.headers["location"] == f"/geoservice/jobs/{instance.job(2).id}"
     assert instance.job(2).process["process_graph"] == _graph("2020-01", "2020-12", fixed)
     assert instance.job(2).status == OpenEOJobStatus.QUEUED and not instance.job(2).merge_publication
+    assert len(fake.jobs) == 3
+
+    # Its workflow edited since startup to save a draft: refused on the snapshot the run would submit.
+    draft = _draft_anomaly()
+    real = workflows.get_workflow
+    monkeypatch.setattr(workflows, "get_workflow", lambda i: draft if i == "climate_anomaly" else real(i))
+    edited = ingest("rain_anomaly")
+    assert edited.status_code == 409 and "no longer publishes" in edited.json()["detail"]
     assert len(fake.jobs) == 3
 
 

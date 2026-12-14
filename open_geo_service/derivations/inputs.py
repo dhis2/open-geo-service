@@ -8,7 +8,7 @@ recipe passes. The Data sources list, the recipe on the page and `POST /ingestio
 
 from __future__ import annotations
 
-from collections.abc import Container, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -27,8 +27,9 @@ class RecipeInput:
 
 
 def recipe_inputs(recipe: Recipe) -> list[RecipeInput]:
-    """Every dataset the recipe's workflow loads, in graph order and once each; none without its workflow.
+    """Every dataset the recipe reads, once each; none without its workflow.
 
+    Its ``refresh_on`` dataset first, then each one its workflow loads, in graph order.
     Workflows it calls are inlined first, and a feature collection bound with ``from_features``
     counts as read by `load_features`, which is how the job reads it.
     """
@@ -44,7 +45,10 @@ def recipe_inputs(recipe: Recipe) -> list[RecipeInput]:
     values.update(recipe.arguments)
     values[OUTPUT_PARAMETER] = recipe.output
     graph = _resolve_workflow_parameters(freeze_process_graph(record.process_graph), values)
-    found = list(_loads(graph))
+    # The dataset ``refresh_on`` names gives each run its range, so it is read whether or not
+    # the workflow loads it.
+    found = [RecipeInput("load_collection", recipe.input)] if recipe.input is not None else []
+    found.extend(_loads(graph))
     found.extend(RecipeInput("load_features", collection) for collection in iter_feature_references(graph))
     return list(dict.fromkeys(found))
 
@@ -65,38 +69,22 @@ def _loads(value: Any) -> Iterator[RecipeInput]:
             yield from _loads(item)
 
 
-@dataclass(frozen=True)
-class Loadable:
-    """What each load process can read on this instance now, and every dataset it holds."""
-
-    collections: Mapping[str, Any]
-    """Published rasters and feature collections, as `load_collection` loads them, by id."""
-    tables: Container[str]
-    """Published table datasets, as `load_table` loads them."""
-    features: Container[str]
-    """Ingested feature collections, published or not, as `load_features` loads them."""
-    held: Container[str]
-    """Every dataset with a record, so an input that is not loadable is told apart as absent or a draft."""
-
-    def can_load(self, found: RecipeInput) -> bool:
-        readable = {"load_collection": self.collections, "load_table": self.tables, "load_features": self.features}
-        return found.dataset_id in readable[found.process]
-
-
-def loadable_now() -> Loadable:
-    """`Loadable` as this instance holds it now."""
-    from open_geo_service.features.services import registered_collections
+def _can_load(found: RecipeInput) -> bool:
+    """Whether the process reading ``found`` can load it now, from that dataset's own records."""
+    from open_geo_service.ingestions.schemas import ArtifactFormat
     from open_geo_service.ingestions.services import (
-        group_datasets,
-        openeo_collection_artifacts_by_dataset,
-        published_table_artifacts_by_dataset,
+        dataset_artifacts,
+        openeo_collection_artifact,
+        published_table_artifact,
     )
 
-    return Loadable(
-        collections=openeo_collection_artifacts_by_dataset(),
-        tables=published_table_artifacts_by_dataset(),
-        features=registered_collections(),
-        held=group_datasets(),
+    if found.process == "load_collection":
+        return openeo_collection_artifact(found.dataset_id) is not None
+    if found.process == "load_table":
+        return published_table_artifact(found.dataset_id) is not None
+    return any(
+        record.format == ArtifactFormat.GEOPARQUET and record.features is not None
+        for record in dataset_artifacts(found.dataset_id)
     )
 
 
@@ -113,15 +101,17 @@ class MissingInputs:
         return bool(self.absent or self.drafts)
 
 
-def missing_inputs(recipe: Recipe, loadable: Loadable | None = None) -> MissingInputs:
-    """The datasets the recipe reads that ``loadable`` says cannot be loaded; read now when not given.
+def missing_inputs(recipe: Recipe) -> MissingInputs:
+    """The datasets the recipe reads that cannot be loaded now.
 
-    Only whether each can be loaded: whether it covers the range the recipe needs is found when
-    the workflow loads it.
+    Each is looked up on its own, so nothing outside the recipe is read. Only whether each can
+    be loaded: whether it covers the range the recipe needs is found when the workflow loads it.
     """
-    can = loadable_now() if loadable is None else loadable
-    blocked = list(dict.fromkeys(found.dataset_id for found in recipe_inputs(recipe) if not can.can_load(found)))
+    from open_geo_service.ingestions.services import dataset_artifacts
+
+    blocked = list(dict.fromkeys(found.dataset_id for found in recipe_inputs(recipe) if not _can_load(found)))
+    held = {dataset_id for dataset_id in blocked if dataset_artifacts(dataset_id)}
     return MissingInputs(
-        absent=[dataset_id for dataset_id in blocked if dataset_id not in can.held],
-        drafts=[dataset_id for dataset_id in blocked if dataset_id in can.held],
+        absent=[dataset_id for dataset_id in blocked if dataset_id not in held],
+        drafts=[dataset_id for dataset_id in blocked if dataset_id in held],
     )

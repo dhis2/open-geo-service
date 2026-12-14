@@ -333,10 +333,13 @@ ingestion job under `/ingestions/jobs/{id}`. A recipe with `refresh_on` runs ove
 whole coverage and replaces the dataset; one without runs over the range it fixes. Every dataset
 the workflow loads must be loadable first, such as the normal an anomaly compares with as well as
 its input. These are read from the workflow with the recipe's arguments and the workflow's
-defaults filled in, so a dataset the workflow names itself counts too. One read by
+defaults filled in, so a dataset the workflow names itself counts too, as does the `refresh_on`
+dataset, whose coverage sets the range. One read by
 `load_collection` or `load_table` must be published, and a feature collection read by
 `load_features` or bound with `from_features` must be ingested. Otherwise the request is refused
-with `409`, and the data source page and list say what the recipe is waiting for. `start`, `end`, `overwrite` and `publish: false` are refused: every run covers the
+with `409`, and the data source page and list say what the recipe is waiting for. A run also
+checks that its workflow still publishes, since it can be edited after startup. `start`, `end`,
+`overwrite` and `publish: false` are refused: every run covers the
 whole range and replaces the dataset, and the workflow always publishes. A narrower run would
 leave periods computed by different runs, perhaps of different recipes, side by side. Running it
 again later computes it again the same way.

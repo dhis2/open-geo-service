@@ -63,13 +63,12 @@ def derivation_statuses(templates: list[dict[str, Any]]) -> dict[str, Derivation
     In the order its page checks them: ``missing_workflow`` when this instance does not have
     its workflow, ``missing_recipe`` when its template names only the workflow,
     ``waiting_for_input`` while its workflow cannot load a dataset it reads (`missing_inputs`),
-    otherwise ``ready``, when its page enables **Create dataset**. What can be loaded is read
-    once for the whole list.
+    otherwise ``ready``, when its page enables **Create dataset**. Only the inputs of recipes
+    that can run are looked up, so a list without one reads no dataset at all.
     """
-    from open_geo_service.derivations.inputs import loadable_now, missing_inputs
+    from open_geo_service.derivations.inputs import missing_inputs
     from open_geo_service.openeo.workflows import get_workflow
 
-    loadable = loadable_now()
     statuses: dict[str, DerivationStatus] = {}
     for template in templates:
         workflow_id = recipes.producing_workflow(template)
@@ -81,7 +80,7 @@ def derivation_statuses(templates: list[dict[str, Any]]) -> dict[str, Derivation
             status = "missing_workflow"
         elif recipe is None:
             status = "missing_recipe"
-        elif missing_inputs(recipe, loadable):
+        elif missing_inputs(recipe):
             status = "waiting_for_input"
         else:
             status = "ready"
