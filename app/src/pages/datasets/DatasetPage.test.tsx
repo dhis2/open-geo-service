@@ -323,6 +323,7 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
             '/new-pipeline?dataset=precip_districts&workflow=values_from_table&destination=dhis2&features=districts',
         ),
     )
+    expect(screen.getByText('Send to DHIS2 takes a table with one value per feature and period.')).toBeTruthy()
     expect(screen.getByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()
     expect(
@@ -351,4 +352,5 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     // The header's sign-in link: the account has been read.
     expect(await screen.findByText('Sign in')).toBeTruthy()
     expect(screen.queryByText('Send to DHIS2')).toBeNull()
+    expect(screen.queryByText(/one value per feature and period/)).toBeNull()
 })

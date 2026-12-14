@@ -298,6 +298,7 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
+    const sendsToDhis2 = published && mayOperate && kind === 'table'
     return (
         <Section title="Access">
             <LinkButtons>
@@ -311,7 +312,7 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     <Link to={`/new-pipeline${query}`}>Create pipeline</Link>
                 )}
                 {/* values_from_table sends the stored values as they are, so DHIS2 gets what the table holds. */}
-                {published && mayOperate && kind === 'table' && (
+                {sendsToDhis2 && (
                     <Link
                         to={`/new-pipeline${query}&workflow=values_from_table&destination=dhis2${collection ? `&features=${encodeURIComponent(collection)}` : ''}`}
                     >
@@ -327,6 +328,10 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     ))}
                 <a href={instanceUrl(`/datasets/${encodeURIComponent(id)}`)}>Metadata (JSON)</a>
             </LinkButtons>
+            {/* load_table refuses another key column (a class, a second reducer), at the dry run. */}
+            {sendsToDhis2 && (
+                <p className={styles.note}>Send to DHIS2 takes a table with one value per feature and period.</p>
+            )}
             {!published && (
                 <p className={styles.note}>
                     This dataset is not published, so it is not in the map viewer or the STAC catalog.
