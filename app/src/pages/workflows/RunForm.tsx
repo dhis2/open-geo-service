@@ -72,6 +72,8 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
         mutationFn: async (values: Form) => {
             const args = toArguments(values.args, fields)
             if (interval) {
+                // The end reaches load_collection as midnight, so later steps that day are left out;
+                // CLIM-2275 makes the end exclusive, and the form then sends the day after To.
                 args[interval.name] = [values.start, values.end]
             }
             return { csv: await runForCsv(runGraph(workflow.id, args)), args: values.args }
@@ -102,7 +104,8 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
             <form onSubmit={submit} noValidate>
                 <p className={styles.note}>
                     Computes the values while you wait and stores nothing. A long range over a fine grid takes a while:
-                    start with a few periods.
+                    start with a few periods. A period is dated by its first day, so a range takes the periods that
+                    start in it: for monthly values, start on the first of the month.
                 </p>
                 <div className={styles.runGrid}>
                     {interval && (
