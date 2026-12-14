@@ -2,6 +2,7 @@
 
 from typing import Any, Callable, cast
 
+import numpy as np
 import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import xarray as xr
 import xvec  # type: ignore[import-untyped]  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -55,8 +56,9 @@ def _read_chunks(raster: xr.DataArray) -> tuple[str | None, list[slice]]:
 
 @process(
     summary="Aggregate a raster data cube over vector geometries using spatially weighted statistics.",
-    description="For each geometry, pixels overlapping the geometry are spatially "
-    "aggregated using their fractional spatial overlap as weights.",
+    description="For each polygon, pixels overlapping the polygon are spatially "
+    "aggregated using their fractional spatial overlap as weights. A point takes the value "
+    "of the pixel it falls in.",
     parameters={
         "data": {
             "description": "A raster data cube.",
@@ -92,9 +94,10 @@ def aggregate_spatial_weighted(
 ) -> xr.DataArray:
     """Spatially aggregate raster values over vector geometries using fractional pixel overlap as weights.
 
-    For each geometry, only the portion of each pixel covered by the
-    geometry contributes to the aggregation. The specified reducer
-    determines how the values are aggregated.
+    For each polygon, only the portion of each pixel covered by the
+    polygon contributes to the aggregation. The specified reducer
+    determines how the values are aggregated. A point takes the value of the
+    pixel it falls in, whatever the reducer; lines and multipoints are refused.
 
     Parameters
     ----------
@@ -111,8 +114,8 @@ def aggregate_spatial_weighted(
     VectorCube
         Vector data cube (xr.DataArray named after the input variable) containing one aggregated
         value per geometry, with the geometries on `geometry`, each feature's id as `feature_id`,
-        the share of the feature with valid cells as `coverage`, and the non-spatial dimensions
-        of the input cube preserved. A feature without valid cells has no value (NaN), whatever
+        the share of the feature with valid cells as `coverage` (for a point, 1 or 0), and the
+        non-spatial dimensions of the input cube preserved. A feature without valid cells has no value (NaN), whatever
         the reducer.
     """
     # NOTE: adapted from openeo_processes_dask.processes.aggregate_spatial to support exactextract
@@ -120,7 +123,6 @@ def aggregate_spatial_weighted(
     from open_geo_service.shared.classes import cube_classes
     from open_geo_service.shared.provenance import record_features, record_spatial_aggregation
     from open_geo_service.shared.vectors import (
-        COVERAGE_COORD,
         SPATIAL_REDUCER_ATTR,
         features_on_raster,
         single_raster,
@@ -156,6 +158,35 @@ def aggregate_spatial_weighted(
     if (x_dim, y_dim) != ("x", "y"):
         raster = raster.rename({x_dim: "x", y_dim: "y"}).rio.set_spatial_dims(x_dim="x", y_dim="y")
 
+    # Points are sampled, areas aggregated; the parts are put back in the features' order.
+    kinds = frame.geom_type
+    unsupported = sorted(set(kinds) - {"Point", "Polygon", "MultiPolygon"})
+    if unsupported:
+        raise ValueError(
+            f"aggregate_spatial_weighted: takes polygons and points, not {', '.join(unsupported)}; "
+            "split a MultiPoint into one feature per point"
+        )
+    is_point = (kinds == "Point").to_numpy()
+    parts = []
+    if (~is_point).any() or is_point.size == 0:  # no features at all give an empty result, as before
+        parts.append(_aggregate_areas(raster, frame[~is_point], reducer))
+    if is_point.any():
+        parts.append(_sample_points(raster, frame[is_point]))
+    combined = parts[0] if len(parts) == 1 else cast(xr.DataArray, xr.concat(parts, dim="geometry"))
+    order = np.argsort(np.concatenate([np.flatnonzero(~is_point), np.flatnonzero(is_point)]))
+    vec_cube = combined.isel(geometry=order).assign_coords(geometry=("geometry", frame.geometry.to_numpy()))
+
+    # The named method, so a DHIS2 export can check the aggregation it declares against this one.
+    record_spatial_aggregation(reducer)
+    result = vector_result(vec_cube, raster, frame.index)
+    result.attrs[SPATIAL_REDUCER_ATTR] = reducer
+    return result
+
+
+def _aggregate_areas(raster: xr.DataArray, frame: Any, reducer: str) -> xr.DataArray:
+    """The weighted statistic of each polygon, with its coverage, on a plain `geometry` dimension."""
+    from open_geo_service.shared.vectors import COVERAGE_COORD, FEATURE_ID_COORD
+
     # Run xvec zonal stats with exactextract backend. `count` is the valid share of each cell
     # summed over the feature, for its coverage.
     dim, reads = _read_chunks(raster)
@@ -170,12 +201,35 @@ def aggregate_spatial_weighted(
     # A feature without valid cells has no value: exactextract gives such a feature a sum of 0.
     vec_cube = stats.sel(zonal_statistics=reducer, drop=True).where(count > 0)
     vec_cube.coords[COVERAGE_COORD] = _coverage(count, frame, raster)
+    # The shapes are put back once the points join; xvec's geometry index would not concatenate.
+    vec_cube = vec_cube.drop_vars(["geometry", FEATURE_ID_COORD], errors="ignore")
+    return vec_cube.transpose("geometry", ...)
 
-    # The named method, so a DHIS2 export can check the aggregation it declares against this one.
-    record_spatial_aggregation(reducer)
-    result = vector_result(vec_cube, raster, frame.index)
-    result.attrs[SPATIAL_REDUCER_ATTR] = reducer
-    return result
+
+def _sample_points(raster: xr.DataArray, frame: Any) -> xr.DataArray:
+    """The value of the cell each point falls in, with coverage 1 where it has one and 0 where not.
+
+    One selection reads only the points' cells. A point within a thousandth of a cell of an edge
+    takes the cell to its north-east, as stored coordinates carry float noise and a point given on
+    an edge would otherwise fall a hair to either side of it. A point outside the grid has no value.
+    """
+    from open_geo_service.shared.vectors import COVERAGE_COORD
+
+    resolution = raster.rio.resolution()
+    indexers: dict[str, xr.DataArray] = {}
+    inside = np.ones(len(frame), dtype=bool)
+    for dim, positions, step in (("x", frame.geometry.x, resolution[0]), ("y", frame.geometry.y, resolution[1])):
+        centres = raster[dim].to_numpy()
+        first, size = float(centres.min()), len(centres)
+        cell = np.floor(np.round((positions.to_numpy() - first) / abs(float(step)) + 0.5, 3)).astype(int)
+        inside &= (cell >= 0) & (cell < size)
+        # Counted from the lowest centre, which is the last one on a north-up grid.
+        cell = np.clip(cell, 0, size - 1)
+        indexers[dim] = xr.DataArray(cell if centres[0] <= centres[-1] else size - 1 - cell, dims="geometry")
+    sampled = raster.isel(indexers).drop_vars(["x", "y"], errors="ignore").load()
+    sampled = sampled.where(xr.DataArray(inside, dims="geometry"))
+    sampled.coords[COVERAGE_COORD] = sampled.notnull().astype(float)
+    return sampled.transpose("geometry", ...)
 
 
 def _coverage(count: xr.DataArray, frame: Any, raster: xr.DataArray) -> xr.DataArray:

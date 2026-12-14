@@ -72,6 +72,8 @@ zonal = rain.aggregate_spatial_weighted(geometries=districts, reducer="mean")
 
 A vector collection has no time dimension and no bands: `temporal_extent` is ignored, and `bands` is refused. `spatial_extent` narrows the features loaded.
 
+Points, such as health facilities, can be in the same collection as polygons. A point takes the value of the cell it falls in, whatever the reducer, with a `coverage` of 1, or 0 when that cell has no data. A point on the edge between cells takes the cell to its north-east. Lines and multipoints are refused. openEO's `aggregate_spatial` takes points too, but goes over the whole grid once per geometry, so many points are faster with `aggregate_spatial_weighted`.
+
 ---
 
 ## Building a process graph
@@ -218,7 +220,7 @@ Key processes for climate work:
 | `apply`                     | Apply an element-wise callback to every pixel             |
 | `reduce_dimension`          | Collapse a dimension with a reducer (e.g. mean, sum)      |
 | `aggregate_temporal_period` | Group by calendar period (month, season, year) and reduce |
-| `aggregate_spatial_weighted` | Weighted zonal statistics over GeoJSON geometries         |
+| `aggregate_spatial_weighted` | Weighted zonal statistics over GeoJSON geometries; a point takes its cell's value |
 | `resample_cube_spatial`     | Reproject and resample to a target grid                   |
 | `merge_cubes`               | Combine two aligned cubes                                 |
 | `save_result`               | Finalise the result — controls the output format          |

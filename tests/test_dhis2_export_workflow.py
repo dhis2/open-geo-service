@@ -37,6 +37,7 @@ from .conftest import named_exports
 _DATA_ELEMENT = "BXgDHhPdFVU"
 _OU_A = "ImspTQPwCqd"
 _OU_B = "O6uvpzGd5pu"
+_FACILITY = "DiszpKrYNg8"
 
 
 def _box(xmin: float, ymin: float, xmax: float, ymax: float) -> dict[str, Any]:
@@ -192,7 +193,11 @@ def test_workflow_is_builtin_and_takes_only_an_export_id() -> None:
 
 
 def test_workflow_job_produces_verified_delivery_input(instance: openeo_jobs.OpenEOJobService) -> None:
-    record = _run(instance, "agg-job", _process(_geometries()))
+    # A facility point beside the two districts takes the value of the cell it falls in.
+    geometries = _geometries()
+    facility = {"type": "Feature", "id": _FACILITY, "geometry": {"type": "Point", "coordinates": [4.2, 1.1]}}
+    geometries["features"].append(facility)
+    record = _run(instance, "agg-job", _process(geometries))
     assert record.status == OpenEOJobStatus.FINISHED, record.error_message
 
     with lease_export_input("rain-monthly", "agg-job") as verified:
@@ -204,15 +209,17 @@ def test_workflow_job_produces_verified_delivery_input(instance: openeo_jobs.Ope
     assert manifest.target is not None
     assert manifest.references == {"dataset": "rain_monthly", "connection": "hmis"}
     assert manifest.periods == ["202501", "202502"]
-    assert manifest.record_count == 4
+    assert manifest.record_count == 6
     assert manifest.provenance["sources"][0]["collection_id"] == "rain_monthly"
     assert manifest.provenance["features"][0]["ids_valid"] is True
     # The declared `aggregation: mean` is checked against the default method that ran.
     assert manifest.provenance["spatial_aggregations"] == ["mean"]
     values = payload["dataValues"]
-    assert {value["orgUnit"] for value in values} == {_OU_A, _OU_B}
+    assert {value["orgUnit"] for value in values} == {_OU_A, _OU_B, _FACILITY}
     assert {value["period"] for value in values} == {"202501", "202502"}
     assert {value["dataElement"] for value in values} == {_DATA_ELEMENT}
+    sampled = {value["period"]: float(value["value"]) for value in values if value["orgUnit"] == _FACILITY}
+    assert sampled == {"202501": 3.0, "202502": 23.0}
 
 
 def test_workflow_export_submits_dry_run_delivery(
