@@ -403,6 +403,28 @@ def _sanitize_variable_attrs(collection: dict[str, Any]) -> None:
         variable["attrs"] = kept_attrs
 
 
+def _add_band_statistics(collection: dict[str, Any], artifact: ArtifactRecord) -> None:
+    """The artifact's recorded statistics on its variable's band, under STAC's names.
+
+    Added after the cached store metadata rather than inside it, because the startup backfill
+    records statistics on an existing artifact, which a cached payload would never show.
+    Percentiles have no STAC field, so they stay on the record.
+    """
+    recorded = artifact.statistics
+    if recorded is None:
+        return
+    statistics = {
+        name: value
+        for name, value in (("minimum", recorded.min), ("maximum", recorded.max), ("mean", recorded.mean))
+        if value is not None
+    }
+    if not statistics:
+        return
+    for band in collection.get("assets", {}).get("icechunk", {}).get("bands", []):
+        if band["name"] == artifact.variable:
+            band["statistics"] = statistics
+
+
 def _remove_helper_variables(collection: dict[str, Any]) -> None:
     variables = collection.get("cube:variables")
     if not isinstance(variables, dict):

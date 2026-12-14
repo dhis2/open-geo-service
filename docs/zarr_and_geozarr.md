@@ -83,6 +83,25 @@ It is stored as float64 seconds since 1970, so a period with no known fetch time
 
 ---
 
+## `statistics`: each period's statistics
+
+Every period an ingestion, sync or openEO publication writes is summarised in the same commit, in a `statistics` group inside the group holding the full-resolution data (the root of a flat store, level `0` of a pyramid; the coarser levels have none). The group holds one float32 array per statistic along the time axis, and a copy of the time coordinate, so it opens on its own as a table of the periods:
+
+```python
+stats = xr.open_zarr(store, group="statistics")  # group="0/statistics" for a pyramid
+stats[["count", "sum", "p2", "p98"]].to_dataframe()
+```
+
+`count` and `sum` are of the primary variable's finite values in that period; `p0` to `p100` are 23 of its percentiles, dense from 0 to 5 and from 95 to 100 and sparse between (`p0` is the minimum, `p100` the maximum). The group's `variable` attribute names the variable summarised. A period of a multi-band result covers every band; a store without time axis has one value per statistic. A period not yet summarised is missing (NaN).
+
+The statistics recorded on the dataset, and the band `statistics` in STAC, are merged from these, so a sync reads them rather than the data: the minimum and maximum exactly, the mean to float32 precision, and each percentile where the periods' distributions, weighted by their counts, reach it. A replaced period replaces its values, and a rollback takes them back with the data.
+
+A subgroup, so `xr.open_zarr(store)` and GDAL see the data alone. Each statistic is its own array of one dimension because GDAL lists an array of two or more dimensions as a subdataset of the store, in a subgroup too, instead of opening the raster. Each array is one chunk for the whole series, and each write rewrites the group: about 1 MB for 30 years of daily periods, and 26 objects plus their manifests. A run of many periods, such as a first ingest, writes it every 365 periods and with its last, not with each period, as Icechunk keeps every rewrite until garbage collection.
+
+A store written before the group existed gets it when the service next starts: summarised once from the stored data, in a commit of its own that readers move to if they were served the version before it, as it changes no value. Until then, and on an older version a rollback publishes, the dataset keeps the statistics it has, and a sync reads none of the earlier periods. A group of other statistics, from an earlier release, is summarised again the same way. The name `statistics` is kept for the group: a write refuses a variable so named, and a store already holding one is not summarised.
+
+---
+
 ## Multiscale pyramids
 
 For large spatial extents, a flat zarr would require a map viewer to download the entire spatial extent at full resolution on every tile request. The platform builds a multiscale pyramid when the grid has more than **1024 × 1024 pixels** (`nx * ny > 1,048,576`). A pyramid adds about a third to the store's size.
