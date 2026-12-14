@@ -84,7 +84,8 @@ function Detail({ workflow }: { workflow: Workflow }) {
 function KeepUpToDate({ workflowId }: { workflowId: string }) {
     const mayOperate = useMayOperate()
     const offered = usePipelineWorkflows(mayOperate).data?.items.find((w) => w.id === workflowId)
-    if (!offered || offered.fields.some((f) => f.kind === 'dataset' && f.item_type === 'table')) {
+    // Cached workflows outlive a sign-out, so the operator check stays in the guard.
+    if (!mayOperate || !offered || offered.fields.some((f) => f.kind === 'dataset' && f.item_type === 'table')) {
         return null
     }
     const query = `?workflow=${encodeURIComponent(workflowId)}&destination=table`
