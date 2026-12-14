@@ -21,7 +21,7 @@ import { type ParameterField } from '../pipelines/api'
 import { ParameterInput, useInputs } from '../pipelines/form/WorkflowStep'
 import { type Prefill } from '../pipelines/form/submit'
 import { toArguments, type Values } from '../pipelines/formValues'
-import { keepPath, keepsInTable, parseCsv, runForCsv, runGraph } from './run'
+import { keepPath, keepsInTable, parseCsv, runForCsv, runGraph, useFeatureNames } from './run'
 import styles from './Workflows.module.css'
 
 /** The rows shown on the page; the CSV holds them all. */
@@ -153,6 +153,17 @@ function DateInput({ control, name, label }: { control: Control<Form>; name: 'st
 function RunValues({ workflow, run }: { workflow: { id: string; fields: ParameterField[] }; run: Run }) {
     const mayOperate = useMayOperate()
     const { columns, rows } = parseCsv(run.csv)
+    // The values carry each feature's id (`feature_id`); its name goes beside it.
+    const collection = workflow.fields.find((f) => f.kind === 'features' && run.args[f.name])
+    const names = useFeatureNames(collection ? (run.args[collection.name] ?? null) : null)
+    const idColumn = columns.indexOf('feature_id')
+    const shownColumns: { label: string; cell: (row: string[]) => string }[] = columns.flatMap((label, index) => {
+        const column = { label, cell: (row: string[]) => shown(row[index] ?? '') }
+        if (index !== idColumn || Object.keys(names).length === 0) {
+            return [column]
+        }
+        return [column, { label: 'name', cell: (row: string[]) => names[row[index] ?? ''] ?? '' }]
+    })
     const prefill: Prefill = { args: run.args }
     const download = `data:text/csv;charset=utf-8,${encodeURIComponent(run.csv)}`
     return (
@@ -179,16 +190,16 @@ function RunValues({ workflow, run }: { workflow: { id: string; fields: Paramete
                     <DataTable>
                         <DataTableHead>
                             <DataTableRow>
-                                {columns.map((column) => (
-                                    <DataTableColumnHeader key={column}>{column}</DataTableColumnHeader>
+                                {shownColumns.map((column) => (
+                                    <DataTableColumnHeader key={column.label}>{column.label}</DataTableColumnHeader>
                                 ))}
                             </DataTableRow>
                         </DataTableHead>
                         <DataTableBody>
                             {rows.slice(0, SHOWN).map((row, index) => (
                                 <DataTableRow key={index}>
-                                    {columns.map((column, cell) => (
-                                        <DataTableCell key={column}>{shown(row[cell] ?? '')}</DataTableCell>
+                                    {shownColumns.map((column) => (
+                                        <DataTableCell key={column.label}>{column.cell(row)}</DataTableCell>
                                     ))}
                                 </DataTableRow>
                             ))}

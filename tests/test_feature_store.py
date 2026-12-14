@@ -1079,17 +1079,21 @@ def test_a_file_in_the_store_directory_with_no_record_does_not_appear(
     assert client.get("/features/unregistered").status_code == 404
 
 
-def test_features_detail_returns_one_collection(client: TestClient) -> None:
-    _register()
+def test_features_detail_returns_one_collection_and_its_feature_names(client: TestClient) -> None:
+    named = {**WEST, "properties": {"orgUnitCode": "SL-W", "name": "Western Area"}}
+    _register(features=_collection(named, EAST))
 
     response = client.get("/features/districts")
 
     assert response.status_code == 200
     assert response.json()["id"] == "districts"
+    # By the id the values carry; a feature with no name is left out.
+    assert client.get("/features/districts/names").json() == {"names": {"SL-W": "Western Area"}}
 
 
 def test_features_detail_404s_for_an_unknown_collection(client: TestClient) -> None:
     assert client.get("/features/nope").status_code == 404
+    assert client.get("/features/nope/names").status_code == 404
 
 
 def test_features_lists_an_unpublished_collection(client: TestClient) -> None:

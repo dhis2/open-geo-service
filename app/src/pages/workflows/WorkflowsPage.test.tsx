@@ -122,6 +122,7 @@ test('runs a workflow a pipeline can run, shows its values, and keeps them in a 
         ...inputs,
         'GET /pipelines/workflows': { items: [aggregate, fromTable], default: aggregate.id },
         'GET /pipelines/destinations': destinations,
+        'GET /features/districts/names': { names: { D1: 'Bo' } },
         'GET /process_graphs/aggregate_by_features': { ...anomaly, id: 'aggregate_by_features' },
         'GET /process_graphs/values_from_table': { ...anomaly, id: 'values_from_table' },
         // The first run fails, as the server answers a failed process; the second returns the values.
@@ -156,6 +157,8 @@ test('runs a workflow a pipeline can run, shows its values, and keeps them in a 
     expect(await screen.findByText('2 rows.')).toBeTruthy()
     // Numbers to three decimals; text, even text with a comma, as it is.
     expect(screen.getByText('3.142')).toBeTruthy()
+    // Each area's name beside its id, from the collection the run aggregated over.
+    expect(await screen.findByText('Bo')).toBeTruthy()
     expect(screen.getByText('a, b')).toBeTruthy()
     expect(screen.getByText('Download CSV').closest('a')?.getAttribute('download')).toBe('aggregate_by_features.csv')
     // A collection is loaded by id, as a pipeline loads it, rather than sent as geometry.

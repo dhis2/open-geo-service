@@ -33,6 +33,7 @@ Operational note:
 - `GET /features/{collection_id}`
 - `GET /features/{collection_id}/data.parquet`
 - `GET /features/{collection_id}/data.pmtiles`
+- `GET /features/{collection_id}/names`
 - `GET /features/{collection_id}/styles/default.json`
 - `GET /tables/{dataset_id}/rows`
 - `GET /tables/{dataset_id}/data.parquet`
@@ -553,6 +554,10 @@ Zoomed out, polygons keep every feature large enough to draw, so boundaries show
 dense points and lines are thinned to keep tiles small. A
 failed build is logged and does not fail the refresh; the route then answers 404 and the STAC
 collection has no `tiles` asset.
+
+`GET /features/{collection_id}/names` returns each feature's display name by its id
+(`displayName`, or else `name`), the names a pipeline gives the values it keeps or sends. A
+client that shows values per feature, which carry only its id, reads them here.
 
 `GET /features/{collection_id}/styles/default.json` serves the MapLibre style the map viewer
 draws a collection with: its tiles as filled areas, lines and points, with the collection's

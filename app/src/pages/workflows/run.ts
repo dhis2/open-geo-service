@@ -1,4 +1,5 @@
-import { api, ApiError } from '../../api/client'
+import { useQuery } from '@tanstack/react-query'
+import { api, ApiError, unwrap } from '../../api/client'
 import { type ParameterField } from '../pipelines/api'
 
 /**
@@ -102,4 +103,20 @@ export function parseCsv(text: string): { columns: string[]; rows: string[][] } 
     }
     const [columns = [], ...rows] = records
     return { columns, rows }
+}
+
+/** Each feature's display name by its id (GET /features/{id}/names); none until read, or without a collection. */
+export function useFeatureNames(collectionId: string | null): Record<string, string> {
+    return (
+        useQuery({
+            queryKey: ['feature-names', collectionId],
+            queryFn: () =>
+                unwrap(
+                    api.GET('/features/{collection_id}/names', {
+                        params: { path: { collection_id: collectionId ?? '' } },
+                    }),
+                ),
+            enabled: collectionId !== null,
+        }).data?.names ?? {}
+    )
 }
