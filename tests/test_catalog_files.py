@@ -823,7 +823,7 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
     (link,) = [link for link in collection["links"] if link["rel"] == "credentials"]
     assert link["href"] == f"{PUBLIC}/datasets/rain/credentials" and link["auth:refs"] == ["basic", "bearer"]
     assert collection["auth:schemes"]["s3"]["auth:refs"] == ["basic", "bearer"]
-    in_bucket = f"s3://{settings.bucket}/{settings.under_prefix('catalog/rasters/rain/rain.icechunk/')}"
+    in_bucket = f"s3://{settings.bucket}/{settings.under_prefix('catalog/rasters/rain/data.icechunk/')}"
     assert collection["assets"]["icechunk"]["alternate"] == {
         "s3": {"href": in_bucket, "auth:refs": ["s3"], "storage:refs": ["bucket"]}
     }
@@ -905,7 +905,7 @@ def test_a_reader_of_a_restricted_dataset_reads_it_from_the_bucket_with_credenti
         aws_secret_access_key=key.secret_key,
         aws_session_token=key.token,
     )
-    assert bucket.get_object(Bucket=settings.bucket, Key=f"{folder}rain.icechunk/repo")["Body"].read()
+    assert bucket.get_object(Bucket=settings.bucket, Key=f"{folder}data.icechunk/repo")["Body"].read()
     elsewhere = settings.under_prefix(
         f"catalog/vectors/districts/{storage.files(data / 'catalog/vectors/districts', '.parquet')[0].name}"
     )
