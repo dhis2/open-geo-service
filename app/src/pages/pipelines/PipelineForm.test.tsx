@@ -1,15 +1,8 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import { expect, test } from 'vitest'
-import { FRAME, renderApp } from '../../test/render'
+import { choose, FRAME, renderApp } from '../../test/render'
 import { destinations, graph, inputs, pipeline, run, workflows } from './fixtures'
-
-/** Picks `option` in the DHIS2 select labelled `label`. */
-async function choose(label: string, option: string) {
-    const field = screen.getByText(label).closest('[data-test="dhis2-uiwidgets-singleselectfield"]')!
-    fireEvent.click(field.querySelector('[data-test="dhis2-uicore-select-input"]')!)
-    fireEvent.click(await screen.findByText(option, { selector: '[data-test="dhis2-uicore-singleselectoption"] *' }))
-}
 
 const OPTIONS = { options: [{ value: 'LeePHYkZwBk', label: 'Rainfall total', detail: 'number' }] }
 
