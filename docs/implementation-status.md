@@ -120,7 +120,7 @@ The public dataset response no longer exposes internal artifact ids, artifact co
 
 The raw data surface is:
 
-- `GET /stac/rasters/{dataset_id}/{dataset_id}.icechunk/{path}`
+- `GET /stac/rasters/{dataset_id}/data.icechunk/{path}`
 
 It serves the repository's files as they are, with range requests, and only for a published dataset.
 
@@ -216,7 +216,7 @@ Implemented sync behavior:
 
 1. `/datasets/{dataset_id}` exposes native metadata and version summary
 2. `/stac/{kind}/{dataset_id}/collection.json` exposes standards-friendly discovery metadata for Icechunk readers
-3. `/stac/rasters/{dataset_id}/{dataset_id}.icechunk/` serves the files of a published raster dataset's Icechunk repository
+3. `/stac/rasters/{dataset_id}/data.icechunk/` serves the files of a published raster dataset's Icechunk repository
 
 ### Sync
 
@@ -244,7 +244,7 @@ Implemented sync behavior:
 
 - `GET /stac/catalog.json`
 - `GET /stac/{kind}/{dataset_id}/collection.json`
-- `GET /stac/rasters/{dataset_id}/{dataset_id}.icechunk/{path}`
+- `GET /stac/rasters/{dataset_id}/data.icechunk/{path}`
 
 ## What Is Still Deferred
 

@@ -138,7 +138,7 @@ def publish_snapshot(store_path: Path, snapshot_id: str | None = None) -> str | 
     ):
         target = snapshot_id
     else:
-        raise ValueError(f"Snapshot '{snapshot_id}' is not a complete, kept version of {store_path.name}")
+        raise ValueError(f"Snapshot '{snapshot_id}' is not a complete, kept version of {store_path.parent.name}")
     before = published_snapshot(repo)
     current = str(repo.lookup_branch(PUBLISHED_BRANCH))
     if current != target:
@@ -406,7 +406,7 @@ def assert_appendable_axes(
         if spatial_coords_match(stored[axis], ds[axis], axis=axis):
             continue
         raise ValueError(
-            f"Cannot write to {store_path.name}: its committed {axis!r} coordinates do not match "
+            f"Cannot write to {store_path.parent.name}: its committed {axis!r} coordinates do not match "
             f"the normalised ones of these periods "
             f"(store {stored[axis][0]!r}…{stored[axis][-1]!r}, "
             f"periods {float(ds[axis].values[0])!r}…{float(ds[axis].values[-1])!r}). "

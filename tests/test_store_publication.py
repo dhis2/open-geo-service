@@ -82,7 +82,7 @@ def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str)
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
     state: dict[str, Any] = {
         "plugin": _ValuePlugin(1.0),
-        "path": tmp_path / "catalog" / "rasters" / "tg_daily" / "tg_daily.icechunk",
+        "path": tmp_path / "catalog" / "rasters" / "tg_daily" / "data.icechunk",
     }
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: state["plugin"])
     monkeypatch.setattr(downloader, "get_icechunk_path", lambda _: state["path"])
@@ -174,7 +174,7 @@ def test_an_overwrite_moves_readers_to_the_new_version_in_one_step(
     reader.close()
     assert _branches(store["path"]) == {"main", "ingest"}
     # Nothing beside the store but the note that unreachable data is due for collection.
-    assert _beside(store["path"]) == ["tg_daily.icechunk"]
+    assert _beside(store["path"]) == ["data.icechunk"]
     assert collection_markers.marked_at(retention.dataset_of(Path(store["path"]))) is not None
 
     # The replaced version is kept for the retention period, so the dataset can be rolled back.
@@ -703,7 +703,7 @@ def test_a_killed_overwrite_leaves_the_store_readable(
     _ingest(store, overwrite=True)
     assert _read(store["path"]) == (3, 2.0)
     # The collection marker and staging files live outside the dataset's folder.
-    assert _beside(store["path"]) == ["tg_daily.icechunk"]
+    assert _beside(store["path"]) == ["data.icechunk"]
 
 
 def _raise(*args: object, **kwargs: object) -> Any:
