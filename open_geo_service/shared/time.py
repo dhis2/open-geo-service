@@ -361,6 +361,29 @@ def next_period_string(period: str, period_type: str) -> str:
     raise ValueError(f"Unsupported period_type '{period_type}'")
 
 
+def period_days(start: str, end: str) -> tuple[str, str]:
+    """The first day of period *start* and the last day of period *end*, as an openEO temporal interval takes them.
+
+    A year (2022), a month (2022-03) or an ISO week (2022-W05) becomes the days it spans, so
+    the end covers its whole period; openEO parses neither a month nor a pair of years. A date
+    or a timestamp names its own instant and is kept: a daily or dekadal period is named by
+    the day the stored step falls on.
+    """
+    return _period_day(start, last=False), _period_day(end, last=True)
+
+
+def _period_day(label: str, *, last: bool) -> str:
+    if re.fullmatch(r"\d{4}", label):
+        return f"{label}-12-31" if last else f"{label}-01-01"
+    if re.fullmatch(r"\d{4}-\d{2}", label):
+        year, month = int(label[:4]), int(label[5:])
+        return date(year, month, calendar.monthrange(year, month)[1] if last else 1).isoformat()
+    if _WEEKLY_PERIOD_PATTERN.fullmatch(label):
+        monday = parse_weekly_period_string(label).date()
+        return (monday + timedelta(days=6) if last else monday).isoformat()
+    return label
+
+
 def parse_hourly_period_string(value: str) -> datetime:
     """Parse a dataset-native hourly period string or full ISO datetime."""
     if len(value) == 13:

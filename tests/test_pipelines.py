@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 from fastapi.testclient import TestClient
+from openeo_pg_parser_networkx.pg_schema import TemporalInterval
 
 from open_geo_service import config as api_config
 from open_geo_service.auth.tokens import Principal, Tier
@@ -374,6 +375,10 @@ def test_a_multi_process_workflow_runs_without_the_pipeline_knowing_its_steps(
     }
     assert graph["workflow__load"]["arguments"]["temporal_extent"] == ["2025-01-01", "2025-03-31"]
     assert graph["workflow__scale"]["arguments"]["process"] == {"process_graph": {}}
+    weeks, _ = workflow_binding.build_process(
+        reference, bound, start="2025-W01", end="2025-W02", save_format="CSV", export_id="x"
+    )
+    assert weeks["process_graph"]["workflow__load"]["arguments"]["temporal_extent"] == ["2024-12-30", "2025-01-12"]
     assert graph["save"]["arguments"]["data"] == {"from_node": "workflow__zonal"}
     with pytest.raises(workflow_binding.WorkflowBindingError, match="'factor' must be number"):
         workflow_binding.bind(reference.model_copy(update={"arguments": {**reference.arguments, "factor": "x"}}))
@@ -1416,8 +1421,12 @@ def test_api_creates_dry_runs_and_switches_modes(
     assert client.post("/pipelines", json=_SPEC).status_code == 409
     early = client.post("/pipelines/rain-to-dhis2/mode/live", headers={"Accept": "application/json"})
     assert early.status_code == 409 and "dry run" in early.text
-    ran = client.post("/pipelines/rain-to-dhis2/dry-run", json={"start": "2025-01-01", "end": "2025-02-28"})
+    # Periods named as a yearly dataset names them run as the days of the whole year (CLIM-2133).
+    ran = client.post("/pipelines/rain-to-dhis2/dry-run", json={"start": "2025", "end": "2025"})
     assert ran.status_code == 200 and ran.json()["values"] == 4 and ran.json()["report"]["outcome"] == "dry_run"
+    assert (ran.json()["start"], ran.json()["end"]) == ("2025", "2025")
+    extent = executed[-1]["process_graph"]["workflow__load"]["arguments"]["temporal_extent"]
+    assert extent == ["2025-01-01", "2025-12-31"] and TemporalInterval.model_validate(extent)
     live = client.post("/pipelines/rain-to-dhis2/mode/live", headers={"Accept": "application/json"})
     assert live.status_code == 200 and live.json()["spec"]["delivery"]["mode"] == "live" and live.json()["approved"]
     assert live.json()["dry_run"]["passed"] is True
@@ -1693,7 +1702,7 @@ def test_run_once_stores_its_intent_first_and_delivers_once(
         refused = client.post("/pipelines/rain-to-dhis2/runs", json=body)
         assert refused.status_code == 422 and refused.json()["detail"][0]["loc"][-1] == field, refused.text
 
-    submitted = client.post("/pipelines/rain-to-dhis2/runs", json={"start": "2025-01-01", "end": "2025-01-31"})
+    submitted = client.post("/pipelines/rain-to-dhis2/runs", json={"start": "2025-01", "end": "2025"})
     assert submitted.status_code == 202, submitted.text
     run = submitted.json()
     assert submitted.headers["Location"] == run["links"]["self"] == f"/pipelines/rain-to-dhis2/runs/{run['run_id']}"
@@ -1702,11 +1711,13 @@ def test_run_once_stores_its_intent_first_and_delivers_once(
     assert openeo.intents[0].submission == "pending" and openeo.intents[0].job_id == run["job_id"]
     assert openeo.started == [run["job_id"]]
     graph = openeo.jobs[run["job_id"]].process["process_graph"]
-    assert graph["workflow__load"]["arguments"]["temporal_extent"] == ["2025-01-01", "2025-01-31"]
+    # A month and a year, which openEO cannot parse, are submitted as the days they span.
+    extent = graph["workflow__load"]["arguments"]["temporal_extent"]
+    assert extent == ["2025-01-01", "2025-12-31"] and TemporalInterval.model_validate(extent)
     assert graph["workflow__zonal"]["arguments"]["reducer"] == "mean"
     assert graph["save"]["arguments"]["options"] == {"export": "rain-to-dhis2"}
     assert run["arguments"]["method"] == "mean" and run["workflow_id"] == "aggregate_by_features"
-    assert (run["start"], run["end"]) == ("2025-01-01", "2025-01-31")
+    assert (run["start"], run["end"]) == ("2025-01", "2025")
 
     too_early = client.post(
         f"/pipelines/rain-to-dhis2/runs/{run['run_id']}/deliver", headers={"Accept": "application/json"}
