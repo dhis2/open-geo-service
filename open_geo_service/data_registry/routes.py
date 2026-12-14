@@ -134,10 +134,10 @@ def get_data_source(dataset_id: str) -> dict[str, Any]:
         feature = feature_templates.get_feature_template(dataset_id)
         if feature is None:
             return _table_data_source(dataset_id)
-        from open_geo_service.features.services import registered_collections
+        from open_geo_service.features.services import registered_collection
 
         # The counterpart of a raster template's coverage: whether the collection has been fetched.
-        return {**_feature_template_view(feature), "has_data": dataset_id in registered_collections()}
+        return {**_feature_template_view(feature), "has_data": registered_collection(dataset_id) is not None}
     dataset = _get_dataset_or_404(dataset_id)
     coverage = get_data_coverage(dataset)
     dataset.update(coverage)

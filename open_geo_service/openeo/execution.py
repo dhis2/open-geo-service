@@ -834,16 +834,12 @@ def _format_time_coverage(values: Any) -> str:
 
 def _get_published_artifact(collection_id: str) -> Any:
     access.load(collection_id)
-    artifact = _eligible_artifacts().get(collection_id)
+    # openEO's own gate: what /collections advertises is what load_collection loads, rasters
+    # as datacubes and feature collections as vector cubes (CLIM-1326).
+    artifact = ingestion_services.openeo_collection_artifact(collection_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Collection '{collection_id}' not found")
     return artifact
-
-
-def _eligible_artifacts() -> dict[str, Any]:
-    # openEO's own gate: what /collections advertises is what load_collection loads, rasters
-    # as datacubes and feature collections as vector cubes (CLIM-1326).
-    return ingestion_services.openeo_collection_artifacts_by_dataset()
 
 
 def _open_artifact(artifact: Any) -> xr.Dataset:

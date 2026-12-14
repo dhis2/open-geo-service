@@ -139,6 +139,20 @@ def dataset_artifacts(dataset_id: str) -> list[ArtifactRecord]:
     return _materialized_records(record_store.dataset_records(dataset_id))
 
 
+def newest_artifact(dataset_id: str, kind: Callable[[ArtifactRecord], bool]) -> ArtifactRecord | None:
+    """The dataset's newest record of *kind* whose storage exists, published or not, or None.
+
+    The first stored wins among records created at once, as in the listing. Storage is checked
+    newest first, up to the record returned.
+    """
+    if not access.readable(dataset_id):
+        return None
+    records = [record for record in record_store.dataset_records(dataset_id) if kind(record)]
+    # A stable sort, so equal timestamps keep the stored order.
+    records.sort(key=lambda record: record.created_at, reverse=True)
+    return next((record for record in records if _artifact_storage_exists(record)), None)
+
+
 def _latest_published_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's newest published artifact whose storage exists, or None; each listing asks it per dataset.
 
@@ -257,9 +271,9 @@ def reading_published_records(
     `stac_eligible_artifacts_by_dataset` answers from that reading until the block ends, so the
     documents of one rewrite describe one state of the records. *published* is that reading,
     when the caller has made it. *every* is the whole reading when *published* leaves datasets
-    out of the catalog: `every_published_record` still answers from it. A link names a dataset
+    out of the catalog: `every_published_artifact` still answers from it. A link names a dataset
     in *published*, which the catalog describes; provenance (licences, source pages) reads
-    `every_published_record`, as a derived dataset keeps its inputs' terms when they are left out.
+    `every_published_artifact`, as a derived dataset keeps its inputs' terms when they are left out.
     """
     token = _published_records_read.set(published if published is not None else stac_eligible_artifacts_by_dataset())
     every_token = _every_published_record_read.set(every)
@@ -270,14 +284,14 @@ def reading_published_records(
         _published_records_read.reset(token)
 
 
-def every_published_record() -> dict[str, ArtifactRecord]:
-    """The published records, with those a catalog rewrite leaves out of its links.
+def every_published_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's published record, even one a catalog rewrite leaves out of its links, or None.
 
     For provenance: a derived dataset's licences and source pages come from its inputs' records,
     whether or not the catalog could describe those inputs.
     """
     every = _every_published_record_read.get()
-    return every if every is not None else stac_eligible_artifacts_by_dataset()
+    return every.get(dataset_id) if every is not None else stac_eligible_artifact(dataset_id)
 
 
 OPENEO_COLLECTION_FORMATS = LOADABLE_RASTER_FORMATS | {ArtifactFormat.GEOPARQUET}
@@ -299,6 +313,12 @@ def openeo_collection_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
     }
 
 
+def openeo_collection_artifact(dataset_id: str) -> ArtifactRecord | None:
+    """The dataset's entry in `openeo_collection_artifacts_by_dataset`, from its own records."""
+    latest = _latest_published_artifact(dataset_id)
+    return latest if latest is not None and latest.format in OPENEO_COLLECTION_FORMATS else None
+
+
 def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
     """The dataset's entry in `latest_published_raster_artifacts_by_dataset`, from its own records."""
     latest = _latest_published_artifact(dataset_id)
@@ -306,7 +326,13 @@ def latest_published_raster_artifact(dataset_id: str) -> ArtifactRecord | None:
 
 
 def stac_eligible_artifact(dataset_id: str) -> ArtifactRecord | None:
-    """The dataset's entry in `stac_eligible_artifacts_by_dataset`, from its own records."""
+    """The dataset's entry in `stac_eligible_artifacts_by_dataset`, from its own records.
+
+    Inside `reading_published_records` it answers from that reading, as the listing does.
+    """
+    snapshot = _published_records_read.get()
+    if snapshot is not None:
+        return snapshot.get(dataset_id)
     latest = _latest_published_artifact(dataset_id)
     return latest if latest is not None and latest.format in CATALOGUED_FORMATS else None
 
@@ -376,10 +402,16 @@ def get_dataset_summary_for_artifact_or_404(artifact_id: str) -> DatasetRecord:
     """Return the managed dataset summary corresponding to an internal artifact id."""
     artifact = get_artifact_or_404(artifact_id)
     dataset_id = managed_dataset_id_for(artifact)
-    artifacts = dataset_artifacts(dataset_id)
-    if not artifacts:
+    summary = dataset_summary(dataset_id)
+    if summary is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    return _build_dataset_record(dataset_id, artifacts)
+    return summary
+
+
+def dataset_summary(dataset_id: str) -> DatasetRecord | None:
+    """The dataset's entry in `list_datasets`, from its own records, or None."""
+    artifacts = dataset_artifacts(dataset_id)
+    return _build_dataset_record(dataset_id, artifacts) if artifacts else None
 
 
 def get_ingestion_or_404(artifact_id: str) -> IngestionResponse:
@@ -2232,6 +2264,14 @@ def _load_records() -> list[ArtifactRecord]:
     return record_store.load_records()
 
 
+def stored_dataset_records(dataset_id: str) -> list[ArtifactRecord]:
+    """One dataset's stored records, in the order they were stored, by an indexed query.
+
+    For a writer: unlike `dataset_artifacts`, it neither filters by reader nor checks storage.
+    """
+    return record_store.dataset_records(dataset_id)
+
+
 def rewrite_catalog() -> None:
     """Rewrite the catalog files, which describe the records and the files beside them.
 
@@ -2660,9 +2700,8 @@ def _present_copies(record: ArtifactRecord) -> frozenset[str]:
     """
     return frozenset(
         stored.artifact_id
-        for stored in _load_records()
-        if stored.dataset_id == record.dataset_id
-        and stored.request_scope == record.request_scope
+        for stored in record_store.dataset_records(record.dataset_id)
+        if stored.request_scope == record.request_scope
         and stored.format == record.format
         and _artifact_storage_exists(stored)
     )

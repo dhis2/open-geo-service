@@ -116,7 +116,7 @@ class TableExportPlugin(BaseExportPlugin):
         return {key: value for key, value in definition.items() if value is not None}
 
     def check_destination(self, settings: dict[str, Any], context: DestinationContext) -> list[DestinationCheck]:
-        from open_geo_service.features.services import registered_collections
+        from open_geo_service.features.services import registered_collection
         from open_geo_service.tables import store
 
         try:
@@ -145,7 +145,7 @@ class TableExportPlugin(BaseExportPlugin):
                     ),
                 )
             )
-        elif collections[0] not in registered_collections():
+        elif registered_collection(collections[0]) is None:
             checks.append(
                 DestinationCheck(
                     id="feature_collection",
