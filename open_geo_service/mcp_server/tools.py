@@ -371,12 +371,12 @@ def _grid(collection: dict[str, Any]) -> tuple[Any, dict[str, Any], dict[str, An
     return x.get("reference_system", 4326), x, y
 
 
-def _raster_extent(collection: dict[str, Any], bounds: Bounds, cells: int = 1) -> dict[str, Any] | None:
-    """WGS 84 bounds as a `load_collection` spatial extent in the raster's own CRS, *cells* wider.
+def _raster_extent(collection: dict[str, Any], bounds: Bounds) -> dict[str, Any] | None:
+    """WGS 84 bounds as a `load_collection` spatial extent in the raster's own CRS, one cell wider.
 
-    `load_collection` keeps the cells whose centres lie in the extent; a margin of one cell keeps
-    every cell the bounds touch. None when the collection does not give its grid: the whole raster
-    is then read.
+    `load_collection` keeps the cells whose centres lie in the extent; the margin keeps every
+    cell the bounds touch. None when the collection does not give its grid: the whole raster is
+    then read.
     """
     grid = _grid(collection)
     if grid is None:
@@ -384,7 +384,7 @@ def _raster_extent(collection: dict[str, Any], bounds: Bounds, cells: int = 1) -
     crs, x, y = grid
     transformer = Transformer.from_crs(4326, CRS.from_user_input(crs), always_xy=True)
     west, south, east, north = transformer.transform_bounds(*bounds)
-    x_step, y_step = cells * abs(x["step"]), cells * abs(y["step"])
+    x_step, y_step = abs(x["step"]), abs(y["step"])
     extent = {"west": west - x_step, "south": south - y_step, "east": east + x_step, "north": north + y_step}
     return extent if crs == 4326 else {**extent, "crs": crs}
 
@@ -544,8 +544,7 @@ def build_server() -> MCPServer:
     ) -> TimeseriesResult:
         """Values of a raster dataset at one location over time.
 
-        The value of the grid cell the point falls in, for each period between start and end. A
-        point on the edge between cells takes the cell to its north-east.
+        The value of the grid cell the point falls in, for each period between start and end.
         """
         async with _ocs() as client:
             collection = await _raster(client, dataset_id)
@@ -554,9 +553,8 @@ def build_server() -> MCPServer:
             _check_inside(collection, lon, lat)
             point = {"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [lon, lat]}}
             graph = {
-                # Two cells, so a point at the grid's edge loads a neighbour of its cell too: the
-                # cell size is read from the loaded grid, and one cell along an axis has none.
-                "load": _load(dataset_id, start, end, _raster_extent(collection, (lon, lat, lon, lat), cells=2)),
+                # No spatial extent: the load is lazy and the sampling reads only the point's cell.
+                "load": _load(dataset_id, start, end, None),
                 "point": {
                     "process_id": "aggregate_spatial_weighted",
                     "arguments": {

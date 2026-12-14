@@ -159,7 +159,7 @@ def aggregate_spatial_weighted(
         raster = raster.rename({x_dim: "x", y_dim: "y"}).rio.set_spatial_dims(x_dim="x", y_dim="y")
 
     # Points are sampled, areas aggregated; the parts are put back in the features' order.
-    kinds = frame.geom_type
+    kinds = frame.geom_type.fillna("no geometry")
     unsupported = sorted(set(kinds) - {"Point", "Polygon", "MultiPolygon"})
     if unsupported:
         raise ValueError(
@@ -209,24 +209,17 @@ def _aggregate_areas(raster: xr.DataArray, frame: Any, reducer: str) -> xr.DataA
 def _sample_points(raster: xr.DataArray, frame: Any) -> xr.DataArray:
     """The value of the cell each point falls in, with coverage 1 where it has one and 0 where not.
 
-    One selection reads only the points' cells. A point within a thousandth of a cell of an edge
-    takes the cell to its north-east, as stored coordinates carry float noise and a point given on
-    an edge would otherwise fall a hair to either side of it. A point outside the grid has no value.
+    The coordinates are cell centres, so the nearest centre is the point's own cell; one selection
+    reads only those cells. A point outside the grid has no value.
     """
+    from shapely.geometry import box
+
     from open_geo_service.shared.vectors import COVERAGE_COORD
 
-    resolution = raster.rio.resolution()
-    indexers: dict[str, xr.DataArray] = {}
-    inside = np.ones(len(frame), dtype=bool)
-    for dim, positions, step in (("x", frame.geometry.x, resolution[0]), ("y", frame.geometry.y, resolution[1])):
-        centres = raster[dim].to_numpy()
-        first, size = float(centres.min()), len(centres)
-        cell = np.floor(np.round((positions.to_numpy() - first) / abs(float(step)) + 0.5, 3)).astype(int)
-        inside &= (cell >= 0) & (cell < size)
-        # Counted from the lowest centre, which is the last one on a north-up grid.
-        cell = np.clip(cell, 0, size - 1)
-        indexers[dim] = xr.DataArray(cell if centres[0] <= centres[-1] else size - 1 - cell, dims="geometry")
-    sampled = raster.isel(indexers).drop_vars(["x", "y"], errors="ignore").load()
+    xs = xr.DataArray(frame.geometry.x.to_numpy(), dims="geometry")
+    ys = xr.DataArray(frame.geometry.y.to_numpy(), dims="geometry")
+    sampled = raster.sel(x=xs, y=ys, method="nearest").drop_vars(["x", "y"], errors="ignore").load()
+    inside = frame.intersects(box(*raster.rio.bounds())).to_numpy()
     sampled = sampled.where(xr.DataArray(inside, dims="geometry"))
     sampled.coords[COVERAGE_COORD] = sampled.notnull().astype(float)
     return sampled.transpose("geometry", ...)
@@ -237,7 +230,7 @@ def _coverage(count: xr.DataArray, frame: Any, raster: xr.DataArray) -> xr.DataA
 
     Both areas are planar in the raster's CRS, as exactextract measures cell coverage, so the
     share is exact for a geographic grid too. A feature partly outside the raster counts the part
-    outside as not covered. A feature without area (a point) has no coverage.
+    outside as not covered.
     """
     import warnings
 

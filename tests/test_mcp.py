@@ -303,8 +303,8 @@ def test_an_unknown_area_points_the_caller_at_list_areas(mcp: TestClient, rain: 
 def test_a_timeseries_is_the_value_of_the_cell_the_point_falls_in(mcp: TestClient, rain: None) -> None:
     west = _call(mcp, "get_timeseries", dataset_id="rain", lon=0.5, lat=1.5)
     east = _call(mcp, "get_timeseries", dataset_id="rain", lon=3.2, lat=2.7)
-    # On the edge between a 1.0 and a 3.0 cell: the cell to the north-east, not their mean, also
-    # a hair west of it, as float32 coordinates put CHIRPS's edges.
+    # Exactly on the edge between a 1.0 and a 3.0 cell: one of them, not their mean. A hair west
+    # of it, the west cell.
     edge = _call(mcp, "get_timeseries", dataset_id="rain", lon=2.0, lat=2.0)
     noisy = _call(mcp, "get_timeseries", dataset_id="rain", lon=1.9999975, lat=2.0)
     corner = _call(mcp, "get_timeseries", dataset_id="rain", lon=0.1, lat=0.1)
@@ -312,9 +312,9 @@ def test_a_timeseries_is_the_value_of_the_cell_the_point_falls_in(mcp: TestClien
     assert [(row["period"], row["value"]) for row in west["rows"]] == [("2025-01-01", 1.0), ("2025-02-01", 1.0)]
     assert [row["value"] for row in east["rows"]] == [3.0, 3.0]
     assert [row["value"] for row in edge["rows"]] == [3.0, 3.0]
-    assert [row["value"] for row in noisy["rows"]] == [3.0, 3.0]
+    assert [row["value"] for row in noisy["rows"]] == [1.0, 1.0]
     assert [row["value"] for row in corner["rows"]] == [1.0, 1.0]
-    assert west["process_graph"]["load"]["arguments"]["spatial_extent"]["west"] == pytest.approx(-1.5, abs=1e-4)
+    assert "spatial_extent" not in west["process_graph"]["load"]["arguments"]
     assert west["process_graph"]["point"]["arguments"]["geometries"]["features"][0]["geometry"]["type"] == "Point"
 
 

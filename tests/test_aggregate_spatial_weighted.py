@@ -1,6 +1,7 @@
 from datetime import date
 from typing import Any
 
+import geopandas as gpd
 import numpy as np
 import pytest
 import shapely
@@ -250,8 +251,8 @@ def test_aggregate_spatial_samples_points_beside_polygons_and_refuses_lines():
         "features": [
             point(1.2, 2.7),  # inside the cell centred on (1.5, 2.5)
             feature(_box(-0.5, -0.5, 0.5, 0.5)),  # a quarter of the cell centred on (0.5, 0.5)
-            point(2.0, 2.0),  # on a corner: the cell to its north-east, centred on (2.5, 2.5)
-            point(1.9999999, 1e-7),  # a hair south-west of a corner, which float noise does not move
+            point(2.0, 2.0),  # exactly on a corner: the cell to its north-east, centred on (2.5, 2.5)
+            point(1.9999999, 1e-7),  # a hair west of an edge: its own cell, centred on (1.5, 0.5)
             point(3.5, 0.5),  # in a nodata cell
             point(9, 9),  # outside the grid
         ],
@@ -259,13 +260,18 @@ def test_aggregate_spatial_samples_points_beside_polygons_and_refuses_lines():
     out = aggregate_spatial_weighted(da, collection, "sum")
 
     # Points keep their place among the features, and the reducer does not change a sampled value.
-    np.testing.assert_allclose(out.values, [5, 12 / 4, 6, 14, np.nan, np.nan])
+    np.testing.assert_allclose(out.values, [5, 12 / 4, 6, 13, np.nan, np.nan])
     assert out["coverage"].values.tolist() == [1.0, 0.25, 1.0, 1.0, 0.0, 0.0]
     xr.testing.assert_identical(aggregate_spatial_weighted(da.isel(y=slice(None, None, -1)), collection, "sum"), out)
 
     line = feature({"type": "LineString", "coordinates": [(1, 1), (2, 2), (3, 1)]})
     with pytest.raises(ValueError, match="takes polygons and points, not LineString"):
         aggregate_spatial_weighted(da, {"type": "FeatureCollection", "features": [line]}, "sum")
+    # A vector cube or GeoDataFrame can hold a feature without geometry, which GeoJSON input cannot.
+    nameless = gpd.GeoDataFrame(geometry=[shapely.Point(1.2, 2.7), shapely.Point(2, 2)], crs="EPSG:4326")
+    nameless.loc[1, "geometry"] = None
+    with pytest.raises(ValueError, match="takes polygons and points, not no geometry"):
+        aggregate_spatial_weighted(da, nameless, "sum")
 
 
 # Test return structure
