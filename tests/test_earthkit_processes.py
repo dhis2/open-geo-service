@@ -30,6 +30,19 @@ def _process(process_id: str) -> object:
     raise AssertionError(f"{process_id} is not registered")
 
 
+def _upstream(process_id: str) -> object:
+    """Return the earthkit-meteo function behind a process id."""
+    import importlib
+
+    names = {v: k for k, v in earthkit_processes._PROCESS_IDS.items()}
+    name = names.get(process_id, process_id)
+    for module_name in earthkit_processes._MODULES:
+        module = importlib.import_module(f"earthkit.meteo.{module_name}")
+        if hasattr(module, name):
+            return getattr(module, name)
+    raise AssertionError(f"no earthkit-meteo function behind {process_id}")
+
+
 # --- registration -------------------------------------------------------------------
 
 
@@ -275,12 +288,10 @@ def test_every_cube_typed_parameter_is_advertised_as_a_datacube() -> None:
     direction that catches a *missed* unit: an unparsed physical input silently falls into the
     scalar branch and is advertised as a number, so no conversion is applied.
     """
-    from earthkit.meteo import thermo
-
     for func in earthkit_processes.scan():
         meta = get_process_metadata(func)
         assert meta is not None
-        cube_params = earthkit_processes._cube_parameters(getattr(thermo, meta["id"]))
+        cube_params = earthkit_processes._cube_parameters(_upstream(meta["id"]))
         advertised = {p["name"]: p for p in meta["parameters"]}
         for name in cube_params:
             assert advertised[name]["schema"] == {"type": "object", "subtype": "datacube"}, (
@@ -328,3 +339,81 @@ def test_an_unnamed_input_still_yields_a_named_result() -> None:
 
     result = func(t=t, td=td)  # type: ignore[operator]
     assert result.name == "relative_humidity_from_dewpoint"
+
+
+def test_functions_added_in_earthkit_meteo_1_4_are_registered() -> None:
+    ids = {get_process_metadata(f)["id"] for f in earthkit_processes.scan()}  # type: ignore[index]
+    assert "dewpoint_from_mixing_ratio" in ids
+
+
+# --- wind -----------------------------------------------------------------------------
+
+
+def test_wind_speed_and_direction_are_registered_under_descriptive_ids() -> None:
+    ids = {get_process_metadata(f)["id"] for f in earthkit_processes.scan()}  # type: ignore[index]
+    assert {"wind_speed", "wind_direction"} <= ids
+    assert not ids & {"speed", "direction", "coriolis", "w_from_omega", "windrose"}
+
+
+def test_wind_components_are_advertised_as_cubes_in_metres_per_second() -> None:
+    meta = get_process_metadata(_process("wind_direction"))
+    assert meta is not None
+    params = {p["name"]: p for p in meta["parameters"]}
+    for name in ("u", "v"):
+        assert params[name]["schema"] == {"type": "object", "subtype": "datacube"}
+        assert "Expected unit: m/s" in params[name]["description"]
+    assert params["convention"]["schema"] == {"type": "string"}
+    assert params["to_positive"]["schema"] == {"type": "boolean"}
+    assert params["to_positive"]["default"] is True
+
+
+def test_wind_speed_from_components() -> None:
+    func = _process("wind_speed")
+    result = func(u=_cube(3.0, "m s-1", "u10"), v=_cube(4.0, "m s-1", "v10"))  # type: ignore[operator]
+    assert float(result[0, 0]) == pytest.approx(5.0)
+    assert result.attrs["units"] == "m s-1"
+    assert result.name == "wind_speed"
+
+
+@pytest.mark.parametrize(
+    ("units", "factor"),
+    [("km/h", 3.6), ("km h-1", 3.6), ("knots", 3600.0 / 1852.0)],
+)
+def test_wind_components_in_other_units_are_converted_to_metres_per_second(units: str, factor: float) -> None:
+    """earthkit labels the speed `m s-1` whatever it was given, so the input must be m/s."""
+    func = _process("wind_speed")
+    result = func(u=_cube(3.0 * factor, units), v=_cube(4.0 * factor, units))  # type: ignore[operator]
+    assert float(result[0, 0]) == pytest.approx(5.0)
+    assert result.attrs["units"] == "m s-1"
+
+
+def test_wind_components_without_units_are_refused() -> None:
+    func = _process("wind_speed")
+    with pytest.raises(ValueError, match="no 'units' attribute"):
+        func(u=_cube(3.0, None), v=_cube(4.0, "m/s"))  # type: ignore[operator]
+
+
+def test_wind_direction_is_where_the_wind_blows_from() -> None:
+    func = _process("wind_direction")
+    westerly = func(u=_cube(5.0, "m/s"), v=_cube(0.0, "m/s"))  # type: ignore[operator]
+    southerly = func(u=_cube(0.0, "m/s"), v=_cube(5.0, "m/s"))  # type: ignore[operator]
+    assert float(westerly[0, 0]) == pytest.approx(270.0)
+    assert float(southerly[0, 0]) == pytest.approx(180.0)
+    assert westerly.name == "wind_direction"
+
+    for convention in ("meteo", "polar"):
+        calm = func(u=_cube(0.0, "m/s"), v=_cube(0.0, "m/s"), convention=convention)  # type: ignore[operator]
+        assert bool(calm.isnull().all())
+    assert calm.attrs["units"] == "degree"
+
+
+def test_a_polar_wind_angle_is_not_labelled_as_the_direction_the_wind_blows_from() -> None:
+    func = _process("wind_direction")
+    westerly = func(u=_cube(5.0, "m/s"), v=_cube(0.0, "m/s"), convention="polar")  # type: ignore[operator]
+    assert float(westerly[0, 0]) == pytest.approx(0.0)
+    assert "standard_name" not in westerly.attrs
+    assert westerly.attrs["long_name"] == "Wind vector angle, anticlockwise from east"
+    assert westerly.attrs["units"] == "degree"
+
+    meteo = func(u=_cube(5.0, "m/s"), v=_cube(0.0, "m/s"))  # type: ignore[operator]
+    assert meteo.attrs["standard_name"] == "wind_from_direction"
