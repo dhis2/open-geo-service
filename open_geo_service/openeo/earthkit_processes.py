@@ -326,6 +326,16 @@ def _relabel_polar_angle(result: Any) -> Any:
     return result
 
 
+def _mask_calm(result: Any, u: Any, v: Any) -> Any:
+    """Leave the direction undefined where the air is calm (both components zero).
+
+    earthkit returns 270° there, so calm cells would read as westerlies.
+    """
+    if not hasattr(result, "where"):
+        return result
+    return result.where((u != 0) | (v != 0))
+
+
 def _make_callable(func: Any, meta: dict[str, Any], units: dict[str, str]) -> Any:
     """Wrap an earthkit-meteo function as a bare callable with process metadata attached."""
     process_id = meta["id"]
@@ -343,8 +353,10 @@ def _make_callable(func: Any, meta: dict[str, Any], units: dict[str, str]) -> An
         # `data_vars` excludes a Dataset, whose `rename` takes a mapping rather than a name.
         if hasattr(result, "rename") and not hasattr(result, "data_vars"):
             result = result.rename(process_id)
-        if process_id == "wind_direction" and kwargs.get("convention") == "polar":
-            result = _relabel_polar_angle(result)
+        if process_id == "wind_direction":
+            result = _mask_calm(result, coerced["u"], coerced["v"])
+            if kwargs.get("convention") == "polar":
+                result = _relabel_polar_angle(result)
         return result
 
     setattr(_call, _GEOSERVICE_PROCESS_ATTR, meta)

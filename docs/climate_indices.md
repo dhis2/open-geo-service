@@ -312,7 +312,7 @@ Alongside the xclim indicators, the thermodynamic functions of ECMWF's [earthkit
 | `saturation_vapour_pressure` | Saturation vapour pressure over water/ice/mixed phase |
 | `potential_temperature`, `virtual_temperature` | Thermodynamic temperatures |
 | `wind_speed` | Wind speed (m/s) from the eastward (`u`) and northward (`v`) components |
-| `wind_direction` | The direction the wind blows from, in degrees clockwise from north |
+| `wind_direction` | The direction the wind blows from, in degrees clockwise from north; no value where the air is calm (both components zero) |
 
 Relative humidity is the common case, since the ERA5-Land source carries temperature and dewpoint but not humidity directly:
 

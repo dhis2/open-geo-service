@@ -401,6 +401,11 @@ def test_wind_direction_is_where_the_wind_blows_from() -> None:
     assert float(southerly[0, 0]) == pytest.approx(180.0)
     assert westerly.name == "wind_direction"
 
+    for convention in ("meteo", "polar"):
+        calm = func(u=_cube(0.0, "m/s"), v=_cube(0.0, "m/s"), convention=convention)  # type: ignore[operator]
+        assert bool(calm.isnull().all())
+    assert calm.attrs["units"] == "degree"
+
 
 def test_a_polar_wind_angle_is_not_labelled_as_the_direction_the_wind_blows_from() -> None:
     func = _process("wind_direction")
