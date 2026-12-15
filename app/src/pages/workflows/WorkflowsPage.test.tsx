@@ -1,6 +1,7 @@
-import { screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
-import { FRAME, renderApp } from '../../test/render'
+import { choose, FRAME, renderApp } from '../../test/render'
+import { destinations, inputs, workflows as pipelineWorkflows } from '../pipelines/fixtures'
 
 const anomaly = {
     id: 'climate_anomaly',
@@ -104,6 +105,113 @@ test('shows a workflow: its description, parameters, outputs and the recipes tha
     expect(screen.getByText('Process graph (JSON)').closest('a')?.getAttribute('href')).toBe(
         '/process_graphs/climate_anomaly',
     )
+    // No pipeline runs it (GET /pipelines/workflows is not stubbed), so none is offered.
+    expect(screen.queryByText('Keep it up to date')).toBeNull()
+})
+
+test('runs a workflow a pipeline can run, shows its values, and keeps them in a table from the run', async () => {
+    const aggregate = pipelineWorkflows.items[0]!
+    const fromTable = {
+        id: 'values_from_table',
+        summary: 'The values a table dataset holds',
+        fields: [{ name: 'dataset_id', kind: 'dataset', value_kind: 'string', item_type: 'table', required: true }],
+    }
+    let runs = 0
+    const api = {
+        ...API,
+        ...inputs,
+        'GET /pipelines/workflows': { items: [aggregate, fromTable], default: aggregate.id },
+        'GET /pipelines/destinations': destinations,
+        'GET /features/districts/names': { names: { D1: 'Bo' } },
+        'GET /process_graphs/aggregate_by_features': { ...anomaly, id: 'aggregate_by_features' },
+        'GET /process_graphs/values_from_table': { ...anomaly, id: 'values_from_table' },
+        // The first run fails, as the server answers a failed process; the second returns the values.
+        'POST /result': () =>
+            ++runs === 1
+                ? new Response(JSON.stringify({ code: 'Internal', message: 'No data for the chosen range' }), {
+                      status: 500,
+                  })
+                : new Response('feature_id,period_start,value\nD1,2025-01-01,3.14159\n"a, b",2025-01-01,2\n', {
+                      headers: { 'Content-Type': 'text/csv' },
+                  }),
+    }
+    const requests = renderApp('/workflows/aggregate_by_features', api)
+    expect((await screen.findByText('Keep it up to date')).closest('a')?.getAttribute('href')).toBe(
+        '/new-pipeline?workflow=aggregate_by_features&destination=table',
+    )
+
+    // Nothing runs until the required fields are filled in.
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect((await screen.findAllByText('Required')).length).toBe(4)
+    expect(requests.some((r) => r.call === 'POST /result')).toBe(false)
+
+    fireEvent.change(screen.getByLabelText('From', { exact: false }), { target: { value: '2025-01-01' } })
+    fireEvent.change(screen.getByLabelText('To', { exact: false }), { target: { value: '2025-01-31' } })
+    await choose('dataset_id', 'Rain, monthly (monthly, 2025-01 to 2025-02)')
+    await choose('geometries', 'Districts (2 features, Polygon)')
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect(await screen.findByText('No data for the chosen range')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+
+    // The values as a table, the CSV to download.
+    expect(await screen.findByText('2 rows.')).toBeTruthy()
+    // Numbers to three decimals; text, even text with a comma, as it is.
+    expect(screen.getByText('3.142')).toBeTruthy()
+    // Each area's name beside its id, from the collection the run aggregated over.
+    expect(await screen.findByText('Bo')).toBeTruthy()
+    expect(screen.getByText('a, b')).toBeTruthy()
+    expect(screen.getByText('Download CSV').closest('a')?.getAttribute('download')).toBe('aggregate_by_features.csv')
+    // A collection is loaded by id, as a pipeline loads it, rather than sent as geometry.
+    expect(requests.find((r) => r.call === 'POST /result')?.body).toEqual({
+        process: {
+            process_graph: {
+                features_districts: { process_id: 'load_features', arguments: { id: 'districts' } },
+                run: {
+                    process_id: 'aggregate_by_features',
+                    arguments: {
+                        dataset_id: 'rain_monthly',
+                        geometries: { from_node: 'features_districts' },
+                        temporal_extent: ['2025-01-01', '2025-01-31'],
+                    },
+                },
+                save: {
+                    process_id: 'save_result',
+                    arguments: { data: { from_node: 'run' }, format: 'CSV' },
+                    result: true,
+                },
+            },
+        },
+    })
+
+    // Keeping it opens the pipeline form with the run's inputs bound; each run gives the interval.
+    fireEvent.click(within(screen.getByText('Download CSV').parentElement!).getByText('Keep it up to date'))
+    expect(await screen.findByText('Rain, monthly (monthly, 2025-01 to 2025-02)')).toBeTruthy()
+    expect(screen.getByText('Districts (2 features, Polygon)')).toBeTruthy()
+    expect((screen.getByPlaceholderText('Supplied by each run') as HTMLInputElement).value).toBe('')
+
+    // A workflow that reads a table runs too, but its values are in a table already.
+    cleanup()
+    renderApp('/workflows/values_from_table', api)
+    expect(await screen.findByRole('heading', { name: 'Run' })).toBeTruthy()
+    expect(screen.queryByText('Keep it up to date')).toBeNull()
+})
+
+test('asks a visitor to sign in to run a workflow, where authentication is on', async () => {
+    renderApp('/workflows/aggregate_by_features', {
+        ...API,
+        'GET /account': {
+            authentication: true,
+            signed_in: false,
+            name: null,
+            tier: 'public',
+            actions_closed: 'sign-in',
+        },
+        'GET /pipelines/workflows': pipelineWorkflows,
+        'GET /process_graphs/aggregate_by_features': { ...anomaly, id: 'aggregate_by_features' },
+    })
+    expect(await screen.findByText('to run this workflow.', { exact: false })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Run' })).toBeNull()
+    expect(screen.queryByText('Keep it up to date')).toBeNull()
 })
 
 test('says when a workflow does not exist, with the reason the server gave', async () => {

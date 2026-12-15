@@ -3,10 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
-import { useDatasets, useInfo } from '../../api/queries'
+import { useDatasets } from '../../api/queries'
 import { useDerivedFrom, useStacCollection, useStacProcessing, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
-import { Actions } from '../../components/Actions'
+import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
 import { capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
@@ -281,11 +281,24 @@ function Derived({ dataset }: { dataset: Dataset }) {
     )
 }
 
+/**
+ * The feature collection a table was computed over: the one its provenance names among its
+ * inputs. A table from a template has no provenance, and the form then asks for it.
+ */
+function reportsOn(dataset: Dataset, datasets: Pick<Dataset, 'dataset_id' | 'itemType'>[]): string | null {
+    const collections = new Set(datasets.filter((d) => datasetKind(d.itemType) === 'vector').map((d) => d.dataset_id))
+    const inputs = (dataset.provenance?.inputs ?? []).filter((input) => collections.has(input.dataset_id))
+    return inputs.length === 1 ? inputs[0]!.dataset_id : null
+}
+
 function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
-    const info = useInfo()
+    const mayOperate = useMayOperate()
+    const collection = reportsOn(dataset, useDatasets().data?.items ?? [])
     const id = dataset.dataset_id
+    const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
+    const sendsToDhis2 = published && mayOperate && kind === 'table'
     return (
         <Section title="Access">
             <LinkButtons>
@@ -295,10 +308,17 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     </Link>
                 )}
                 {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
-                {published &&
-                    datasetKind(dataset.itemType) === 'raster' &&
-                    info.data &&
-                    info.data.role !== 'reader' && <Link to={`/new-pipeline${query}`}>Create pipeline</Link>}
+                {published && mayOperate && kind === 'raster' && (
+                    <Link to={`/new-pipeline${query}`}>Create pipeline</Link>
+                )}
+                {/* values_from_table sends the stored values as they are, so DHIS2 gets what the table holds. */}
+                {sendsToDhis2 && (
+                    <Link
+                        to={`/new-pipeline${query}&workflow=values_from_table&destination=dhis2${collection ? `&features=${encodeURIComponent(collection)}` : ''}`}
+                    >
+                        Send to DHIS2
+                    </Link>
+                )}
                 {(dataset.links ?? [])
                     .filter((link) => link.rel !== 'self')
                     .map((link) => (
@@ -308,6 +328,10 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     ))}
                 <a href={instanceUrl(`/datasets/${encodeURIComponent(id)}`)}>Metadata (JSON)</a>
             </LinkButtons>
+            {/* load_table refuses another key column (a class, a second reducer), at the dry run. */}
+            {sendsToDhis2 && (
+                <p className={styles.note}>Send to DHIS2 takes a table with one value per feature and period.</p>
+            )}
             {!published && (
                 <p className={styles.note}>
                     This dataset is not published, so it is not in the map viewer or the STAC catalog.

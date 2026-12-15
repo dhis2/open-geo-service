@@ -26,7 +26,7 @@ administrative data:
 
 | Process | What it does |
 |---|---|
-| `aggregate_spatial_weighted` | Statistics of a raster within each feature, each cell weighted by the share of it the feature covers, with the coverage of each value |
+| `aggregate_spatial_weighted` | Statistics of a raster within each feature, each cell weighted by the share of it the feature covers, with the coverage of each value; a point takes the value of its cell |
 | `aggregate_spatial_classes` | Per class of a categorical raster, such as land cover, within each feature: the share of its area, the majority class, or a total such as population per class |
 | `aggregate_dekads` | Dekadal data to months or ISO weeks, weighted by day overlap |
 | `climatological_normal` | The multi-year average for each day or month of the year |

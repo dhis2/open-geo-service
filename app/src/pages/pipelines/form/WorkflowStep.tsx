@@ -1,5 +1,5 @@
 import { InputField, SingleSelectField, SingleSelectOption, TextAreaField } from '@dhis2/ui'
-import { Controller, type Control } from 'react-hook-form'
+import { Controller, type Control, type FieldValues, type Path } from 'react-hook-form'
 import { useDatasets, useFeatureCollections } from '../../../api/queries'
 import { type ParameterField } from '../api'
 import { type Values } from '../formValues'
@@ -10,13 +10,13 @@ import { type Workflow } from './submit'
 type Option = { value: string; label: string }
 
 /** What a `dataset` and a `features` parameter can be bound to. */
-type Inputs = { datasets: (itemType: string | null) => Option[]; collections: Option[] }
+export type Inputs = { datasets: (itemType: string | null) => Option[]; collections: Option[] }
 
-/** Step 2: a field per parameter of the chosen workflow. */
-export function WorkflowStep({ control, workflow }: { control: Control<Values>; workflow: Workflow | undefined }) {
+/** The published datasets and the feature collections a workflow parameter can be bound to. */
+export function useInputs(): Inputs {
     const datasets = useDatasets().data?.items ?? []
     const collections = useFeatureCollections().data?.items ?? []
-    const inputs: Inputs = {
+    return {
         // A pipeline reads published datasets only.
         datasets: (itemType) =>
             datasets
@@ -30,6 +30,11 @@ export function WorkflowStep({ control, workflow }: { control: Control<Values>; 
             label: `${c.name || c.id} (${c.feature_count} features, ${(c.geometry_types ?? []).join(', ')})`,
         })),
     }
+}
+
+/** Step 2: a field per parameter of the chosen workflow. */
+export function WorkflowStep({ control, workflow }: { control: Control<Values>; workflow: Workflow | undefined }) {
+    const inputs = useInputs()
     return (
         <fieldset className={styles.step}>
             <legend>
@@ -50,12 +55,13 @@ export function WorkflowStep({ control, workflow }: { control: Control<Values>; 
     )
 }
 
-function ParameterInput({
+/** One workflow parameter's field, bound to `args.<name>` of any form that keeps its arguments as `Values` does. */
+export function ParameterInput<T extends FieldValues & Pick<Values, 'args'>>({
     control,
     parameter,
     inputs,
 }: {
-    control: Control<Values>
+    control: Control<T>
     parameter: ParameterField
     inputs: Inputs
 }) {
@@ -65,9 +71,9 @@ function ParameterInput({
     return (
         <Controller
             control={control}
-            name={`args.${parameter.name}`}
+            name={`args.${parameter.name}` as Path<T>}
             render={({ field, fieldState }) => {
-                const value = field.value ?? ''
+                const value = (field.value as string | undefined) ?? ''
                 const error = { error: Boolean(fieldState.error), validationText: fieldState.error?.message }
                 if (parameter.kind === 'interval') {
                     return (

@@ -9,7 +9,7 @@ import { AutomationTabs } from '../AutomationTabs'
 import { PipelineTabs } from '../PipelinesPage'
 import { PipelineForm } from './PipelineForm'
 
-/** The create form, at /new-pipeline; `?workflow=`, `?destination=` and `?dataset=` preselect its inputs. */
+/** The create form, at /new-pipeline; `?workflow=`, `?destination=`, `?dataset=` and `?features=` preselect its inputs. */
 export function NewPipelinePage() {
     return (
         <Frame current="create">

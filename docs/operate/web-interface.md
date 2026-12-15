@@ -86,7 +86,17 @@ Selecting a workflow opens its page: what it does, including its usage example, 
 publishes a dataset or exports a file, its parameters with their types and defaults, the
 datasets it produces (linked where they have been made), and the derived datasets whose
 recipe runs it again when their input is updated. The process graph itself is at
-`/process_graphs/{workflow_id}`. Workflows cannot yet be started from the page.
+`/process_graphs/{workflow_id}`.
+
+A workflow a pipeline can run, one that returns values per area such as
+`aggregate_by_features`, has a **Run** form with a field per parameter, as the pipeline form has,
+and a range. The run goes through `POST /result` while the page waits, and stores nothing: its
+values are shown as a table, to three decimals and with each area's name beside its id
+(`GET /features/{collection_id}/names`), with the full CSV to download. A feature
+collection is loaded by id in the graph the page sends, as a pipeline loads it, rather than sent
+as geometry. Running takes a signed-in user where authentication is on. **Keep it up to date** on
+a run opens the pipeline form with the run's inputs bound and the `table` destination. Other
+workflows cannot yet be started from the page.
 
 ### The process page (`/app/processes/{process_id}`)
 

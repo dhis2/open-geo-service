@@ -72,6 +72,10 @@ zonal = rain.process("aggregate_spatial_weighted", data=rain, geometries=distric
 
 A vector collection has no time dimension and no bands: `temporal_extent` is ignored, and `bands` is refused. `spatial_extent` narrows the features loaded.
 
+Points can be in the same collection as polygons. A point takes the value of the cell it falls in, whatever the reducer, with a `coverage` of 1, or 0 when that cell has no data. Lines and multipoints are refused. openEO's `aggregate_spatial` takes points too, but goes over the whole grid once per geometry, so many points are faster with `aggregate_spatial_weighted`.
+
+Points can be in the same collection as polygons. A point takes the value of the cell it falls in, whatever the reducer, with a `coverage` of 1, or 0 when that cell has no data. Lines and multipoints are refused. openEO's `aggregate_spatial` takes points too, but goes over the whole grid once per geometry, so many points are faster with `aggregate_spatial_weighted`.
+
 ---
 
 ## Building a process graph

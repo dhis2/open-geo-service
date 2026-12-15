@@ -503,6 +503,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/features/{collection_id}/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Feature Collection Names
+         * @description Each feature's display name by its id, as a pipeline names it when it keeps or sends values.
+         *
+         *     For a client that shows values per feature, which carry only the feature's id. Reads the
+         *     stored id and name columns, never the geometry.
+         */
+        get: operations["feature_collection_names_features__collection_id__names_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/features/{collection_id}/refresh": {
         parameters: {
             query?: never;
@@ -2557,6 +2580,22 @@ export interface components {
             refresh_blocked?: string | null;
             /** @description Release identity of the stored collection, when its source publishes one. */
             version?: components["schemas"]["ArtifactVersion"] | null;
+        };
+        /**
+         * FeatureNames
+         * @description Each feature's display name by its id, as `GET /features/{collection_id}/names` returns them.
+         */
+        FeatureNames: {
+            /**
+             * Names
+             * @description Display name by feature id; a feature with no name is left out.
+             * @example {
+             *       "O6uvpzGd5pu": "Bo"
+             *     }
+             */
+            names: {
+                [key: string]: string;
+            };
         };
         /**
          * GraphEdge
@@ -4697,6 +4736,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    feature_collection_names_features__collection_id__names_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureNames"];
+                };
             };
             /** @description Validation Error */
             422: {

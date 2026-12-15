@@ -486,6 +486,9 @@ A published collection is served as files:
   range requests, built from the GeoParquet at each refresh and simplified per zoom: for display
   only, as aggregation reads the GeoParquet. If its build fails, the refresh still succeeds, the
   route answers `404` and the STAC collection has no `tiles` asset.
+- `GET /features/{collection_id}/names` returns each feature's display name by its id
+  (`displayName`, or else `name`), the names a pipeline gives the values it keeps or sends. A
+  client that shows values per feature, which carry only its id, reads them here.
 - `GET /features/{collection_id}/styles/default.json` is the MapLibre style the map viewer draws
   the collection with. It is the `style` asset of the collection in openEO, and of the written STAC
   collection when `GEOSERVICE_BASE_URL` is set.

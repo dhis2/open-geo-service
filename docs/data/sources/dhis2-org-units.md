@@ -40,9 +40,10 @@ then add `plugins/vectors/districts.yaml`:
     level: 2
 ```
 
-`level` and `parent` select the organisation units as DHIS2's own queries do: `level: 2` for every
-unit at level 2, `parent: <UID>` for the units under one parent, or both. With neither, DHIS2
-returns level 1. `description` and the first `providers` entry are what the Datasets page shows
+`source_url`, the page the features come from, is required of every template with a provider: it is
+published as the collection's `via` link. `level` and `parent` select the organisation units as
+DHIS2's own queries do: `level: 2` for every unit at level 2, `parent: <UID>` for the units under
+one parent, or both. With neither, DHIS2 returns level 1. `description` and the first `providers` entry are what the Datasets page shows
 under the collection's name; both are optional.
 
 **3. Fetch it** with **Fetch** on the data source page, or `POST /features/districts/refresh` (add
