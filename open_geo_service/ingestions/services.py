@@ -1817,10 +1817,10 @@ def _maybe_build_pyramid(
     With *amend*, each change joins the branch's last commit, the one the ingest just wrote, so
     the sync leaves a single, complete version.
 
-    Streaming ingest writes a flat store with root GeoZarr attrs but no
-    ``spatial_ref`` CRS coordinate or pyramid levels. This rewrites the store via
-    ``write_to_icechunk_store`` to add them, so every Icechunk store follows the
-    same GeoZarr layout regardless of size.
+    Streaming ingest writes a flat store with root GeoZarr attrs and the ``spatial_ref`` CRS
+    coordinate, but no pyramid levels. A store that needs them is rewritten via
+    ``write_to_icechunk_store``, as is one with no ``spatial_ref``, written before streaming
+    wrote it, so every Icechunk store follows the same GeoZarr layout regardless of size.
 
     The rewrite is one commit on *branch* of the same repository, read lazily from the version
     the branch held before it: a readonly session keeps the version it opened, so topozarr
@@ -1828,10 +1828,10 @@ def _maybe_build_pyramid(
     store in RAM. Readers of *branch* see the old version until the commit lands and the new one
     after, with no moment in between.
 
-    A *temporal append* to an already-normalised flat store produces nothing new, though:
-    ``spatial_ref`` is a scalar that survives the append and streaming refreshes the root
+    A flat store with ``spatial_ref``, after a first ingest or a *temporal append*, needs nothing
+    new: ``spatial_ref`` is a scalar that survives the append and streaming refreshes the root
     attrs on every commit. We detect that case and skip the read-rewrite entirely, avoiding
-    the write amplification of re-emitting the whole store on every sync.
+    the write amplification of re-emitting the whole store.
 
     A temporal append to a pyramid store only needs the coarser levels extended to the
     periods level 0 has gained, which ``append_pyramid_levels`` does in place, and periods

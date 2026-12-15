@@ -523,6 +523,66 @@ def test_a_store_written_before_fetched_at_and_summaries_gets_them(
         assert FETCHED_AT not in cube.variables
 
 
+class _NetcdfPlugin(_RollingPlugin):
+    """Periods as a netCDF file read over OPeNDAP gives them: seNorge's grid mapping and transport attributes."""
+
+    crs = 32633
+
+    def fetch_period(self, period_id: str, bbox: list[float], **params: object) -> xr.Dataset:
+        import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates the .rio accessor
+
+        ds = super().fetch_period(period_id, bbox, **params)
+        ds = ds.assign_coords(x=[500500.0, 501500.0], y=[6600500.0, 6599500.0])
+        ds = ds.rio.write_crs(32633, grid_mapping_name="UTM_Zone_33")
+        ds["precip"].attrs["_ChunkSizes"] = [1, 1550, 1195]
+        ds.attrs["DODS_EXTRA.Unlimited_Dimension"] = "time"
+        return ds
+
+
+def test_a_streamed_store_names_its_grid_mapping_spatial_ref_and_is_not_rewritten(
+    rolling_store: tuple[_RollingPlugin, dict[str, object], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source's grid mapping is stored as `spatial_ref`, so a finished ingest need not rewrite the
+    store to add it (CLIM-2285). A store written without it is rewritten, with `fetched_at` chunked
+    as `t`, since every sync reads all of it (CLIM-2286)."""
+    _, dataset, store_path = rolling_store
+    monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: _NetcdfPlugin())
+
+    def ingest(overwrite: bool) -> zarr.Group:
+        services.create_artifact(
+            dataset=dataset,
+            start="2026-01-01",
+            end="2026-01-02",
+            bbox=[1.0, 2.0, 3.0, 4.0],
+            country_code=None,
+            overwrite=overwrite,
+            publish=False,
+        )
+        return zarr.open_group(storage.open_repository(store_path).readonly_session(WRITE_BRANCH).store, mode="r")
+
+    with monkeypatch.context() as written_before:
+        written_before.setattr(orchestrator, "write_spatial_ref", lambda ds, crs: ds)
+        root = ingest(overwrite=False)
+    assert cast(zarr.Array, root[FETCHED_AT]).chunks == cast(zarr.Array, root["t"]).chunks == (2,)
+
+    rewrites: list[str] = []
+    rewrite = services.downloader.write_to_icechunk_store
+    monkeypatch.setattr(
+        services.downloader,
+        "write_to_icechunk_store",
+        lambda *args, **kwargs: rewrites.append(kwargs["commit_message"]) or rewrite(*args, **kwargs),
+    )
+    root = ingest(overwrite=True)
+
+    assert rewrites == []
+    assert "spatial_ref" in root and "UTM_Zone_33" not in root
+    assert root["precip"].attrs["grid_mapping"] == "spatial_ref"
+    assert "_ChunkSizes" not in root["precip"].attrs
+    assert not [key for key in root.attrs if key.startswith("DODS")]
+    with open_icechunk_dataset(store_path, branch=WRITE_BRANCH) as stored:
+        assert stored.rio.crs.to_epsg() == 32633
+
+
 def test_append_record_failure_restores_existing_store(
     rolling_store: tuple[_RollingPlugin, dict[str, object], Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
