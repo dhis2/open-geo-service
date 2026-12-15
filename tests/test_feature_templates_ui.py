@@ -98,6 +98,22 @@ def test_a_reader_refuses_fetching(client: TestClient, monkeypatch: pytest.Monke
     assert client.post("/features/demo_regions/refresh").status_code == 503
 
 
+def test_a_provider_refusal_reaches_the_caller_with_its_message(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Overture no longer publishing the pinned release is a 502 saying so, not a bare 500 (CLIM-2273)."""
+    from open_geo_service.plugins.vectors import overture
+
+    monkeypatch.setattr(feature_providers, "load_feature_providers", lambda: {"fake": overture.overture_features})
+    child = {"rel": "child", "href": "https://stac.overturemaps.org/2026-11-18.0/catalog.json"}
+    monkeypatch.setattr(overture, "_catalog", lambda: {"latest": "2026-11-18.0", "links": [child]})
+
+    response = client.post("/features/demo_regions/refresh")
+
+    assert response.status_code == 502
+    assert response.json()["detail"].startswith("Overture release '2026-09-23.0' is no longer published")
+
+
 # --- fetching ------------------------------------------------------------------------------
 
 

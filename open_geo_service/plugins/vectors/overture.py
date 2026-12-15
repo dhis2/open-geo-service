@@ -52,7 +52,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from open_geo_service.extents.services import get_extent
-from open_geo_service.features.providers import feature_provider
+from open_geo_service.features.providers import SourceRefusedError, feature_provider
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +129,7 @@ def overture_features(
     available, latest = _releases()
     chosen = release or latest
     if chosen not in available:
-        raise ValueError(
+        raise SourceRefusedError(
             f"Overture release {chosen!r} is no longer published; Overture keeps its latest few, now "
             f"{sorted(available)}. Leave `release` out to read the latest"
         )

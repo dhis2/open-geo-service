@@ -132,8 +132,11 @@ plugin import surface), alongside `BaseDatasetPlugin`.
   per provider in `open_geo_service/plugins/rasters/providers`; a plugin of your own need not use it.
 - **Errors** — when the instance lacks access (a key not set, a licence not accepted, an
   application not approved), raise `PermissionError` with a message saying what to do. Let an
-  HTTP client's own status error propagate (httpx, requests, aiohttp or urllib). The caller gets either
-  as a `502` that says why, and an async job records the same message
+  HTTP client's own errors propagate (httpx, requests, aiohttp or urllib), both a status error and
+  one for a source that cannot be reached, rather than catching them and returning no periods. When
+  the plugin finds for itself that the source cannot serve the request, raise `SourceRefusedError`
+  (from `open_geo_service.streaming`) with a message saying why. The caller gets each as a `502`
+  that says why, or a `504` when the source did not answer in time, and an async job records the same message
   ([managed data API guide](managed_data_api_guide.md#4-ingestion-failure-behavior)).
 - **Tuning** — set the class attributes `max_concurrency` (default 1) and
   `commit_batch_size` (default 1) only when the defaults don't fit.

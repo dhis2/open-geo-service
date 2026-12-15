@@ -191,12 +191,13 @@ What this means:
 An ingestion that cannot run answers with a message that says why, not a bare `500 Internal Server Error`:
 
 - invalid or missing spatial or config inputs return `400`
-- a failure at the data provider returns `502`
+- a failure at the data provider returns `502`, or `504` when the provider did not answer in time
 
-A `502` covers two cases:
+A `502` covers these cases:
 
 - **The instance lacks access.** The plugin says what is missing: an API key, a licence to accept or an application to approve. Its message is the detail.
-- **The provider refused or failed the request.** The detail names the provider's host and its HTTP status, with the provider's own explanation when it gives one. It never includes the request URL, which may carry credentials. The full error stays in the server log.
+- **The provider refused or failed the request.** The detail names the provider's host and its HTTP status, with the provider's own explanation when it gives one, or the plugin's own message when it found the refusal itself (a release the provider no longer publishes, say). It never includes the request URL, which may carry credentials. The full error stays in the server log.
+- **The provider could not be reached.** The detail names its host: "The data provider thredds.met.no could not be reached".
 
 ```json
 {
@@ -204,7 +205,7 @@ A `502` covers two cases:
 }
 ```
 
-An async ingestion (`Prefer: respond-async`) and a scheduled sync record the same message in the job's `error.message`. Any other failure is a `500`, with the traceback in the server log.
+A feature collection refresh (`POST /features/{id}/refresh`) answers its provider's failures the same way. An async ingestion or refresh (`Prefer: respond-async`) and a scheduled sync record the same message in the job's `error.message`. Any other failure is a `500`, with the traceback in the server log.
 
 ## 5. Discover managed datasets
 
