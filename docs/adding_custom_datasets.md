@@ -343,9 +343,10 @@ create the normal from its data source page, then the anomaly:
     midpoint: 0
 ```
 
-For a daily normal, use `chirps3_precipitation_daily` or another daily data source,
-`period_type: climatology` and `frequency: dayofyear`, with `smoothing_window: 31` for the WMO
-smoothing. The reference period must be ingested first: for ERA5-Land, 30 years of daily data.
+A daily normal is made the same way from any daily data source, such as
+`chirps3_precipitation_daily` or `era5land_temperature_daily`: set `frequency: dayofyear`, with
+`smoothing_window: 31` for the WMO smoothing. The whole reference period must be ingested first,
+30 years of daily data.
 
 `produced_by` may also hold just the workflow's id (`produced_by: climate_normal`). That records
 where the data comes from, and `GET /data-sources` reports it, but such a dataset cannot be

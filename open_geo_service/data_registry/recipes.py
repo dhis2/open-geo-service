@@ -7,7 +7,7 @@ that makes the dataset, or a recipe that OGS can run::
       workflow: climate_anomaly
       arguments:
         observed_dataset_id: chirps3_precipitation_monthly
-        normal_dataset_id: rain_monthly_normal
+        normal_dataset_id: rain_monthly_normal_1991_2020
         variable: precip
       refresh_on: observed_dataset_id
 

@@ -239,13 +239,13 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     # The observed dataset is no longer loaded, but it still gives each run its range.
     from open_geo_service.openeo import workflows
 
-    anomaly = workflows.get_workflow("climate_anomaly")
-    assert anomaly is not None
-    extended = anomaly.model_copy(
+    workflow = workflows.get_workflow("climate_anomaly")
+    assert workflow is not None
+    extended = workflow.model_copy(
         update={
-            "parameters": [*anomaly.parameters, {"name": "mask_id", "schema": {"type": "string"}, "default": "mask"}],
+            "parameters": [*workflow.parameters, {"name": "mask_id", "schema": {"type": "string"}, "default": "mask"}],
             "process_graph": {
-                **anomaly.process_graph,
+                **workflow.process_graph,
                 "observed": {"process_id": "load_collection", "arguments": {"id": {"from_parameter": "mask_id"}}},
                 "cases": {"process_id": "load_table", "arguments": {"id": "cases", "geometries": None}},
             },

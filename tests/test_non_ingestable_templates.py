@@ -5,7 +5,7 @@ workflow through `save_result` and registered as a static template in an instanc
 Such templates appeared in `GET /data-sources` beside ingestable ones with nothing to tell them
 apart, so an operator found out by picking one and getting
 
-    500: Dataset 'worldpop_population_change' does not define ingestion.plugin
+    500: Dataset 'rain_monthly_anomaly' does not define ingestion.plugin
 
 A 500 says the server broke and invites a retry. Nothing was broken: the template is valid and
 the request was well formed, it just named a dataset with no upstream.
@@ -139,7 +139,7 @@ def test_ingesting_a_derived_template_is_a_client_error_not_a_server_error() -> 
 
     with pytest.raises(HTTPException) as exc_info:
         ingestion_services.create_artifact(
-            dataset=_template(id="rain_monthly_normal", sync={"kind": "static"}),
+            dataset=_template(id="rain_monthly_normal_1991_2020", sync={"kind": "static"}),
             start=None,
             end=None,
             bbox=None,
@@ -150,7 +150,7 @@ def test_ingesting_a_derived_template_is_a_client_error_not_a_server_error() -> 
 
     assert exc_info.value.status_code == 400
     detail = str(exc_info.value.detail)
-    assert "rain_monthly_normal" in detail
+    assert "rain_monthly_normal_1991_2020" in detail
     assert "ingestion.plugin" in detail
     assert "save_result" in detail, "the message should say what does produce it"
 

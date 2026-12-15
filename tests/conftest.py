@@ -482,7 +482,7 @@ def client() -> TestClient:
 
 # Derived data sources as an instance defines them in its plugins_dir; core ships none (CLIM-2146).
 _DERIVED_TEMPLATES = """\
-- id: rain_monthly_normal
+- id: rain_monthly_normal_1991_2020
   name: Rainfall monthly normal
   description: The mean CHIRPS3 monthly total for each calendar month over 1991-2020.
   variable: precip
@@ -503,7 +503,7 @@ _DERIVED_TEMPLATES = """\
     workflow: climate_anomaly
     arguments:
       observed_dataset_id: chirps3_precipitation_monthly
-      normal_dataset_id: rain_monthly_normal
+      normal_dataset_id: rain_monthly_normal_1991_2020
       variable: precip
     refresh_on: observed_dataset_id
 """
@@ -516,7 +516,7 @@ def derived_templates(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[s
     (tmp_path / "rasters" / "derived.yaml").write_text(_DERIVED_TEMPLATES, encoding="utf-8")
     config = api_config.get_config()
     monkeypatch.setattr(api_config, "get_config", lambda: {**config, "plugins_dir": str(tmp_path)})
-    return {"normal": "rain_monthly_normal", "anomaly": "rain_monthly_anomaly"}
+    return {"normal": "rain_monthly_normal_1991_2020", "anomaly": "rain_monthly_anomaly"}
 
 
 MountedClientFactory = Callable[..., TestClient]
