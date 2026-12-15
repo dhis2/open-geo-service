@@ -7,6 +7,7 @@ plugin finds for itself (CLIM-2273).
 from __future__ import annotations
 
 import time
+import urllib.error
 from typing import Any
 
 import aiohttp
@@ -107,6 +108,12 @@ def _failing_ingest(monkeypatch: pytest.MonkeyPatch, error: Exception) -> dict[s
             504,
             "The data provider thredds.met.no did not answer in time",
             id="provider-too-slow",
+        ),
+        pytest.param(
+            urllib.error.URLError(TimeoutError("timed out")),
+            504,
+            "The data provider (unknown host) did not answer in time",
+            id="provider-too-slow-urllib",
         ),
         pytest.param(
             SourceRefusedError("Overture release '2026-08-20.0' is no longer published"),

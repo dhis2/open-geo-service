@@ -113,6 +113,10 @@ def _is_timeout(exc: BaseException) -> bool:
     import aiohttp
     import httpx
 
+    # urllib wraps a connection timeout as URLError(TimeoutError); a bare TimeoutError is not a provider's.
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError):
+        return True
+
     timeouts: list[type[BaseException]] = [httpx.TimeoutException, aiohttp.ServerTimeoutError]
     try:
         import requests
