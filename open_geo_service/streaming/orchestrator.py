@@ -227,12 +227,14 @@ async def run_streaming_ingest(
     replace: bool = False,
     refresh_periods: list[str] | None = None,
 ) -> StreamingIngestResult:
-    """Stream one dataset into a flat Zarr v3 store one period at a time, committing each to *branch*.
+    """Stream one dataset into a flat Zarr v3 store one period at a time, committing to *branch*.
 
-    A run is one snapshot: its first period is committed and each later one amends that commit,
-    so the history keeps one version per sync rather than one per period. Each period is still
-    durable when written. With *replace*, the first period replaces what *branch* holds instead
-    of appending to it.
+    The periods are written in batches of the plugin's ``commit_batch_size``, one session each. A
+    run is one snapshot: its first batch is committed and each later one amends that commit, so the
+    history keeps one version per sync rather than one per period or batch. Each amend writes a
+    manifest listing every chunk so far, so committing every period would make the metadata grow
+    with the square of the number of periods. A run that stops loses at most the batch it was
+    writing. With *replace*, the first period replaces what *branch* holds instead of appending to it.
 
     Resume policy:
     - committed store state is authoritative
@@ -245,8 +247,8 @@ async def run_streaming_ingest(
 
     ``refresh_periods`` are committed periods to fetch again and write in place, before any
     new period is appended: those fetched while preliminary whose final version is now
-    expected. Each is durable once written, with a new ``fetched_at``, so an interrupted
-    refresh resumes at the periods it did not reach. A *replace* run refreshes nothing; it
+    expected. Each is written with a new ``fetched_at`` and committed with its batch, so an
+    interrupted refresh resumes at the periods it did not reach. A *replace* run refreshes nothing; it
     rewrites every period.
     """
     from open_geo_service.jobs.models import JobCancelledError
@@ -304,17 +306,22 @@ async def run_streaming_ingest(
     period_queue = iter(pending)
     in_flight: deque[tuple[str, asyncio.Task[xr.Dataset]]] = deque()
     max_parallel = max(1, int(getattr(plugin, "max_concurrency", 1)))
-    # Ticket 1 still commits every fetched period individually. The plugin's
-    # commit_batch_size currently controls cursor checkpoint cadence rather than
-    # Icechunk transaction batching.
     commit_batch_size = max(1, int(getattr(plugin, "commit_batch_size", 1)))
+    # The open batch: written, not yet committed.
+    session: Any = None
+    batch_size = 0
+    # The last new (not refreshed) period of the open batch, for the cursor once it is committed.
+    batch_last_new: str | None = None
     expected_spatial_shape: tuple[int, int] | None = None
     # The append-axes check runs once per run, on the first period appended to an existing store.
     axes_checked = False
     # Group to append into: None for a flat store, "0" for a pyramided one.
     append_group: str | None = None
-    # The period this run committed first; every later one amends that commit.
+    # The period this run wrote first, and whether its first commit is made; every later one amends it.
     run_start: str | None = None
+    run_committed = False
+    last_written = ""
+    last_kind = ""
     # CF attributes (units / standard_name / cell_methods) declared on the template,
     # stamped onto each written period so the store is CF-compliant on disk (#280).
     # The template is authoritative for the fields it declares, so we overwrite any
@@ -350,7 +357,25 @@ async def run_streaming_ingest(
     refreshed_indices: list[int] = []
     # The rows of periods written but whose statistics are not yet (`_SUMMARY_WRITE_PERIODS`).
     unwritten_rows: dict[int, np.ndarray] = {}
-    commit_message = ""
+
+    def commit_batch() -> None:
+        """Commit the open batch as the run's first commit, or amend that commit with it."""
+        nonlocal session, batch_size, run_committed
+        assert session is not None and spec is not None
+        # Root attrs are rewritten on every commit so later append sessions preserve GeoZarr
+        # metadata even if the underlying store layer only touches array content.
+        write_geozarr_attrs(session.store, spec=spec, bbox=bbox)
+        span = run_start if last_written == run_start else f"{run_start} to {last_written}"
+        commit_message = f"{last_kind}: {span}"
+        writer_lease.ensure_held()  # a long ingest checks before each commit, not only at its start
+        if run_committed:
+            session.amend(commit_message)
+        else:
+            session.commit(commit_message)
+            run_committed = True
+        session = None
+        batch_size = 0
+
     try:
         while in_flight:
             if is_cancel_requested and is_cancel_requested():
@@ -425,9 +450,11 @@ async def run_streaming_ingest(
                 if refresh_at is None:
                     if _all_values_missing(ds[checked]):
                         if not empty_tail:
+                            # What the run resets to keeps every period before this one, and their
+                            # statistics.
                             if unwritten_rows:
-                                # What the run resets to keeps the statistics of every period it keeps.
-                                session = repo.writable_session(branch)
+                                if session is None:
+                                    session = repo.writable_session(branch)
                                 _write_summaries(
                                     session.store,
                                     group=append_group,
@@ -435,8 +462,8 @@ async def run_streaming_ingest(
                                     variable=checked,
                                     rows=unwritten_rows,
                                 )
-                                writer_lease.ensure_held()
-                                session.amend(commit_message)
+                            if session is not None:
+                                commit_batch()
                             before_empty_tail = repo.lookup_branch(branch)
                         empty_tail.append(period_id)
                     else:
@@ -461,12 +488,16 @@ async def run_streaming_ingest(
 
                 # Every path below writes it: first write, append and refresh alike.
                 ds = _stamp_fetched_at(ds, time_dim=spec.time_dim)
-                session = repo.writable_session(branch)
+                if session is None:
+                    session = repo.writable_session(branch)
                 written_at: int | None = refresh_at
                 if is_first_write:
                     ds.to_zarr(session.store, mode="w", zarr_format=3)
                     is_first_write = False
                     written_at = 0
+                    # The periods after it are appended to what this run wrote, uncommitted, in the
+                    # root group: there is no committed store to check them against.
+                    axes_checked = True
                 else:
                     if not axes_checked:
                         assert_appendable_axes(store_path, ds, x_dim=x_dim, y_dim=y_dim, branch=branch)
@@ -494,27 +525,24 @@ async def run_streaming_ingest(
                     _write_summaries(
                         session.store, group=append_group, time_dim=spec.time_dim, variable=checked, rows=unwritten_rows
                     )
-                # Root attrs are rewritten on every commit so later append sessions
-                # preserve GeoZarr metadata even if the underlying store layer only
-                # touches array content for the new period.
-                write_geozarr_attrs(session.store, spec=spec, bbox=bbox)
-                kind = "refresh" if refresh_at is not None else "ingest"
-                writer_lease.ensure_held()  # a long ingest checks before each commit, not only at its start
                 if run_start is None:
-                    commit_message = f"{kind}: {period_id}"
-                    session.commit(commit_message)
                     run_start = period_id
-                else:
-                    commit_message = f"{kind}: {run_start} to {period_id}"
-                    session.amend(commit_message)
+                last_written = period_id
+                last_kind = "refresh" if refresh_at is not None else "ingest"
+                batch_size += 1
                 if refresh_at is not None:
                     refreshed_indices.append(refresh_at)
+                else:
+                    batch_last_new = period_id
+                if batch_size >= commit_batch_size or written + 1 == len(pending):
+                    commit_batch()
+                    if save_cursor and batch_last_new is not None:
+                        save_cursor({"last_committed": batch_last_new})
+                    batch_last_new = None
             finally:
                 ds.close()
 
             written += 1
-            if save_cursor and refresh_at is None and (written % commit_batch_size == 0 or written == len(pending)):
-                save_cursor({"last_committed": period_id})
             if on_progress:
                 on_progress(total - len(pending) + written, total, f"Wrote {period_id}")
 

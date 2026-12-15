@@ -136,7 +136,10 @@ plugin import surface), alongside `BaseDatasetPlugin`.
   as a `502` that says why, and an async job records the same message
   ([managed data API guide](managed_data_api_guide.md#4-ingestion-failure-behavior)).
 - **Tuning** — set the class attributes `max_concurrency` (default 1) and
-  `commit_batch_size` (default 1) only when the defaults don't fit.
+  `commit_batch_size` (default 1) only when the defaults don't fit. `commit_batch_size` is how many
+  periods are written between commits: set it for a daily or finer source (the built-in plugins
+  use 30 for daily periods), so a long backfill does not write a manifest for every period. A run
+  that stops fetches at most one batch again.
 - **Grid inference** — the framework infers the store grid from the
   **first fetched period** — shape and dtype from the array, the nodata sentinel from the
   source `_FillValue`, and the CRS from the data. CRS inference falls back to **EPSG:4326**

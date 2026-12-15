@@ -13,7 +13,7 @@ import pytest
 import xarray as xr
 from fastapi.testclient import TestClient
 
-from open_geo_service import config
+from open_geo_service import config, storage
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.extents import services as extent_services
 from open_geo_service.ingestions import processes, services
@@ -22,6 +22,7 @@ from open_geo_service.jobs import store as native_store
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent, JobRecord, JobStatus
 from open_geo_service.shared.time import utc_now
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
+from open_geo_service.streaming.store import read_committed_period_ids_ordered
 
 from .conftest import WebhookReceiver
 
@@ -228,6 +229,51 @@ def test_cancelled_ingestion_emits_nothing(instance: dict[str, Any]) -> None:
     assert record.status == JobStatus.CANCELLED
     assert record.events == []
     assert _handed_on(instance, expected=0) == []
+
+
+def test_a_streaming_ingest_commits_once_per_batch_and_resumes_after_the_last_batch(
+    instance: dict[str, Any], tmp_path: Path
+) -> None:
+    """CLIM-2284: periods are committed in batches of `commit_batch_size`, so a long backfill writes
+    one manifest per batch rather than per period, and a cancelled run loses at most one batch."""
+    plugin = instance["plugin"]
+    plugin.commit_batch_size = 3
+    plugin.available = [f"2026-01-0{day}" for day in range(1, 8)]
+    fetched: list[int] = []
+
+    def cancel_on_fifth_fetch() -> None:
+        fetched.append(1)
+        if len(fetched) == 5:
+            instance["jobs"].request_cancellation(holder["job_id"])
+
+    def ingest_updates() -> list[str]:
+        repo = storage.open_or_create_repository(tmp_path / "rolling.icechunk")
+        kinds = [type(update.kind).__name__ for update in repo.ops_log() if getattr(update.kind, "branch", None)]
+        return list(reversed(kinds))
+
+    holder: dict[str, str] = {}
+    plugin.on_fetch = cancel_on_fifth_fetch
+    job = instance["jobs"].submit_callable_job(
+        func=processes.execute_ingestion,
+        label="ingestion",
+        request={"dataset_id": _DATASET_ID, "start": "2026-01-01", "end": "2026-01-07", "publish": False},
+    )
+    holder["job_id"] = job.job_id
+    assert _await_terminal(instance, job.job_id).status == JobStatus.CANCELLED
+    # The first batch is kept; the fourth period, written but not committed, is not.
+    assert read_committed_period_ids_ordered(tmp_path / "rolling.icechunk", "daily") == plugin.available[:3]
+    assert ingest_updates() == ["NewCommit"]
+
+    fetched.clear()
+    plugin.on_fetch = lambda: fetched.append(1)
+    record = _ingest(instance, end="2026-01-07")
+
+    assert record.status == JobStatus.SUCCESSFUL, record.error
+    assert len(fetched) == 4  # the run resumed after the committed batch
+    assert read_committed_period_ids_ordered(tmp_path / "rolling.icechunk", "daily") == plugin.available
+    # The resumed run's two batches are one commit and one amend; its normalization and the mark of
+    # a complete version amend that commit once each, whatever the number of periods.
+    assert ingest_updates() == ["NewCommit", "NewCommit", "CommitAmended", "CommitAmended", "CommitAmended"]
 
 
 @pytest.mark.parametrize("marker", [True, False])
