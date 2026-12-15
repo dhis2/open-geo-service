@@ -717,6 +717,7 @@ class _UnpublishedTailPlugin(_FakePlugin):
         self.missing = missing
         self.published = False
         self.fails_on: str | None = None
+        self.commit_batch_size = 1
 
     async def periods(self, start: str, end: str) -> list[str]:
         return [f"2026-01-0{day}" for day in range(1, 7)]
@@ -761,6 +762,15 @@ def test_orchestrator_refuses_empty_periods_at_the_end_of_a_run(
             assert [str(t)[:10] for t in statistics["t"].values] == dates
             assert not np.isnan(statistics["count"].values).any()
             return dates, ds["precip"].values[:, 0, 0].tolist()
+
+    # Committed in batches of two, the gap 2026-01-02 and 03 is committed before 2026-01-04, the
+    # period with data after it. A run that fails before 2026-01-04 is committed resets to before
+    # the gap, rather than ending on it.
+    plugin.commit_batch_size = 2
+    plugin.fails_on = "2026-01-05"
+    with pytest.raises(OSError, match="connection lost"):
+        sync()
+    assert committed()[0] == ["2026-01-01"]
 
     # A run that fails after committing the empty 2026-01-05 does not keep it either.
     plugin.fails_on = "2026-01-06"

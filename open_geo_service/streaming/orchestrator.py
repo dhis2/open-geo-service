@@ -354,13 +354,16 @@ async def run_streaming_ingest(
     # docs/architecture.md.
     empty_tail: list[str] = []
     before_empty_tail: str | None = None
+    # A period with data followed the empty ones, but its batch is not committed yet: until it is,
+    # a failure still resets to before_empty_tail.
+    tail_ended = False
     refreshed_indices: list[int] = []
     # The rows of periods written but whose statistics are not yet (`_SUMMARY_WRITE_PERIODS`).
     unwritten_rows: dict[int, np.ndarray] = {}
 
     def commit_batch() -> None:
         """Commit the open batch as the run's first commit, or amend that commit with it."""
-        nonlocal session, batch_size, run_committed
+        nonlocal session, batch_size, run_committed, tail_ended
         assert session is not None and spec is not None
         # Root attrs are rewritten on every commit so later append sessions preserve GeoZarr
         # metadata even if the underlying store layer only touches array content.
@@ -375,6 +378,9 @@ async def run_streaming_ingest(
             run_committed = True
         session = None
         batch_size = 0
+        if tail_ended:
+            empty_tail.clear()
+            tail_ended = False
 
     try:
         while in_flight:
@@ -449,7 +455,7 @@ async def run_streaming_ingest(
                 # their data. A refreshed period is written as it comes back.
                 if refresh_at is None:
                     if _all_values_missing(ds[checked]):
-                        if not empty_tail:
+                        if not empty_tail or tail_ended:
                             # What the run resets to keeps every period before this one, and their
                             # statistics.
                             if unwritten_rows:
@@ -466,8 +472,8 @@ async def run_streaming_ingest(
                                 commit_batch()
                             before_empty_tail = repo.lookup_branch(branch)
                         empty_tail.append(period_id)
-                    else:
-                        empty_tail.clear()
+                    elif empty_tail:
+                        tail_ended = True
 
                 _strip_cf_encoding(ds, period_type, time_dim=spec.time_dim)
                 apply_cf_metadata(ds, cf_attrs, variable=template_variable, overwrite=True)
