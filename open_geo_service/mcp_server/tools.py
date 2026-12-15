@@ -43,11 +43,6 @@ logger = logging.getLogger(__name__)
 # districts, or of five years at one point.
 MAX_ROWS = 2000
 
-# Half the side of the square a point query aggregates over, in degrees: far smaller than any
-# grid cell, so a square around a cell's centre returns that cell's value. A square rather than
-# a point because the weighted aggregation takes polygons only.
-_POINT_HALF_SIDE = 1e-5
-
 Bounds = tuple[float, float, float, float]
 
 Statistic = Literal["mean", "sum", "min", "max", "median"]
@@ -394,29 +389,6 @@ def _raster_extent(collection: dict[str, Any], bounds: Bounds) -> dict[str, Any]
     return extent if crs == 4326 else {**extent, "crs": crs}
 
 
-def _cell_centre(collection: dict[str, Any], lon: float, lat: float) -> tuple[float, float]:
-    """The centre of the grid cell a point falls in, in WGS 84; the point itself without a grid.
-
-    A point within a thousandth of a cell of an edge takes the cell to its north-east. Stored
-    coordinates carry float noise, so a point given on an edge, as one with two decimals often
-    is, would otherwise fall a hair to either side of it, or between cells.
-    """
-    grid = _grid(collection)
-    if grid is None:
-        return lon, lat
-    crs, x, y = grid
-    transformer = Transformer.from_crs(4326, CRS.from_user_input(crs), always_xy=True)
-    centre: list[float] = []
-    for value, dim in zip(transformer.transform(lon, lat), (x, y), strict=True):
-        first, last = sorted(dim["extent"])
-        # STAC rounds the step; the extent's cell count gives it back exactly.
-        cells = round((last - first) / abs(dim["step"]))
-        step = (last - first) / cells if cells else abs(dim["step"])
-        centre.append(first + math.floor(round((value - first) / step + 0.5, 3)) * step)
-    centre_lon, centre_lat = transformer.transform(centre[0], centre[1], direction="INVERSE")
-    return float(centre_lon), float(centre_lat)
-
-
 def _check_inside(collection: dict[str, Any], lon: float, lat: float) -> None:
     """Refuse a point outside the dataset's extent, which has no cell to read."""
     bboxes: list[list[float]] = ((collection.get("extent") or {}).get("spatial") or {}).get("bbox") or []
@@ -572,21 +544,17 @@ def build_server() -> MCPServer:
     ) -> TimeseriesResult:
         """Values of a raster dataset at one location over time.
 
-        The value of the grid cell the point falls in, for each period between start and end. A
-        point on the edge between cells takes the cell to its north-east.
+        The value of the grid cell the point falls in, for each period between start and end.
         """
         async with _ocs() as client:
             collection = await _raster(client, dataset_id)
             variable, unit = _raster_variable(collection)
             _check_size(_period_count(collection, start, end))
             _check_inside(collection, lon, lat)
-            centre_lon, centre_lat = _cell_centre(collection, lon, lat)
-            e = _POINT_HALF_SIDE
-            west, south, east, north = centre_lon - e, centre_lat - e, centre_lon + e, centre_lat + e
-            ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
-            point = {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}}
+            point = {"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [lon, lat]}}
             graph = {
-                "load": _load(dataset_id, start, end, _raster_extent(collection, (west, south, east, north))),
+                # No spatial extent: the load is lazy and the sampling reads only the point's cell.
+                "load": _load(dataset_id, start, end, None),
                 "point": {
                     "process_id": "aggregate_spatial_weighted",
                     "arguments": {
