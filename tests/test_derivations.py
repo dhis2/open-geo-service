@@ -72,8 +72,12 @@ def test_built_in_monthly_anomalies_refresh_after_their_source() -> None:
     }
 
 
-def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_startup_refuses_wrong_templates_and_warns_of_recipes_their_workflow_cannot_run(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A workflow can be edited through the API, so one that cannot run a recipe leaves the instance starting."""
     derivations.validate_recipes()  # the built-in recipes run
+    assert not caplog.records
 
     broken = [
         Recipe(output="a", workflow="no_such_workflow", arguments={}),
@@ -109,19 +113,26 @@ def test_startup_refuses_recipes_that_cannot_run(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(ValueError) as refused:
         derivations.validate_recipes()
 
+    # Wrong in the templates themselves: refused.
     message = str(refused.value)
     for expected in (
-        "'a': 'no_such_workflow' is not a registered workflow",
-        "'b': workflow 'aggregate_by_features' does not publish",
-        "'i': workflow 'draft_anomaly' does not publish",
-        "'c': 'unknown' is not a parameter of workflow 'climate_anomaly'",
-        "'d': missing argument(s) normal_dataset_id, variable",
-        "'e': set 'temporal_extent': a recipe without refresh_on runs over a fixed range",
-        "'f': leave 'temporal_extent' out",
         *(f"'{output}': its updates lead back to itself" for output in ("g", "h")),
         "'f': refresh_on names 'rain', which is not a dataset template",
     ):
         assert expected in message
+    # Its workflow cannot run it: warned of, with the reason its page gives.
+    warned = {record.args[0]: str(record.args[1]) for record in caplog.records if record.levelname == "WARNING"}
+    for output, expected in {
+        "a": "workflow 'no_such_workflow' is not registered",
+        "b": "workflow 'aggregate_by_features' does not publish",
+        "i": "workflow 'draft_anomaly' does not publish",
+        "c": "'unknown' is not a parameter of workflow 'climate_anomaly'",
+        "d": "missing argument(s) normal_dataset_id, variable",
+        "e": "set 'temporal_extent': a recipe without refresh_on runs over a fixed range",
+        "f": "leave 'temporal_extent' out",
+    }.items():
+        assert expected in warned[output], output
+    assert "'a'" not in message
 
 
 def _draft_anomaly() -> Any:
@@ -400,7 +411,7 @@ def test_an_operator_creates_and_reruns_a_derived_dataset_by_ingesting_it(
     real = workflows.get_workflow
     monkeypatch.setattr(workflows, "get_workflow", lambda i: draft if i == "climate_anomaly" else real(i))
     edited = ingest("rain_anomaly")
-    assert edited.status_code == 409 and "no longer publishes" in edited.json()["detail"]
+    assert edited.status_code == 409 and "does not publish" in edited.json()["detail"]
     assert len(fake.jobs) == 3
 
 
@@ -415,7 +426,13 @@ def test_a_refresh_loads_a_feature_collection_bound_by_id_at_its_current_version
     monkeypatch.setattr(
         feature_services, "registered_collection", {"districts": SimpleNamespace(created_at=refreshed)}.get
     )
-    # climate_anomaly takes no geometry, so the workflow drops the argument; the node it reads is what counts.
+    # The workflow declares the parameter but does not use it; the node the binding adds is what counts.
+    anomaly = workflows.get_workflow("climate_anomaly")
+    assert anomaly is not None
+    declared = [*anomaly.parameters, {"name": "geometries", "schema": {"type": "object", "subtype": "geojson"}}]
+    taking_geometries = anomaly.model_copy(update={"parameters": declared})
+    real = workflows.get_workflow
+    monkeypatch.setattr(workflows, "get_workflow", lambda i: taking_geometries if i == "climate_anomaly" else real(i))
     bound = {**_ANOMALY.arguments, "geometries": {"from_features": "districts"}}
     instance.recipes = [replace(_ANOMALY, arguments=bound)]
     instance.created.add("rain_anomaly")

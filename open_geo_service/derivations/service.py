@@ -100,12 +100,13 @@ def _publishes_output(record: WorkflowRecord) -> bool:
     return False
 
 
-def recipe_problems(recipe: Recipe) -> list[str]:
-    """Why the recipe cannot run against its registered workflow; empty when it can."""
+def recipe_problems(recipe: Recipe, record: WorkflowRecord | None = None) -> list[str]:
+    """Why the recipe cannot run against its registered workflow, or ``record``; empty when it can."""
     from open_geo_service.openeo import workflows as workflow_registry
     from open_geo_service.pipelines import workflow as binding
 
-    record = workflow_registry.get_workflow(recipe.workflow)
+    if record is None:
+        record = workflow_registry.get_workflow(recipe.workflow)
     if record is None:
         return [f"'{recipe.workflow}' is not a registered workflow"]
     problems: list[str] = []
@@ -154,15 +155,25 @@ def _cycles(found: list[Recipe]) -> list[str]:
 
 
 def validate_recipes() -> None:
-    """Refuse startup with every recipe that cannot run or loops."""
+    """Refuse startup for recipes whose templates are wrong; warn of those their workflow cannot run.
+
+    A template that names an unknown ``refresh_on`` or makes recipes refresh each other in a
+    loop is wrong in its file, and nothing at runtime can fix it. A workflow is another matter:
+    it can be edited through the API, so one that cannot run a recipe now is reported, and the
+    recipe shows Invalid workflow and is not run (`recipe_workflow`), while the instance starts.
+    """
     found = list_recipes()
-    problems = [f"'{recipe.output}': {problem}" for recipe in found for problem in recipe_problems(recipe)]
+    for recipe in found:
+        try:
+            recipe_workflow(recipe)
+        except RecipeWorkflowError as exc:
+            logger.warning("Derived dataset %s cannot run until its workflow is fixed: %s", recipe.output, exc)
     known = {str(template["id"]) for template in _templates()}
-    problems.extend(
+    problems = [
         f"'{recipe.output}': refresh_on names '{recipe.input}', which is not a dataset template"
         for recipe in found
         if recipe.input is not None and recipe.input not in known
-    )
+    ]
     problems.extend(f"'{output}': its updates lead back to itself through recipes" for output in _cycles(found))
     if problems:
         raise ValueError("Derived dataset recipes cannot run:\n- " + "\n- ".join(problems))
@@ -232,17 +243,11 @@ def _definition(recipe: Recipe) -> _Definition:
         snapshot = binding.frozen(record)
     except ValueError as exc:  # a workflow it calls is gone, or the calls go round in a cycle
         raise RecipeWorkflowError(str(exc)) from None
+    # Checked on every run, since a workflow can be edited while OGS runs.
+    problems = recipe_problems(recipe, snapshot)
+    if problems:
+        raise RecipeWorkflowError("; ".join(problems))
     open_intervals = [name for name in binding.interval_parameters(snapshot) if name not in recipe.arguments]
-    # Both checked at startup, but a workflow can be edited while OGS runs.
-    if len(open_intervals) != (0 if recipe.input is None else 1):
-        raise RecipeWorkflowError(
-            f"workflow '{recipe.workflow}' must leave {'no' if recipe.input is None else 'exactly one'} "
-            f"temporal-interval parameter open for this recipe, not {open_intervals}"
-        )
-    if not _publishes_output(snapshot):
-        raise RecipeWorkflowError(
-            f"workflow '{recipe.workflow}' no longer publishes a dataset named by {OUTPUT_PARAMETER}"
-        )
     return _Definition(snapshot, binding.definition_digest(snapshot), open_intervals[0] if open_intervals else None)
 
 
@@ -546,6 +551,8 @@ def consume(events: list[JobEvent]) -> None:
             continue
         try:
             _refresh(recipe, mine)
+        except RecipeWorkflowError as exc:
+            logger.warning("Derived dataset %s was not refreshed: %s", recipe.output, exc)
         except Exception:
             logger.exception("Derived dataset %s could not be refreshed", recipe.output)
 
@@ -586,6 +593,8 @@ def reconcile() -> None:
                 continue  # never published, so nothing to keep current
             since = _utc(since) if log.open_since is None else min(_utc(since), _utc(log.open_since))
             _refresh(recipe, updates, since=since)
+        except RecipeWorkflowError as exc:
+            logger.warning("Derived dataset %s was not reconciled: %s", recipe.output, exc)
         except Exception:
             logger.exception("Derived dataset %s could not be reconciled", recipe.output)
 

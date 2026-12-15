@@ -253,7 +253,7 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     calls_helper = {**extended.process_graph, "step": {"process_id": "helper", "arguments": {}}}
     edited = {
         "loop": (extended.model_copy(update={"process_graph": calls_helper}), "calls itself"),
-        "draft": (_saving_a_draft(extended), "no longer publishes"),
+        "draft": (_saving_a_draft(extended), "does not publish"),
     }
     for broken, reason in edited.values():
         workflows_by_id = {"climate_anomaly": broken, "helper": looping}

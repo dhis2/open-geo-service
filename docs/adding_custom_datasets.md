@@ -370,12 +370,16 @@ whose periods were never written (at the input's next update, or at startup). A 
 is not retried by itself beyond its job's attempts. Updates missed while Open Geo Service was
 stopped, or whose refreshes a stop left part-created, are caught up at startup.
 
-The recipe is checked at startup, against the registered workflows: an unknown workflow or
-argument, a missing argument, a time range set where `refresh_on` should fill it (or left open
-without `refresh_on`), a workflow that does not publish through `output_dataset_id`, a
-`refresh_on` dataset that no template declares, and a chain of recipes that leads back to
-itself each refuse startup with the reason. A refreshed dataset's update
-starts the pipelines on it, so a pipeline can deliver the anomaly each time its source syncs.
+A `refresh_on` dataset that no template declares, or a chain of recipes that leads back to
+itself, refuses startup with the reason: both are wrong in the templates themselves. The recipe
+is also checked against its workflow, at startup and before every run, since a workflow can be
+edited through the API: an unknown workflow or argument, a missing argument, a time range set
+where `refresh_on` should fill it (or left open without `refresh_on`), a workflow that does not
+publish through `output_dataset_id`, or a workflow it calls that is gone or calls itself. Such a
+recipe is logged as a warning at startup and is not run, its data source shows *Invalid
+workflow* with the reason, and `POST /ingestions` refuses it with `409`. A refreshed dataset's
+update starts the pipelines on it, so a pipeline can deliver the anomaly each time its source
+syncs.
 
 ### Dekads: a period type with no fixed length
 

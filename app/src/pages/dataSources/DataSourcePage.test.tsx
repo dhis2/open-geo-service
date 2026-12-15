@@ -327,7 +327,7 @@ test('a derived data source shows its recipe, and what to publish before it can 
 })
 
 test('a derived data source whose workflow can no longer run it says why, with the button disabled', async () => {
-    const problem = "workflow 'climate_anomaly' no longer publishes a dataset named by output_dataset_id"
+    const problem = "workflow 'climate_anomaly' does not publish a dataset named by output_dataset_id"
     renderApp('/data-sources/rain_anomaly', {
         ...FRAME,
         'GET /datasets': { items: published },
