@@ -238,6 +238,10 @@ the shipped template filters to a single `subtype`, coarsest first: `country`, `
 **A window crosses borders.** The bbox is a rectangle, not a country outline, so a neighbouring
 country's divisions come back too. Add `country` to `filters` when that matters.
 
+**Select divisions by name.** `name` in `filters` keeps the divisions with those names (Overture's
+primary name, published as `name`), for example `filters: { subtype: county, name: [Oslo, Bergen] }`.
+A name that matches no division is refused, so check its spelling against Overture's.
+
 ```yaml
 - id: overture_divisions
   name: Administrative divisions (Overture Maps)
