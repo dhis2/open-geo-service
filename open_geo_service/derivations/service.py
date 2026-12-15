@@ -206,25 +206,43 @@ class _Definition:
     """The temporal-interval parameter a run fills; None for a recipe whose arguments fix the range."""
 
 
+class RecipeWorkflowError(ValueError):
+    """The recipe's workflow, as it stands now, cannot run it; the message says why."""
+
+
+def recipe_workflow(recipe: Recipe) -> WorkflowRecord:
+    """The workflow a run of the recipe would submit now, nested workflows inlined.
+
+    Raises RecipeWorkflowError when it cannot run the recipe: the check `POST /ingestions` and
+    every refresh make, so the Data sources list and the page say the same.
+    """
+    return _definition(recipe).snapshot
+
+
 def _definition(recipe: Recipe) -> _Definition:
     from open_geo_service.openeo import workflows as workflow_registry
     from open_geo_service.pipelines import workflow as binding
 
     record = workflow_registry.get_workflow(recipe.workflow)
     if record is None:
-        raise LookupError(f"workflow '{recipe.workflow}' is not registered")
+        raise RecipeWorkflowError(f"workflow '{recipe.workflow}' is not registered")
     # One snapshot of the definition, nested workflows inlined, for the identity, the interval
     # and the submitted graph alike: the job runs what its id names, whatever is edited later.
-    snapshot = binding.frozen(record)
+    try:
+        snapshot = binding.frozen(record)
+    except ValueError as exc:  # a workflow it calls is gone, or the calls go round in a cycle
+        raise RecipeWorkflowError(str(exc)) from None
     open_intervals = [name for name in binding.interval_parameters(snapshot) if name not in recipe.arguments]
     # Both checked at startup, but a workflow can be edited while OGS runs.
     if len(open_intervals) != (0 if recipe.input is None else 1):
-        raise ValueError(
+        raise RecipeWorkflowError(
             f"workflow '{recipe.workflow}' must leave {'no' if recipe.input is None else 'exactly one'} "
             f"temporal-interval parameter open for this recipe, not {open_intervals}"
         )
     if not _publishes_output(snapshot):
-        raise ValueError(f"workflow '{recipe.workflow}' no longer publishes a dataset named by {OUTPUT_PARAMETER}")
+        raise RecipeWorkflowError(
+            f"workflow '{recipe.workflow}' no longer publishes a dataset named by {OUTPUT_PARAMETER}"
+        )
     return _Definition(snapshot, binding.definition_digest(snapshot), open_intervals[0] if open_intervals else None)
 
 
@@ -452,8 +470,8 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
         return created
 
 
-def _refuse_missing(recipe: Recipe) -> None:
-    missing = missing_inputs(recipe)
+def _refuse_missing(recipe: Recipe, workflow: WorkflowRecord) -> None:
+    missing = missing_inputs(recipe, workflow)
     reasons = []
     if missing.absent:
         reasons.append(
@@ -492,9 +510,9 @@ def run(recipe: Recipe) -> OpenEOJobRecord:
         # queues behind it.
         try:
             definition = _definition(recipe)
-        except (LookupError, ValueError) as exc:
+        except RecipeWorkflowError as exc:
             raise HTTPException(status_code=409, detail=f"'{recipe.output}' cannot run: {exc}") from None
-        _refuse_missing(recipe)
+        _refuse_missing(recipe, definition.snapshot)
         interval: list[str] | None = None
         if recipe.input is not None:
             artifact = openeo_collection_artifact(recipe.input)

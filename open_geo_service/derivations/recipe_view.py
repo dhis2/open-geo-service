@@ -17,9 +17,12 @@ def recipe_view(template: dict[str, Any]) -> dict[str, Any] | None:
     that comes from (``source``): ``recipe`` for a value the recipe fixes, ``default`` for the
     workflow's default, and ``input`` for the time range, which is the input's whole published
     coverage on every run. ``reads`` names the datasets its workflow loads, and ``missing``
-    those it cannot load yet, as `POST /ingestions` refuses them (`missing_inputs`).
+    those it cannot load yet, as `POST /ingestions` refuses them (`missing_inputs`). When the
+    workflow as it stands now cannot run the recipe, ``problem`` says why, as `POST /ingestions`
+    does, and ``reads`` and ``missing`` are empty.
     """
     from open_geo_service.derivations.inputs import missing_inputs, recipe_inputs
+    from open_geo_service.derivations.service import RecipeWorkflowError, recipe_workflow
     from open_geo_service.openeo.workflows import get_workflow
     from open_geo_service.pipelines.workflow import interval_parameters
 
@@ -44,17 +47,20 @@ def recipe_view(template: dict[str, Any]) -> dict[str, Any] | None:
             parameters.append({**described, "value": None, "source": "input"})
         elif "default" in parameter:
             parameters.append({**described, "value": parameter["default"], "source": "default"})
-    missing = missing_inputs(recipe)
+    view.update(input=recipe.input, parameters=parameters)
+    try:
+        snapshot = recipe_workflow(recipe)
+    except RecipeWorkflowError as exc:
+        return {**view, "reads": [], "missing": {"absent": [], "drafts": []}, "problem": str(exc)}
+    missing = missing_inputs(recipe, snapshot)
     return {
         **view,
-        "input": recipe.input,
-        "reads": list(dict.fromkeys(found.dataset_id for found in recipe_inputs(recipe))),
-        "parameters": parameters,
+        "reads": list(dict.fromkeys(found.dataset_id for found in recipe_inputs(recipe, snapshot))),
         "missing": {"absent": missing.absent, "drafts": missing.drafts},
     }
 
 
-DerivationStatus = Literal["ready", "waiting_for_input", "missing_recipe", "missing_workflow"]
+DerivationStatus = Literal["ready", "waiting_for_input", "missing_recipe", "missing_workflow", "invalid_workflow"]
 
 
 def derivation_statuses(templates: list[dict[str, Any]]) -> dict[str, DerivationStatus]:
@@ -62,11 +68,14 @@ def derivation_statuses(templates: list[dict[str, Any]]) -> dict[str, Derivation
 
     In the order its page checks them: ``missing_workflow`` when this instance does not have
     its workflow, ``missing_recipe`` when its template names only the workflow,
-    ``waiting_for_input`` while its workflow cannot load a dataset it reads (`missing_inputs`),
-    otherwise ``ready``, when its page enables **Create dataset**. Only the inputs of recipes
-    that can run are looked up, so a list without one reads no dataset at all.
+    ``invalid_workflow`` when the workflow as it stands now cannot run the recipe (a workflow it
+    calls is gone, say, or it no longer publishes), ``waiting_for_input`` while its workflow
+    cannot load a dataset it reads (`missing_inputs`), otherwise ``ready``, when its page enables
+    **Create dataset**. Only the inputs of recipes that can run are looked up, so a list without
+    one reads no dataset at all.
     """
     from open_geo_service.derivations.inputs import missing_inputs
+    from open_geo_service.derivations.service import RecipeWorkflowError, recipe_workflow
     from open_geo_service.openeo.workflows import get_workflow
 
     statuses: dict[str, DerivationStatus] = {}
@@ -80,9 +89,12 @@ def derivation_statuses(templates: list[dict[str, Any]]) -> dict[str, Derivation
             status = "missing_workflow"
         elif recipe is None:
             status = "missing_recipe"
-        elif missing_inputs(recipe):
-            status = "waiting_for_input"
         else:
-            status = "ready"
+            try:
+                snapshot = recipe_workflow(recipe)
+            except RecipeWorkflowError:
+                status = "invalid_workflow"
+            else:
+                status = "waiting_for_input" if missing_inputs(recipe, snapshot) else "ready"
         statuses[str(template["id"])] = status
     return statuses

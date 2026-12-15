@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from open_geo_service.data_registry.recipes import OUTPUT_PARAMETER, Recipe
+from open_geo_service.openeo.schemas import WorkflowRecord
 
 LoadProcess = Literal["load_collection", "load_table", "load_features"]
 _LOAD_PROCESSES: frozenset[str] = frozenset({"load_collection", "load_table", "load_features"})
@@ -26,25 +27,22 @@ class RecipeInput:
     dataset_id: str
 
 
-def recipe_inputs(recipe: Recipe) -> list[RecipeInput]:
-    """Every dataset the recipe reads, once each; none without its workflow.
+def recipe_inputs(recipe: Recipe, workflow: WorkflowRecord) -> list[RecipeInput]:
+    """Every dataset the recipe reads when run by ``workflow``, once each.
 
-    Its ``refresh_on`` dataset first, then each one its workflow loads, in graph order.
-    Workflows it calls are inlined first, and a feature collection bound with ``from_features``
-    counts as read by `load_features`, which is how the job reads it.
+    ``workflow`` is the snapshot a run submits (`derivations.service.recipe_workflow`), with the
+    workflows it calls already inlined. Its ``refresh_on`` dataset first, then each one the
+    workflow loads, in graph order. A feature collection bound with ``from_features`` counts as
+    read by `load_features`, which is how the job reads it.
     """
     from open_geo_service.features.bindings import iter_feature_references
     from open_geo_service.openeo.execution import _resolve_workflow_parameters
-    from open_geo_service.openeo.workflows import freeze_process_graph, get_workflow
     from open_geo_service.pipelines.workflow import parameters
 
-    record = get_workflow(recipe.workflow)
-    if record is None:
-        return []
-    values = {str(p["name"]): p["default"] for p in parameters(record) if "default" in p}
+    values = {str(p["name"]): p["default"] for p in parameters(workflow) if "default" in p}
     values.update(recipe.arguments)
     values[OUTPUT_PARAMETER] = recipe.output
-    graph = _resolve_workflow_parameters(freeze_process_graph(record.process_graph), values)
+    graph = _resolve_workflow_parameters(workflow.process_graph, values)
     # The dataset ``refresh_on`` names gives each run its range, so it is read whether or not
     # the workflow loads it.
     found = [RecipeInput("load_collection", recipe.input)] if recipe.input is not None else []
@@ -101,15 +99,15 @@ class MissingInputs:
         return bool(self.absent or self.drafts)
 
 
-def missing_inputs(recipe: Recipe) -> MissingInputs:
-    """The datasets the recipe reads that cannot be loaded now.
+def missing_inputs(recipe: Recipe, workflow: WorkflowRecord) -> MissingInputs:
+    """The datasets the recipe reads, run by ``workflow`` (`recipe_inputs`), that cannot be loaded now.
 
     Each is looked up on its own, so nothing outside the recipe is read. Only whether each can
     be loaded: whether it covers the range the recipe needs is found when the workflow loads it.
     """
     from open_geo_service.ingestions.services import dataset_artifacts
 
-    blocked = list(dict.fromkeys(found.dataset_id for found in recipe_inputs(recipe) if not _can_load(found)))
+    blocked = list(dict.fromkeys(found.dataset_id for found in recipe_inputs(recipe, workflow) if not _can_load(found)))
     held = {dataset_id for dataset_id in blocked if dataset_artifacts(dataset_id)}
     return MissingInputs(
         absent=[dataset_id for dataset_id in blocked if dataset_id not in held],

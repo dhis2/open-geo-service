@@ -331,4 +331,5 @@ const NOT_READY = {
     waiting_for_input: 'Waiting for input',
     missing_recipe: 'Missing recipe',
     missing_workflow: 'Missing workflow',
+    invalid_workflow: 'Invalid workflow',
 }

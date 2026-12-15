@@ -44,6 +44,8 @@ export type Recipe = {
     parameters?: RecipeParameter[]
     /** The data sources it reads that its workflow cannot load yet, as `POST /ingestions` refuses them. */
     missing?: { absent: string[]; drafts: string[] }
+    /** Why the workflow, as it stands now, cannot run the recipe, as `POST /ingestions` says. */
+    problem?: string
 }
 
 type Named = { name?: string; url?: string }
@@ -78,7 +80,7 @@ export type DataSource = {
     ingest?: IngestForm
     recipe?: Recipe
     // On the list, for a derived template: whether its page can create it now, and if not why.
-    status?: 'ready' | 'waiting_for_input' | 'missing_recipe' | 'missing_workflow'
+    status?: 'ready' | 'waiting_for_input' | 'missing_recipe' | 'missing_workflow' | 'invalid_workflow'
     // A feature template.
     provider?: string
     attribution?: string

@@ -244,3 +244,28 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     assert status() == "ready"
     del published[observed]
     assert recipe()["missing"] == {"absent": [], "drafts": [observed]}
+
+    # A workflow that can no longer run the recipe, as `POST /ingestions` refuses it: one source is
+    # marked, with the reason on its page, and the others list as before.
+    looping = extended.model_copy(
+        update={"id": "helper", "process_graph": {"self": {"process_id": "helper", "arguments": {}, "result": True}}}
+    )
+    calls_helper = {**extended.process_graph, "step": {"process_id": "helper", "arguments": {}}}
+    edited = {
+        "loop": (extended.model_copy(update={"process_graph": calls_helper}), "calls itself"),
+        "draft": (_saving_a_draft(extended), "no longer publishes"),
+    }
+    for broken, reason in edited.values():
+        workflows_by_id = {"climate_anomaly": broken, "helper": looping}
+        monkeypatch.setattr(workflows, "get_workflow", lambda i, w=workflows_by_id: w.get(i) or real(i))
+        shown = recipe()
+        assert reason in shown["problem"] and shown["missing"] == {"absent": [], "drafts": []}
+        assert status() == "invalid_workflow"
+
+
+def _saving_a_draft(workflow: Any) -> Any:
+    """``workflow`` with its result saved as a draft, which a recipe's run may not do."""
+    save = workflow.process_graph["save"]
+    options = {**save["arguments"]["options"], "publish": False}
+    graph = {**workflow.process_graph, "save": {**save, "arguments": {**save["arguments"], "options": options}}}
+    return workflow.model_copy(update={"process_graph": graph})

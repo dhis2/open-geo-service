@@ -251,6 +251,17 @@ def _pipeline_status(record: Any) -> NodeStatus:
     return NodeStatus(state="running", label="Running")
 
 
+def _recipe_inputs(recipe: Any) -> list[Any]:
+    """What the recipe reads; none while its workflow cannot run it, which its page explains."""
+    from open_geo_service.derivations.inputs import recipe_inputs
+    from open_geo_service.derivations.service import RecipeWorkflowError, recipe_workflow
+
+    try:
+        return recipe_inputs(recipe, recipe_workflow(recipe))
+    except RecipeWorkflowError:
+        return []
+
+
 def _features_node(collection_id: str, feature_names: Mapping[str, str]) -> GraphNode:
     return GraphNode(
         id=f"features:{collection_id}",
@@ -304,8 +315,6 @@ def assemble_graph(
             source = b.node(_source_node(record, schedule.dataset_id))
             b.edge(source, dataset, "updates", _schedule_label(schedule), "schedule")
 
-    from open_geo_service.derivations.inputs import recipe_inputs
-
     for recipe in recipes:
         workflow_title = workflow_titles.get(recipe.workflow) or str(recipe.workflow)
         workflow_node = b.node(
@@ -320,7 +329,7 @@ def assemble_graph(
             )
         )
         b.edge(b.node(_dataset_node(recipe.input, datasets)), workflow_node, "updates", "on update", "update")
-        for found in recipe_inputs(recipe):
+        for found in _recipe_inputs(recipe):
             if found.process == "load_features":
                 b.edge(b.node(_features_node(found.dataset_id, feature_names)), workflow_node, "input")
             elif found.dataset_id != recipe.input:

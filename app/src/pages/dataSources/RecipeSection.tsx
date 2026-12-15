@@ -50,9 +50,18 @@ export function RecipeSection({
     }
     const created = ingestedFrom(datasets, source.id)
     const { absent, drafts } = recipe.missing
-    const blocked = absent.length > 0 || drafts.length > 0
+    const blocked = recipe.problem
+        ? 'Its workflow must be fixed first.'
+        : absent.length > 0 || drafts.length > 0
+          ? 'Waiting for the inputs marked above.'
+          : null
     return (
         <>
+            {recipe.problem && (
+                <NoticeBox warning title="Workflow cannot run">
+                    The {workflow} workflow cannot run this recipe as it stands: {recipe.problem}.
+                </NoticeBox>
+            )}
             <p className={styles.note}>
                 Computed by the {workflow} workflow.{' '}
                 {recipe.input ? `Recomputed each time ${recipe.input} updates.` : 'Fixed range.'}
@@ -136,7 +145,8 @@ function InputDataset({ id, recipe, datasets }: { id: string; recipe: Recipe; da
 }
 
 /** Runs the recipe as an openEO job and follows it until it ends. */
-function DeriveForm({ sourceId, created, blocked }: { sourceId: string; created: boolean; blocked: boolean }) {
+/** ``blocked`` says why the recipe cannot run now, which disables the button. */
+function DeriveForm({ sourceId, created, blocked }: { sourceId: string; created: boolean; blocked: string | null }) {
     const queryClient = useQueryClient()
     const [jobId, setJobId] = useState<string | null>(null)
     const job = useOpenEOJob(jobId)
@@ -164,12 +174,12 @@ function DeriveForm({ sourceId, created, blocked }: { sourceId: string; created:
             }}
         >
             <div className={styles.formActions}>
-                <Button primary type="submit" disabled={blocked || running}>
+                <Button primary type="submit" disabled={blocked !== null || running}>
                     {created ? 'Rerun' : 'Create dataset'}
                 </Button>
                 {blocked ? (
                     <span className={`${styles.note} ${styles.waiting}`}>
-                        <IconWarning16 /> Waiting for the inputs marked above.
+                        <IconWarning16 /> {blocked}
                     </span>
                 ) : (
                     <span className={styles.note}>

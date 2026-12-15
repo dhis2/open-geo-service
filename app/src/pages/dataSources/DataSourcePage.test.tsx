@@ -326,6 +326,19 @@ test('a derived data source shows its recipe, and what to publish before it can 
     expect(screen.getByRole('button', { name: 'Create dataset' }).hasAttribute('disabled')).toBe(true)
 })
 
+test('a derived data source whose workflow can no longer run it says why, with the button disabled', async () => {
+    const problem = "workflow 'climate_anomaly' no longer publishes a dataset named by output_dataset_id"
+    renderApp('/data-sources/rain_anomaly', {
+        ...FRAME,
+        'GET /datasets': { items: published },
+        'GET /data-sources/rain_anomaly': { ...ready, recipe: { ...ready.recipe, reads: [], problem } },
+    })
+    expect(await screen.findByText('Workflow cannot run')).toBeTruthy()
+    expect(screen.getByText(new RegExp(problem))).toBeTruthy()
+    expect(screen.getByText(/Its workflow must be fixed first/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create dataset' }).hasAttribute('disabled')).toBe(true)
+})
+
 test('a derived data source is created as an openEO job, followed until it is published', async () => {
     const requests = renderApp('/data-sources/rain_anomaly', {
         ...FRAME,
