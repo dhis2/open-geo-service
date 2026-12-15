@@ -159,10 +159,10 @@ def overture_features(
         for row in batch.to_pylist():
             if not _matches(row, selection):
                 continue
-            matched_names.add(_value(row, _NAME_FILTER))
             geometry = _to_geojson_geometry(row.get(_GEOMETRY_COLUMN))
             if geometry is None:
                 continue
+            matched_names.add(_value(row, _NAME_FILTER))
             features.append({"type": "Feature", "geometry": geometry, "properties": _properties(row, keep)})
 
     unmatched = [name for name in _wanted(selection.get(_NAME_FILTER, ())) if name not in matched_names]
