@@ -47,7 +47,7 @@ DRAIN_SECONDS = 5.0
 """How long a release waits for bucket writes in flight.
 
 Short, as it comes after the stop has waited for open requests, and both must fit in the stop
-grace period (docs/instance_guide.md, "Time to stop").
+grace period (docs/operate/instance-guide.md, "Time to stop").
 """
 
 

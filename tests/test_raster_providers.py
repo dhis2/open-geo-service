@@ -1,4 +1,4 @@
-"""Each provider's key: the credentials built from it, and what a user is told when it is missing or refused."""
+"""The credentials each provider builds from its environment variables."""
 
 from __future__ import annotations
 
@@ -10,13 +10,12 @@ import aiohttp
 import pytest
 import xarray as xr
 
-from open_geo_service.plugins.rasters.copdem import CopDEMPlugin
-from open_geo_service.plugins.rasters.era5_land_cds import ERA5LandCDSDailyFromHourlyPlugin
+from open_geo_service.plugins.rasters.era5_land_cds import _open_cds_zarr
+from open_geo_service.plugins.rasters.era5_land_edh import _open_edh_zarr
 from open_geo_service.plugins.rasters.providers import cds, cdse, edh
 from open_geo_service.shared.upstream_errors import upstream_failure
 
 _KEYS = ("EDH_API_KEY", "CDS_API_KEY", "CDSE_S3_ACCESS_KEY", "CDSE_S3_SECRET_KEY")
-_BBOX = [28.0, -3.0, 29.5, -1.5]
 
 
 @pytest.fixture(autouse=True)
@@ -65,42 +64,30 @@ def test_a_missing_key_is_named_with_where_to_get_it(
     message = str(raised.value)
     assert message.startswith(f"{name} is not set. Set ")
     assert where in message
-    assert message.endswith(f"See https://open-geo-service.dhis2.org/credentials/#{anchor}.")
-
-
-def _fetch_era5_land_daily() -> object:
-    plugin = ERA5LandCDSDailyFromHourlyPlugin(
-        variable="t2m", temporal_aggregation="mean", unit_transform="kelvin_to_celsius"
-    )
-    return plugin.fetch_period("2020-01-01", _BBOX)
-
-
-def _fetch_copdem() -> object:
-    return CopDEMPlugin().fetch(bbox=_BBOX)
+    assert message.endswith(f"See https://open-geo-service.dhis2.org/operate/credentials/#{anchor}.")
 
 
 @pytest.mark.parametrize(
-    ("fetch", "status", "expected"),
+    ("open_store", "status", "expected"),
     [
         # A DestinE Platform key; aiohttp keeps nothing of EDH's answer but the status.
-        (_fetch_copdem, 426, "Earth Data Hub refused EDH_API_KEY (HTTP 426): it is a DestinE Platform API key"),
-        (_fetch_era5_land_daily, 403, "The CDS refused this dataset (HTTP 403): accept its licence"),
+        (_open_edh_zarr, 426, "Earth Data Hub refused EDH_API_KEY (HTTP 426): it is a DestinE Platform API key"),
+        (_open_cds_zarr, 403, "The CDS refused this dataset (HTTP 403): accept its licence"),
         # A status the provider's refusals do not list: the generic message, with the provider's host.
-        (_fetch_copdem, 429, "The data provider data.earthdatahub.destine.eu answered 429 Too Many Requests"),
-        (_fetch_era5_land_daily, 503, "The data provider arco.datastores.ecmwf.int answered 503 Service Unavailable"),
+        (_open_cds_zarr, 429, "The data provider data.example answered 429 Too Many Requests"),
+        (_open_edh_zarr, 503, "The data provider data.example answered 503 Service Unavailable"),
     ],
 )
 def test_a_refused_store_says_what_to_fix(
-    monkeypatch: pytest.MonkeyPatch, fetch: Callable[[], object], status: int, expected: str
+    monkeypatch: pytest.MonkeyPatch, open_store: Callable[[str], xr.Dataset], status: int, expected: str
 ) -> None:
     def refuse(url: str, **_: Any) -> NoReturn:
         raise aiohttp.ClientResponseError(Mock(real_url=url), (), status=status, message="")
 
     monkeypatch.setattr(xr, "open_zarr", refuse)
-    monkeypatch.setattr(xr, "open_dataset", refuse)
 
     with pytest.raises(Exception) as raised:
-        fetch()
+        open_store("https://data.example/store.zarr")
 
     # What the ingestion's response and job error say.
     assert (upstream_failure(raised.value) or "").startswith(expected)

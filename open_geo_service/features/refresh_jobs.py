@@ -2,7 +2,7 @@
 
 A refresh whose content changed registers a new version of the collection, and records a
 `dataset.updated` event for it, so the pipelines that read the collection run again
-(docs/workflow_automation.md). A refresh that returned the same content keeps the current
+(docs/automate/dataset-updates.md). A refresh that returned the same content keeps the current
 version and announces nothing.
 """
 

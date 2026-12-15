@@ -11,7 +11,7 @@ GeoService serves by its path, such as `/datasets/rain`. A `Links` turns each in
 - `RequestLinks`, for a document built on request (openEO `/collections`): a key becomes its URL
   under `/stac/`, or in the bucket while anyone may read the dataset there (`bucket_reads.py`).
 
-How each deployment serves `catalog/` is in docs/data_folder_layout.md.
+How each deployment serves `catalog/` is in docs/data/data-folder-layout.md.
 """
 
 from __future__ import annotations

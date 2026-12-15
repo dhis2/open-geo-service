@@ -1,6 +1,6 @@
 """The writer lease: one process per instance writes to its data folder.
 
-The rule and what runs beside the writer are in the instance guide (`docs/instance_guide.md`,
+The rule and what runs beside the writer are in the instance guide (`docs/operate/instance-guide.md`,
 "One writer per instance"). The lease is a file lock in the data folder, so the operating system
 releases it when its process exits and a crashed writer never blocks the next one. With
 `catalog/` in a bucket, the writer also holds a lease object there, which writers on other

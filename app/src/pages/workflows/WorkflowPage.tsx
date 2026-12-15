@@ -2,9 +2,13 @@ import { Link, useParams } from 'react-router-dom'
 import type { Schemas } from '../../api/client'
 import { useDatasets, useDataSources } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
-import { Code, Columns, LinkButtons, Loaded, Muted, PageHeader, Section } from '../../components/Page'
+import { useMayOperate } from '../../components/Actions'
+import { Code, Columns, LinkButtons, Loaded, Muted, PageHeader, primaryLink, Section } from '../../components/Page'
+import { useWorkflows as usePipelineWorkflows, type ParameterField } from '../pipelines/api'
 import { Description, descriptionBlocks } from './description'
 import { Parameters, ResultTags } from './Parameters'
+import { RunSection } from './RunForm'
+import { keepPath, keepsInTable } from './run'
 import {
     recipesOf,
     useWorkflow,
@@ -34,6 +38,8 @@ export function WorkflowPage() {
 }
 
 function Detail({ workflow }: { workflow: Workflow }) {
+    // The workflows a pipeline can run are the ones a run here can save as CSV: they return data.
+    const offered = usePipelineWorkflows().data?.items.find((w) => w.id === workflow.id)
     const results = workflowResults(workflow)
     const blocks = descriptionBlocks(workflow.description)
     return (
@@ -51,6 +57,7 @@ function Detail({ workflow }: { workflow: Workflow }) {
                         <Automation workflowId={workflow.id} />
                         <Section title="Links">
                             <LinkButtons>
+                                {offered && <KeepUpToDate workflow={offered} />}
                                 <a href={instanceUrl(`/process_graphs/${encodeURIComponent(workflow.id)}`)}>
                                     Process graph (JSON)
                                 </a>
@@ -68,8 +75,22 @@ function Detail({ workflow }: { workflow: Workflow }) {
                     )}
                 </Section>
                 <Parameters parameters={(workflow.parameters ?? []) as Parameter[]} what="workflow" />
+                {offered && <RunSection workflow={offered} />}
             </Columns>
         </>
+    )
+}
+
+/** A pipeline that keeps this workflow's values in a table dataset, for an operator (`keepsInTable`). */
+function KeepUpToDate({ workflow }: { workflow: { id: string; fields: ParameterField[] } }) {
+    const mayOperate = useMayOperate()
+    if (!mayOperate || !keepsInTable(workflow)) {
+        return null
+    }
+    return (
+        <Link className={primaryLink} to={keepPath(workflow.id)}>
+            Keep it up to date
+        </Link>
     )
 }
 

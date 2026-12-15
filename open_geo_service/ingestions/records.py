@@ -1,4 +1,4 @@
-"""Artifact records in the state database, one row each (docs/sqlite_for_operational_storage.md).
+"""Artifact records in the state database, one row each (docs/operate/operational-state.md).
 
 `load_records`, the indexed lookups `dataset_records` and `load_record`, and `mutate_records`,
 which hands a mutation the whole list. Only the rows the mutation changed are written, and each

@@ -1,6 +1,6 @@
 """Smoke tests for the scientific libraries process authors are told they can import.
 
-`docs/extensibility.md` promises these are available to any `@process` function, including
+`docs/extend/index.md` promises these are available to any `@process` function, including
 in a downstream instance that installs this package as a dependency. That promise only
 holds while each one is *declared* in the `[server]` extra — a component satisfied only
 transitively disappears without warning when the chain shifts.
@@ -33,7 +33,7 @@ def _requirement_name(requirement: str) -> str:
 
 
 # Kept in step with the `[server]` extra in pyproject.toml and the table in
-# docs/extensibility.md. Adding a library to either without adding it here (or vice versa)
+# docs/extend/index.md. Adding a library to either without adding it here (or vice versa)
 # should be a deliberate act, not an oversight.
 _PROMISED_MODULES = [
     "earthkit.meteo",

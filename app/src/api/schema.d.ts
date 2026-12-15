@@ -280,7 +280,7 @@ export interface paths {
          *
          *     Allowed on a dataset id nothing has been ingested or published to yet, so sensitive data is
          *     restricted before its first version exists. The policy holds for every later version of the
-         *     dataset (`docs/authentication.md`, "Private data"). Refused with 409 while authentication is
+         *     dataset (`docs/security/restricting-data-access.md`, "Private data"). Refused with 409 while authentication is
          *     off, when it would admit everyone. 503 when the policy is saved but the bucket may still let
          *     anyone read the dataset (`storage.public_reads`); GeoService keeps trying to close it.
          */
@@ -303,7 +303,7 @@ export interface paths {
          * Get Dataset Credentials
          * @description Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.
          *
-         *     For a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,
+         *     For a reader the dataset's access allows, as every read of it is (`docs/security/authentication.md`,
          *     "Private data"); the bucket then refuses anything outside the folder, and any write. A
          *     restricted dataset's collection links here, and its assets name their files in the bucket.
          *     404 for a dataset not published, one anyone may read without signing in, or on an instance that
@@ -495,6 +495,29 @@ export interface paths {
          *     collection's `tiles` STAC asset whenever it exists.
          */
         get: operations["download_feature_tiles_features__collection_id__data_pmtiles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/features/{collection_id}/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Feature Collection Names
+         * @description Each feature's display name by its id, as a pipeline names it when it keeps or sends values.
+         *
+         *     For a client that shows values per feature, which carry only the feature's id. Reads the
+         *     stored id and name columns, never the geometry.
+         */
+        get: operations["feature_collection_names_features__collection_id__names_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2559,6 +2582,22 @@ export interface components {
             version?: components["schemas"]["ArtifactVersion"] | null;
         };
         /**
+         * FeatureNames
+         * @description Each feature's display name by its id, as `GET /features/{collection_id}/names` returns them.
+         */
+        FeatureNames: {
+            /**
+             * Names
+             * @description Display name by feature id; a feature with no name is left out.
+             * @example {
+             *       "O6uvpzGd5pu": "Bo"
+             *     }
+             */
+            names: {
+                [key: string]: string;
+            };
+        };
+        /**
          * GraphEdge
          * @description How one step reaches the next.
          */
@@ -3549,7 +3588,7 @@ export interface components {
          * @description Credentials that read one dataset's folder in an S3 bucket until they expire.
          *
          *     The AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from
-         *     the route itself (docs/instance_guide.md). Where the bucket and the files are is in the
+         *     the route itself (docs/operate/s3-bucket.md). Where the bucket and the files are is in the
          *     dataset's collection (`storage:schemes`, each asset's `alternate.s3`).
          */
         S3ReadCredentials: {
@@ -3899,7 +3938,7 @@ export interface components {
             target_end?: string | null;
             /**
              * Target End Source
-             * @description Where target_end came from, for example request, default_today, request_clamped_by_availability, default_today_clamped_by_availability, or current_coverage.
+             * @description Where target_end came from: request, default_today, plugin_availability, current_coverage, or source (a table's last available period).
              */
             target_end_source: string;
             /** @description Release identity the template declares as current, for sync_kind=release. */
@@ -4697,6 +4736,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    feature_collection_names_features__collection_id__names_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureNames"];
+                };
             };
             /** @description Validation Error */
             422: {

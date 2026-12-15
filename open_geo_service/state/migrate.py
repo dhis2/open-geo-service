@@ -1,6 +1,6 @@
 """Set up the state database when the writer starts, importing the files it replaces once.
 
-What the writer does depends on what it finds (docs/sqlite_for_operational_storage.md, "Moving an
+What the writer does depends on what it finds (docs/operate/operational-state.md, "Moving an
 existing instance"): a database at version 1 or later is opened, upgraded to this release's schema
 and never imports again. Without one, the `state.initialized` marker decides: it is written once
 an instance has a database, created or imported, so a database missing beside it was lost, and

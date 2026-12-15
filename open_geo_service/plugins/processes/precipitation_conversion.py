@@ -52,7 +52,7 @@ def _convert(func: Callable[..., Any], data: xr.DataArray, out_units: str, cell_
         raise ValueError(
             "converting between precipitation totals and rates needs a datetime temporal dimension; "
             "a climatology (a dayofyear or month axis) cannot be converted, see "
-            "docs/climate_indices.md#limitations"
+            "docs/analyse/climate-indices.md#limitations"
         )
     # xclim needs the frequency to know each step's length. Where it cannot infer one because a
     # step is missing, it falls back to the gaps between steps and divides by the wrong length.

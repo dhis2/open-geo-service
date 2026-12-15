@@ -6,7 +6,7 @@
 The file maps each restricted dataset id to its policy, as `PUT /datasets/{id}/access` takes it,
 and as `artifacts/access.json` held them before the state database. `export` runs beside the
 writer. `restore` replaces every stored restriction with the file's; it runs with the writer
-stopped, as when restoring the writer's volume from a snapshot (docs/instance_guide.md, "Restoring").
+stopped, as when restoring the writer's volume from a snapshot (docs/operate/instance-guide.md, "Restoring").
 """
 
 from __future__ import annotations

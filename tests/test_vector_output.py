@@ -18,7 +18,7 @@ import pytest
 import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio
 import xarray as xr
 import xvec  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .xvec
-from shapely.geometry import box
+from shapely.geometry import Point, box
 
 from open_geo_service.openeo import jobs
 from open_geo_service.plugins.processes.aggregate_spatial_weighted import aggregate_spatial_weighted
@@ -365,10 +365,13 @@ def test_the_builtin_keeps_the_crs_and_drops_the_grid_mapping() -> None:
 
 
 def test_weighted_reprojects_wgs84_features_onto_a_projected_raster() -> None:
-    """GeoJSON is WGS 84; the raster here is UTM 33N. Without reprojection every value is NaN."""
+    """GeoJSON is WGS 84; the raster here is UTM 33N. Without reprojection every value is NaN.
+
+    A point is placed on the raster's grid after reprojection too, in the northern row.
+    """
     utm = gpd.GeoDataFrame(
-        geometry=[box(500000, 6002000, 504000, 6004000), box(500000, 6000000, 504000, 6002000)],
-        index=pd.Index(["MW.N", "MW.S"]),
+        geometry=[box(500000, 6002000, 504000, 6004000), box(500000, 6000000, 504000, 6002000), Point(501200, 6003300)],
+        index=pd.Index(["MW.N", "MW.S", "MW.C"]),
         crs="EPSG:32633",
     ).to_crs("EPSG:4326")
     geojson = {
@@ -382,7 +385,7 @@ def test_weighted_reprojects_wgs84_features_onto_a_projected_raster() -> None:
     result = aggregate_spatial_weighted(_projected_grid(), geojson, "mean")
 
     by_id = dict(zip(result.feature_id.values, result.isel(time=0).values.tolist(), strict=True))
-    assert by_id == pytest.approx({"MW.N": 25.0, "MW.S": 5.0}, abs=0.5)
+    assert by_id == pytest.approx({"MW.N": 25.0, "MW.S": 5.0, "MW.C": 30.0}, abs=0.5)
     assert getattr(result.xindexes["geometry"], "crs").to_epsg() == 32633
 
 

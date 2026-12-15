@@ -1760,6 +1760,29 @@
     "title": "FeatureCollectionRecord",
     "type": "object"
    },
+   "FeatureNames": {
+    "description": "Each feature's display name by its id, as `GET /features/{collection_id}/names` returns them.",
+    "properties": {
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Display name by feature id; a feature with no name is left out.",
+      "examples": [
+       {
+        "O6uvpzGd5pu": "Bo"
+       }
+      ],
+      "title": "Names",
+      "type": "object"
+     }
+    },
+    "required": [
+     "names"
+    ],
+    "title": "FeatureNames",
+    "type": "object"
+   },
    "GraphEdge": {
     "description": "How one step reaches the next.",
     "properties": {
@@ -3969,7 +3992,7 @@
     "type": "object"
    },
    "S3ReadCredentials": {
-    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.\n\nThe AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from\nthe route itself (docs/instance_guide.md). Where the bucket and the files are is in the\ndataset's collection (`storage:schemes`, each asset's `alternate.s3`).",
+    "description": "Credentials that read one dataset's folder in an S3 bucket until they expire.\n\nThe AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from\nthe route itself (docs/operate/s3-bucket.md). Where the bucket and the files are is in the\ndataset's collection (`storage:schemes`, each asset's `alternate.s3`).",
     "properties": {
      "AccessKeyId": {
       "title": "Accesskeyid",
@@ -4661,7 +4684,7 @@
       "title": "Target End"
      },
      "target_end_source": {
-      "description": "Where target_end came from, for example request, default_today, request_clamped_by_availability, default_today_clamped_by_availability, or current_coverage.",
+      "description": "Where target_end came from: request, default_today, plugin_availability, current_coverage, or source (a table's last available period).",
       "title": "Target End Source",
       "type": "string"
      },
@@ -5465,7 +5488,7 @@
     "x-closed-on-reader": true
    },
    "put": {
-    "description": "Restrict the dataset to operators and named readers, or lift the restriction. Operators only.\n\nAllowed on a dataset id nothing has been ingested or published to yet, so sensitive data is\nrestricted before its first version exists. The policy holds for every later version of the\ndataset (`docs/authentication.md`, \"Private data\"). Refused with 409 while authentication is\noff, when it would admit everyone. 503 when the policy is saved but the bucket may still let\nanyone read the dataset (`storage.public_reads`); GeoService keeps trying to close it.",
+    "description": "Restrict the dataset to operators and named readers, or lift the restriction. Operators only.\n\nAllowed on a dataset id nothing has been ingested or published to yet, so sensitive data is\nrestricted before its first version exists. The policy holds for every later version of the\ndataset (`docs/security/restricting-data-access.md`, \"Private data\"). Refused with 409 while authentication is\noff, when it would admit everyone. 503 when the policy is saved but the bucket may still let\nanyone read the dataset (`storage.public_reads`); GeoService keeps trying to close it.",
     "operationId": "set_dataset_access_datasets__dataset_id__access_put",
     "parameters": [
      {
@@ -5519,7 +5542,7 @@
   },
   "/datasets/{dataset_id}/credentials": {
    "get": {
-    "description": "Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.\n\nFor a reader the dataset's access allows, as every read of it is (`docs/authentication.md`,\n\"Private data\"); the bucket then refuses anything outside the folder, and any write. A\nrestricted dataset's collection links here, and its assets name their files in the bucket.\n404 for a dataset not published, one anyone may read without signing in, or on an instance that\nissues none (`storage.read_role`): read the dataset through GeoService there. 503 when the\nprovider does not issue one.",
+    "description": "Temporary credentials that read the dataset's folder straight from the bucket, for 30 minutes.\n\nFor a reader the dataset's access allows, as every read of it is (`docs/security/authentication.md`,\n\"Private data\"); the bucket then refuses anything outside the folder, and any write. A\nrestricted dataset's collection links here, and its assets name their files in the bucket.\n404 for a dataset not published, one anyone may read without signing in, or on an instance that\nissues none (`storage.read_role`): read the dataset through GeoService there. 503 when the\nprovider does not issue one.",
     "operationId": "get_dataset_credentials_datasets__dataset_id__credentials_get",
     "parameters": [
      {
@@ -5877,6 +5900,49 @@
      }
     },
     "summary": "Download Feature Tiles",
+    "tags": [
+     "Features"
+    ]
+   }
+  },
+  "/features/{collection_id}/names": {
+   "get": {
+    "description": "Each feature's display name by its id, as a pipeline names it when it keeps or sends values.\n\nFor a client that shows values per feature, which carry only the feature's id. Reads the\nstored id and name columns, never the geometry.",
+    "operationId": "feature_collection_names_features__collection_id__names_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "collection_id",
+      "required": true,
+      "schema": {
+       "title": "Collection Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeatureNames"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Feature Collection Names",
     "tags": [
      "Features"
     ]

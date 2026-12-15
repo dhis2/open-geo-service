@@ -19,7 +19,7 @@
   ingestion:
     plugin: open_geo_service.plugins.rasters.chirps3.CHIRPS3DailyPlugin
   # Every precipitation dataset is a total (CLIM-1638). xclim indices take a rate: convert
-  # with the amount2rate process (docs/climate_indices.md).
+  # with the amount2rate process (docs/analyse/climate-indices.md).
   units: mm
   cell_methods: "time: sum"
   resolution: 5 km x 5 km

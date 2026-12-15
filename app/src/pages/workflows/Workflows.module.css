@@ -122,3 +122,22 @@
 .toolbar .count {
     margin-left: auto;
 }
+/* The run form: as the pipeline form lays out a workflow's fields. */
+.note {
+    color: var(--colors-grey700);
+}
+.runGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacers-dp12) var(--spacers-dp16);
+    margin-bottom: var(--spacers-dp12);
+}
+.values {
+    margin-top: var(--spacers-dp16);
+    overflow-x: auto;
+}
+@media (max-width: 700px) {
+    .runGrid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

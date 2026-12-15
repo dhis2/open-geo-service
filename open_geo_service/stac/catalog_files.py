@@ -8,7 +8,7 @@ wherever it is hosted. The instance's own address, as a provider, is written onl
 its `styles/` folder, also only then, as MapLibre resolves the tiles URL in a style against the
 page rather than the style, so the style names its tiles by absolute URL. For a dataset anyone may
 read from the bucket (`bucket_reads.py`), that URL is in the bucket, and the style is written with
-or without `GEOSERVICE_BASE_URL`. The written layout is described in `docs/data_folder_layout.md`.
+or without `GEOSERVICE_BASE_URL`. The written layout is described in `docs/data/data-folder-layout.md`.
 """
 
 from __future__ import annotations
@@ -368,7 +368,7 @@ def served_file(path: str) -> tuple[Path, str]:
 
     Except that a dataset folder is served only for a published dataset: not an openEO result
     saved with `publish: false`, nor a store's write branch before its first publication
-    (`docs/data_folder_layout.md`). The folder's `collection.json` says so, so a store reader's
+    (`docs/data/data-folder-layout.md`). The folder's `collection.json` says so, so a store reader's
     request per chunk does not read the records. Without it the records decide, as openEO lists
     the dataset from them: one the catalog leaves out, or published before a failed rewrite is
     retried. Its `collection.json`, which a later rewrite writes, is 503 with `Retry-After`;

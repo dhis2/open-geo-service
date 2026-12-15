@@ -16,7 +16,7 @@ Only ``earthkit.meteo`` is auto-registered. earthkit-transforms deliberately is 
 public functions are decorator-wrapped down to ``(*_args, **_kwargs)``, so there is no
 signature left to derive a process spec from, and most of what it offers duplicates
 standard openEO processes (``aggregate_temporal``, ``reduce_dimension``, …). The rule of
-thumb is in ``docs/extensibility.md``: if openEO already names the operation, use the
+thumb is in ``docs/extend/processes.md``: if openEO already names the operation, use the
 standard process; earthkit is for what openEO does not cover.
 """
 

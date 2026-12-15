@@ -21,7 +21,7 @@ _cache: list[Any] | None = None
 _REALMS = ("atmos", "land", "seaIce")
 _CONVERTERS = frozenset({"potential_evapotranspiration", "water_budget", "water_budget_from_tas"})
 
-# Deprecated indicators left out for their replacements; docs/climate_indices.md gives the
+# Deprecated indicators left out for their replacements; docs/analyse/climate-indices.md gives the
 # arguments that keep their values. An xclim upgrade that deprecates another indicator fails
 # `test_every_deprecated_indicator_is_replaced` until it is reviewed and added here.
 REPLACED = {

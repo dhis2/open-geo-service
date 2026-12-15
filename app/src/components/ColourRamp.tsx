@@ -8,7 +8,7 @@ const NAMED = new Map(Object.keys(chroma.brewer).map((name) => [name.toLowerCase
 /**
  * Colours through a template's `display.colormap`, low end first: a list of colours, or a
  * ColorBrewer name or `viridis`, matched case-insensitively with `_r` for reversed. Anything else
- * draws the default, as the server's thumbnails and map do (docs/adding_custom_datasets.md).
+ * draws the default, as the server's thumbnails and map do (docs/extend/raster-data-sources.md).
  */
 export function colormapColours(colormap: unknown, count = 5): string[] {
     if (Array.isArray(colormap) && colormap.length >= 2) {

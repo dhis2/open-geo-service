@@ -1,20 +1,13 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import { expect, test } from 'vitest'
-import { FRAME, renderApp } from '../../test/render'
+import { choose, FRAME, renderApp } from '../../test/render'
 import { destinations, graph, inputs, pipeline, run, workflows } from './fixtures'
-
-/** Picks `option` in the DHIS2 select labelled `label`. */
-async function choose(label: string, option: string) {
-    const field = screen.getByText(label).closest('[data-test="dhis2-uiwidgets-singleselectfield"]')!
-    fireEvent.click(field.querySelector('[data-test="dhis2-uicore-select-input"]')!)
-    fireEvent.click(await screen.findByText(option, { selector: '[data-test="dhis2-uicore-singleselectoption"] *' }))
-}
 
 const OPTIONS = { options: [{ value: 'LeePHYkZwBk', label: 'Rainfall total', detail: 'number' }] }
 
 test('creates a pipeline from a dataset: its fields come from the server, lookups search the destination', async () => {
-    const requests = renderApp('/new-pipeline?dataset=rain_monthly', {
+    const requests = renderApp('/new-pipeline?dataset=rain_monthly&features=districts', {
         ...FRAME,
         'GET /pipelines/workflows': workflows,
         'GET /pipelines/destinations': destinations,
@@ -26,8 +19,9 @@ test('creates a pipeline from a dataset: its fields come from the server, lookup
         'GET /automation/graph': graph,
     })
     expect(await screen.findByText('Configure DHIS2', { exact: false })).toBeTruthy()
-    // The dataset the link came from is bound already.
+    // The dataset and the feature collection the link came with are bound already.
     expect(await screen.findByText('Rain, monthly (monthly, 2025-01 to 2025-02)')).toBeTruthy()
+    expect(screen.getByText('Districts (2 features, Polygon)')).toBeTruthy()
     expect(screen.getByPlaceholderText('Supplied by each run')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Save'))
@@ -40,7 +34,6 @@ test('creates a pipeline from a dataset: its fields come from the server, lookup
     expect(await screen.findByText('Taken by a list under /pipelines; choose another id')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Id', { exact: false }), { target: { value: 'rain-to-dhis2' } })
     fireEvent.change(screen.getByLabelText('Name', { exact: false }), { target: { value: 'Rain to DHIS2' } })
-    await choose('geometries', 'Districts (2 features, Polygon)')
     await choose('Connection', 'Local DHIS2')
     fireEvent.change(screen.getByLabelText('Data set', { exact: false }), { target: { value: 'N63vVmt2uY0' } })
 
