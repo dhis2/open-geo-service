@@ -5313,7 +5313,7 @@
   },
   "/data-sources/{dataset_id}": {
    "get": {
-    "description": "Get a single data source by ID with derived coverage metadata.\n\n`license` is the template's licence as a label, link and obligations; a categorical\ntemplate's `classes` each have the colour they are drawn in; and for a raster or\ntable template `ingest`: the start and end an ingest form offers, whether the start is\nrequired, and the period format. A derived template, which declares `produced_by`, has\n`recipe` in place of `ingest`: what its page shows and whether it can run (`recipe_view`).",
+    "description": "Get a single data source by ID with derived coverage metadata.\n\n`license` is the template's licence as a label, link and obligations; a categorical\ntemplate's `classes` each have the colour they are drawn in; and for a raster or\ntable template `ingest`: the start and end an ingest form offers, whether the start is\nrequired, and the period format. A derived raster template, which declares no ingestion\nplugin, has `recipe` in place of `ingest`: what its page shows and whether it can run\n(`recipe_view`). One that names its workflow also has `status`, as on the list.",
     "operationId": "get_data_source_data_sources__dataset_id__get",
     "parameters": [
      {

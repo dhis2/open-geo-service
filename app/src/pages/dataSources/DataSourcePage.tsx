@@ -14,6 +14,7 @@ import { ingestedFrom, isDerived, releaseLabel, useDataSource, type DataSource }
 import { FetchForm } from './FetchForm'
 import { IngestForm } from './IngestForm'
 import { RecipeSection } from './RecipeSection'
+import { SourceStatus } from './SourceStatus'
 import styles from './DataSourcePage.module.css'
 
 /**
@@ -35,9 +36,7 @@ function Detail({ source }: { source: DataSource }) {
     const datasets = useDatasets()
     const feature = source.itemType === 'feature'
     const dataset = ingestedFrom(datasets.data?.items, source.id)
-    const status = dataset?.publication.status === 'published' ? 'published' : 'unpublished'
     const derived = isDerived(source)
-    const word = feature ? 'fetched' : derived ? 'created' : 'ingested'
     return (
         <>
             <PageHeader
@@ -47,12 +46,7 @@ function Detail({ source }: { source: DataSource }) {
                 tags={
                     <>
                         {feature && <Tag>vector</Tag>}
-                        {derived && <Tag>derived</Tag>}
-                        {dataset && (
-                            <Tag positive={status === 'published'} neutral={status !== 'published'}>
-                                {word}
-                            </Tag>
-                        )}
+                        <SourceStatus derived={derived} status={source.status} held={Boolean(dataset)} />
                     </>
                 }
             />

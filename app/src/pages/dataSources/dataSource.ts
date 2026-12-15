@@ -35,9 +35,10 @@ export type RecipeParameter = {
 /**
  * `recipe` on a derived data source. Only `workflow` and `registered` when its template names
  * only its workflow, or the workflow is not registered here: then it cannot be run from its page.
+ * `workflow` is null for a template an openEO job wrote when it published a dataset.
  */
 export type Recipe = {
-    workflow: string
+    workflow: string | null
     registered: boolean
     input?: string | null
     reads?: string[]
@@ -77,9 +78,10 @@ export type DataSource = {
     display?: { colormap?: unknown; range?: unknown; midpoint?: unknown }
     classes?: { value: number; label: string; color?: string }[]
     produced_by?: string | { workflow?: string }
+    ingestion?: { plugin?: string }
     ingest?: IngestForm
     recipe?: Recipe
-    // On the list, for a derived template: whether its page can create it now, and if not why.
+    // For a derived template that names its workflow: whether its page can create it now, and if not why.
     status?: 'ready' | 'waiting_for_input' | 'missing_recipe' | 'missing_workflow' | 'invalid_workflow'
     // A feature template.
     provider?: string
@@ -107,34 +109,13 @@ export function isOffered(source: DataSource): boolean {
     return source.ingestable || Boolean(source.ingestion_error) || isDerived(source)
 }
 
-/** Whether a data source is computed from other datasets by a workflow, rather than fetched. */
-export function isDerived(source: Pick<DataSource, 'produced_by'>): boolean {
-    return producingWorkflow(source) !== null
-}
-
 /**
- * The data sources among `sources` that a derived one's recipe reads, in the order its arguments
- * name them: each argument value, however nested, that is one of their ids. None without a recipe.
+ * Whether a data source is computed from other datasets by a workflow, rather than fetched: a
+ * raster template with no ingestion plugin, as the server decides it (`is_fetched`). That takes in
+ * the templates an openEO job writes when it publishes a dataset, which name no workflow.
  */
-export function derivedFrom(source: Pick<DataSource, 'produced_by'>, sources: DataSource[]): DataSource[] {
-    const producedBy = source.produced_by
-    if (typeof producedBy !== 'object' || !producedBy) {
-        return []
-    }
-    const byId = new Map(sources.map((s) => [s.id, s]))
-    const found = new Map<string, DataSource>()
-    const visit = (value: unknown) => {
-        if (typeof value === 'string') {
-            const named = byId.get(value)
-            if (named) found.set(value, named)
-        } else if (Array.isArray(value)) {
-            value.forEach(visit)
-        } else if (value && typeof value === 'object') {
-            Object.values(value).forEach(visit)
-        }
-    }
-    visit((producedBy as { arguments?: unknown }).arguments)
-    return [...found.values()]
+export function isDerived(source: Pick<DataSource, 'itemType' | 'ingestion'>): boolean {
+    return source.itemType === 'coverage' && !source.ingestion?.plugin?.trim()
 }
 
 /** Who provides the data: the provider's name, or a feature template's provider plugin. */

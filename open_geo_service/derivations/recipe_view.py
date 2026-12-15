@@ -8,27 +8,32 @@ from open_geo_service.data_registry import recipes
 
 
 def recipe_view(template: dict[str, Any]) -> dict[str, Any] | None:
-    """`recipe` on a derived data source, or None for one that is not derived.
+    """`recipe` on a derived data source, or None for a fetched one, which declares an ingestion plugin.
 
     ``workflow`` is the workflow its template names, and ``registered`` whether this instance
-    has it. A template that names only its workflow, or whose workflow is not registered, stops
-    there: it cannot be run from its page. Otherwise ``parameters`` lists the workflow's
-    parameters in the order it declares them, each with the ``value`` it is run with and where
-    that comes from (``source``): ``recipe`` for a value the recipe fixes, ``default`` for the
-    workflow's default, and ``input`` for the time range, which is the input's whole published
+    has it. ``workflow`` is None for a template an openEO job wrote when it published a dataset
+    with ``save_result``, which names no workflow. Such a template, one that names only its
+    workflow, or one whose workflow is not registered, stops there: it cannot be run from its
+    page. Otherwise ``parameters`` lists the workflow's parameters in the order it declares
+    them, each with the ``value`` it is run with and where that comes from (``source``):
+    ``recipe`` for a value the recipe fixes, ``default`` for the workflow's default, and
+    ``input`` for the time range, which is the input's whole published
     coverage on every run. ``reads`` names the datasets its workflow loads, and ``missing``
     those it cannot load yet, as `POST /ingestions` refuses them (`missing_inputs`). When the
     workflow as it stands now cannot run the recipe, ``problem`` says why, as `POST /ingestions`
     does, and ``reads`` and ``missing`` are empty.
     """
+    from open_geo_service.data_registry.services.datasets import is_fetched
     from open_geo_service.derivations.inputs import missing_inputs, recipe_inputs
     from open_geo_service.derivations.service import RecipeWorkflowError, recipe_workflow
     from open_geo_service.openeo.workflows import get_workflow
     from open_geo_service.pipelines.workflow import interval_parameters
 
+    if is_fetched(template):
+        return None
     workflow_id = recipes.producing_workflow(template)
     if workflow_id is None:
-        return None
+        return {"workflow": None, "registered": False}
     recipe = recipes.recipe(template)
     workflow = get_workflow(workflow_id)
     view: dict[str, Any] = {"workflow": workflow_id, "registered": workflow is not None}

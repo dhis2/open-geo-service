@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { FRAME, renderApp } from '../../test/render'
 
@@ -18,6 +18,7 @@ const chirps = {
     source_url: 'https://www.chc.ucsb.edu/data/chirps3',
     extents: { spatial: { bbox: [-180, -50, 180, 50] }, temporal: { begin: '1981-01-01' } },
     sync: { kind: 'temporal' },
+    ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3DailyPlugin' },
     display: { colormap: ['#ffffff', '#0000ff'], range: [0, 'p98'], midpoint: 0 },
     itemType: 'coverage',
     ingestable: true,
@@ -252,7 +253,9 @@ const anomaly = {
     name: 'Precipitation anomaly',
     ingestable: true,
     ingest: undefined,
+    ingestion: undefined,
     produced_by: { workflow: 'climate_anomaly', arguments: {} },
+    status: 'waiting_for_input',
     recipe: {
         workflow: 'climate_anomaly',
         registered: true,
@@ -279,7 +282,7 @@ const held = (id: string, status: string) => ({
 
 const openeoJob = (status: string) => ({ id: 'run-1', status, created: '2026-12-09T10:00:00Z', process: {} })
 
-test('a derived data source without a recipe names its workflow and offers nothing to run', async () => {
+test('a derived data source without a recipe, or saved by an openEO job, offers nothing to run', async () => {
     renderApp('/data-sources/rain_normal', {
         ...FRAME,
         ...NOTHING_INGESTED,
@@ -288,17 +291,36 @@ test('a derived data source without a recipe names its workflow and offers nothi
             id: 'rain_normal',
             ingestable: false,
             produced_by: 'climate_normal',
+            status: 'missing_recipe',
             recipe: { workflow: 'climate_normal', registered: true },
         },
     })
     expect(await screen.findByText('No recipe')).toBeTruthy()
     expect(screen.getByText('openEO editor', { selector: 'main a' }).getAttribute('href')).toBe('/openeo/')
-    expect(screen.getByText('derived')).toBeTruthy()
+    // The same pill as on the list.
+    expect(screen.getByText('Missing recipe')).toBeTruthy()
     expect(screen.getByText('climate_normal').closest('a')?.getAttribute('href')).toBe('/workflows/climate_normal')
+    expect(screen.queryByRole('button')).toBeNull()
+
+    cleanup()
+    renderApp('/data-sources/rain_hotspots', {
+        ...FRAME,
+        'GET /datasets': { items: [held('rain_hotspots', 'published')] },
+        'GET /data-sources/rain_hotspots': {
+            ...anomaly,
+            id: 'rain_hotspots',
+            produced_by: undefined,
+            status: undefined,
+            ingestable: false,
+            recipe: { workflow: null, registered: false },
+        },
+    })
+    expect(await screen.findByText('Saved by an openEO job')).toBeTruthy()
+    expect(await screen.findByText('Created')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
 })
 
-const ready = { ...anomaly, recipe: { ...anomaly.recipe, missing: { absent: [], drafts: [] } } }
+const ready = { ...anomaly, status: 'ready', recipe: { ...anomaly.recipe, missing: { absent: [], drafts: [] } } }
 const published = [held('rain', 'published'), held('rain_normal', 'published')]
 const queued = () =>
     new Response(JSON.stringify({ ingestion_id: 'run-1', status: 'queued', dataset: null }), {
@@ -313,7 +335,7 @@ test('a derived data source shows its recipe, and what to publish before it can 
         'GET /data-sources/rain_anomaly': anomaly,
     })
     await screen.findByRole('heading', { name: 'Precipitation anomaly' })
-    expect(screen.getByText('derived')).toBeTruthy()
+    expect(screen.getByText('Waiting for input')).toBeTruthy()
     // An input held links to its dataset; the range is the input's, as far as it is published.
     expect((await screen.findByText('rain', { selector: 'dd a' })).getAttribute('href')).toBe('/datasets/rain')
     expect(screen.getByText('All of rain')).toBeTruthy()

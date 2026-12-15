@@ -11,6 +11,7 @@ const sources = [
         period_type: 'daily',
         units: 'mm',
         source: 'CHIRPS v3',
+        ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3DailyPlugin' },
         itemType: 'coverage',
         ingestable: true,
         license: { label: 'CC-BY-4.0', url: null, obligations: ['attribution'] },
@@ -20,7 +21,7 @@ const sources = [
         name: 'Precipitation anomaly',
         period_type: 'daily',
         itemType: 'coverage',
-        ingestable: false,
+        ingestable: true,
         status: 'ready',
         produced_by: {
             workflow: 'climate_anomaly',
@@ -28,10 +29,20 @@ const sources = [
         },
         license: { label: null, url: null, obligations: [] },
     },
+    // The template an openEO job writes when it publishes a dataset: no plugin and no workflow.
+    {
+        id: 'rainfall_hotspots',
+        name: 'Rainfall hotspots',
+        itemType: 'coverage',
+        ingestable: false,
+        sync: { kind: 'static' },
+        license: { label: null, url: null, obligations: [] },
+    },
     {
         id: 'broken_plugin',
         name: 'Broken plugin',
         period_type: 'monthly',
+        ingestion: { plugin: 'pkg.Plugin' },
         itemType: 'coverage',
         ingestable: false,
         ingestion_error: 'module pkg has no attribute Plugin',
@@ -76,7 +87,7 @@ test('lists what can be fetched or derived, of every kind, and marks what is ing
     await screen.findByText('Precipitation (CHIRPS3, daily)')
     // Two tabs, each counted: a plugin that fails to load is listed among the fetched, to say why.
     expect(screen.getByText('Fetched (4)')).toBeTruthy()
-    expect(screen.getByText('Derived (1)')).toBeTruthy()
+    expect(screen.getByText('Derived (2)')).toBeTruthy()
     expect(screen.getByText('Showing 1–4 of 4')).toBeTruthy()
     expect(screen.queryByText('Precipitation anomaly')).toBeNull()
     expect(screen.getByText('Precipitation (CHIRPS3, daily)').closest('a')?.getAttribute('href')).toBe(
@@ -87,11 +98,13 @@ test('lists what can be fetched or derived, of every kind, and marks what is ing
     expect(screen.getByText('Unknown provider')).toBeTruthy()
     expect(await screen.findByText('Ingested')).toBeTruthy()
 
-    // A derived dataset says what it is computed from in place of a provider, and whether it can be created.
-    fireEvent.click(screen.getByText('Derived (1)'))
+    // A derived dataset says what produced it in place of a provider, and whether it can be created.
+    fireEvent.click(screen.getByText('Derived (2)'))
     const anomaly = screen.getByText('Precipitation anomaly').closest('a')?.textContent
-    expect(anomaly).toContain('From Precipitation (CHIRPS3, daily)')
-    expect(anomaly).toContain('Ready')
+    expect(anomaly).toContain('Produced by the climate_anomaly workflow')
+    // Ready to create needs no pill, as a fetched source not ingested yet has none.
+    expect(anomaly).not.toContain('Ready')
+    expect(screen.getByText('Rainfall hotspots').closest('a')?.textContent).toContain('Saved by an openEO job')
 
     // The search filters both tabs and their counts; one left empty says so.
     fireEvent.change(screen.getByPlaceholderText('Name, provider or variable'), { target: { value: 'chirps v3' } })

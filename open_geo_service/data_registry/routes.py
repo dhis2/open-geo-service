@@ -130,8 +130,9 @@ def get_data_source(dataset_id: str) -> dict[str, Any]:
     `license` is the template's licence as a label, link and obligations; a categorical
     template's `classes` each have the colour they are drawn in; and for a raster or
     table template `ingest`: the start and end an ingest form offers, whether the start is
-    required, and the period format. A derived template, which declares `produced_by`, has
-    `recipe` in place of `ingest`: what its page shows and whether it can run (`recipe_view`).
+    required, and the period format. A derived raster template, which declares no ingestion
+    plugin, has `recipe` in place of `ingest`: what its page shows and whether it can run
+    (`recipe_view`). One that names its workflow also has `status`, as on the list.
     """
     # Note: have to import inside function to avoid circular import
     from ..data_accessor.services.accessor import get_data_coverage
@@ -150,12 +151,13 @@ def get_data_source(dataset_id: str) -> dict[str, Any]:
     dataset = _get_dataset_or_404(dataset_id)
     coverage = get_data_coverage(dataset)
     dataset.update(coverage)
-    from open_geo_service.derivations.recipe_view import recipe_view
+    from open_geo_service.derivations.recipe_view import derivation_statuses, recipe_view
 
     recipe = recipe_view(dataset)
     if recipe is not None:
         # Computed over its input's whole range, so there is no ingest form to offer.
-        return {**_with_ingestability(dataset), "recipe": recipe}
+        status = derivation_statuses([dataset]).get(dataset_id)
+        return {**_with_ingestability(dataset), "recipe": recipe, **({"status": status} if status else {})}
     return {**_with_ingestability(dataset), **_ingest_form(dataset)}
 
 

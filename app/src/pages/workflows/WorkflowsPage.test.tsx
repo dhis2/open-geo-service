@@ -28,12 +28,19 @@ const chapExport = {
 }
 
 const dataSources = [
-    { id: 'chirps_monthly', name: 'CHIRPS monthly', itemType: 'coverage', ingestable: true },
+    {
+        id: 'chirps_monthly',
+        name: 'CHIRPS monthly',
+        itemType: 'coverage',
+        ingestable: true,
+        ingestion: { plugin: 'pkg.Chirps' },
+    },
     {
         id: 'chirps_anomaly',
         name: 'CHIRPS anomaly',
         itemType: 'coverage',
-        ingestable: false,
+        // A recipe makes it ingestable: POST /ingestions runs it.
+        ingestable: true,
         produced_by: {
             workflow: 'climate_anomaly',
             arguments: { observed_dataset_id: 'chirps_monthly' },
@@ -49,7 +56,16 @@ const dataSources = [
     },
     { id: 'old_output', name: 'Old output', itemType: 'coverage', ingestable: false, produced_by: 'retired_workflow' },
     // A plugin that cannot be loaded is a fetched data source, not a workflow output.
-    { id: 'broken', name: 'Broken', itemType: 'coverage', ingestable: false, ingestion_error: 'No module' },
+    {
+        id: 'broken',
+        name: 'Broken',
+        itemType: 'coverage',
+        ingestable: false,
+        ingestion: { plugin: 'pkg.Missing' },
+        ingestion_error: 'No module',
+    },
+    // The template an openEO job writes when it publishes a dataset: no plugin and no workflow.
+    { id: 'hotspots', name: 'Hotspots', itemType: 'coverage', ingestable: false },
     { id: 'districts', name: 'Districts', itemType: 'feature', ingestable: true },
 ]
 
@@ -66,7 +82,7 @@ const API = {
     },
 }
 
-test('lists the workflows with what they produce, and the outputs of unknown workflows', async () => {
+test('lists the workflows with what they produce, and the outputs of jobs and of unknown workflows', async () => {
     renderApp('/workflows', API)
     const anomalyLink = (await screen.findByText('Climate anomaly')).closest('a')
     expect(anomalyLink?.getAttribute('href')).toBe('/workflows/climate_anomaly')
@@ -75,7 +91,9 @@ test('lists the workflows with what they produce, and the outputs of unknown wor
     expect(screen.getByText('Publishes a dataset')).toBeTruthy()
     expect(screen.getByText('2 datasets')).toBeTruthy()
     expect(screen.getByText('Other workflow outputs')).toBeTruthy()
-    expect(screen.getByText('Old output')).toBeTruthy()
+    expect(screen.getByText('Old output').closest('a')?.getAttribute('href')).toBe('/data-sources/old_output')
+    expect(screen.getByText('Saved by openEO jobs')).toBeTruthy()
+    expect(screen.getByText('Hotspots').closest('a')?.getAttribute('href')).toBe('/data-sources/hotspots')
     expect(screen.queryByText('Broken')).toBeNull()
 })
 

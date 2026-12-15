@@ -161,14 +161,26 @@ def test_an_unknown_template_is_a_404(client: TestClient) -> None:
     assert client.get("/data-sources/does_not_exist").status_code == 404
 
 
-def test_a_workflow_output_without_a_recipe_is_described_but_not_ingestable(client: TestClient) -> None:
-    """It names only its workflow, so the JSON flags `ingestable: false` and its page has nothing to run."""
-    listed = client.get("/data-sources/chirps3_precipitation_daily_normal_1991_2020")
+def test_a_workflow_output_without_a_recipe_is_described_but_not_ingestable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It names only its workflow, or none when an openEO job wrote its template, so its page has nothing to run."""
+    from open_geo_service.data_registry.services import datasets
 
-    assert listed.status_code == 200
-    assert listed.json()["ingestable"] is False
-    assert listed.json()["recipe"] == {"workflow": "climate_normal", "registered": True}
-    assert "ingest" not in listed.json()
+    # As an openEO job writes it when it publishes a dataset with `save_result`.
+    saved = {"id": "rain_hotspots", "name": "Rain hotspots", "variable": "precip", "sync": {"kind": "static"}}
+    templates = datasets.list_datasets()
+    monkeypatch.setattr(datasets, "list_datasets", lambda: [*templates, saved])
+
+    for template_id, recipe in [
+        ("chirps3_precipitation_daily_normal_1991_2020", {"workflow": "climate_normal", "registered": True}),
+        ("rain_hotspots", {"workflow": None, "registered": False}),
+    ]:
+        listed = client.get(f"/data-sources/{template_id}")
+        assert listed.status_code == 200
+        assert listed.json()["ingestable"] is False
+        assert listed.json()["recipe"] == recipe
+        assert "ingest" not in listed.json()
 
 
 def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
@@ -204,11 +216,13 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     assert "output_dataset_id" not in values
 
     def status() -> str:
-        """`status` on the list, for every derived data source, and nothing on a fetched one."""
+        """`status` on the list, for every derived data source, and nothing on a fetched one; the same on its page."""
         listed = {s["id"]: s for s in client.get("/data-sources").json()}
         assert "status" not in listed[observed]
         assert listed[normal]["status"] == "missing_recipe"  # its template names only its workflow
-        return listed["era5land_precipitation_monthly_anomaly_1991_2020"]["status"]
+        anomaly = "era5land_precipitation_monthly_anomaly_1991_2020"
+        assert client.get(f"/data-sources/{anomaly}").json()["status"] == listed[anomaly]["status"]
+        return listed[anomaly]["status"]
 
     assert status() == "waiting_for_input"
     held[observed] = [SimpleNamespace()]  # a draft: held, but not what a workflow loads

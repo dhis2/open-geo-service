@@ -7,7 +7,6 @@ import {
     DataTableColumnHeader,
     DataTableHead,
     DataTableRow,
-    IconCheckmark16,
     Input,
     SingleSelect,
     SingleSelectOption,
@@ -22,7 +21,6 @@ import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, type DatasetKind } from '../../format'
 import {
-    derivedFrom,
     featureLevel,
     ingestedFrom,
     isDerived,
@@ -32,6 +30,7 @@ import {
     type DataSource,
 } from './dataSource'
 import styles from './DataSourcesPage.module.css'
+import { SourceStatus } from './SourceStatus'
 
 const PAGE_SIZE = 12
 
@@ -92,7 +91,7 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
         )
     }
 
-    const cards = sources.map((s) => describe(s, sources, ingested(s.id)))
+    const cards = sources.map((s) => describe(s, ingested(s.id)))
     const kinds = new Set(cards.map((c) => c.kind))
     const periods = [...new Set(cards.map((c) => c.period).filter(Boolean))].sort()
     const shown = cards.filter(
@@ -175,7 +174,7 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
             ) : (
                 <Results
                     key={`derived|${text}|${kind}|${period}`}
-                    lead="Predefined in this instance's templates and computed by a workflow from fetched data sources; those with a recipe can be created here. Datasets made by running a workflow yourself are under Datasets."
+                    lead="Computed by a workflow from other datasets, either from a data source template or saved by an openEO job."
                     cards={derived}
                     empty={cards.some((c) => c.derived) ? 'No derived data sources match.' : 'None.'}
                     view={view}
@@ -184,18 +183,18 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
         </>
     )
 }
-function describe(source: DataSource, sources: DataSource[], ingested: boolean): Item {
+function describe(source: DataSource, ingested: boolean): Item {
     const kind = datasetKind(source.itemType)
     const level = kind === 'vector' ? featureLevel(source) : ''
     const period = source.period_type ?? ''
     const derived = isDerived(source)
-    const inputs = derivedFrom(source, sources).map((s) => s.name || s.id)
-    // A derived data source has no provider of its own: it says what it is computed from.
+    const workflow = producingWorkflow(source)
+    // A derived data source has no provider of its own: it says what produced it.
     const provider = !derived
         ? providerName(source)
-        : inputs.length
-          ? `From ${inputs.join(' + ')}`
-          : `By the ${producingWorkflow(source)} workflow`
+        : workflow
+          ? `Produced by the ${workflow} workflow`
+          : 'Saved by an openEO job'
     return {
         id: source.id,
         name: source.name || source.id,
@@ -255,7 +254,12 @@ function Tiles({ cards }: { cards: Item[] }) {
             {cards.map((c) => (
                 <Card key={c.id}>
                     <Link className={styles.tile} to={href(c)}>
-                        <Status card={c} />
+                        <SourceStatus
+                            derived={c.derived}
+                            status={c.status}
+                            held={c.ingested}
+                            className={styles.state}
+                        />
                         <h3 className={styles.name}>{c.name}</h3>
                         <span className={styles.provider} title={c.provider}>
                             {c.provider || 'Unknown provider'}
@@ -284,7 +288,8 @@ function List({ cards }: { cards: Item[] }) {
                 {cards.map((c) => (
                     <DataTableRow key={c.id}>
                         <DataTableCell>
-                            <Link to={href(c)}>{c.name}</Link> <Status card={c} />
+                            <Link to={href(c)}>{c.name}</Link>{' '}
+                            <SourceStatus derived={c.derived} status={c.status} held={c.ingested} />
                         </DataTableCell>
                         <DataTableCell>{c.provider}</DataTableCell>
                         <DataTableCell>{c.kind}</DataTableCell>
@@ -304,32 +309,4 @@ function Chips({ card }: { card: Item }) {
             ))}
         </span>
     )
-}
-
-/**
- * Whether a data source is held, and for a derived one not created yet whether it can be: marked
- * as ready rather than warned about, since a derived dataset is optional.
- */
-function Status({ card }: { card: Item }) {
-    if (card.ingested) {
-        return <span className={`${styles.status} ${styles.held}`}>{card.derived ? 'Created' : 'Ingested'}</span>
-    }
-    if (!card.derived || !card.status) {
-        return null
-    }
-    if (card.status === 'ready') {
-        return (
-            <span className={`${styles.status} ${styles.ready}`}>
-                <IconCheckmark16 /> Ready
-            </span>
-        )
-    }
-    return <span className={`${styles.status} ${styles.notReady}`}>{NOT_READY[card.status]}</span>
-}
-
-const NOT_READY = {
-    waiting_for_input: 'Waiting for input',
-    missing_recipe: 'Missing recipe',
-    missing_workflow: 'Missing workflow',
-    invalid_workflow: 'Invalid workflow',
 }

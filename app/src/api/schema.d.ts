@@ -213,8 +213,9 @@ export interface paths {
          *     `license` is the template's licence as a label, link and obligations; a categorical
          *     template's `classes` each have the colour they are drawn in; and for a raster or
          *     table template `ingest`: the start and end an ingest form offers, whether the start is
-         *     required, and the period format. A derived template, which declares `produced_by`, has
-         *     `recipe` in place of `ingest`: what its page shows and whether it can run (`recipe_view`).
+         *     required, and the period format. A derived raster template, which declares no ingestion
+         *     plugin, has `recipe` in place of `ingest`: what its page shows and whether it can run
+         *     (`recipe_view`). One that names its workflow also has `status`, as on the list.
          */
         get: operations["get_data_source_data_sources__dataset_id__get"];
         put?: never;

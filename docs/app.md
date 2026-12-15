@@ -28,9 +28,9 @@ entry is a page of its own, an address that can be bookmarked and shared.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, data sources and workflows, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds, with temporal coverage and publication status                                                        |
-| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, and the datasets it derives from them, in two tabs, *Fetched* and *Derived*, each with its count; titled by dataset with the provider beneath, or for a derived one what it is computed from. A pill above the title says *Ingested* or *Created*, and for a derived one not created yet *Ready*, *Waiting for input*, *Missing recipe*, *Missing workflow* or *Invalid workflow*, when the workflow as it stands cannot run the recipe |
+| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, and the datasets it derives from them, in two tabs, *Fetched* and *Derived*, each with its count; titled by dataset with the provider beneath, or for a derived one the workflow that produced it, or that an openEO job saved it. A pill above the title, and beside it on its page, says *Ingested* or *Created*, and for a derived one not created yet what stops it: *Waiting for input*, or as a warning *Missing recipe*, *Missing workflow* or *Invalid workflow*, when the workflow as it stands cannot run the recipe. One that can be created now has no pill |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
-| **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file                                                         |
+| **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file. Datasets saved by openEO jobs, and those of workflows not registered here, are listed below the workflows |
 | **Processes** (`/app/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
 
 The overview counts the collections and links to them rather than listing them, so the root
@@ -61,7 +61,8 @@ always fetched for the instance's configured extent. The form is not shown on a 
 server or when no extent is configured.
 
 A **derived data source** (under *Derived* in the list), such as an anomaly, is computed from
-other datasets by a workflow rather than fetched. Its page shows the recipe instead of the ingest
+other datasets by a workflow rather than fetched: a raster template with no ingestion plugin. The
+list says which workflow produced it, or that an openEO job saved it. Its page shows the recipe instead of the ingest
 form: the workflow, linked, and its parameters. The fixed ones, which define the dataset (the
 input, the normal it is compared with, the method), are read-only, and each input links to its
 dataset. The time range is the input's whole coverage, which the page shows; a recipe with a
@@ -72,9 +73,10 @@ a failed run shows its error in place. Once the dataset exists the button reads 
 on each update of the input computes it again. The button is enabled once every data source the
 recipe reads is published, the normal as well as the input for an anomaly; until then each input
 with no dataset, or not published, is marked with a warning beside it and a link to its data
-source page, to create or publish it there first. The button is not shown on a reader server. A derived data source whose template names only its workflow, with
-no recipe, cannot be created from its page, and the page says to run the workflow directly through
-the API or the openEO editor instead.
+source page, to create or publish it there first. The button is not shown on a reader server. A derived data source whose template names only its
+workflow, with no recipe, cannot be created from its page, and the page says to run the workflow
+directly through the API or the openEO editor instead. Nor can one whose template an openEO job
+wrote when it published a dataset with `save_result`: its page says to run it again the same way.
 
 A **feature collection template** (boundaries or points, labelled *Features* in the list) has a
 page of its own: the provider, the pinned release, any filters such as the administrative level,

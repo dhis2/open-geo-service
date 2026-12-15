@@ -31,6 +31,14 @@ export function RecipeSection({
     recipe: Recipe
     datasets: Datasets
 }) {
+    if (recipe.workflow === null) {
+        return (
+            <NoticeBox warning title="Saved by an openEO job">
+                It was saved by an openEO job, so it cannot be created here. Run it again through the API or the{' '}
+                <a href={instanceUrl('/openeo/')}>openEO editor</a> instead.
+            </NoticeBox>
+        )
+    }
     const workflow = <Link to={workflowPath(recipe.workflow)}>{recipe.workflow}</Link>
     if (!recipe.registered) {
         return (
