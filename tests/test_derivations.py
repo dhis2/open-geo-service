@@ -72,12 +72,16 @@ def test_built_in_monthly_anomalies_refresh_after_their_source() -> None:
     }
 
 
-def test_startup_refuses_wrong_templates_and_warns_of_recipes_their_workflow_cannot_run(
+def test_startup_warns_of_recipes_their_workflow_cannot_run_and_starts(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A workflow can be edited through the API, so one that cannot run a recipe leaves the instance starting."""
+
+    def warned() -> dict[str, str]:
+        return {r.args[0]: str(r.args[1]) for r in caplog.records if r.name == derivations.logger.name}  # type: ignore[index]
+
     derivations.validate_recipes()  # the built-in recipes run
-    assert not caplog.records
+    assert warned() == {}
 
     broken = [
         Recipe(output="a", workflow="no_such_workflow", arguments={}),
@@ -85,54 +89,49 @@ def test_startup_refuses_wrong_templates_and_warns_of_recipes_their_workflow_can
         Recipe(output="c", workflow="climate_anomaly", arguments={**_ANOMALY.arguments, "unknown": 1}),
         Recipe(output="d", workflow="climate_anomaly", arguments={"observed_dataset_id": "rain"}),
         Recipe(output="e", workflow="climate_anomaly", arguments=dict(_ANOMALY.arguments)),
-        Recipe(
-            output="f",
-            workflow="climate_anomaly",
-            arguments={**_ANOMALY.arguments, "temporal_extent": ["2020-01", "2020-12"]},
-            refresh_on="observed_dataset_id",
-        ),
-        Recipe(
-            output="g",
-            workflow="climate_anomaly",
-            arguments={**_ANOMALY.arguments, "observed_dataset_id": "h"},
-            refresh_on="observed_dataset_id",
-        ),
-        Recipe(
-            output="h",
-            workflow="climate_anomaly",
-            arguments={**_ANOMALY.arguments, "observed_dataset_id": "g"},
-            refresh_on="observed_dataset_id",
-        ),
+        replace(_ANOMALY, output="f", arguments={**_ANOMALY.arguments, "temporal_extent": ["2020-01", "2020-12"]}),
         replace(_ANOMALY, output="i", workflow="draft_anomaly"),
     ]
     monkeypatch.setattr(derivations, "list_recipes", lambda: broken)
+    monkeypatch.setattr(derivations, "_templates", lambda: [{"id": "rain"}])
     draft = _draft_anomaly().model_copy(update={"id": "draft_anomaly"})
     real = workflows.get_workflow
     monkeypatch.setattr(workflows, "get_workflow", lambda i: draft if i == "draft_anomaly" else real(i))
 
-    with pytest.raises(ValueError) as refused:
-        derivations.validate_recipes()
+    derivations.validate_recipes()  # starts
 
-    # Wrong in the templates themselves: refused.
-    message = str(refused.value)
-    for expected in (
-        *(f"'{output}': its updates lead back to itself" for output in ("g", "h")),
-        "'f': refresh_on names 'rain', which is not a dataset template",
-    ):
-        assert expected in message
-    # Its workflow cannot run it: warned of, with the reason its page gives.
-    warned = {record.args[0]: str(record.args[1]) for record in caplog.records if record.levelname == "WARNING"}
+    # Each warned of, with the reason its page gives.
+    assert warned().keys() == {"a", "b", "c", "d", "e", "f", "i"}
     for output, expected in {
         "a": "workflow 'no_such_workflow' is not registered",
         "b": "workflow 'aggregate_by_features' does not publish",
-        "i": "workflow 'draft_anomaly' does not publish",
         "c": "'unknown' is not a parameter of workflow 'climate_anomaly'",
         "d": "missing argument(s) normal_dataset_id, variable",
         "e": "set 'temporal_extent': a recipe without refresh_on runs over a fixed range",
         "f": "leave 'temporal_extent' out",
+        "i": "workflow 'draft_anomaly' does not publish",
     }.items():
-        assert expected in warned[output], output
-    assert "'a'" not in message
+        assert expected in warned()[output], output
+
+
+def test_startup_refuses_recipes_whose_templates_are_wrong(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Wrong in the template files themselves, which nothing at runtime can fix: a loop must never run."""
+    looping = [
+        replace(_ANOMALY, output="g", arguments={**_ANOMALY.arguments, "observed_dataset_id": "h"}),
+        replace(_ANOMALY, output="h", arguments={**_ANOMALY.arguments, "observed_dataset_id": "g"}),
+    ]
+    monkeypatch.setattr(derivations, "list_recipes", lambda: [*looping, _ANOMALY])
+    monkeypatch.setattr(derivations, "_templates", lambda: [{"id": i} for i in ("g", "h")])
+
+    with pytest.raises(ValueError) as refused:
+        derivations.validate_recipes()
+
+    message = str(refused.value)
+    for expected in (
+        *(f"'{output}': its updates lead back to itself" for output in ("g", "h")),
+        "'rain_anomaly': refresh_on names 'rain', which is not a dataset template",
+    ):
+        assert expected in message
 
 
 def _draft_anomaly() -> Any:
@@ -249,7 +248,7 @@ def _graph(start: str, end: str, recipe: Recipe = _ANOMALY) -> dict[str, Any]:
 
 
 def test_a_derived_dataset_recomputes_each_range_its_input_changed_one_at_a_time(
-    instance: _Instance, monkeypatch: pytest.MonkeyPatch
+    instance: _Instance, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     fake = instance.openeo
     queued, created, finished = OpenEOJobStatus.QUEUED, OpenEOJobStatus.CREATED, OpenEOJobStatus.FINISHED
@@ -305,8 +304,16 @@ def test_a_derived_dataset_recomputes_each_range_its_input_changed_one_at_a_time
     )
     instance.arrive(_update(7))
     assert not instance.job(6).merge_publication  # so does a changed workflow, at its next update
-    monkeypatch.setattr(derivations.api_config, "is_reader", lambda: True)
+    # A workflow edited so it can no longer run the recipe: the update is not acted on, and says why.
+    draft = _draft_anomaly()
+    monkeypatch.setattr(
+        workflows, "get_workflow", lambda name: draft if name == "climate_anomaly" else registered(name)
+    )
     instance.arrive(_update(8))
+    assert len(fake.jobs) == 7
+    assert "rain_anomaly was not refreshed: workflow 'climate_anomaly' does not publish" in caplog.text
+    monkeypatch.setattr(derivations.api_config, "is_reader", lambda: True)
+    instance.arrive(_update(9))
     assert len(fake.jobs) == 7
 
 
