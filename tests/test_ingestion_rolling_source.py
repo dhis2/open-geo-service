@@ -564,6 +564,7 @@ def test_a_streamed_store_names_its_grid_mapping_spatial_ref_and_is_not_rewritte
         written_before.setattr(orchestrator, "write_spatial_ref", lambda ds, crs: ds)
         root = ingest(overwrite=False)
     assert cast(zarr.Array, root[FETCHED_AT]).chunks == cast(zarr.Array, root["t"]).chunks == (2,)
+    assert cast(zarr.Array, root[FETCHED_AT]).dtype == np.float64  # FETCHED_AT_ENCODING kept
 
     rewrites: list[str] = []
     rewrite = services.downloader.write_to_icechunk_store

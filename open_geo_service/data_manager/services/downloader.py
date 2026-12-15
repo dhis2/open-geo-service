@@ -611,6 +611,16 @@ def ensure_time_coordinate_chunking(
     return True
 
 
+def _time_coord_encoding(ds: xr.Dataset, name: str, chunk: int) -> dict[str, Any]:
+    """The write encoding of a coordinate along time, with a chunk of ``chunk`` values.
+
+    An encoding given to a write replaces the variable's own, so its CF keys are carried over:
+    `fetched_at` is float64 seconds (FETCHED_AT_ENCODING), not whole days.
+    """
+    kept = {key: value for key, value in ds[name].encoding.items() if key in ("units", "calendar", "dtype")}
+    return {**kept, "chunks": (chunk,)}
+
+
 def write_to_icechunk_store(
     ds: xr.Dataset,
     store_path: Path,
@@ -754,15 +764,9 @@ def write_to_icechunk_store(
         pyramid = create_pyramid(
             ds, levels=levels, x_dim=x_dim, y_dim=y_dim, method=cast(CoarseningMethod, pyramid_method)
         )
-        # An encoding given to the write replaces the variable's own, so carry its CF keys over:
-        # `fetched_at` is float64 seconds (FETCHED_AT_ENCODING), not whole days.
-        time_coord_encodings = {
-            name: {key: value for key, value in ds[name].encoding.items() if key in ("units", "calendar", "dtype")}
-            for name in time_coords
-        }
         for level_encoding in pyramid.encoding.values():
-            for name, encoding in time_coord_encodings.items():
-                level_encoding[name] = {**encoding, "chunks": (_ROOT_TIME_COORD_MAX_CHUNK,)}
+            for name in time_coords:
+                level_encoding[name] = _time_coord_encoding(ds, name, _ROOT_TIME_COORD_MAX_CHUNK)
         # Pyramid.write() writes the root group attributes from ``pyramid.attrs``,
         # so merge the GeoZarr conventions (multiscales / proj / spatial) in here.
         pyramid.attrs.update(geozarr_attrs)
@@ -838,8 +842,10 @@ def write_to_icechunk_store(
         # carries a chunk of 1 in their encoding, which the write would otherwise keep.
         flat_encoding = {}
         if t_dim is not None and t_dim in ds.coords and ds.sizes.get(t_dim, 0) > 0:
-            chunk = {"chunks": (min(ds.sizes[t_dim], _ROOT_TIME_COORD_MAX_CHUNK),)}
-            flat_encoding = {name: chunk for name in (t_dim, FETCHED_AT) if name in ds.coords}
+            chunk = min(ds.sizes[t_dim], _ROOT_TIME_COORD_MAX_CHUNK)
+            flat_encoding = {
+                name: _time_coord_encoding(ds, name, chunk) for name in (t_dim, FETCHED_AT) if name in ds.coords
+            }
             if FETCHED_AT in ds.coords:
                 # Read with the chunk of one value per period it was appended with, which the
                 # bounded chunk would overlap. One value per period, so small enough to load.
