@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import io
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +20,9 @@ from open_geo_service.jobs import dispatch
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.profiles import build
 from open_geo_service.profiles.definitions import get_profile, list_profiles, reset_profile_caches
+from open_geo_service.stac.catalog_files import write_catalog
 from open_geo_service.storage import layout
+from open_geo_service.storage.s3 import S3Settings
 from open_geo_service.tables import store
 from open_geo_service.tables.schemas import reset_schema_caches
 from tests.test_authentication import (
@@ -28,6 +32,7 @@ from tests.test_authentication import (
     _bearer,  # pyright: ignore[reportPrivateUsage]
     _turn_on,  # pyright: ignore[reportPrivateUsage]
 )
+from tests.test_catalog_files import public_bucket  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.test_table_datasets import _box, _register_districts  # pyright: ignore[reportPrivateUsage]
 
 ALICE, BOB, OPERATOR = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET), _bearer(OPERATOR_SECRET)
@@ -48,6 +53,7 @@ sections:
     cards:
       - table: elevation
         chart: none
+      - {id: land_cover, table: land, by: class, compare_to: land, part_labels: {"50": Tree cover}}
       - table: ndvi
 """
 
@@ -100,6 +106,16 @@ def _rain(month: str, d1: float, d2: float) -> None:
     )
 
 
+def _land(shares: dict[str, tuple[float, float]]) -> None:
+    """Each district's share in each class, as `aggregate_spatial_classes` gives it."""
+    rows = [
+        {"feature_id": feature, "period_start": "2026-01-01", "class": code, "value": value, "reducer": "share"}
+        for code, (d1, d2) in shares.items()
+        for feature, value in (("D1", d1), ("D2", d2))
+    ]
+    store.write_rows(dataset_id="land", collection_id="districts", rows=rows, period_type="monthly")
+
+
 def _per_feature(dataset_id: str, name: str, unit: str, d1: float, d2: float) -> None:
     store.write_rows(
         dataset_id=dataset_id,
@@ -133,6 +149,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     _rain("02", 120.0, 90.0)
     _per_feature("rain_mean", "Mean rainfall", "mm", 110.0, 95.0)
     _per_feature("elevation", "Elevation", "m", 1500.0, 900.0)
+    _land({"10": (0.6, 0.3), "50": (0.4, 0.7)})
 
     url = "/profiles/overview/districts/features/D1"
     assert client.get(url).status_code == 404  # not built before an update or a start
@@ -152,14 +169,27 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         "difference": 10.0,
     }
     assert [(point["period"], point["value"]) for point in rain["series"]] == [("2026-01", 100.0), ("2026-02", 120.0)]
-    [elevation] = land["cards"]
+    [elevation, land_cover] = land["cards"]
+    # Split by class: every class of the latest period together, each matched to the comparison's same class.
+    assert land_cover["by"] == "class"
+    assert land_cover["latest"] == {
+        "period": "2026-01",
+        "period_start": "2026-01-01",
+        "parts": [
+            {"part": "10", "label": "10", "value": 0.6, "comparison": 0.6, "difference": 0.0},
+            {"part": "50", "label": "Tree cover", "value": 0.4, "comparison": 0.4, "difference": 0.0},
+        ],
+    }
     assert (elevation["label"], elevation["unit"], elevation["chart"]) == ("Elevation", "m", "none")
     assert elevation["latest"]["period"] is None and elevation["latest"]["value"] == 1500.0
     assert profile["left_out"] == [
         {
             "card": "rain_all",
             "table": "rain",
-            "reason": "table dataset 'rain' has more than one row per feature and period; select one with 'where'",
+            "reason": (
+                "table dataset 'rain' has more than one row per feature and period; "
+                "select one with 'where', or split by a column with 'by'"
+            ),
         },
         {"card": "ndvi", "table": "ndvi", "reason": "table dataset 'ndvi' is not published"},
     ]
@@ -171,9 +201,11 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     response = client.get("/profiles/overview/districts/data.parquet")
     assert response.status_code == 200
     rows = pq.read_table(io.BytesIO(response.content)).to_pylist()
-    assert [row["feature_id"] for row in rows] == ["D1"] * 3 + ["D2"] * 3
+    assert [row["feature_id"] for row in rows] == ["D1"] * 5 + ["D2"] * 5
     assert [(row["card"], row["value"], row["comparison"]) for row in rows if row["feature_id"] == "D1"] == [
         ("elevation", 1500.0, None),
+        ("land_cover", 0.6, 0.6),
+        ("land_cover", 0.4, 0.4),
         ("rain", 100.0, 110.0),
         ("rain", 120.0, 110.0),
     ]
@@ -203,6 +235,36 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     restart_writer()
     assert build.is_current(_overview(), "districts")
     assert client.get(url, headers=ALICE).json()["sections"][0]["cards"][0]["latest"]["value"] == pytest.approx(2.0)
+
+
+def _anonymous_status(url: str, status: int) -> int:
+    """The status of a read of *url* without credentials, read again for up to 30 s until it is *status*.
+
+    RustFS applies a bucket policy at once; AWS takes minutes (`test_catalog_files`).
+    """
+    deadline = time.monotonic() + 30
+    while (answer := httpx.get(url).status_code) != status and time.monotonic() < deadline:
+        time.sleep(0.5)
+    return answer
+
+
+def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
+    request: pytest.FixtureRequest, storage_backend: str, client: TestClient
+) -> None:
+    if storage_backend == "local":
+        pytest.skip("a bucket policy needs a bucket")
+    settings: S3Settings = request.getfixturevalue("public_bucket")
+    _rain("01", 100.0, 80.0)
+    _per_feature("elevation", "Elevation", "m", 1500.0, 900.0)
+    _updated("rain")
+    write_catalog()
+    url = f"{settings.public_url}/profiles/overview/districts.parquet"
+    assert _anonymous_status(url, 200) == 200
+
+    restricted = {"mode": "restricted", "readers": ["token:notebook"]}
+    assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
+    write_catalog()  # as the writer does after a restriction; turned off for tests (conftest)
+    assert _anonymous_status(url, 403) == 403
 
 
 @pytest.mark.parametrize(

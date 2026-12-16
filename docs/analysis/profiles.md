@@ -36,6 +36,11 @@ sections:
         compare_to: rain_wet_season_mean
         history: 10y
         label: Wet season rainfall
+  - title: Land cover
+    cards:
+      - table: land_cover_share       # a share of the district per class and year
+        by: class
+        part_labels: {"10": Cropland, "50": Tree cover, "190": Built-up}
 ```
 
 A card's keys are of two kinds:
@@ -46,11 +51,13 @@ A card's keys are of two kinds:
 | `id` | data | The card's id, unique in the profile; the table's id when left out. |
 | `value` | data | The value column, for a table with more than one. |
 | `where` | data | Column values that select one row per feature and period, such as `reducer: sum`. |
+| `by` | data | A column whose values split the card into parts shown together, such as `class`. |
 | `compare_to` | data | A table dataset to compare with: a long-term mean, a normal, another source. |
 | `history` | data | How many years of the series to keep, such as `10y`; all of it when left out. |
 | `label` | display | The card's title; the table's name when left out. |
 | `unit` | display | The unit shown; the table's when left out. |
 | `chart` | display | `series` (the default) or `none`. |
+| `part_labels` | display | A label for each part of a card split `by` a column; the part's value when left out. |
 
 Changing a data key rebuilds the profile's file at the next start. A display key is read from
 the definition with each request, so changing it needs no rebuild.
@@ -62,11 +69,17 @@ yet, or cannot be shown, is left out of the profile with the reason; the others 
 ## Tables a profile can show
 
 A card can show any published table dataset with a column for the feature and one for the value,
-whatever its schema. After `where`, the table must hold one row per feature and period. A table
+whatever its schema. After `where`, the table must hold one row per feature and period, or, for a
+card split `by` a column, one row per feature, period and value of that column.
+
+A split card shows the parts of a whole together, such as each land cover class's share of a
+district, the population per age group or the cases per cause, for a stacked bar or area chart.
+To show one part on its own instead, select it with `where`, such as `where: {class: "50"}`. A table
 without a period column, such as an elevation, has one value per feature.
 
 The comparison is matched to each value on the feature and the period. A comparison table
-without a period column, such as a long-term mean, is matched on the feature alone. The card's
+without a period column, such as a long-term mean, is matched on the feature alone. A split card's
+comparison is matched on the part too, when the comparison table has the `by` column. The card's
 `where` applies to the comparison's columns of the same name. A normal with
 one value per calendar month cannot be stored as a table yet, so it cannot be compared with.
 
@@ -97,15 +110,18 @@ curl -s http://127.0.0.1:9000/profiles/overview/districts/features/D1 | jq
 ```
 
 In the JSON, each section lists its cards with `latest` (the latest period with a value, its
-`comparison` and their `difference`), `series` (every period kept) and `links` to the tables.
+`comparison` and their `difference`), `series` (every period kept) and `links` to the tables. In a
+split card, each period holds `parts` instead: the value, comparison and difference of each part,
+with its `label`.
 Cards that are left out are listed under `left_out` with the reason. To find a feature by name,
 a client reads each feature's name by id from `GET /features/{collection_id}/names`.
 
 The Parquet file holds every card's rows for every feature in long format: `card`, `feature_id`,
-`period_start`, `value`, `comparison` and `unit`. It is sorted by feature in row groups of a few
+`period_start`, `part`, `value`, `comparison` and `unit`. It is sorted by feature in row groups of a few
 features each, so a client reading ranges of it reads one feature's rows without the rest. The
-file is stored in the catalog folder, on disk or in a bucket, but no STAC collection describes
-it, and a public bucket does not open it: read it through GeoService.
+file is stored in the catalog folder, on disk or in a bucket; no STAC collection describes it.
+A bucket open to public reads lets anyone read a profile's files while anyone may read every
+table and feature collection the profile reads.
 
 Only readers of every table a profile reads, and of its feature collection, may read it (see
 [Restricting data access](../security/restricting-data-access.md)).

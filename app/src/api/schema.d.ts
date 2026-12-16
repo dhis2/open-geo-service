@@ -1370,6 +1370,9 @@ export interface paths {
          * Get Feature Profile
          * @description One feature's profile: per card the latest value, its comparison and their difference, and its series.
          *
+         *     A card split `by` a column gives, for each period, its `parts`: one value, comparison and
+         *     difference per value of that column, with its label.
+         *
          *     A card whose table is not published, cannot be read as values per feature, or has no row
          *     for this feature is listed under `left_out` with the reason, not in its section.
          */

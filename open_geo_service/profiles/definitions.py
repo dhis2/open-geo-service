@@ -4,9 +4,9 @@ A profile is a YAML file in a `profiles/` folder, one profile per file, read fro
 plugin packages, then the instance `plugins_dir`; a later profile with the same id replaces an
 earlier one. Core ships none: the tables a profile reads are each instance's own.
 
-A card's keys are of two kinds. Data keys (`id`, `table`, `value`, `compare_to`, `where`, `history`)
+A card's keys are of two kinds. Data keys (`id`, `table`, `value`, `by`, `compare_to`, `where`, `history`)
 decide what the profile's file holds, so changing one rebuilds it (`data_digest`). Display keys
-(section titles, `label`, `unit`, `chart`) only change how clients show it and are served from
+(section titles, `label`, `unit`, `chart`, `part_labels`) only change how clients show it and are served from
 the definition, so changing one needs no rebuild.
 """
 
@@ -29,7 +29,9 @@ from open_geo_service.shared.urls import is_segment_safe_id
 _LINE = "__line__"
 _PROFILE_KEYS = frozenset({"id", "title", "description", "features", "sections"})
 _SECTION_KEYS = frozenset({"title", "cards"})
-_CARD_KEYS = frozenset({"id", "table", "value", "compare_to", "where", "history", "label", "unit", "chart"})
+_CARD_KEYS = frozenset(
+    {"id", "table", "value", "by", "compare_to", "where", "history", "label", "unit", "chart", "part_labels"}
+)
 CHARTS = ("series", "none")
 _HISTORY = re.compile(r"^([1-9][0-9]*)y$")
 
@@ -42,12 +44,15 @@ class Card:
     table: str
     value: str | None = None
     """The value column, needed only when the table has more than one."""
+    by: str | None = None
+    """A column whose values split the card into parts, such as classes, shown together."""
     compare_to: str | None = None
     where: dict[str, str] = field(default_factory=dict[str, str])
     history_years: int | None = None
     label: str | None = None
     unit: str | None = None
     chart: str = "series"
+    part_labels: dict[str, str] = field(default_factory=dict[str, str])
 
     def data_keys(self) -> dict[str, Any]:
         """What decides the card's rows in the profile's file."""
@@ -55,6 +60,7 @@ class Card:
             "id": self.id,
             "table": self.table,
             "value": self.value,
+            "by": self.by,
             "compare_to": self.compare_to,
             "where": self.where,
             "history_years": self.history_years,
@@ -217,9 +223,17 @@ def _card(declared: object, *, where: str) -> Card:
     compare_to = declared.get("compare_to")
     if compare_to is not None and (not isinstance(compare_to, str) or not is_segment_safe_id(compare_to)):
         raise ValueError(f"{at}: 'compare_to' must name a table dataset")
-    value = declared.get("value")
-    if value is not None and not isinstance(value, str):
-        raise ValueError(f"{at}: 'value' must name a column of the table")
+    value, by = declared.get("value"), declared.get("by")
+    for name, column in (("value", value), ("by", by)):
+        if column is not None and not isinstance(column, str):
+            raise ValueError(f"{at}: '{name}' must name a column of the table")
+    part_labels = declared.get("part_labels", {})
+    if not isinstance(part_labels, dict) or not all(
+        isinstance(label, str) for name, label in part_labels.items() if name != _LINE
+    ):
+        raise ValueError(f"{at}: 'part_labels' must map each part to its label, such as '50': Tree cover")
+    if part_labels and by is None:
+        raise ValueError(f"{at}: 'part_labels' names parts, so the card must split by a column with 'by'")
     card_id = declared.get("id", table)
     if not isinstance(card_id, str) or not is_segment_safe_id(card_id):
         raise ValueError(f"{at}: invalid card id {card_id!r}")
@@ -245,12 +259,14 @@ def _card(declared: object, *, where: str) -> Card:
         id=card_id,
         table=table,
         value=value,
+        by=by,
         compare_to=compare_to,
         where={name: str(value) for name, value in where_columns.items() if name != _LINE},
         history_years=int(match.group(1)) if match else None,
         label=label,
         unit=unit,
         chart=chart,
+        part_labels={str(part): label for part, label in part_labels.items() if part != _LINE},
     )
 
 

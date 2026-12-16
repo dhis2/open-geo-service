@@ -7,11 +7,12 @@ ingest rebuilds a profile once, not once per period or per feature; `reconcile` 
 profile at startup, which also picks up a changed definition. A rebuild reads each table once,
 so it costs one read per card, whatever the number of features.
 
-Rows are in long format (card, feature, period, value, comparison, unit), sorted by feature, in
+Rows are in long format (card, feature, period, part, value, comparison, unit), sorted by feature, in
 row groups of a few features each, so a reader of one feature reads a small part of the file.
 The profile computes no values: aggregation and weighting are done by the workflow that fills
-each table. A comparison row is matched on the feature and period, or on the feature alone when
-the comparison table has no period column.
+each table. A card split by a column (`by`) has one row per part, each value of that column,
+such as a class. A comparison row is matched on the feature, on the period when the comparison
+table has one, and on the part when it has the card's `by` column.
 
 See docs/analysis/profiles.md.
 """
@@ -44,6 +45,7 @@ SCHEMA = pa.schema(
         pa.field("card", pa.string(), nullable=False),
         pa.field("feature_id", pa.string(), nullable=False),
         pa.field("period_start", pa.date32()),
+        pa.field("part", pa.string()),
         pa.field("value", pa.float64()),
         pa.field("comparison", pa.float64()),
         pa.field("unit", pa.string()),
@@ -73,7 +75,7 @@ def build(profile: Profile, collection_id: str) -> Path:
         inputs = _inputs(profile)
         cards = [_card_rows(card, collection_id) for card in profile.cards]
         table = pa.concat_tables([card.rows for card in cards]).sort_by(
-            [("feature_id", "ascending"), ("card", "ascending"), ("period_start", "ascending")]
+            [("feature_id", "ascending"), ("card", "ascending"), ("period_start", "ascending"), ("part", "ascending")]
         )
         metadata = {
             "profile": profile.id,
@@ -196,7 +198,7 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
         result.left_out = f"table dataset '{card.table}' is not published"
         return result
     result.period_type, result.table_name, result.unit = record.period_type, record.dataset_name, record.units
-    rows, problem = _values(record, collection_id, card.where, card.value)
+    rows, problem = _values(record, collection_id, card.where, card.value, card.by)
     if rows is None:
         result.left_out = f"table dataset '{card.table}' {problem}"
         return result
@@ -205,9 +207,8 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
         latest = max(starts)
         rows = rows.filter(pc.field("period_start") >= _years_before(latest, card.history_years))
     comparison = _comparison(card, collection_id, result)
-    keys = ["feature_id", "period_start"] if comparison is not None and comparison[1] else ["feature_id"]
     joined = (
-        rows.join(comparison[0].select([*keys, "comparison"]), keys=keys, join_type="left outer")
+        rows.join(comparison[0].select([*comparison[1], "comparison"]), keys=comparison[1], join_type="left outer")
         if comparison is not None
         else rows.append_column("comparison", pa.nulls(len(rows), pa.float64()))
     )
@@ -216,6 +217,7 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
             "card": pa.array([card.id] * len(joined), pa.string()),
             "feature_id": joined.column("feature_id"),
             "period_start": joined.column("period_start"),
+            "part": joined.column("part"),
             "value": joined.column("value"),
             "comparison": joined.column("comparison"),
             "unit": joined.column("unit"),
@@ -225,8 +227,12 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
     return result
 
 
-def _comparison(card: Card, collection_id: str, result: CardRows) -> tuple[pa.Table, bool] | None:
-    """The comparison's values, renamed `comparison`, and whether they have periods to match on."""
+def _comparison(card: Card, collection_id: str, result: CardRows) -> tuple[pa.Table, list[str]] | None:
+    """The comparison's values, renamed `comparison`, and the columns to match them on.
+
+    Always the feature; the period when the comparison table has one; the part when it has the
+    card's `by` column.
+    """
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.tables import store
 
@@ -238,20 +244,26 @@ def _comparison(card: Card, collection_id: str, result: CardRows) -> tuple[pa.Ta
         return None
     declared = store.schema_of(record)
     where = {name: value for name, value in card.where.items() if declared.column(name) is not None}
-    rows, problem = _values(record, collection_id, where, None)
+    by = card.by if card.by is not None and declared.column(card.by) is not None else None
+    rows, problem = _values(record, collection_id, where, None, by)
     if rows is None:
         result.notes.append(f"comparison table dataset '{card.compare_to}' {problem}")
         return None
-    periodic = declared.represented_by("period_start") is not None
-    return rows.rename_columns(["feature_id", "period_start", "comparison", "unit"]), periodic
+    keys = ["feature_id"]
+    keys += ["period_start"] if declared.represented_by("period_start") is not None else []
+    keys += ["part"] if by is not None else []
+    return rows.rename_columns(["feature_id", "period_start", "part", "comparison", "unit"]), keys
 
 
-def _values(record: Any, collection_id: str, where: dict[str, str], value: str | None) -> tuple[pa.Table | None, str]:
-    """A table's rows for the collection as (feature_id, period_start, value, unit), or None and why not.
+def _values(
+    record: Any, collection_id: str, where: dict[str, str], value: str | None, by: str | None
+) -> tuple[pa.Table | None, str]:
+    """A table's rows for the collection as (feature_id, period_start, part, value, unit), or None and why not.
 
     Columns are found by what they represent, so any table schema with a feature and a value
-    column can be shown; *value* names the value column of a table with several. Each feature
-    and period must have one row left after *where*.
+    column can be shown; *value* names the value column of a table with several. *by* names the
+    column whose values are the parts of a card. Each feature, period and part must have one
+    row left after *where*.
     """
     from open_geo_service.tables import store
 
@@ -265,6 +277,8 @@ def _values(record: Any, collection_id: str, where: dict[str, str], value: str |
         value = declared.values[0]
     elif value not in declared.values:
         return None, f"has no value column '{value}'; its value columns are {list(declared.values)}"
+    if by is not None and declared.column(by) is None:
+        return None, f"has no column '{by}' to split the card by"
     period, unit = declared.represented_by("period_start"), declared.represented_by("unit")
     collection = collection_id if declared.represented_by("collection_id") is not None else None
     try:
@@ -276,13 +290,17 @@ def _values(record: Any, collection_id: str, where: dict[str, str], value: str |
         {
             "feature_id": rows.column(feature).cast(pa.string()),
             "period_start": rows.column(period).cast(pa.date32()) if period else pa.nulls(count, pa.date32()),
+            "part": rows.column(by).cast(pa.string()) if by else pa.nulls(count, pa.string()),
             "value": rows.column(value).cast(pa.float64()),
             "unit": rows.column(unit).cast(pa.string()) if unit else pa.array([record.units] * count, pa.string()),
         }
     )
-    keys = values.select(["feature_id", "period_start"]).group_by(["feature_id", "period_start"]).aggregate([])
-    if len(keys) < count:
-        return None, "has more than one row per feature and period; select one with 'where'"
+    keys = values.select(["feature_id", "period_start", "part"]).group_by(["feature_id", "period_start", "part"])
+    if len(keys.aggregate([])) < count:
+        return (
+            None,
+            "has more than one row per feature and period; select one with 'where', or split by a column with 'by'",
+        )
     return values, ""
 
 

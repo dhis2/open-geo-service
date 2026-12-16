@@ -68,7 +68,12 @@ def _write() -> None:
             writer_lease.ensure_held()
             written, left_out = catalog_documents()
             keys = _public_keys(written)
-            opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
+            # The datasets opened: a profile's folder is opened too, but names no dataset.
+            opened = {
+                parts[2]
+                for parts in (PurePosixPath(key).parts for key in keys if key.endswith("/"))
+                if parts[1] != layout.PROFILES
+            }
             # Until its documents are in the bucket, the API sends clients there only for what stays open.
             bucket_reads.narrow_open(opened, _styled(written))
             # First, so a dataset restricted since is closed even if a document then fails to write.
@@ -101,11 +106,14 @@ def _styled(written: dict[str, portolan.Document]) -> set[str]:
 
 
 def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
-    """The catalog's own documents and the folder of every dataset anyone may read, as data folder keys.
+    """The catalog's own documents and the folder of every dataset and profile anyone may read, as data folder keys.
 
     A dataset's folder is public while the catalog has its `collection.json`, from its publication,
-    and `access` lets an anonymous caller read it; nothing is while every read needs sign-in.
+    and `access` lets an anonymous caller read it; a profile's while anyone may read every table
+    and feature collection it reads. Nothing is while every read needs sign-in.
     """
+    from open_geo_service.profiles.definitions import list_profiles
+
     if auth_required_for_read():
         return []
     keys: list[str] = []
@@ -115,6 +123,9 @@ def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
             keys.append(f"{layout.CATALOG}/{key}")
         elif parts[2:] == ("collection.json",) and bucket_reads.readable_by_anyone(parts[1]):
             keys.append(f"{layout.CATALOG}/{parts[0]}/{parts[1]}/")
+    for profile in list_profiles():
+        if all(bucket_reads.readable_by_anyone(read) for read in profile.tables() | set(profile.features)):
+            keys.append(f"{layout.CATALOG}/{layout.PROFILES}/{profile.id}/")
     return keys
 
 

@@ -67,6 +67,9 @@ def download_profile(profile_id: str, collection_id: str) -> Response:
 def get_feature_profile(profile_id: str, collection_id: str, feature_id: str) -> dict[str, Any]:
     """One feature's profile: per card the latest value, its comparison and their difference, and its series.
 
+    A card split `by` a column gives, for each period, its `parts`: one value, comparison and
+    difference per value of that column, with its label.
+
     A card whose table is not published, cannot be read as values per feature, or has no row
     for this feature is listed under `left_out` with the reason, not in its section.
     """
@@ -110,20 +113,31 @@ def get_feature_profile(profile_id: str, collection_id: str, feature_id: str) ->
 
 
 def _card(card: Card, facts: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """A card's JSON: one value per period, or for a card split `by` a column, one per part and period."""
     period_type = facts["period_type"]
 
-    def point(row: dict[str, Any]) -> dict[str, Any]:
-        start: date | None = row["period_start"]
-        value, comparison = row["value"], row["comparison"]
-        return {
-            "period": period_label(start, period_type) if start is not None else None,
-            "period_start": start,
-            "value": value,
-            "comparison": comparison,
-            "difference": value - comparison if value is not None and comparison is not None else None,
-        }
+    def period(start: date | None) -> dict[str, Any]:
+        return {"period": period_label(start, period_type) if start is not None else None, "period_start": start}
 
-    with_value = [row for row in rows if row["value"] is not None]
+    def values(row: dict[str, Any]) -> dict[str, Any]:
+        value, comparison = row["value"], row["comparison"]
+        difference = value - comparison if value is not None and comparison is not None else None
+        return {"value": value, "comparison": comparison, "difference": difference}
+
+    def part(row: dict[str, Any]) -> dict[str, Any]:
+        return {"part": row["part"], "label": card.part_labels.get(row["part"], row["part"]), **values(row)}
+
+    if card.by is None:
+        series = [{**period(row["period_start"]), **values(row)} for row in rows]
+        latest = next((point for point in reversed(series) if point["value"] is not None), None)
+    else:
+        by_period: dict[date | None, list[dict[str, Any]]] = {}
+        for row in rows:
+            by_period.setdefault(row["period_start"], []).append(row)
+        series = [{**period(start), "parts": [part(row) for row in group]} for start, group in by_period.items()]
+        latest = next(
+            (point for point in reversed(series) if any(item["value"] is not None for item in point["parts"])), None
+        )
     units = [row["unit"] for row in rows if row["unit"]]
     return {
         "id": card.id,
@@ -132,9 +146,10 @@ def _card(card: Card, facts: dict[str, Any], rows: list[dict[str, Any]]) -> dict
         "label": card.label or facts["table_name"] or card.table,
         "unit": card.unit or (units[-1] if units else facts["unit"]),
         "chart": card.chart,
+        "by": card.by,
         "period_type": period_type,
-        "latest": point(with_value[-1]) if with_value else None,
-        "series": [point(row) for row in rows],
+        "latest": latest,
+        "series": series,
         "notes": facts["notes"],
         "links": [{"rel": "source", "href": f"/datasets/{card.table}"}]
         + ([{"rel": "comparison", "href": f"/datasets/{card.compare_to}"}] if card.compare_to else []),
@@ -158,6 +173,8 @@ def _definition(profile: Profile) -> dict[str, Any]:
                         "label": card.label,
                         "unit": card.unit,
                         "chart": card.chart,
+                        "by": card.by,
+                        "part_labels": card.part_labels,
                     }
                     for card in section.cards
                 ],
