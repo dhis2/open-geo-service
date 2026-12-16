@@ -436,9 +436,9 @@ def publish_thumbnail(kind: layout.Kind, dataset_id: str, render: Callable[[Path
 _FEATURE_FILL = "#cfe3cf"
 _FEATURE_EDGE = "#2f5f2f"
 _FEATURE_LINE_WIDTH = 0.4
-# A point is drawn about 1.3% of the thumbnail's long side across, so it stays visible where the
+# A point is drawn about 1.6% of the thumbnail's long side across, so it stays visible where the
 # thumbnail is shown at a few hundred pixels.
-_FEATURE_POINT_PIXELS = 13
+_FEATURE_POINT_PIXELS = 16
 
 
 def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_column: str | None = None) -> Path:
