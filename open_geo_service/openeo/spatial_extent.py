@@ -1,0 +1,122 @@
+"""`spatial_extent` of `load_collection`: the bounding box, in its own CRS, and the raster cells it selects."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import xarray as xr
+from fastapi import HTTPException
+
+_WGS84 = "EPSG:4326"
+
+
+def bbox_to_dict(extent: Any) -> dict[str, float] | None:
+    """Normalise a BoundingBox object or plain dict to a lowercase-keyed dict."""
+    if extent is None:
+        return None
+    if isinstance(extent, dict):
+        _coord_keys = {"west", "south", "east", "north"}
+        return {k.lower(): float(v) for k, v in extent.items() if k.lower() in _coord_keys and v is not None}
+    # openeo_pg_parser_networkx BoundingBox pydantic model
+    return {
+        "west": float(extent.west),
+        "south": float(extent.south),
+        "east": float(extent.east),
+        "north": float(extent.north),
+    }
+
+
+def spatial_extent_with_crs(extent: Any) -> dict[str, Any] | None:
+    """The bbox as `load_features` takes it: west/south/east/north, plus the CRS when declared.
+
+    A plain object passes through unchanged for `load_features` to validate, so a missing or
+    non-numeric coordinate is reported against `spatial_extent`. `load_collection` is registered
+    without a process spec, so any other value can arrive here too and is refused by name.
+    """
+    if extent is None or isinstance(extent, dict):
+        return extent
+    if not all(hasattr(extent, key) for key in ("west", "south", "east", "north")):
+        raise ValueError(f"load_collection: spatial_extent must be a bounding box object, got {type(extent).__name__}")
+    bbox: dict[str, Any] | None = bbox_to_dict(extent)
+    if bbox is None:
+        return None
+    crs = getattr(extent, "crs", None)
+    if crs is not None:
+        bbox["crs"] = crs
+    return bbox
+
+
+def select_spatial_extent(ds: xr.Dataset, spatial_extent: Any, dataset_id: str) -> xr.Dataset:
+    """The cells of *ds* inside *spatial_extent*, given in any CRS (EPSG:4326 when it names none).
+
+    The extent is transformed into the dataset's own CRS, as a box containing the whole of it,
+    before the cells are selected. An extent that selects no cells is refused with the
+    dataset's extent in the CRS the request used.
+    """
+    from open_geo_service.shared.crs import dataset_crs, transform_bbox
+
+    extent = spatial_extent_with_crs(spatial_extent)
+    bbox = bbox_to_dict(extent)
+    if not bbox:
+        return ds
+    x_dim = next((d for d in ("x", "longitude") if d in ds.dims), None)
+    y_dim = next((d for d in ("y", "latitude") if d in ds.dims), None)
+    if x_dim is None or y_dim is None or len(bbox) < 4:
+        return ds
+    requested = _crs_code((extent or {}).get("crs") or _WGS84)
+    stored = dataset_crs(ds)
+    try:
+        west, south, east, north = transform_bbox(
+            (bbox["west"], bbox["south"], bbox["east"], bbox["north"]), source=requested, target=stored
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"load_collection: spatial_extent: {exc}") from None
+
+    selected = ds.sel({x_dim: _ascending_or_descending(ds[x_dim], west, east)})
+    selected = selected.sel({y_dim: _ascending_or_descending(ds[y_dim], south, north)})
+    if selected.sizes[x_dim] == 0 or selected.sizes[y_dim] == 0:
+        available = _extent_in(ds, x_dim, y_dim, stored, requested)
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"load_collection: spatial_extent selects no cells of dataset '{dataset_id}'. "
+                f"Its extent in {_crs_name(requested)} is west {available[0]:.6g}, south {available[1]:.6g}, "
+                f"east {available[2]:.6g}, north {available[3]:.6g}."
+            ),
+        )
+    return selected
+
+
+def _ascending_or_descending(coord: xr.DataArray, low: float, high: float) -> slice:
+    """The slice from *low* to *high* along *coord*, which may run either way (ERA5 latitudes descend)."""
+    values = coord.values
+    return slice(high, low) if len(values) > 1 and values[0] > values[-1] else slice(low, high)
+
+
+def _extent_in(ds: xr.Dataset, x_dim: str, y_dim: str, stored: str, target: str) -> tuple[float, float, float, float]:
+    """The dataset's bounds, from its outermost cell centres, expressed in *target*."""
+    from open_geo_service.shared.crs import transform_bbox
+
+    bounds = (
+        float(ds[x_dim].min()),
+        float(ds[y_dim].min()),
+        float(ds[x_dim].max()),
+        float(ds[y_dim].max()),
+    )
+    return transform_bbox(bounds, source=stored, target=target)
+
+
+def _crs_code(crs: Any) -> str:
+    """*crs* (an EPSG number, a code or WKT, as openEO clients send it) as `EPSG:xxxx` when it has one."""
+    from pyproj import CRS
+    from pyproj.exceptions import CRSError
+
+    try:
+        epsg = CRS.from_user_input(crs).to_epsg()
+    except (CRSError, TypeError, ValueError):
+        return str(crs)  # transform_bbox refuses it by name
+    return f"EPSG:{epsg}" if epsg is not None else str(crs)
+
+
+def _crs_name(code: str) -> str:
+    return "lon/lat (EPSG:4326)" if code == _WGS84 else code
