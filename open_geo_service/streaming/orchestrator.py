@@ -33,7 +33,7 @@ from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
-from open_geo_service.shared.raster_contract import TIME_ALIASES, prepare_for_publication
+from open_geo_service.shared.raster_contract import TIME_ALIASES, prepare_for_publication, spatial_coords_match
 from open_geo_service.shared.statistics import (
     fill_missing_summaries,
     record_summaries,
@@ -313,6 +313,9 @@ async def run_streaming_ingest(
     # The last new (not refreshed) period of the open batch, for the cursor once it is committed.
     batch_last_new: str | None = None
     expected_spatial_shape: tuple[int, int] | None = None
+    # The first period's x and y, which every later period of the run must match: a write of
+    # periods touches the time axis only, so a shifted grid would be stored under the first's.
+    expected_axes: dict[str, Any] | None = None
     # The append-axes check runs once per run, on the first period appended to an existing store.
     axes_checked = False
     # Group to append into: None for a flat store, "0" for a pyramided one.
@@ -491,6 +494,16 @@ async def run_streaming_ingest(
                         f"Fetched dataset for {period_id} has spatial shape {spatial_shape}, "
                         f"expected {expected_spatial_shape}"
                     )
+                axes = {axis: ds[axis].values for axis in (spec.y_dim, spec.x_dim) if axis in ds.coords}
+                if expected_axes is None:
+                    expected_axes = axes
+                for axis, coords in axes.items():
+                    if axis in expected_axes and not spatial_coords_match(expected_axes[axis], coords, axis=axis):
+                        raise RuntimeError(
+                            f"Fetched dataset for {period_id} has {axis!r} coordinates "
+                            f"{float(coords[0])!r}…{float(coords[-1])!r}, expected "
+                            f"{float(expected_axes[axis][0])!r}…{float(expected_axes[axis][-1])!r}"
+                        )
 
                 # Every path below writes it: first write, append and refresh alike.
                 ds = _stamp_fetched_at(ds, time_dim=spec.time_dim)

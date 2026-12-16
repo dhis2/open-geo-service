@@ -50,6 +50,12 @@ class _ShapeMismatchPlugin(_FakePlugin):
         return await super().fetch_period(period_id, bbox, **params)
 
 
+class _ShiftedGridPlugin(_FakePlugin):
+    async def fetch_period(self, period_id: str, bbox: list[float], **params: Any) -> xr.Dataset:
+        ds = await super().fetch_period(period_id, bbox, **params)
+        return ds.assign_coords(x=[10.0]) if period_id == "2026-01-02" else ds
+
+
 class _CustomTimeDimPlugin(_FakePlugin):
     # Declare a non-default time dimension via the class attribute to exercise the
     # custom-dim code path; production plugins standardise on "t" but this test must
@@ -542,25 +548,25 @@ def test_orchestrator_rejects_spatial_shape_changes_across_appends(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    store_path = tmp_path / "streaming-store.zarr"
-    repo = _FakeRepo(str(store_path))
-
-    monkeypatch.setattr(storage, "open_or_create_repository", lambda path: repo)
+    monkeypatch.setattr(storage, "open_or_create_repository", lambda path: _FakeRepo(str(path)))
     monkeypatch.setattr(
         streaming_orchestrator, "read_committed_period_ids", lambda path, period_type, time_dim="t", **_: set()
     )
     monkeypatch.setattr(streaming_orchestrator, "is_store_empty", lambda path, **_: not path.exists())
 
-    with pytest.raises(RuntimeError, match="has spatial shape"):
-        run_streaming_ingest_sync(
-            plugin=_ShapeMismatchPlugin(),
-            params={},
-            bbox=[0.0, 0.0, 1.0, 1.0],
-            start="2026-01-01",
-            end="2026-01-03",
-            store_path=store_path,
-            period_type="daily",
-        )
+    # A grid of the same size moved along x would be stored under the first period's x.
+    for plugin, message in ((_ShapeMismatchPlugin(), "has spatial shape"), (_ShiftedGridPlugin(), "'x' coordinates")):
+        store_path = tmp_path / f"{type(plugin).__name__}.zarr"
+        with pytest.raises(RuntimeError, match=message):
+            run_streaming_ingest_sync(
+                plugin=plugin,
+                params={},
+                bbox=[0.0, 0.0, 1.0, 1.0],
+                start="2026-01-01",
+                end="2026-01-03",
+                store_path=store_path,
+                period_type="daily",
+            )
 
 
 def test_orchestrator_writes_and_reads_through_real_icechunk_repo(tmp_path: Path) -> None:
