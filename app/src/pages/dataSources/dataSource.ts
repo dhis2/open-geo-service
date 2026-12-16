@@ -23,6 +23,32 @@ export type IngestForm = {
     format_hint: string
 }
 
+/** One of a recipe's workflow parameters, with the value it is run with and where that comes from. */
+export type RecipeParameter = {
+    name: string
+    description: string
+    value: unknown
+    /** `input` is the time range: the input's whole published coverage, on every run. */
+    source: 'recipe' | 'default' | 'input'
+}
+
+/**
+ * `recipe` on a derived data source. Only `workflow` and `registered` when its template names
+ * only its workflow, or the workflow is not registered here: then it cannot be run from its page.
+ * `workflow` is null for a template an openEO job wrote when it published a dataset.
+ */
+export type Recipe = {
+    workflow: string | null
+    registered: boolean
+    input?: string | null
+    reads?: string[]
+    parameters?: RecipeParameter[]
+    /** The data sources it reads that its workflow cannot load yet, as `POST /ingestions` refuses them. */
+    missing?: { absent: string[]; drafts: string[] }
+    /** Why the workflow, as it stands now, cannot run the recipe, as `POST /ingestions` says. */
+    problem?: string
+}
+
 type Named = { name?: string; url?: string }
 
 export type DataSource = {
@@ -52,7 +78,11 @@ export type DataSource = {
     display?: { colormap?: unknown; range?: unknown; midpoint?: unknown }
     classes?: { value: number; label: string; color?: string }[]
     produced_by?: string | { workflow?: string }
+    ingestion?: { plugin?: string }
     ingest?: IngestForm
+    recipe?: Recipe
+    // For a derived template that names its workflow: whether its page can create it now, and if not why.
+    status?: 'ready' | 'waiting_for_input' | 'missing_recipe' | 'missing_workflow' | 'invalid_workflow'
     // A feature template.
     provider?: string
     attribution?: string
@@ -71,9 +101,21 @@ export function useDataSource(id: string) {
     })
 }
 
-/** Whether the list offers a data source: one this instance can fetch, or one whose plugin fails to load, to say why. */
+/**
+ * Whether the list offers a data source: one this instance can fetch, one it derives from other
+ * datasets, or one whose plugin fails to load, to say why.
+ */
 export function isOffered(source: DataSource): boolean {
-    return source.ingestable || Boolean(source.ingestion_error)
+    return source.ingestable || Boolean(source.ingestion_error) || isDerived(source)
+}
+
+/**
+ * Whether a data source is computed from other datasets by a workflow, rather than fetched: a
+ * raster template with no ingestion plugin, as the server decides it (`is_fetched`). That takes in
+ * the templates an openEO job writes when it publishes a dataset, which name no workflow.
+ */
+export function isDerived(source: Pick<DataSource, 'itemType' | 'ingestion'>): boolean {
+    return source.itemType === 'coverage' && !source.ingestion?.plugin?.trim()
 }
 
 /** Who provides the data: the provider's name, or a feature template's provider plugin. */

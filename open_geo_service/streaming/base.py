@@ -33,7 +33,7 @@ class BaseDatasetPlugin:
 
     Class attributes (override only when the defaults do not fit):
     - `max_concurrency` — how many periods to fetch concurrently (default 1)
-    - `commit_batch_size` — cursor-checkpoint cadence in periods (default 1)
+    - `commit_batch_size` — how many periods are written between commits (default 1)
     - `time_dim` / `x_dim` / `y_dim` — canonical dimension names (default t/x/y)
     - `crs` — native CRS of the fetched data as an EPSG int or string (default
       4326). Used as the fallback when the orchestrator infers the grid from the

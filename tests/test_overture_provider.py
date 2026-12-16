@@ -170,6 +170,24 @@ def test_a_filter_accepts_several_values(stub_reader: Any) -> None:
     assert [f["properties"]["id"] for f in collection["features"]] == ["a", "b"]
 
 
+def test_a_name_filter_keeps_the_divisions_it_names_and_refuses_a_name_that_matches_none(stub_reader: Any) -> None:
+    """`names` is a struct; `name` matches its `primary`, the label the collection publishes (CLIM-2274)."""
+    stub_reader([_row("a", name="Oslo"), _row("b", name="Bergen"), _row("c", name="Voss")])
+
+    collection, _release = overture.overture_features(
+        release="r", bbox=SIERRA_LEONE, filters={"name": ["Oslo", "Voss"]}
+    )
+    assert [f["properties"]["name"] for f in collection["features"]] == ["Oslo", "Voss"]
+
+    with pytest.raises(ValueError, match="no division named 'Bergn'"):
+        overture.overture_features(release="r", bbox=SIERRA_LEONE, filters={"name": ["Oslo", "Bergn"]})
+
+    # A division without a shape is dropped, so it is not kept either.
+    stub_reader([_row("a", name="Oslo"), _row("b", name="Bergen", geometry=None)])
+    with pytest.raises(ValueError, match="no division named 'Bergen'"):
+        overture.overture_features(release="r", bbox=SIERRA_LEONE, filters={"name": ["Oslo", "Bergen"]})
+
+
 def test_a_filter_on_an_absent_column_is_refused_not_silently_empty(stub_reader: Any) -> None:
     """Otherwise a typo reads as 'this bbox is empty' rather than 'this template is wrong'."""
     stub_reader([_row("a")])

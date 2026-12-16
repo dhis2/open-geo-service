@@ -73,7 +73,7 @@ RECIPES = [
     Recipe(
         output="chirps_anomaly",
         workflow="climate_anomaly",
-        arguments={"observed_dataset_id": "chirps_monthly", "normal_dataset_id": "chirps_normal"},
+        arguments={"observed_dataset_id": "chirps_monthly", "normal_dataset_id": "chirps_normal", "variable": "precip"},
         refresh_on="observed_dataset_id",
     ),
 ]

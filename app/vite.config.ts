@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
+import { zarrLayerNan, zarrLayerNanOptimizeDeps } from './zarrLayerNan'
 
 // Built into the Python package, which serves it (system/app.py). A relative base keeps one
 // build working under any deployment prefix: the server tells the page where it is mounted.
@@ -10,7 +11,8 @@ const api = process.env.GEOSERVICE_API ?? 'http://127.0.0.1:9000'
 
 export default defineConfig(({ command }) => ({
     base: command === 'build' ? './' : '/app/',
-    plugins: [react()],
+    plugins: [react(), zarrLayerNan()],
+    optimizeDeps: zarrLayerNanOptimizeDeps,
     build: {
         outDir: '../open_geo_service/app',
         emptyOutDir: true,

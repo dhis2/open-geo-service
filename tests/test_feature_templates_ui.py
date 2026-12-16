@@ -18,6 +18,7 @@ from open_geo_service import config as api_config
 from open_geo_service.features import providers as feature_providers
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import services as ingestion_services
+from tests.conftest import MountedClientFactory
 
 TEMPLATES = """
 - id: demo_regions
@@ -171,7 +172,12 @@ def test_refresh_fetches_the_collection_synchronously_and_announces_only_a_new_v
     assert updates() == [("demo_regions", "refresh")] * 2
 
 
-def test_refresh_can_run_as_a_background_job(client: TestClient) -> None:
+def test_refresh_can_run_as_a_background_job(client: TestClient, mounted_client_factory: MountedClientFactory) -> None:
+    mounted = mounted_client_factory("/geoservice").post(
+        "/features/demo_regions/refresh", headers={"Prefer": "respond-async"}
+    )
+    assert mounted.headers["Location"].startswith("/geoservice/ingestions/jobs/")
+    assert mounted.json()["href"] == mounted.headers["Location"]
     response = client.post("/features/demo_regions/refresh", headers={"Prefer": "respond-async"})
 
     assert response.status_code == 202

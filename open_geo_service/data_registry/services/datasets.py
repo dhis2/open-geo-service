@@ -161,10 +161,11 @@ def list_datasets() -> list[dict[str, Any]]:
     return list(merged.values())
 
 
-def is_ingestable(dataset: dict[str, Any]) -> bool:
-    """Whether this template can be ingested from an upstream source.
+def is_fetched(dataset: dict[str, Any]) -> bool:
+    """Whether this template's data is fetched from an upstream source rather than computed here.
 
-    An ingestable template declares ``ingestion.plugin``: the fetch path. Half the shipped
+    A fetched template declares ``ingestion.plugin``: the fetch path. Whether a dataset can be
+    created from a template, by fetching or by its recipe, is `ingestability`. Half the shipped
     catalogue does not — anomalies, normals and change rasters are *produced* by a workflow
     through ``save_result`` and registered as static templates, so there is nothing upstream
     to fetch.
@@ -182,14 +183,17 @@ def is_ingestable(dataset: dict[str, Any]) -> bool:
 
 
 def ingestability(template: dict[str, Any]) -> tuple[bool, str | None]:
-    """Whether *template* can be ingested here, and why not when its plugin is what stops it.
+    """Whether a dataset can be created here from *template*, and why not when its plugin stops it.
 
-    False without a reason for a template that declares no plugin (a workflow output, see
-    `is_ingestable`); False with the reason when the plugin it names cannot be loaded or does
-    not fit the template (`plugin_load_error`). The listing, the data source page and the
-    ingest routes all decide from this.
+    The one place that decides it. True for a derived template with a recipe, which
+    `POST /ingestions` runs instead of fetching (CLIM-2072). False without a reason for a
+    template with neither a plugin nor a recipe; False with the reason when the plugin it names
+    cannot be loaded or does not fit the template (`plugin_load_error`). The listing, the data
+    source page and the ingest routes all decide from this; `is_fetched` says only which way.
     """
-    if not is_ingestable(template):
+    if recipes.recipe(template) is not None:
+        return True, None
+    if not is_fetched(template):
         return False, None
     from open_geo_service.shared.plugin_loader import plugin_load_error
 
@@ -583,7 +587,7 @@ def _validate_dataset_template(dataset: object, *, source: str) -> None:
             recipes.parse(produced_by, dataset_id=str(dataset_id))
         except ValueError as exc:
             raise ValueError(f"Dataset template '{dataset_id}' in {source}: {exc}") from exc
-        if is_ingestable(dataset):
+        if is_fetched(dataset):
             raise ValueError(
                 f"Dataset template '{dataset_id}' in {source} declares both produced_by and "
                 "ingestion.plugin; a dataset is either ingested or produced by a workflow"
@@ -593,7 +597,7 @@ def _validate_dataset_template(dataset: object, *, source: str) -> None:
     # which Portolan requires to link the original source (`via`). Refused rather than warned
     # about, unlike a missing licence, because the collection could not conform without it. A
     # derived template (a normal, an anomaly) fetches nothing and links its inputs' sources.
-    if is_ingestable(dataset):
+    if is_fetched(dataset):
         source_url = dataset.get("source_url")
         if not isinstance(source_url, str) or not source_url.strip():
             raise ValueError(
