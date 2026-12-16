@@ -1019,10 +1019,10 @@ Icechunk readers open by default, so GDAL (`ICECHUNK:<path>`), the Icechunk libr
 get the published version without being told a branch. Until a dataset is first published, `main`
 is the repository's initial, empty snapshot, and GeoService's own pages read `ingest` for it.
 
-- **An ingest or sync** commits each period to `ingest` as it is fetched, as one snapshot per run:
-  later periods amend the run's first commit. When the update is complete and recorded,
+- **An ingest or sync** commits the periods it fetches to `ingest` in batches of the plugin's
+  `commit_batch_size`, as one snapshot per run: later batches amend the run's first commit. When the update is complete and recorded,
   `main` moves to it, so readers never see a sync half done. A sync that fails part way
-  keeps the periods it committed on `ingest` for the next attempt to resume from, and readers
+  keeps the batches it committed on `ingest` for the next attempt to resume from, and readers
   keep the version they had.
 - **A rematerialization or an overwrite** is built on a temporary branch, from `ingest`, and
   `ingest` moves to it in one step once it is fetched, validated and normalized. A pyramid rebuild
