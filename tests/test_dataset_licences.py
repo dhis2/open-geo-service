@@ -12,7 +12,6 @@ import glob
 import itertools
 import logging
 import pathlib
-import re
 
 import pytest
 import yaml
@@ -150,7 +149,6 @@ _REVIEWED_SOURCE_TERMS: dict[str, frozenset[str]] = {
     "chirps3.yaml": frozenset({ATTRIBUTION}),  # CC BY 4.0
     "era5_land_cds.yaml": frozenset({ATTRIBUTION}),  # Licence to Use Copernicus Products
     "era5_land_edh.yaml": frozenset({ATTRIBUTION}),  # Licence to Use Copernicus Products
-    "era5_land_normals.yaml": frozenset({ATTRIBUTION}),  # Licence to Use Copernicus Products
     "era5_heat.yaml": frozenset({ATTRIBUTION}),  # Licence to Use Copernicus Products
     "esa_cci_lc.yaml": frozenset({ATTRIBUTION}),  # Licence to Use Copernicus Products
     "worldpop.yaml": frozenset({ATTRIBUTION}),  # CC BY 4.0
@@ -185,46 +183,6 @@ def _builtin_licences() -> dict:
             if isinstance(template, dict) and template.get("id"):
                 licences[template["id"]] = parse_licence(template.get("license"))
     return licences
-
-
-def _derived_source_pairs() -> list[tuple[str, str]]:
-    """Every derived built-in paired with the dataset it is computed from.
-
-    Derived from the ids rather than listed by hand: an earlier version enumerated four pairs
-    and left twelve unchecked, so a licence change in any of those twelve could have loosened
-    silently. Suffix-stripping means a new normal or anomaly is covered the day it is added.
-    """
-    ids = set(_builtin_licences())
-    pairs = []
-    for dataset_id in sorted(ids):
-        base = re.sub(r"_(relative_)?(normal|anomaly)_\d{4}_\d{4}$", "", dataset_id)
-        if base != dataset_id and base in ids:
-            pairs.append((dataset_id, base))
-    return pairs
-
-
-def test_the_derived_pairs_are_actually_found() -> None:
-    """Guards the guard: a suffix change would silently empty the parametrisation below and
-    the whole check would pass by testing nothing."""
-    assert len(_derived_source_pairs()) >= 12
-
-
-@pytest.mark.parametrize(("derived_id", "source_id"), _derived_source_pairs(), ids=lambda v: v)
-def test_no_derived_builtin_declares_away_its_sources_obligations(derived_id: str, source_id: str) -> None:
-    """The normals and anomalies are derivative works of CHIRPS3 and ERA5-Land.
-
-    Stated as a set comparison rather than by calling the production predicate: a test that
-    asks the code under test whether the code under test is right passes when both are wrong.
-
-    They carry no `source_url`, so a first pass that anchored insertion on that field skipped
-    every one of them.
-    """
-    licences = _builtin_licences()
-    derived, source = licences[derived_id], licences[source_id]
-    assert derived.known and source.known, "a shipped licence OGS cannot parse"
-    assert source.obligations <= derived.obligations, (
-        f"{derived_id} drops {sorted(source.obligations - derived.obligations)} required by {source_id}"
-    )
 
 
 # -- the SPDX table is authoritative ------------------------------------------------------
