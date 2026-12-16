@@ -353,4 +353,20 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(await screen.findByText('Sign in')).toBeTruthy()
     expect(screen.queryByText('Send to DHIS2')).toBeNull()
     expect(screen.queryByText(/one value per feature and period/)).toBeNull()
+
+    // A table saved once from a workflow run, with no period: nothing updates it, and DHIS2,
+    // which takes a value per period, is not offered.
+    cleanup()
+    const saved = api['GET /datasets/precip_districts']
+    renderApp('/datasets/precip_districts', {
+        ...api,
+        'GET /datasets/precip_districts': {
+            ...saved,
+            period_type: null,
+            provenance: { ...saved.provenance, producer_kind: 'workflow_run', producer_job_id: null },
+        },
+    })
+    expect(await screen.findByText(/Saved once from a workflow run/)).toBeTruthy()
+    expect(screen.queryByText(/The pipeline that computes this table/)).toBeNull()
+    expect(screen.queryByText('Send to DHIS2')).toBeNull()
 })
