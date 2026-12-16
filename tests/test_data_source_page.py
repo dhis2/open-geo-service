@@ -265,9 +265,11 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
         update={"id": "helper", "process_graph": {"self": {"process_id": "helper", "arguments": {}, "result": True}}}
     )
     calls_helper = {**extended.process_graph, "step": {"process_id": "helper", "arguments": {}}}
+    saving = extended.process_graph["save"]["arguments"]["options"]
     edited = {
         "loop": (extended.model_copy(update={"process_graph": calls_helper}), "calls itself"),
-        "draft": (_saving_a_draft(extended), "does not publish"),
+        "draft": (_saving_with(extended, {**saving, "publish": False}), "does not publish"),
+        "options not an object": (_saving_with(extended, list(saving.items())), "does not publish"),
     }
     for broken, reason in edited.values():
         workflows_by_id = {"climate_anomaly": broken, "helper": looping}
@@ -277,9 +279,8 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
         assert status() == "invalid_workflow"
 
 
-def _saving_a_draft(workflow: Any) -> Any:
-    """``workflow`` with its result saved as a draft, which a recipe's run may not do."""
+def _saving_with(workflow: Any, options: Any) -> Any:
+    """``workflow`` with its result saved with ``options``, as an edit through `PUT /process_graphs` may leave it."""
     save = workflow.process_graph["save"]
-    options = {**save["arguments"]["options"], "publish": False}
     graph = {**workflow.process_graph, "save": {**save, "arguments": {**save["arguments"], "options": options}}}
     return workflow.model_copy(update={"process_graph": graph})

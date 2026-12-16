@@ -91,7 +91,10 @@ def _publishes_output(record: WorkflowRecord) -> bool:
         if not isinstance(node, dict) or not node.get("result") or node.get("process_id") != "save_result":
             continue
         arguments = node.get("arguments") or {}
-        options = arguments.get("options") or {}
+        options = (arguments.get("options") or {}) if isinstance(arguments, dict) else None
+        # A workflow saved through `PUT /process_graphs` is not schema-checked, so these may be anything.
+        if not isinstance(options, dict):
+            return False
         return (
             str(arguments.get("format", "")).lower() == "zarr"
             and options.get("dataset_id") == {"from_parameter": OUTPUT_PARAMETER}
