@@ -58,6 +58,26 @@
     margin-top: auto;
     padding-top: var(--spacers-dp8);
 }
+/* A card's state, above its title, as wide as its text. */
+.state {
+    align-self: flex-start;
+}
+.tabs {
+    margin-bottom: var(--spacers-dp16);
+}
+.groupHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--spacers-dp12);
+    margin-bottom: var(--spacers-dp12);
+}
+.groupLead {
+    margin: 0;
+    color: var(--colors-grey700);
+    font-size: 14px;
+}
 .pager {
     display: flex;
     align-items: center;

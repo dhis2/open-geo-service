@@ -161,9 +161,126 @@ def test_an_unknown_template_is_a_404(client: TestClient) -> None:
     assert client.get("/data-sources/does_not_exist").status_code == 404
 
 
-def test_a_workflow_output_is_described_but_not_ingestable(client: TestClient) -> None:
-    """It is ingested by running its workflow, so the JSON flags `ingestable: false`."""
-    listed = client.get("/data-sources/chirps3_precipitation_daily_normal_1991_2020")
+def test_a_workflow_output_without_a_recipe_is_described_but_not_ingestable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It names only its workflow, or none when an openEO job wrote its template, so its page has nothing to run."""
+    from open_geo_service.data_registry.services import datasets
 
-    assert listed.status_code == 200
-    assert listed.json()["ingestable"] is False
+    # As an openEO job writes it when it publishes a dataset with `save_result`.
+    saved = {"id": "rain_hotspots", "name": "Rain hotspots", "variable": "precip", "sync": {"kind": "static"}}
+    templates = datasets.list_datasets()
+    monkeypatch.setattr(datasets, "list_datasets", lambda: [*templates, saved])
+
+    for template_id, recipe in [
+        ("chirps3_precipitation_daily_normal_1991_2020", {"workflow": "climate_normal", "registered": True}),
+        ("rain_hotspots", {"workflow": None, "registered": False}),
+    ]:
+        listed = client.get(f"/data-sources/{template_id}")
+        assert listed.status_code == 200
+        assert listed.json()["ingestable"] is False
+        assert listed.json()["recipe"] == recipe
+        assert "ingest" not in listed.json()
+
+
+def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What its page shows, and the inputs `POST /ingestions` would refuse it for (CLIM-2072)."""
+    from types import SimpleNamespace
+
+    from open_geo_service.ingestions import services as ingestion_services
+
+    observed, normal = "era5land_precipitation_monthly", "era5land_precipitation_monthly_normal_1991_2020"
+    published: dict[str, Any] = {}
+    held: dict[str, Any] = {}
+    tables: dict[str, Any] = {}
+    # Each input is looked up on its own, so a dataset's storage is never read for another's recipe.
+    monkeypatch.setattr(ingestion_services, "openeo_collection_artifact", published.get)
+    monkeypatch.setattr(ingestion_services, "published_table_artifact", tables.get)
+    monkeypatch.setattr(ingestion_services, "dataset_artifacts", lambda i: held.get(i, []))
+
+    def recipe() -> dict[str, Any]:
+        source = client.get("/data-sources/era5land_precipitation_monthly_anomaly_1991_2020").json()
+        assert source["ingestable"] is True and "ingest" not in source
+        return source["recipe"]
+
+    waiting = recipe()
+    assert waiting["workflow"] == "climate_anomaly" and waiting["input"] == observed
+    assert waiting["reads"] == [observed, normal]
+    assert waiting["missing"] == {"absent": [observed, normal], "drafts": []}
+    values = {p["name"]: (p["value"], p["source"]) for p in waiting["parameters"]}
+    assert values["observed_dataset_id"] == (observed, "recipe") and values["variable"] == ("tp", "recipe")
+    assert values["temporal_extent"] == (None, "input")  # every run covers the input's whole range
+    assert values["method"] == ("absolute", "default")
+    assert "output_dataset_id" not in values
+
+    def status() -> str:
+        """`status` on the list, for every derived data source, and nothing on a fetched one; the same on its page."""
+        listed = {s["id"]: s for s in client.get("/data-sources").json()}
+        assert "status" not in listed[observed]
+        assert listed[normal]["status"] == "missing_recipe"  # its template names only its workflow
+        anomaly = "era5land_precipitation_monthly_anomaly_1991_2020"
+        assert client.get(f"/data-sources/{anomaly}").json()["status"] == listed[anomaly]["status"]
+        return listed[anomaly]["status"]
+
+    assert status() == "waiting_for_input"
+    held[observed] = [SimpleNamespace()]  # a draft: held, but not what a workflow loads
+    assert recipe()["missing"] == {"absent": [normal], "drafts": [observed]}
+    published.update({observed: SimpleNamespace(), normal: SimpleNamespace()})
+    assert recipe()["missing"] == {"absent": [], "drafts": []}
+    assert status() == "ready"
+
+    # The inputs are what the workflow loads, not only what the recipe passes: here a raster named
+    # by a parameter default, and a table named in the graph itself, each loadable by its own rule.
+    # The observed dataset is no longer loaded, but it still gives each run its range.
+    from open_geo_service.openeo import workflows
+
+    anomaly = workflows.get_workflow("climate_anomaly")
+    assert anomaly is not None
+    extended = anomaly.model_copy(
+        update={
+            "parameters": [*anomaly.parameters, {"name": "mask_id", "schema": {"type": "string"}, "default": "mask"}],
+            "process_graph": {
+                **anomaly.process_graph,
+                "observed": {"process_id": "load_collection", "arguments": {"id": {"from_parameter": "mask_id"}}},
+                "cases": {"process_id": "load_table", "arguments": {"id": "cases", "geometries": None}},
+            },
+        }
+    )
+    real = workflows.get_workflow
+    monkeypatch.setattr(workflows, "get_workflow", lambda i: extended if i == "climate_anomaly" else real(i))
+    assert recipe()["reads"] == [observed, "mask", normal, "cases"]
+    held["cases"] = [SimpleNamespace()]  # a draft table: `load_table` reads only a published one
+    assert recipe()["missing"] == {"absent": ["mask"], "drafts": ["cases"]}
+    assert status() == "waiting_for_input"
+    published["mask"], tables["cases"] = SimpleNamespace(), SimpleNamespace()
+    assert status() == "ready"
+    del published[observed]
+    assert recipe()["missing"] == {"absent": [], "drafts": [observed]}
+
+    # A workflow that can no longer run the recipe, as `POST /ingestions` refuses it: one source is
+    # marked, with the reason on its page, and the others list as before.
+    looping = extended.model_copy(
+        update={"id": "helper", "process_graph": {"self": {"process_id": "helper", "arguments": {}, "result": True}}}
+    )
+    calls_helper = {**extended.process_graph, "step": {"process_id": "helper", "arguments": {}}}
+    saving = extended.process_graph["save"]["arguments"]["options"]
+    edited = {
+        "loop": (extended.model_copy(update={"process_graph": calls_helper}), "calls itself"),
+        "draft": (_saving_with(extended, {**saving, "publish": False}), "does not publish"),
+        "options not an object": (_saving_with(extended, list(saving.items())), "does not publish"),
+    }
+    for broken, reason in edited.values():
+        workflows_by_id = {"climate_anomaly": broken, "helper": looping}
+        monkeypatch.setattr(workflows, "get_workflow", lambda i, w=workflows_by_id: w.get(i) or real(i))
+        shown = recipe()
+        assert reason in shown["problem"] and shown["missing"] == {"absent": [], "drafts": []}
+        assert status() == "invalid_workflow"
+
+
+def _saving_with(workflow: Any, options: Any) -> Any:
+    """``workflow`` with its result saved with ``options``, as an edit through `PUT /process_graphs` may leave it."""
+    save = workflow.process_graph["save"]
+    graph = {**workflow.process_graph, "save": {**save, "arguments": {**save["arguments"], "options": options}}}
+    return workflow.model_copy(update={"process_graph": graph})

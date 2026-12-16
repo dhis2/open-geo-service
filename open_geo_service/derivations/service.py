@@ -15,9 +15,12 @@ workflow it runs changed since the last refresh, or for the update after a refre
 or was cancelled, whose periods were then never written. An update that rewrote its input from
 the start already lists the whole coverage.
 
-Only a derived dataset that exists is kept current: one an operator created once. A built-in
-recipe therefore costs nothing on an instance that never asked for its dataset. The run that
-created it covers the updates before it.
+Only a derived dataset an operator asked for is kept current: one that exists, or whose first
+run (`run`, which is how `POST /ingestions` and the data source page start a recipe) has not
+ended. A recipe therefore costs nothing on an instance that never asked for its dataset. The
+run that creates it covers the updates before it, and those during it queue behind it. A first
+run that ends without publishing leaves the next attempt to the operator: the refreshes queued
+behind it are dropped, and later updates are not acted on.
 
 Each refresh is one job whose id is derived from the driving update, its range (or ``full``),
 the recipe's digest and the digest of the workflow definition it runs, frozen with its nested
@@ -46,6 +49,7 @@ from fastapi import HTTPException
 from open_geo_service import config as api_config
 from open_geo_service.data_registry import recipes
 from open_geo_service.data_registry.recipes import OUTPUT_PARAMETER, Recipe
+from open_geo_service.derivations.inputs import missing_inputs
 from open_geo_service.features.bindings import feature_versions, resolve_feature_references
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.openeo.schemas import OpenEOJobCreate, OpenEOJobRecord, OpenEOJobStatus, WorkflowRecord
@@ -78,24 +82,34 @@ def list_recipes(templates: list[dict[str, Any]] | None = None) -> list[Recipe]:
 
 
 def _publishes_output(record: WorkflowRecord) -> bool:
-    """Whether the workflow's result saves a managed Zarr dataset named by ``output_dataset_id``."""
+    """Whether the workflow's result saves and publishes a managed Zarr dataset named by ``output_dataset_id``.
+
+    Publishing is part of it: a recipe's dataset is created and refreshed published, which is
+    why `POST /ingestions` refuses ``publish: false`` for one.
+    """
     for node in record.process_graph.values():
         if not isinstance(node, dict) or not node.get("result") or node.get("process_id") != "save_result":
             continue
         arguments = node.get("arguments") or {}
-        options = arguments.get("options") or {}
-        return str(arguments.get("format", "")).lower() == "zarr" and options.get("dataset_id") == {
-            "from_parameter": OUTPUT_PARAMETER
-        }
+        options = (arguments.get("options") or {}) if isinstance(arguments, dict) else None
+        # A workflow saved through `PUT /process_graphs` is not schema-checked, so these may be anything.
+        if not isinstance(options, dict):
+            return False
+        return (
+            str(arguments.get("format", "")).lower() == "zarr"
+            and options.get("dataset_id") == {"from_parameter": OUTPUT_PARAMETER}
+            and options.get("publish", True) is True
+        )
     return False
 
 
-def recipe_problems(recipe: Recipe) -> list[str]:
-    """Why the recipe cannot run against its registered workflow; empty when it can."""
+def recipe_problems(recipe: Recipe, record: WorkflowRecord | None = None) -> list[str]:
+    """Why the recipe cannot run against its registered workflow, or ``record``; empty when it can."""
     from open_geo_service.openeo import workflows as workflow_registry
     from open_geo_service.pipelines import workflow as binding
 
-    record = workflow_registry.get_workflow(recipe.workflow)
+    if record is None:
+        record = workflow_registry.get_workflow(recipe.workflow)
     if record is None:
         return [f"'{recipe.workflow}' is not a registered workflow"]
     problems: list[str] = []
@@ -144,15 +158,25 @@ def _cycles(found: list[Recipe]) -> list[str]:
 
 
 def validate_recipes() -> None:
-    """Refuse startup with every recipe that cannot run or loops."""
+    """Refuse startup for recipes whose templates are wrong; warn of those their workflow cannot run.
+
+    A template that names an unknown ``refresh_on`` or makes recipes refresh each other in a
+    loop is wrong in its file, and nothing at runtime can fix it. A workflow is another matter:
+    it can be edited through the API, so one that cannot run a recipe now is reported, and the
+    recipe shows Invalid workflow and is not run (`recipe_workflow`), while the instance starts.
+    """
     found = list_recipes()
-    problems = [f"'{recipe.output}': {problem}" for recipe in found for problem in recipe_problems(recipe)]
+    for recipe in found:
+        try:
+            recipe_workflow(recipe)
+        except RecipeWorkflowError as exc:
+            logger.warning("Derived dataset %s cannot run until its workflow is fixed: %s", recipe.output, exc)
     known = {str(template["id"]) for template in _templates()}
-    problems.extend(
+    problems = [
         f"'{recipe.output}': refresh_on names '{recipe.input}', which is not a dataset template"
         for recipe in found
         if recipe.input is not None and recipe.input not in known
-    )
+    ]
     problems.extend(f"'{output}': its updates lead back to itself through recipes" for output in _cycles(found))
     if problems:
         raise ValueError("Derived dataset recipes cannot run:\n- " + "\n- ".join(problems))
@@ -162,6 +186,9 @@ def validate_recipes() -> None:
 
 _FULL = "full"
 _FAILED = frozenset({OpenEOJobStatus.ERROR, OpenEOJobStatus.CANCELED})
+_PENDING = _ACTIVE | {OpenEOJobStatus.CREATED}
+_RUN_PREFIX = "run-"
+"""Starts the event id of a run an operator asked for, which answers no update."""
 
 
 @dataclass(frozen=True)
@@ -189,7 +216,21 @@ class _Definition:
 
     snapshot: WorkflowRecord
     digest: str
-    interval: str
+    interval: str | None
+    """The temporal-interval parameter a run fills; None for a recipe whose arguments fix the range."""
+
+
+class RecipeWorkflowError(ValueError):
+    """The recipe's workflow, as it stands now, cannot run it; the message says why."""
+
+
+def recipe_workflow(recipe: Recipe) -> WorkflowRecord:
+    """The workflow a run of the recipe would submit now, nested workflows inlined.
+
+    Raises RecipeWorkflowError when it cannot run the recipe: the check `POST /ingestions` and
+    every refresh make, so the Data sources list and the page say the same.
+    """
+    return _definition(recipe).snapshot
 
 
 def _definition(recipe: Recipe) -> _Definition:
@@ -198,18 +239,19 @@ def _definition(recipe: Recipe) -> _Definition:
 
     record = workflow_registry.get_workflow(recipe.workflow)
     if record is None:
-        raise LookupError(f"workflow '{recipe.workflow}' is not registered")
+        raise RecipeWorkflowError(f"workflow '{recipe.workflow}' is not registered")
     # One snapshot of the definition, nested workflows inlined, for the identity, the interval
     # and the submitted graph alike: the job runs what its id names, whatever is edited later.
-    snapshot = binding.frozen(record)
+    try:
+        snapshot = binding.frozen(record)
+    except ValueError as exc:  # a workflow it calls is gone, or the calls go round in a cycle
+        raise RecipeWorkflowError(str(exc)) from None
+    # Checked on every run, since a workflow can be edited while OGS runs.
+    problems = recipe_problems(recipe, snapshot)
+    if problems:
+        raise RecipeWorkflowError("; ".join(problems))
     open_intervals = [name for name in binding.interval_parameters(snapshot) if name not in recipe.arguments]
-    if len(open_intervals) != 1:
-        # Checked at startup, but a workflow can be edited while OGS runs.
-        raise ValueError(
-            f"workflow '{recipe.workflow}' must leave exactly one temporal-interval parameter open, "
-            f"not {open_intervals}"
-        )
-    return _Definition(snapshot, binding.definition_digest(snapshot), open_intervals[0])
+    return _Definition(snapshot, binding.definition_digest(snapshot), open_intervals[0] if open_intervals else None)
 
 
 def _exists(dataset_id: str) -> bool:
@@ -265,9 +307,20 @@ def _full_due(jobs: list[OpenEOJobRecord], recipe: Recipe, definition: _Definiti
 
 
 def _create(
-    recipe: Recipe, definition: _Definition, source: _Source, interval: list[str], *, merge: bool
+    recipe: Recipe,
+    definition: _Definition,
+    source: _Source,
+    interval: list[str] | None,
+    *,
+    merge: bool,
+    requested: bool = False,
 ) -> OpenEOJobRecord:
-    """Create the refresh job ``source`` names, over ``interval``, without starting it."""
+    """Create the job ``source`` names, over ``interval``, without starting it.
+
+    ``interval`` fills the recipe's open temporal-interval parameter; None for a recipe whose
+    arguments fix its range. ``requested`` marks a run an operator asked for (`run`) rather
+    than a refresh after an update.
+    """
     from open_geo_service.openeo import workflows as workflow_registry
     from open_geo_service.openeo.jobs import get_openeo_job_service
 
@@ -276,17 +329,21 @@ def _create(
     arguments: dict[str, Any] = {
         **resolve_feature_references(recipe.arguments, feature_nodes, feature_versions(recipe.arguments)),
         OUTPUT_PARAMETER: recipe.output,
-        definition.interval: interval,
     }
+    if definition.interval is not None and interval is not None:
+        arguments[definition.interval] = interval
     call = {**feature_nodes, "derive": {"process_id": recipe.workflow, "arguments": arguments, "result": True}}
-    scope = f"{interval[0]} to {interval[1]}" if merge else "its whole history"
+    if interval is None:
+        scope = "the range its recipe fixes"
+    else:
+        scope = f"{interval[0]} to {interval[1]}" if merge else "its whole history"
+    cause = "at an operator's request" if requested else f"after update {source.event_id} of '{recipe.input}'"
     job, _ = get_openeo_job_service().create_triggered_job(
         OpenEOJobCreate(
-            title=f"Refresh {recipe.output}: {scope}",
+            title=f"{'Run' if requested else 'Refresh'} {recipe.output}: {scope}",
             description=(
-                f"Refreshes derived dataset '{recipe.output}' ({scope}) with workflow '{recipe.workflow}' after "
-                f"update {source.event_id} of '{recipe.input}' (recipe {recipe.digest[:12]}, "
-                f"workflow {definition.digest[:12]})"
+                f"Computes derived dataset '{recipe.output}' ({scope}) with workflow '{recipe.workflow}' {cause} "
+                f"(recipe {recipe.digest[:12]}, workflow {definition.digest[:12]})"
             ),
             process={
                 "process_graph": workflow_registry.freeze_process_graph(
@@ -354,15 +411,28 @@ def _plan(
     ]
 
 
-def _start_next(jobs: list[OpenEOJobRecord]) -> None:
+def _requested(job: OpenEOJobRecord) -> bool:
+    source = _Source.of(job)
+    return source is not None and source.event_id.startswith(_RUN_PREFIX)
+
+
+def _start_next(output: str, jobs: list[OpenEOJobRecord]) -> None:
     """Start the oldest waiting refresh, unless one is queued or running."""
     from open_geo_service.openeo.jobs import get_openeo_job_service
 
     if any(job.status in _ACTIVE for job in jobs):
         return  # its completion starts the next
-    waiting = next((job for job in jobs if job.status == OpenEOJobStatus.CREATED), None)
-    if waiting is not None and get_openeo_job_service().start_triggered_job(waiting.id):
-        logger.info("Refreshing derived dataset as job %s (%s)", waiting.id, waiting.title)
+    waiting = [job for job in jobs if job.status == OpenEOJobStatus.CREATED]
+    if waiting and not _exists(output):
+        # The run creating the dataset ended without publishing it, so the refreshes queued
+        # behind it have no store to write into; the next attempt is the operator's.
+        for job in waiting:
+            if not _requested(job):
+                get_openeo_job_service().delete_job(job.id)
+                logger.info("Dropped refresh %s of %s: the run creating it did not publish", job.id, output)
+        waiting = [job for job in waiting if _requested(job)]
+    if waiting and get_openeo_job_service().start_triggered_job(waiting[0].id):
+        logger.info("Refreshing derived dataset as job %s (%s)", waiting[0].id, waiting[0].title)
 
 
 def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None = None) -> list[OpenEOJobRecord]:
@@ -378,10 +448,14 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
     from open_geo_service.shared.persistence import index_lock
 
     with index_lock(api_config.get_data_root() / "derivations" / recipe.output):
-        if recipe.input is None or not _exists(recipe.output):
+        if recipe.input is None:
+            return []
+        jobs = _jobs(recipe.output)
+        # An update during the run that creates the dataset queues behind it; once a first run
+        # ended without publishing, the dataset waits for the operator rather than an update.
+        if not any(job.status in _PENDING for job in jobs) and not _exists(recipe.output):
             return []
         definition = _definition(recipe)
-        jobs = _jobs(recipe.output)
         named: dict[str, set[str]] = {}  # the spans of the jobs that name each update
         for job in jobs:
             if (source := _Source.of(job)) is not None:
@@ -400,8 +474,69 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
             new = _create_full(recipe, definition, updates[-1], updates[-1])
             jobs.extend(new)
             created.extend(new)
-        _start_next(jobs)
+        _start_next(recipe.output, jobs)
         return created
+
+
+def _refuse_missing(recipe: Recipe, workflow: WorkflowRecord) -> None:
+    missing = missing_inputs(recipe, workflow)
+    reasons = []
+    if missing.absent:
+        reasons.append(
+            f"{', '.join(repr(m) for m in missing.absent)}, which this instance does not hold yet; ingest or "
+            f"create {'it' if len(missing.absent) == 1 else 'them'} first"
+        )
+    if missing.drafts:
+        reasons.append(
+            f"{', '.join(repr(m) for m in missing.drafts)}, held only as a draft, which the workflow cannot "
+            f"load; publish {'it' if len(missing.drafts) == 1 else 'them'} first"
+        )
+    if reasons:
+        raise HTTPException(status_code=409, detail=f"'{recipe.output}' is computed from {'; and '.join(reasons)}")
+
+
+def run(recipe: Recipe) -> OpenEOJobRecord:
+    """Create the derived dataset, or compute it again, at an operator's request; return its job.
+
+    A recipe with ``refresh_on`` runs over its input's whole published coverage and replaces the
+    store, as a full refresh does; one without runs over the range its arguments fix.
+
+    The job is one of the dataset's refreshes: it waits behind one already running, and once it
+    is created, updates of the input refresh the dataset (`consume`). Raises an HTTPException
+    the caller can pass on: 409 while a data source it reads (its input, or another such as the
+    normal an anomaly compares with) cannot be loaded, or while its workflow no longer fits it.
+    """
+    from uuid import uuid4
+
+    from open_geo_service.ingestions.services import openeo_collection_artifact
+    from open_geo_service.openeo.jobs import store_get_job
+    from open_geo_service.shared.persistence import index_lock
+
+    with index_lock(api_config.get_data_root() / "derivations" / recipe.output):
+        # Under the lock `_refresh` takes: an update of the input either lands before the
+        # coverage is read, and this run covers it, or is handled after the job exists, and
+        # queues behind it.
+        try:
+            definition = _definition(recipe)
+        except RecipeWorkflowError as exc:
+            raise HTTPException(status_code=409, detail=f"'{recipe.output}' cannot run: {exc}") from None
+        _refuse_missing(recipe, definition.snapshot)
+        interval: list[str] | None = None
+        if recipe.input is not None:
+            artifact = openeo_collection_artifact(recipe.input)
+            temporal = artifact.coverage.temporal if artifact is not None else None
+            if temporal is None or temporal.start is None or temporal.end is None:
+                raise HTTPException(
+                    status_code=409, detail=f"'{recipe.input}' has no time range for '{recipe.output}' to follow"
+                )
+            interval = [temporal.start, temporal.end]
+        jobs = _jobs(recipe.output)
+        # No event to name, so a fresh id: each request is its own run.
+        source = _Source(f"{_RUN_PREFIX}{uuid4().hex}", _FULL, recipe.digest, definition.digest)
+        job = _create(recipe, definition, source, interval, merge=False, requested=True)
+        _start_next(recipe.output, [*jobs, job])
+    logger.info("Running derived dataset %s as job %s (%s)", recipe.output, job.id, job.title)
+    return store_get_job(job.id) or job
 
 
 def _utc(value: datetime) -> datetime:
@@ -419,6 +554,8 @@ def consume(events: list[JobEvent]) -> None:
             continue
         try:
             _refresh(recipe, mine)
+        except RecipeWorkflowError as exc:
+            logger.warning("Derived dataset %s was not refreshed: %s", recipe.output, exc)
         except Exception:
             logger.exception("Derived dataset %s could not be refreshed", recipe.output)
 
@@ -459,22 +596,22 @@ def reconcile() -> None:
                 continue  # never published, so nothing to keep current
             since = _utc(since) if log.open_since is None else min(_utc(since), _utc(log.open_since))
             _refresh(recipe, updates, since=since)
+        except RecipeWorkflowError as exc:
+            logger.warning("Derived dataset %s was not reconciled: %s", recipe.output, exc)
         except Exception:
             logger.exception("Derived dataset %s could not be reconciled", recipe.output)
 
 
 def start_waiting() -> None:
-    """Start the next waiting refresh of each derived dataset that has none running. Reads no event log."""
+    """Start the next waiting run of each derived dataset that has none running. Reads no event log."""
     from open_geo_service.shared.persistence import index_lock
 
     if api_config.is_reader():
         return
     for recipe in list_recipes():
-        if recipe.input is None:
-            continue
         try:
             with index_lock(api_config.get_data_root() / "derivations" / recipe.output):
-                _start_next(_jobs(recipe.output))
+                _start_next(recipe.output, _jobs(recipe.output))
         except Exception:
             logger.exception("Derived dataset %s could not start its next refresh", recipe.output)
 
@@ -489,6 +626,6 @@ def on_job_finished(job: OpenEOJobRecord) -> None:
     output = trigger.removeprefix(TRIGGER_PREFIX)
     try:
         with index_lock(api_config.get_data_root() / "derivations" / output):
-            _start_next(_jobs(output))
+            _start_next(output, _jobs(output))
     except Exception:
         logger.exception("Derived dataset %s could not start its next refresh", output)

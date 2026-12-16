@@ -78,6 +78,9 @@ _DEFAULT_COLUMNS = ("id", "subtype", "class", "names", "country", "region", "adm
 _STAC_CATALOG = "https://stac.overturemaps.org/catalog.json"
 _GEOMETRY_COLUMN = "geometry"
 _COUNTRY_COLUMN = "country"
+# A filter key for `names.primary`, the label the collection publishes as `name`.
+_NAME_FILTER = "name"
+_NAMES_COLUMN = "names"
 
 # What a template writes to keep a neighbouring country's divisions, where the bbox is the whole
 # of the intended selection and a border is not.
@@ -117,6 +120,8 @@ def overture_features(
     `filters` keeps only rows whose column matches, as `{column: value}` or
     `{column: [value, ...]}` -- see the module docstring on why divisions need one. A `country`
     named here wins over the parameter above, so a template can always say exactly what it means.
+    `name` matches `names.primary`, the label published as `name`; a name that matches no
+    division is refused, so a misspelt one is not dropped from the collection unnoticed.
 
     `stac` selects Overture's STAC catalogue for partition pruning. It is **off by default**
     because it does not work for every type: `division_area` returns nothing at all through it,
@@ -149,6 +154,7 @@ def overture_features(
     _require_columns(reader.schema.names, keep=keep, filters=selection, overture_type=overture_type)
 
     features: list[dict[str, Any]] = []
+    matched_names: set[Any] = set()
     for batch in reader:
         for row in batch.to_pylist():
             if not _matches(row, selection):
@@ -156,7 +162,15 @@ def overture_features(
             geometry = _to_geojson_geometry(row.get(_GEOMETRY_COLUMN))
             if geometry is None:
                 continue
+            matched_names.add(_value(row, _NAME_FILTER))
             features.append({"type": "Feature", "geometry": geometry, "properties": _properties(row, keep)})
+
+    unmatched = [name for name in _wanted(selection.get(_NAME_FILTER, ())) if name not in matched_names]
+    if features and unmatched:
+        raise ValueError(
+            f"Overture {overture_type!r} has no division named {', '.join(map(repr, unmatched))} for bbox "
+            f"{list(window)} in release {chosen!r} matching {dict(selection)}"
+        )
 
     if not features:
         raise ValueError(
@@ -326,7 +340,8 @@ def _require_columns(
     missing = [name for name in keep if name not in known]
     if missing:
         raise ValueError(f"Overture {overture_type!r} has no column(s): {', '.join(missing)}")
-    unknown = [name for name in (filters or {}) if name not in known]
+    filterable = known | ({_NAME_FILTER} if _NAMES_COLUMN in known else set())
+    unknown = [name for name in (filters or {}) if name not in filterable]
     if unknown:
         raise ValueError(f"Overture {overture_type!r} has no column(s) to filter on: {', '.join(unknown)}")
 
@@ -335,11 +350,20 @@ def _matches(row: Mapping[str, Any], filters: Mapping[str, Any] | None) -> bool:
     """Whether a row satisfies every `{column: value-or-values}` entry."""
     if not filters:
         return True
-    for name, wanted in filters.items():
-        values = wanted if isinstance(wanted, (list, tuple, set)) else (wanted,)
-        if row.get(name) not in values:
-            return False
-    return True
+    return all(_value(row, name) in _wanted(wanted) for name, wanted in filters.items())
+
+
+def _wanted(wanted: Any) -> Sequence[Any]:
+    """A filter's value as the values it accepts: one, or a list of them."""
+    return list(wanted) if isinstance(wanted, (list, tuple, set)) else [wanted]
+
+
+def _value(row: Mapping[str, Any], name: str) -> Any:
+    """A row's value for a filter key: a column, or `names.primary` for `name`."""
+    if name == _NAME_FILTER and _NAME_FILTER not in row:
+        names = row.get(_NAMES_COLUMN)
+        return names.get("primary") if isinstance(names, Mapping) else None
+    return row.get(name)
 
 
 def _to_geojson_geometry(geometry: Any) -> dict[str, Any] | None:

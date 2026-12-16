@@ -45,6 +45,7 @@ from open_geo_service.openeo.jobs import (
 )
 from open_geo_service.openeo.schemas import OpenEOJobCreate, OpenEOJobRecord, OpenEOJobStatus
 from open_geo_service.shared.time import utc_now
+from tests.conftest import MountedClientFactory
 
 _RASTER_ARTIFACT = SimpleNamespace(format=ArtifactFormat.ICECHUNK)
 """A stub published artifact: `load_collection` reads only its format before opening it."""
@@ -565,15 +566,16 @@ def test_create_job_derives_title_from_load_collection(client: TestClient) -> No
     assert response.json()["title"] == "chirps3_precipitation_daily 2023-01-01–2023-12-31"
 
 
-def test_create_job_title_is_none_when_no_load_collection(client: TestClient) -> None:
-    response = client.post(
-        "/jobs",
-        json={
-            "process": {"process_graph": {"result": {"process_id": "constant", "arguments": {"x": 1}, "result": True}}}
-        },
-    )
+def test_create_job_title_is_none_when_no_load_collection(
+    client: TestClient, mounted_client_factory: MountedClientFactory
+) -> None:
+    body = {"process": {"process_graph": {"result": {"process_id": "constant", "arguments": {"x": 1}, "result": True}}}}
+    response = client.post("/jobs", json=body)
     assert response.status_code == 201
     assert response.json()["title"] is None
+    assert response.headers["Location"] == f"/jobs/{response.json()['id']}"
+    mounted = mounted_client_factory("/geoservice").post("/jobs", json=body)
+    assert mounted.headers["Location"] == f"/geoservice/jobs/{mounted.json()['id']}"
 
 
 def test_a_failed_job_links_to_logs_that_carry_its_error(client: TestClient) -> None:
