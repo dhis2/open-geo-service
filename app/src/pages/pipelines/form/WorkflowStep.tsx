@@ -21,15 +21,27 @@ export function useInputs(): Inputs {
         datasets: (itemType) =>
             datasets
                 .filter((d) => d.publication.status === 'published' && d.itemType === itemType)
-                .map((d) => ({
-                    value: d.dataset_id,
-                    label: `${d.dataset_name || d.dataset_id} (${d.period_type ?? ''}, ${d.extent.temporal?.start ?? ''} to ${d.extent.temporal?.end ?? ''})`,
-                })),
+                .map((d) => ({ value: d.dataset_id, label: datasetLabel(d) })),
         collections: collections.map((c) => ({
             value: c.id,
             label: `${c.name || c.id} (${c.feature_count} features, ${(c.geometry_types ?? []).join(', ')})`,
         })),
     }
+}
+
+/** A dataset by name, with its period type and range; a dataset with no time axis by name alone. */
+function datasetLabel(d: {
+    dataset_id: string
+    dataset_name?: string | null
+    period_type?: string | null
+    extent: { temporal?: { start?: string | null; end?: string | null } | null }
+}): string {
+    const name = d.dataset_name || d.dataset_id
+    const temporal = d.extent.temporal
+    if (!d.period_type || !temporal?.start) {
+        return name
+    }
+    return `${name} (${d.period_type}, ${temporal.start} to ${temporal.end ?? ''})`
 }
 
 /** Step 2: a field per parameter of the chosen workflow. */

@@ -22,18 +22,20 @@ import { ParameterInput, useInputs } from '../pipelines/form/WorkflowStep'
 import { type Prefill } from '../pipelines/form/submit'
 import { toArguments, type Values } from '../pipelines/formValues'
 import { keepPath, keepsInTable, parseCsv, runForCsv, runGraph, useFeatureNames } from './run'
+import { SaveToTable } from './SaveToTable'
 import styles from './Workflows.module.css'
 
 /** The rows shown on the page; the CSV holds them all. */
 const SHOWN = 100
 
-type Run = { csv: string; args: Values['args'] }
+/** A run's values, and its inputs, which a save to a table runs the workflow with again. */
+type Run = { csv: string; args: Values['args']; start: string; end: string }
 
 /**
  * Runs a workflow a pipeline can run (GET /pipelines/workflows describes its fields) over a
  * chosen range with `POST /result`, and shows its values per area as a table with the CSV to
- * download. Nothing is stored: "Keep it up to date" opens the pipeline form with the run's
- * arguments.
+ * download. Nothing is stored until asked: "Keep it up to date" opens the pipeline form with the
+ * run's arguments, and "Run and save to table" saves the values once (`SaveToTable`).
  */
 export function RunSection({ workflow }: { workflow: { id: string; fields: ParameterField[] } }) {
     const account = useAccount().data
@@ -71,12 +73,13 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
     const execute = useMutation({
         mutationFn: async (values: Form) => {
             const args = toArguments(values.args, fields)
-            if (interval) {
+            if (interval && values.start) {
                 // The end reaches load_collection as midnight, so later steps that day are left out;
                 // CLIM-2275 makes the end exclusive, and the form then sends the day after To.
                 args[interval.name] = [values.start, values.end]
             }
-            return { csv: await runForCsv(runGraph(workflow.id, args)), args: values.args }
+            const csv = await runForCsv(runGraph(workflow.id, args))
+            return { csv, args: values.args, start: values.start, end: values.end }
         },
         onMutate: () => setRun(null),
         onSuccess: setRun,
@@ -89,9 +92,11 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
                 missing = true
             }
         }
-        for (const name of interval ? (['start', 'end'] as const) : []) {
+        // An optional interval is left out whole, for a dataset with no time axis; never half.
+        const dated = interval?.required || values.start || values.end
+        for (const name of interval && dated ? (['start', 'end'] as const) : []) {
             if (!values[name]) {
-                setError(name, { message: 'Required' })
+                setError(name, { message: interval?.required ? 'Required' : 'Give From and To together' })
                 missing = true
             }
         }
@@ -106,12 +111,13 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
                     Computes the values while you wait and stores nothing. A long range over a fine grid takes a while:
                     start with a few periods. A period is dated by its first day, so a range takes the periods that
                     start in it: for monthly values, start on the first of the month.
+                    {interval && !interval.required && ' Leave From and To empty for a dataset with no time axis.'}
                 </p>
                 <div className={styles.runGrid}>
                     {interval && (
                         <>
-                            <DateInput control={control} name="start" label="From" />
-                            <DateInput control={control} name="end" label="To" />
+                            <DateInput control={control} name="start" label="From" required={interval.required} />
+                            <DateInput control={control} name="end" label="To" required={interval.required} />
                         </>
                     )}
                     {fields.map((parameter) => (
@@ -132,7 +138,17 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
     )
 }
 
-function DateInput({ control, name, label }: { control: Control<Form>; name: 'start' | 'end'; label: string }) {
+function DateInput({
+    control,
+    name,
+    label,
+    required,
+}: {
+    control: Control<Form>
+    name: 'start' | 'end'
+    label: string
+    required: boolean
+}) {
     return (
         <Controller
             control={control}
@@ -140,9 +156,9 @@ function DateInput({ control, name, label }: { control: Control<Form>; name: 'st
             render={({ field, fieldState }) => (
                 <InputField
                     type="date"
-                    label={label}
+                    label={required ? label : `${label} (optional)`}
                     name={name}
-                    required
+                    required={required}
                     value={field.value}
                     onChange={({ value }) => field.onChange(value ?? '')}
                     error={Boolean(fieldState.error)}
@@ -172,11 +188,12 @@ function RunValues({ workflow, run }: { workflow: { id: string; fields: Paramete
         return [column, { label: 'name', cell: (row: string[]) => names[row[index] ?? ''] ?? '' }]
     })
     const prefill: Prefill = { args: run.args }
+    const keeps = mayOperate && keepsInTable(workflow)
     const download = `data:text/csv;charset=utf-8,${encodeURIComponent(run.csv)}`
     return (
         <div className={styles.values}>
             <LinkButtons>
-                {mayOperate && keepsInTable(workflow) && (
+                {keeps && (
                     <Link className={primaryLink} to={keepPath(workflow.id)} state={prefill}>
                         Keep it up to date
                     </Link>
@@ -185,6 +202,7 @@ function RunValues({ workflow, run }: { workflow: { id: string; fields: Paramete
                     Download CSV
                 </a>
             </LinkButtons>
+            {keeps && rows.length > 0 && <SaveToTable workflow={workflow} run={run} />}
             {rows.length === 0 ? (
                 <Muted>The run returned no values.</Muted>
             ) : (

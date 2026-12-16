@@ -136,6 +136,15 @@
     margin-top: var(--spacers-dp16);
     overflow-x: auto;
 }
+.save {
+    margin: var(--spacers-dp16) 0;
+    padding: var(--spacers-dp16);
+    border: 1px solid var(--colors-grey300);
+    border-radius: 4px;
+}
+.saveProgress {
+    margin-top: var(--spacers-dp12);
+}
 @media (max-width: 700px) {
     .runGrid {
         grid-template-columns: minmax(0, 1fr);
