@@ -5,7 +5,7 @@ as any client would; an API route answers JSON only. The app's source is in `app
 `make build-app` builds it into `open_geo_service/app/`, and the Docker image and the published
 package build it there too. Without a build the API is unaffected and the app's addresses say how
 to build it. With `app: false` in the instance config, every address of the app answers 404
-(`require_app`). See docs/app_development.md.
+(`require_app`). See docs/reference/web-app.md.
 """
 
 from __future__ import annotations

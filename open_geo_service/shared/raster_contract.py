@@ -34,7 +34,7 @@ the choice.
 Axis order here is *array* order, ``(…, y, x)`` — NumPy row-major, CF's ``T,Z,Y,X``, and what
 xarray/rioxarray/GDAL/GeoZarr all assume. It does not conflict with GeoJSON's ``[x, y]``
 coordinate pairs and ``[west, south, east, north]`` bboxes, which stay as RFC 7946 requires:
-those describe coordinate tuples, not an N-D array. See docs/conventions.md.
+those describe coordinate tuples, not an N-D array. See docs/reference/raster-conventions.md.
 
 Invariants 3 and 4 reorder the array. Applying either to a period being appended to a store
 whose axes were written the other way round would put rows or columns under coordinates that no
