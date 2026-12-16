@@ -80,6 +80,9 @@ derived dataset needs nothing special.
   periods into the existing store, in place or after its end, and keeps the others; its event's
   `action` is `merge` and its one change is the periods it wrote, so a pipeline on the dataset
   reruns only those.
+- **Empty periods at its end are left out.** Periods at the end of the result with no values
+  are not stored, and the job's log names them (see [Empty periods at the end of a run are not
+  stored](../reference/architecture.md#empty-periods-at-the-end-of-a-run-are-not-stored)).
 - **A publication never shortens a published dataset.** A rewrite that would start later or end
   earlier than the published coverage is refused before anything is committed; it may cover
   more. A merge that would leave a gap after the store's last period is refused too.

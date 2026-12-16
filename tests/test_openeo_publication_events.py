@@ -61,7 +61,13 @@ class _Crash(BaseException):
 
 
 def _cube(
-    value: float, *, start: str = "2026-01-01", periods: int = 3, temporal: bool = True, freq: str = "D"
+    value: float,
+    *,
+    start: str = "2026-01-01",
+    periods: int = 3,
+    temporal: bool = True,
+    freq: str = "D",
+    empty_tail: int = 0,
 ) -> xr.Dataset:
     if not temporal:
         flat = xr.DataArray(
@@ -73,8 +79,10 @@ def _cube(
         )
         return flat.to_dataset(name="precip").rio.write_crs("EPSG:4326")
     times = pd.date_range(start, periods=periods, freq=freq)
+    values = np.full((len(times), 2, 2), value, dtype="float32")
+    values[len(times) - empty_tail :] = np.nan  # the last periods hold no values
     data = xr.DataArray(
-        np.full((len(times), 2, 2), value, dtype="float32"),
+        values,
         dims=("t", "y", "x"),
         coords={"t": times, "y": [1.0, 0.0], "x": [0.0, 1.0]},
         name="precip",
@@ -128,6 +136,7 @@ def _job(
     temporal: bool = True,
     merge: bool = False,
     freq: str = "D",
+    empty_tail: int = 0,
 ) -> None:
     """A queued, user-submitted job whose graph publishes `value` as a managed dataset."""
 
@@ -135,7 +144,7 @@ def _job(
         if graph_runs is not None:
             graph_runs.append(job_id)
         envelope = SaveResultEnvelope(
-            _cube(value, start=start, periods=periods, temporal=temporal, freq=freq),
+            _cube(value, start=start, periods=periods, temporal=temporal, freq=freq, empty_tail=empty_tail),
             "ZARR",
             {"dataset_id": _DATASET, "variable": "precip", "publish": publish},
         )
@@ -286,11 +295,16 @@ def test_a_published_managed_dataset_emits_one_full_rewrite_update(
 def test_a_merge_writes_its_periods_into_the_dataset_and_its_update_lists_only_them(
     service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Monthly, so the periods an update names differ from the dates of its time steps.
-    _job("job-1", 5.0, monkeypatch, freq="MS")
+    # Monthly, so the periods an update names differ from the dates of its time steps. Each
+    # result ends in periods with no values, which are left out as an ingest holds them back.
+    _job("job-1", 5.0, monkeypatch, periods=4, empty_tail=1, freq="MS")
     service._execute("job-1")
-    _job("job-2", 7.0, monkeypatch, start="2026-03-01", periods=2, merge=True, freq="MS")
+    _job("job-2", 7.0, monkeypatch, start="2026-03-01", periods=4, empty_tail=2, merge=True, freq="MS")
     service._execute("job-2")
+    assert "WARNING Left out of 'derived_precip' the period(s) at its end with no values: 2026-04-01" in (
+        _record("job-1").logs or ""
+    )
+    assert "no values: 2026-05-01 to 2026-06-01" in (_record("job-2").logs or "")
 
     [artifact] = _artifacts()
     assert (artifact.coverage.temporal.start, artifact.coverage.temporal.end) == ("2026-01", "2026-04")
@@ -320,6 +334,11 @@ def test_a_merge_writes_its_periods_into_the_dataset_and_its_update_lists_only_t
     service._execute("job-4")
     assert _record("job-4").status == OpenEOJobStatus.ERROR
     assert "the store would have no 2026-05" in (_record("job-4").error_message or "")
+    # A result with no values at all is refused rather than published empty.
+    _job("job-5", 9.0, monkeypatch, start="2026-05-01", periods=2, empty_tail=2, merge=True, freq="MS")
+    service._execute("job-5")
+    assert _record("job-5").status == OpenEOJobStatus.ERROR
+    assert "Every period of the result for 'derived_precip' is missing" in (_record("job-5").error_message or "")
     assert _head() == head and received == [_record("job-1").events[0], event, replaced]
 
 
