@@ -17,7 +17,7 @@ const sources = [
         license: { label: 'CC-BY-4.0', url: null, obligations: ['attribution'] },
     },
     {
-        id: 'chirps3_precipitation_daily_anomaly_1991_2020',
+        id: 'rain_daily_anomaly',
         name: 'Precipitation anomaly',
         period_type: 'daily',
         itemType: 'coverage',

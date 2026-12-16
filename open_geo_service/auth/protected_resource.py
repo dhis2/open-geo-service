@@ -2,7 +2,7 @@
 
 An MCP client that is refused at `/mcp` follows the `WWW-Authenticate` header to this metadata, signs
 in at one of the providers listed there, and comes back with an access token for `/mcp`
-(docs/authentication.md#mcp-clients).
+(docs/security/authentication.md#mcp-clients).
 """
 
 from __future__ import annotations

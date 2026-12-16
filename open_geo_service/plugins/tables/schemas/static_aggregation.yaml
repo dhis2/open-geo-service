@@ -1,7 +1,7 @@
 # The built-in schema for values with no period: the aggregation schema without its period and
 # forecast columns, for a workflow run over a source that has no time axis, such as elevation.
 # A workflow saved once to a table (POST /tables) writes it when its result has no time axis.
-# See "Table schemas" in docs/managed_data_api_guide.md.
+# See "Table schemas" in docs/plugins/tables.md.
 - id: static_aggregation
   name: Aggregated values per feature
   description: Values aggregated per feature from a source with no period, with how each was aggregated.
