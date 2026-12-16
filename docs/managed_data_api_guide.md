@@ -686,9 +686,10 @@ workflow's temporal-interval parameter receives, and the rows have the `aggregat
 workflow that needs an interval and is given none is refused with 400. Saved again, the result
 replaces what it covers: a save without an interval replaces the whole table, and one with an
 interval replaces the rows of its periods and keeps the others, so a later interval adds its
-periods. A save whose run started before that of a save already written is refused rather than
-replace the later values. The run is in-process, so `Prefer: respond-async` returns 202 with a job under
-`/ingestions/jobs/` for a long one. A run that read a restricted dataset is refused with 409, as
+periods. A save is refused, rather than replace later values, when any row in what it covers was
+written by a run that started after its own. The run is in-process, so `Prefer: respond-async` returns
+202 with a job under `/ingestions/jobs/` for a long one; cancelling that job before it writes leaves
+the table as it was. A run that read a restricted dataset is refused with 409, as
 `POST /result` is, and nothing is written. The request requires the operator role.
 
 Pipeline rows do not record `weights` yet: a weighted aggregation is stored with `weights` empty,
