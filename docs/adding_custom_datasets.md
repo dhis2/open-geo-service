@@ -308,6 +308,9 @@ create the normal from its data source page, then the anomaly:
     kind: static
   units: mm
   license: CC-BY-4.0
+  providers:
+    - name: UCSB Climate Hazards Center
+      url: https://www.chc.ucsb.edu/data/chirps
   produced_by:
     workflow: climate_normal
     arguments:
@@ -331,6 +334,9 @@ create the normal from its data source page, then the anomaly:
     kind: static
   units: mm
   license: CC-BY-4.0
+  providers:
+    - name: UCSB Climate Hazards Center
+      url: https://www.chc.ucsb.edu/data/chirps
   produced_by:
     workflow: climate_anomaly
     arguments:
