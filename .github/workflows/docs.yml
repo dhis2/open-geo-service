@@ -1,5 +1,6 @@
 name: Deploy docs
 
+# Pull requests get the strict build, so a broken link fails the PR that made it; only main deploys.
 on:
   push:
     branches:
@@ -7,17 +8,22 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "app/openapi.json"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - "app/openapi.json"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -35,15 +41,20 @@ jobs:
 
       - run: pip install -r docs/requirements.txt
 
-      - run: mkdocs build
+      - run: mkdocs build --strict
 
-      - uses: actions/upload-pages-artifact@v5
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

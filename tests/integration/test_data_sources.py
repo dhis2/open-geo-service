@@ -27,13 +27,6 @@ _COUNTRY_CODE = "SLE"
 # stopped, such as the land cover, whose last year is 2022.
 _LOOKBACK_YEARS = 5
 
-# Normals over one reference year instead of thirty: the check needs the source, not the climate.
-_LIGHTER_PARAMS = {"era5_land_normals": {"period": [2020, 2020]}}
-
-
-def _module(template: dict[str, Any]) -> str:
-    return str(template["ingestion"]["plugin"]).rsplit(".", 2)[-2]
-
 
 async def _fetch_period(plugin: IngestionPlugin, period_id: str, params: dict[str, Any]) -> xr.Dataset:
     # A plugin's fetch_period may be blocking or a coroutine, as the orchestrator allows.
@@ -48,11 +41,7 @@ async def _fetch_period(plugin: IngestionPlugin, period_id: str, params: dict[st
     ids=lambda template: template["id"],
 )
 def test_raster_source_returns_one_period(template: dict[str, Any]) -> None:
-    params = {
-        **(template["ingestion"].get("params") or {}),
-        **_LIGHTER_PARAMS.get(_module(template), {}),
-        "country_code": _COUNTRY_CODE,
-    }
+    params = {**(template["ingestion"].get("params") or {}), "country_code": _COUNTRY_CODE}
     if datasets.is_timeless(template):
         ds = instantiate_static_plugin(template["ingestion"]["plugin"], dict(params)).fetch(_BBOX, **params)
         time_dim = None
