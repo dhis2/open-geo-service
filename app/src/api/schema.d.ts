@@ -1373,7 +1373,7 @@ export interface paths {
          *     A card split `by` a column gives, for each period, its `parts`: one value, comparison and
          *     difference per value of that column, with its label.
          *
-         *     A card whose table is not published, cannot be read as values per feature, or has no row
+         *     A card whose table is not published, cannot be read as values per feature, or has no value
          *     for this feature is listed under `left_out` with the reason, not in its section.
          */
         get: operations["get_feature_profile_profiles__profile_id___collection_id__features__feature_id__get"];

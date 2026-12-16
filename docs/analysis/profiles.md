@@ -59,12 +59,14 @@ A card's keys are of two kinds:
 | `chart` | display | `series` (the default) or `none`. |
 | `part_labels` | display | A label for each part of a card split `by` a column, in the order the parts are shown; a part left out keeps its value as label and comes after. |
 
-Changing a data key rebuilds the profile's file at the next start. A display key is read from
-the definition with each request, so changing it needs no rebuild.
+Definitions are read at startup, as dataset templates are, so a change shows after a restart.
+Changing a data key rebuilds the profile's file then; until it is rebuilt, the profile is not
+served. A display key is read from the definition, so changing it needs no rebuild.
 
 A definition that is wrong, with an unknown key, a card without a table or two cards with one id,
 stops the instance from starting, naming the file and line. A card whose table is not published
-yet, or cannot be shown, is left out of the profile with the reason; the others are shown.
+yet, cannot be shown, or has no value for a feature is left out of that feature's profile with
+the reason; the others are shown.
 
 ## Tables a profile can show
 
@@ -92,7 +94,10 @@ Each profile has one Parquet file per feature collection, rebuilt from its table
 
 - after an update of a table it reads, such as a pipeline run that writes the table or a sync
   of a table data source: once per update, not once per period or feature;
-- at startup, for a changed definition or an update a stopped instance missed.
+- after a new version of its feature collection, whose rows of earlier versions it leaves out,
+  as they were computed for other boundaries;
+- at startup, for a changed definition or an update a stopped instance missed. A file of a
+  profile or collection no longer defined is removed.
 
 A rebuild reads each table once, so it costs one read per card, whatever the number of features.
 

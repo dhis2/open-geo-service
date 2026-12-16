@@ -97,6 +97,11 @@ def find_thumbnail(stored_as: str, dataset_id: str) -> Path | None:
     return path if storage.exists(path) else None
 
 
+def profiles_dir() -> Path:
+    """The folder holding a folder of files for each profile (`profile_file`)."""
+    return local(PROFILES)
+
+
 def profile_file(profile_id: str, collection_id: str) -> Path:
     """The Parquet file holding a profile's values for every feature of *collection_id*.
 

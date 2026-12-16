@@ -1,10 +1,12 @@
 """A profile's file: every card's rows for every feature of one collection, built from table datasets.
 
 The file is rebuilt when it no longer matches what it was built from: the data keys of the
-profile's cards (`Profile.data_digest`) and the record of each table it reads. `consume` checks
-the profiles that read a table after each `dataset.updated` event of it, so a pipeline run or an
-ingest rebuilds a profile once, not once per period or per feature; `reconcile` checks every
-profile at startup, which also picks up a changed definition. A rebuild reads each table once,
+profile's cards (`Profile.data_digest`), the file of each table it reads and the collection's
+version. `consume` checks the profiles that read a table or collection after each
+`dataset.updated` event of it, so a pipeline run or an ingest rebuilds a profile once, not once
+per period or per feature; `reconcile` checks every profile at startup, which also picks up a
+changed definition. Before that, `remove_outdated` removes the files a changed definition no
+longer serves, so the catalog written at startup never opens one to a public bucket. A rebuild reads each table once,
 so it costs one read per card, whatever the number of features.
 
 Rows are in long format (card, feature, period, part, value, comparison, unit), sorted by feature, in
@@ -19,6 +21,7 @@ See docs/analysis/profiles.md.
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import threading
@@ -29,7 +32,6 @@ from typing import Any
 from uuid import uuid4
 
 import pyarrow as pa
-import pyarrow.compute as pc
 
 from open_geo_service import config as api_config
 from open_geo_service import storage
@@ -37,6 +39,8 @@ from open_geo_service.profiles.definitions import Card, Profile, list_profiles
 from open_geo_service.storage import layout
 
 logger = logging.getLogger(__name__)
+pc: Any = importlib.import_module("pyarrow.compute")
+"""pyarrow's compute functions, which it creates at import, so a type checker knows none of them."""
 
 METADATA_KEY = b"geoservice:profile"
 FEATURES_PER_ROW_GROUP = 8
@@ -82,6 +86,7 @@ def build(profile: Profile, collection_id: str) -> Path:
             "collection": collection_id,
             "data_digest": profile.data_digest(),
             "inputs": inputs,
+            "collection_version": _collection_version(collection_id),
             "cards": {
                 card.card.id: {
                     "table_name": card.table_name,
@@ -112,7 +117,38 @@ def is_current(profile: Profile, collection_id: str) -> bool:
         metadata is not None
         and metadata.get("data_digest") == profile.data_digest()
         and metadata.get("inputs") == _inputs(profile)
+        and metadata.get("collection_version") == _collection_version(collection_id)
     )
+
+
+def built_metadata(profile: Profile, collection_id: str) -> dict[str, Any] | None:
+    """What the file for *collection_id* was built from, or None when it is not built from the current definition.
+
+    A file built from an earlier definition may hold a card's table that the current one no
+    longer reads, and so no longer checks access to; it is not served until it is rebuilt.
+    """
+    metadata = file_metadata(profile.id, collection_id)
+    return metadata if metadata is not None and metadata.get("data_digest") == profile.data_digest() else None
+
+
+def remove_outdated() -> list[Path]:
+    """Remove every profile file that no current definition would serve, and return them.
+
+    A file of a profile or collection no longer defined, or built from an earlier definition of
+    its cards. Run by the writer at startup before the catalog is written, since the bucket
+    policy opens a profile's folder by what its current definition reads.
+    """
+    profiles = {profile.id: profile for profile in list_profiles()}
+    removed: list[Path] = []
+    for folder in storage.folders(layout.profiles_dir()):
+        profile = profiles.get(folder.name)
+        for path in storage.files(folder, ".parquet"):
+            if profile is None or path.stem not in profile.features or built_metadata(profile, path.stem) is None:
+                storage.remove(path)
+                removed.append(path)
+    if removed:
+        logger.info("Removed profile files no current definition serves: %s", [str(path) for path in removed])
+    return removed
 
 
 def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
@@ -124,7 +160,7 @@ def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
     changed = set(tables) if tables is not None else None
     rebuilt: list[tuple[str, str]] = []
     for profile in list_profiles():
-        if changed is not None and not profile.tables() & changed:
+        if changed is not None and not (profile.tables() | set(profile.features)) & changed:
             continue
         for collection_id in profile.features:
             try:
@@ -137,7 +173,7 @@ def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
 
 
 def consume(events: list[Any]) -> None:
-    """Rebuild the profiles reading a table these `dataset.updated` events changed."""
+    """Rebuild the profiles reading a table or collection these `dataset.updated` events changed."""
     from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE
 
     tables = {event.data["dataset_id"] for event in events if event.type == DATASET_UPDATED_EVENT_TYPE}
@@ -197,11 +233,13 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
     if record is None:
         result.left_out = f"table dataset '{card.table}' is not published"
         return result
-    result.period_type, result.table_name, result.unit = record.period_type, record.dataset_name, record.units
+    result.period_type, result.table_name = record.period_type, record.dataset_name
     rows, problem = _values(record, collection_id, card.where, card.value, card.by)
     if rows is None:
         result.left_out = f"table dataset '{card.table}' {problem}"
         return result
+    units = pc.drop_null(rows.column("unit"))
+    result.unit = units[-1].as_py() if len(units) else None
     starts = [start for start in rows.column("period_start").to_pylist() if start is not None]
     if card.history_years is not None and starts:
         latest = max(starts)
@@ -262,8 +300,9 @@ def _values(
 
     Columns are found by what they represent, so any table schema with a feature and a value
     column can be shown; *value* names the value column of a table with several. *by* names the
-    column whose values are the parts of a card. Each feature, period and part must have one
-    row left after *where*.
+    column whose values are the parts of a card. Rows of another version of the collection than
+    its current one are left out, as `load_table` leaves them out: they were computed for other
+    boundaries. Each feature, period and part must have one row left after *where*.
     """
     from open_geo_service.tables import store
 
@@ -285,6 +324,9 @@ def _values(
         rows = store.read_rows(record, collection_id=collection, equals=where)
     except ValueError as exc:
         return None, f"cannot be selected with 'where': {exc}"
+    version = declared.represented_by("collection_version")
+    if version is not None and collection is not None:
+        rows = _of_version(rows, version, _collection_version(collection_id))
     count = len(rows)
     values = pa.table(
         {
@@ -292,7 +334,9 @@ def _values(
             "period_start": rows.column(period).cast(pa.date32()) if period else pa.nulls(count, pa.date32()),
             "part": rows.column(by).cast(pa.string()) if by else pa.nulls(count, pa.string()),
             "value": rows.column(value).cast(pa.float64()),
-            "unit": rows.column(unit).cast(pa.string()) if unit else pa.array([record.units] * count, pa.string()),
+            "unit": rows.column(unit).cast(pa.string())
+            if unit
+            else pa.array([store.unit_of(record, value)] * count, pa.string()),
         }
     )
     keys = values.select(["feature_id", "period_start", "part"]).group_by(["feature_id", "period_start", "part"])
@@ -302,6 +346,28 @@ def _values(
             "has more than one row per feature and period; select one with 'where', or split by a column with 'by'",
         )
     return values, ""
+
+
+def _collection_version(collection_id: str) -> str | None:
+    """The collection's current version, as a UTC instant in ISO form; None when it is not registered."""
+    from open_geo_service.features.bindings import version_instant
+    from open_geo_service.features.services import registered_collections
+
+    record = registered_collections().get(collection_id)
+    return version_instant(record.created_at).isoformat() if record is not None else None
+
+
+def _of_version(rows: pa.Table, column: str, current: str | None) -> pa.Table:
+    """The *rows* of the *current* version, or naming none; all of them when the version is not known."""
+    from open_geo_service.features.bindings import version_instant
+
+    if current is None:
+        return rows
+    named = [name for name in pc.unique(rows.column(column)).to_pylist() if name is not None]
+    other = [name for name in named if version_instant(name).isoformat() != current]
+    if not other:
+        return rows
+    return rows.filter(pc.invert(pc.is_in(rows.column(column), pa.array(other, rows.schema.field(column).type))))
 
 
 def _years_before(day: date, years: int) -> date:

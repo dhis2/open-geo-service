@@ -57,15 +57,15 @@ sections:
       - table: ndvi
 """
 
-# One value per district and no period, as a long-term mean or an elevation is.
+# One value per district and no period, as a long-term mean or an elevation is; its unit
+# declared by the schema, with no unit column.
 PER_FEATURE_SCHEMA = """\
 - id: per_feature
   name: One value per feature
   columns:
     - {name: collection_id, type: string, nullable: false}
     - {name: feature_id, type: string, required: true, nullable: false}
-    - {name: value, type: double, required: true}
-    - {name: unit, type: string}
+    - {name: value, type: double, required: true, unit: m}
   key: [collection_id, feature_id]
 """
 
@@ -116,11 +116,11 @@ def _land(shares: dict[str, tuple[float, float]]) -> None:
     store.write_rows(dataset_id="land", collection_id="districts", rows=rows, period_type="monthly")
 
 
-def _per_feature(dataset_id: str, name: str, unit: str, d1: float, d2: float) -> None:
+def _per_feature(dataset_id: str, name: str, d1: float, d2: float | None) -> None:
     store.write_rows(
         dataset_id=dataset_id,
         collection_id="districts",
-        rows=[{"feature_id": "D1", "value": d1, "unit": unit}, {"feature_id": "D2", "value": d2, "unit": unit}],
+        rows=[{"feature_id": "D1", "value": d1}, {"feature_id": "D2", "value": d2}],
         schema="per_feature",
         dataset_name=name,
     )
@@ -147,8 +147,8 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
 ) -> None:
     _rain("01", 100.0, 80.0)
     _rain("02", 120.0, 90.0)
-    _per_feature("rain_mean", "Mean rainfall", "mm", 110.0, 95.0)
-    _per_feature("elevation", "Elevation", "m", 1500.0, 900.0)
+    _per_feature("rain_mean", "Mean rainfall", 110.0, 95.0)
+    _per_feature("elevation", "Elevation", 1500.0, None)  # D2 has no value, as a district outside a band
     _land({"10": (0.6, 0.3), "50": (0.4, 0.7)})
 
     url = "/profiles/overview/districts/features/D1"
@@ -169,6 +169,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         "difference": 10.0,
     }
     assert [(point["period"], point["value"]) for point in rain["series"]] == [("2026-01", 100.0), ("2026-02", 120.0)]
+    assert rain["links"][0] == {"rel": "source", "href": "http://testserver/datasets/rain"}
     [elevation, land_cover] = land["cards"]
     # Split by class: every class of the latest period together, each matched to the comparison's same class.
     assert land_cover["by"] == "class"
@@ -194,6 +195,8 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         },
         {"card": "ndvi", "table": "ndvi", "reason": "table dataset 'ndvi' is not published"},
     ]
+    other = client.get("/profiles/overview/districts/features/D2").json()
+    assert {"card": "elevation", "table": "elevation", "reason": "no values for this feature"} in other["left_out"]
 
     # The collection's file is in the catalog, on disk or in the bucket, and holds the same rows,
     # sorted by feature, for a client reading ranges.
@@ -224,7 +227,17 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     assert client.get(url, headers=BOB).status_code == 403
     assert client.get("/profiles/overview/districts/data.parquet", headers=BOB).status_code == 403
 
-    # A display key is read from the definition, so it shows without a rebuild; a data key rebuilds at the next start.
+    # A new version of the collection leaves out rows computed for the earlier boundaries.
+    _register_districts(_box("D1", 30, -2), _box("D2", 31, -1))
+    _updated("districts")
+    profile = client.get(url, headers=ALICE).json()
+    assert {"card": "rain", "table": "rain", "reason": "no values for this feature"} in profile["left_out"]
+    assert profile["sections"][1]["cards"][0]["id"] == "elevation"  # its schema has no version column
+    _rain("03", 60.0, 50.0)  # for the new version
+    _updated("rain")
+
+    # Definitions are read at startup (`reset_profile_caches` stands in for it): a display key
+    # shows without a rebuild, a data key rebuilds.
     definition = instance / "profiles" / "overview.yaml"
     definition.write_text(PROFILE.replace("label: Rainfall", "label: Rain").replace("chart: none", "chart: series"))
     reset_profile_caches()
@@ -233,7 +246,17 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     definition.write_text(PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}"))
     reset_profile_caches()
     assert not build.is_current(_overview(), "districts")
+    # Not served until rebuilt, nor are files of a collection or profile no longer defined kept.
+    assert client.get(url, headers=ALICE).status_code == 404
+    built = layout.profile_file("overview", "districts")
+    strays = [layout.profile_file("overview", "regions"), layout.profile_file("removed", "districts")]
+    for stray in strays:
+        staged = layout.staging_dir() / f"{stray.name}.writing"
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        staged.write_bytes(storage.read(built))
+        storage.write_file(stray, staged)
     restart_writer()
+    assert not any(storage.exists(stray) for stray in strays)
     assert build.is_current(_overview(), "districts")
     assert client.get(url, headers=ALICE).json()["sections"][0]["cards"][0]["latest"]["value"] == pytest.approx(2.0)
 
@@ -256,7 +279,7 @@ def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
         pytest.skip("a bucket policy needs a bucket")
     settings: S3Settings = request.getfixturevalue("public_bucket")
     _rain("01", 100.0, 80.0)
-    _per_feature("elevation", "Elevation", "m", 1500.0, 900.0)
+    _per_feature("elevation", "Elevation", 1500.0, 900.0)
     _updated("rain")
     write_catalog()
     url = f"{settings.public_url}/profiles/overview/districts.parquet"

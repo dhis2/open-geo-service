@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
 from open_geo_service import storage
@@ -18,6 +18,7 @@ from open_geo_service.ingestions import access
 from open_geo_service.profiles import build
 from open_geo_service.profiles.definitions import Card, Profile, list_profiles
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
+from open_geo_service.shared.urls import absolute_url
 from open_geo_service.storage import layout
 from open_geo_service.tables.store import period_label
 
@@ -31,7 +32,7 @@ def list_profile_definitions() -> list[dict[str, Any]]:
 
 
 @router.get("/{profile_id}")
-def get_profile_definition(profile_id: str) -> dict[str, Any]:
+def get_profile_definition(profile_id: str, request: Request) -> dict[str, Any]:
     """A profile's definition, and for each of its feature collections whether its file is built."""
     profile = _profile_or_404(profile_id)
     return {
@@ -39,8 +40,8 @@ def get_profile_definition(profile_id: str) -> dict[str, Any]:
         "collections": [
             {
                 "id": collection_id,
-                "built": build.file_metadata(profile.id, collection_id) is not None,
-                "data": f"/profiles/{profile.id}/{collection_id}/data.parquet",
+                "built": build.built_metadata(profile, collection_id) is not None,
+                "data": absolute_url(request, f"/profiles/{profile.id}/{collection_id}/data.parquet"),
             }
             for collection_id in profile.features
         ],
@@ -58,25 +59,22 @@ def download_profile(profile_id: str, collection_id: str) -> Response:
     """
     profile = _readable_profile(profile_id, collection_id)
     path = layout.profile_file(profile.id, collection_id)
-    if not storage.exists(path):
-        raise HTTPException(status_code=404, detail=f"Profile '{profile_id}' is not built yet for '{collection_id}'")
+    _built(profile, collection_id)
     return storage.file_response(path, media_type=PARQUET_MEDIA_TYPE, filename=f"{profile_id}-{collection_id}.parquet")
 
 
 @router.get("/{profile_id}/{collection_id}/features/{feature_id}")
-def get_feature_profile(profile_id: str, collection_id: str, feature_id: str) -> dict[str, Any]:
+def get_feature_profile(profile_id: str, collection_id: str, feature_id: str, request: Request) -> dict[str, Any]:
     """One feature's profile: per card the latest value, its comparison and their difference, and its series.
 
     A card split `by` a column gives, for each period, its `parts`: one value, comparison and
     difference per value of that column, with its label.
 
-    A card whose table is not published, cannot be read as values per feature, or has no row
+    A card whose table is not published, cannot be read as values per feature, or has no value
     for this feature is listed under `left_out` with the reason, not in its section.
     """
     profile = _readable_profile(profile_id, collection_id)
-    metadata = build.file_metadata(profile.id, collection_id)
-    if metadata is None:
-        raise HTTPException(status_code=404, detail=f"Profile '{profile_id}' is not built yet for '{collection_id}'")
+    metadata = _built(profile, collection_id)
     rows = build.read_feature(profile.id, collection_id, feature_id).to_pylist()
     if not rows:
         detail = f"Feature '{feature_id}' has no values in profile '{profile_id}' for '{collection_id}'"
@@ -96,10 +94,11 @@ def get_feature_profile(profile_id: str, collection_id: str, feature_id: str) ->
                 left_out.append({"card": card.id, "table": card.table, "reason": "the profile is being rebuilt"})
             elif facts["left_out"]:
                 left_out.append({"card": card.id, "table": card.table, "reason": facts["left_out"]})
-            elif not card_rows:
+            elif all(row["value"] is None for row in card_rows):
+                # No rows, or rows without a value: a place outside what the table covers.
                 left_out.append({"card": card.id, "table": card.table, "reason": "no values for this feature"})
             else:
-                cards.append(_card(card, facts, card_rows))
+                cards.append(_card(card, facts, card_rows, request))
         sections.append({"title": section.title, "cards": cards})
     return {
         "profile": profile.id,
@@ -108,11 +107,13 @@ def get_feature_profile(profile_id: str, collection_id: str, feature_id: str) ->
         "feature_id": feature_id,
         "sections": sections,
         "left_out": left_out,
-        "links": [{"rel": "data", "href": f"/profiles/{profile.id}/{collection_id}/data.parquet"}],
+        "links": [
+            {"rel": "data", "href": absolute_url(request, f"/profiles/{profile.id}/{collection_id}/data.parquet")}
+        ],
     }
 
 
-def _card(card: Card, facts: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _card(card: Card, facts: dict[str, Any], rows: list[dict[str, Any]], request: Request) -> dict[str, Any]:
     """A card's JSON: one value per period, or for a card split `by` a column, one per part and period."""
     period_type = facts["period_type"]
 
@@ -160,8 +161,12 @@ def _card(card: Card, facts: dict[str, Any], rows: list[dict[str, Any]]) -> dict
         "latest": latest,
         "series": series,
         "notes": facts["notes"],
-        "links": [{"rel": "source", "href": f"/datasets/{card.table}"}]
-        + ([{"rel": "comparison", "href": f"/datasets/{card.compare_to}"}] if card.compare_to else []),
+        "links": [{"rel": "source", "href": absolute_url(request, f"/datasets/{card.table}")}]
+        + (
+            [{"rel": "comparison", "href": absolute_url(request, f"/datasets/{card.compare_to}")}]
+            if card.compare_to
+            else []
+        ),
     }
 
 
@@ -205,6 +210,14 @@ def _profile_or_404(profile_id: str) -> Profile:
     if profile is None:
         raise HTTPException(status_code=404, detail=f"Profile '{profile_id}' not found")
     return profile
+
+
+def _built(profile: Profile, collection_id: str) -> dict[str, Any]:
+    """What the collection's file was built from; 404 until it is built from the current definition."""
+    metadata = build.built_metadata(profile, collection_id)
+    if metadata is None:
+        raise HTTPException(status_code=404, detail=f"Profile '{profile.id}' is not built yet for '{collection_id}'")
+    return metadata
 
 
 def _readable_profile(profile_id: str, collection_id: str) -> Profile:

@@ -264,6 +264,10 @@ async def _services() -> AsyncGenerator[None]:
         # when the bucket may still let anyone read what it should not: the server does not start.
         from open_geo_service.stac.catalog_files import require_public_reads_closed, write_catalog_after_change
 
+        try:
+            profiles.remove_outdated()
+        except Exception:
+            logger.exception("Could not remove outdated profile files; continuing startup")
         write_catalog_after_change()
         require_public_reads_closed()
         maintenance = asyncio.create_task(_collect_pending_garbage_periodically())

@@ -8583,7 +8583,7 @@
   },
   "/profiles/{profile_id}/{collection_id}/features/{feature_id}": {
    "get": {
-    "description": "One feature's profile: per card the latest value, its comparison and their difference, and its series.\n\nA card split `by` a column gives, for each period, its `parts`: one value, comparison and\ndifference per value of that column, with its label.\n\nA card whose table is not published, cannot be read as values per feature, or has no row\nfor this feature is listed under `left_out` with the reason, not in its section.",
+    "description": "One feature's profile: per card the latest value, its comparison and their difference, and its series.\n\nA card split `by` a column gives, for each period, its `parts`: one value, comparison and\ndifference per value of that column, with its label.\n\nA card whose table is not published, cannot be read as values per feature, or has no value\nfor this feature is listed under `left_out` with the reason, not in its section.",
     "operationId": "get_feature_profile_profiles__profile_id___collection_id__features__feature_id__get",
     "parameters": [
      {
