@@ -112,6 +112,18 @@ def definition_digest(record: WorkflowRecord) -> str:
     return json_digest({"parameters": record.parameters, "process_graph": record.process_graph})
 
 
+def argument_problem(name: str, parameter: dict[str, Any], value: Any) -> str | None:
+    """A readable reason ``value`` does not fit the parameter, or None; ``null`` fits where its schema allows it."""
+    schema = parameter.get("schema")
+    if (
+        value is None
+        and isinstance(schema, list)
+        and any(isinstance(item, dict) and item.get("type") == "null" for item in schema)
+    ):
+        return None
+    return type_problem(name, parameter_schema(parameter), value)
+
+
 def type_problem(name: str, schema: dict[str, Any], value: Any) -> str | None:
     """A readable reason ``value`` does not fit a simple JSON Schema, or None."""
     subtype = schema.get("subtype")
@@ -218,7 +230,7 @@ def bind(reference: WorkflowReference, *, once: bool = False) -> BoundWorkflow:
         parameter = declared.get(name)
         if parameter is None:
             continue
-        problem = type_problem(name, parameter_schema(parameter), value)
+        problem = argument_problem(name, parameter, value)
         if problem is not None:
             problems.append(problem)
         elif parameter_schema(parameter).get("subtype") == COLLECTION_ID:

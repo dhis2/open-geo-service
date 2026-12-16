@@ -14,6 +14,7 @@ interval's periods are.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -25,6 +26,8 @@ from open_geo_service.shared.urls import SEGMENT_SAFE_ID_PATTERN
 _EXPORT_ID = "table-save"
 """The id the run's export definition is resolved under; it names no saved export."""
 SAVE_LABEL = "table save"
+_CHANGED = "changed_periods"
+"""The job cursor's key for the periods a save changed, kept with the rows it committed."""
 """The process name a save's job, or the completed job recording an inline save, is listed under."""
 
 
@@ -65,13 +68,19 @@ class TableTaken(ValueError):
     """The table dataset has another writer, or its id another kind of dataset."""
 
 
-def save(request: TableSave) -> tuple[Any, list[Any]]:
+def save(
+    request: TableSave,
+    *,
+    load_cursor: Callable[[], dict[str, Any] | None] | None = None,
+    save_cursor: Callable[[dict[str, Any]], None] | None = None,
+) -> tuple[Any, list[Any]]:
     """Run the workflow once and save its values to the table dataset.
 
     Returns the dataset's detail and the `dataset.updated` events the save owes, for the periods
     it changed. Raises TableTaken when the table is another writer's, ValueError for a request
     that cannot be saved, before anything is written, and `AccessRefused` when the run read a
-    restricted dataset.
+    restricted dataset. A job passes its cursor, which keeps the changed periods with the rows,
+    so a save run again after a crash still owes their event.
     """
     from open_geo_service import __version__
     from open_geo_service.exports.service import render_resolved_export, resolve_export_definition
@@ -116,6 +125,8 @@ def save(request: TableSave) -> tuple[Any, list[Any]]:
         ),
         complete=request.start is None,
         complete_periods=_interval_periods(request, rendered.content),
+        noted=(load_cursor() or {}).get(_CHANGED, []) if load_cursor is not None else [],
+        note=(lambda periods: save_cursor({_CHANGED: periods})) if save_cursor is not None else None,
     )
     return get_dataset_or_404(request.dataset_id), events
 
@@ -123,13 +134,15 @@ def save(request: TableSave) -> tuple[Any, list[Any]]:
 def execute_save(**kwargs: Any) -> Any:
     """The body of a save job (`Prefer: respond-async`). A module-level function, so a job can store its path.
 
-    The job passes its stored request, the `TableSave` body, as keyword arguments, beside callbacks
-    a save does not use; only the body's fields are read.
+    The job passes its stored request, the `TableSave` body, as keyword arguments, beside its
+    callbacks; a save keeps its changed periods in the job's cursor.
     """
     from open_geo_service.jobs.models import JobExecutionResult
 
     request = {name: value for name, value in kwargs.items() if name in TableSave.model_fields}
-    detail, events = save(TableSave.model_validate(request))
+    detail, events = save(
+        TableSave.model_validate(request), load_cursor=kwargs.get("load_cursor"), save_cursor=kwargs.get("save_cursor")
+    )
     return JobExecutionResult(result=detail.model_dump(mode="json"), events=events)
 
 

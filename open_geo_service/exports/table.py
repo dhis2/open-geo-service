@@ -12,7 +12,7 @@ and writes through the same code.
 from __future__ import annotations
 
 import io
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -331,6 +331,8 @@ def write_saved(
     provenance: ArtifactProvenance,
     complete_periods: Collection[str] = (),
     complete: bool = False,
+    noted: Collection[str] = (),
+    note: Callable[[list[str]], None] | None = None,
 ) -> tuple[ArtifactRecord, list[JobEventDraft]]:
     """Write a rendered payload as a workflow run saved once (`tables.saves`), with no pipeline.
 
@@ -338,21 +340,32 @@ def write_saved(
     *complete* say which stored rows the payload replaces in full (`tables.store.write_rows`).
     Returns the table's record and the `dataset.updated` event the write owes, as a delivery's,
     for the periods it changed: none for a table with no period.
+
+    *noted* are the changed periods (first days, ISO) an earlier attempt of the same save
+    committed, and *note* is called with every changed period in the transaction that stores the
+    rows, as `_Update` keeps a delivery's: a save run again after a crash still owes their event.
     """
     from open_geo_service.tables import store
 
-    changed: list[date] = []
+    changed = {date.fromisoformat(day) for day in noted}
+
+    def stored(periods: list[date] | None) -> None:
+        if periods:
+            changed.update(periods)
+            if note is not None:
+                note(sorted(day.isoformat() for day in changed))
+
     record = store.write_rows(
         **_write_arguments(*_read_payload(payload), execution=execution),
         provenance=provenance,
         once=True,
         complete_periods=complete_periods,
         complete=complete,
-        on_stored=lambda periods: changed.extend(periods or []),
+        on_stored=stored,
     )
     if not changed:
         return record, []
-    return record, [_update_event(record, store.period_ranges(changed, record.period_type), None)]
+    return record, [_update_event(record, store.period_ranges(sorted(changed), record.period_type), None)]
 
 
 def _write_arguments(

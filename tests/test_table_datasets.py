@@ -171,6 +171,19 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
         renamed.dataset_name == "Rain" and store.read_rows(renamed).to_pylist() == store.read_rows(record).to_pylist()
     )
 
+    # An earlier computation replacing the whole table, as a save does, is refused whole, though
+    # its rows have other keys (another reducer) than the later rows it would remove.
+    with pytest.raises(ValueError, match="later computation"):
+        store.write_rows(
+            dataset_id="precip_districts",
+            collection_id="districts",
+            rows=[_row("D1", 1.0, reducer="max")],
+            computed_at=FIRST,
+            complete=True,
+        )
+    latest = store.latest_record("precip_districts")
+    assert latest is not None and store.read_rows(latest).to_pylist() == store.read_rows(renamed).to_pylist()
+
 
 def test_a_new_collection_version_replaces_the_collections_rows_and_refuses_rows_for_the_old_one() -> None:
     """Values for two boundary versions never mix: a feature the new version dropped goes too."""

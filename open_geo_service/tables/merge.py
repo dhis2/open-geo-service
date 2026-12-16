@@ -65,7 +65,8 @@ def merge_rows(
     the collection, the collection's rows of any other version are dropped, so values for two
     boundary versions never mix. A stored row of a period starting on one of *complete_starts*
     that *new* lacks is dropped; with *complete*, *new* is the whole table, and every stored row
-    it lacks is dropped.
+    it lacks is dropped. Raises ValueError, so nothing is written, when a row it would drop was
+    computed later than *new*: a late result never replaces a newer one, whatever its keys.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
@@ -115,6 +116,14 @@ def merge_rows(
         in_complete = pc.is_in(stored.column(period_column), pa.array(list(complete_starts), pa.date32()))
         gone = in_complete.to_numpy(zero_copy_only=False) & ~is_matched
     if gone.any():
+        newest = pc.max(new.column(COMPUTED_AT))
+        if (
+            newest.is_valid
+            and pc.any(
+                pc.fill_null(pc.greater(stored.filter(pa.array(gone)).column(COMPUTED_AT), newest), False)
+            ).as_py()
+        ):
+            raise ValueError("a later computation wrote rows this write would replace; it is not saved")
         removed.append(stored.filter(pa.array(gone)))
     kept = ~(replaced | gone)
 

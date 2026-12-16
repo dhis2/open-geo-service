@@ -24,7 +24,7 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactProvenance
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
-from open_geo_service.tables import store
+from open_geo_service.tables import saves, store
 
 _BBOX = [30.0, -2.0, 30.4, -1.6]
 # One station in each of the first three columns of the 0.1 degree grid.
@@ -196,12 +196,18 @@ def test_a_static_raster_is_saved_as_one_row_per_feature_and_a_save_again_replac
     assert {row["feature_id"] for row in _rows(client, table)} == {"S1", "S2"}
     assert _stations_input(client, table, prefix)["changed"] is False
 
-    # A save with another method replaces the whole table, not only the rows with its keys.
-    assert client.post("/tables", json=_body(prefix, "elevation", "heights", method="max")).status_code == 200
+    # A save with another method replaces the whole table, not only the rows with its keys. An
+    # interval given as null, as its schema allows, is the interval left out.
+    again = _body(prefix, "elevation", "heights", method="max")
+    again["workflow"]["arguments"]["temporal_extent"] = None
+    response = client.post("/tables", json=again)
+    assert response.status_code == 200, response.text
     assert {(row["feature_id"], row["reducer"]) for row in _rows(client, table)} == {("S1", "max"), ("S2", "max")}
 
 
-def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(client: TestClient, sources: str) -> None:
+def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
+    client: TestClient, sources: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     prefix, table = sources, f"{sources}_rain_table"
 
     queued = client.post(
@@ -238,6 +244,28 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(clien
     assert client.post("/tables", json=again).status_code == 200
     by_period = {(row["period"], row["reducer"]) for row in _rows(client, table)}
     assert by_period == {("2026-01", "max"), ("2026-02", "max"), ("2026-03", "mean")}
+
+    # A save job that stopped after its rows committed still owes their event when run again,
+    # though the second run changes nothing.
+    cursor: dict[str, Any] = {}
+    stops = iter([RuntimeError("stopped after the commit")])
+    detail = ingestion_services.get_dataset_or_404
+
+    def stopping(dataset_id: str) -> Any:
+        if (stop := next(stops, None)) is not None:
+            raise stop
+        return detail(dataset_id)
+
+    monkeypatch.setattr(ingestion_services, "get_dataset_or_404", stopping)
+    job = {
+        **_body(prefix, "rain", "rain_table", method="min", start="2026-03", end="2026-03"),
+        "load_cursor": lambda: dict(cursor) or None,
+        "save_cursor": cursor.update,
+    }
+    with pytest.raises(RuntimeError):
+        saves.execute_save(**job)
+    events = saves.execute_save(**job).events
+    assert len(events) == 1 and "2026-03" in events[0].model_dump_json()
 
 
 def test_a_table_keeps_one_writer_and_a_run_of_restricted_data_is_not_saved(
