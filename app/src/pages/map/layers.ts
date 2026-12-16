@@ -522,6 +522,11 @@ async function showTable(
                 'circle-color',
                 colorExpression(idProperty, byFeature, colour, '#999'),
             )
+            // Drawn as in the table's thumbnail (`render_features_png`): 16 pixels across, with a
+            // dark outline that keeps a value coloured near white visible.
+            map.setPaintProperty('features-point', 'circle-radius', 8)
+            map.setPaintProperty('features-point', 'circle-stroke-color', '#2f5f2f')
+            map.setPaintProperty('features-point', 'circle-stroke-width', 1)
         }
         featureValues.set(map, (properties) => {
             const value = byFeature.get(String(properties[idProperty]))

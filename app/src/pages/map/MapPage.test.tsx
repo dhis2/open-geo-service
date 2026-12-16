@@ -448,6 +448,10 @@ test("colours a table's features by their value, and recolours them for the clas
     renderApp('/map?dataset=heights', {
         ...catalog,
         ...districts,
+        'GET /stac/vectors/districts/style.json': {
+            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
+            layers: [{ id: 'features-fill' }, { id: 'features-line' }, { id: 'features-point' }],
+        },
         'GET /stac/tables/catalog.json': {
             id: 'tables',
             links: [{ rel: 'child', href: './heights/collection.json', title: 'Heights by district' }],
@@ -477,4 +481,9 @@ test("colours a table's features by their value, and recolours them for the clas
     ])
     expect(screen.getByText('840')).toBeTruthy()
     expect(screen.queryByLabelText('Period')).toBeNull()
+    // Points are drawn as in the table's thumbnail.
+    const points = Object.fromEntries(
+        drawn.paint.filter(([layer]) => layer === 'features-point').map(([, property, value]) => [property, value]),
+    )
+    expect(points).toMatchObject({ 'circle-radius': 8, 'circle-stroke-color': '#2f5f2f', 'circle-stroke-width': 1 })
 })
