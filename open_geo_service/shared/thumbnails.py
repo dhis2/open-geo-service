@@ -436,7 +436,9 @@ def publish_thumbnail(kind: layout.Kind, dataset_id: str, render: Callable[[Path
 _FEATURE_FILL = "#cfe3cf"
 _FEATURE_EDGE = "#2f5f2f"
 _FEATURE_LINE_WIDTH = 0.4
-_FEATURE_POINT_SIZE = 6.0
+# A point is drawn about 2.5% of the thumbnail's long side across, so it stays visible where the
+# thumbnail is shown at a few hundred pixels.
+_FEATURE_POINT_PIXELS = 26
 
 
 def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_column: str | None = None) -> Path:
@@ -468,8 +470,6 @@ def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_co
     elif height == 0:
         ymin, ymax, height = ymin - width / 2, ymax + width / 2, width
 
-    scale = long_side / max(width, height)
-    pixel = max(width, height) / long_side
     # A GeometryCollection belongs to none of the buckets below, so a collection of them would
     # draw nothing. Exploding splits it (and every multi-part geometry) into single parts first.
     parts = frame.explode(index_parts=False)
@@ -480,7 +480,15 @@ def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_co
     if areas.empty and lines.empty and points.empty:
         # Raised rather than drawn: a blank image would replace a previous, useful thumbnail.
         raise ValueError(f"No drawable geometry among types {sorted(set(geometry_types))}")
+    if not points.empty:
+        # Room for half a point around the extent, so a point on its edge is drawn whole.
+        margin_pixels = _FEATURE_POINT_PIXELS / 2 + 1
+        margin = max(width, height) * margin_pixels / (long_side - 2 * margin_pixels)
+        xmin, ymin, xmax, ymax = xmin - margin, ymin - margin, xmax + margin, ymax + margin
+        width, height = width + 2 * margin, height + 2 * margin
 
+    scale = long_side / max(width, height)
+    pixel = max(width, height) / long_side
     dpi = 100
     fig = plt.figure(
         figsize=(max(1, round(width * scale)) / dpi, max(1, round(height * scale)) / dpi),
@@ -504,7 +512,11 @@ def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_co
             points.plot(
                 ax=ax,
                 color=points[fill_column].replace("none", _FEATURE_EDGE).tolist() if fill_column else _FEATURE_EDGE,
-                markersize=_FEATURE_POINT_SIZE,
+                # Matplotlib sizes a marker by its area in points squared.
+                markersize=(_FEATURE_POINT_PIXELS * 72 / dpi) ** 2,
+                # An outline keeps a point coloured near white visible on a light page.
+                edgecolor=_FEATURE_EDGE,
+                linewidth=_FEATURE_LINE_WIDTH * 2,
             )
         # Half a pixel of margin, so outlines along the frame's edge are not clipped in half.
         ax.set_xlim(xmin - pixel / 2, xmax + pixel / 2)
