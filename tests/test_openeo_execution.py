@@ -1996,12 +1996,13 @@ def test_persist_result_refuses_dataset_id_it_cannot_write(
 
 
 def test_persist_result_rejects_unknown_dataset_id(
-    job_service: OpenEOJobService, monkeypatch: pytest.MonkeyPatch
+    job_service: OpenEOJobService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from open_geo_service import config as api_config
 
     monkeypatch.setattr(api_config, "_cache", None)
     monkeypatch.delenv("GEOSERVICE_CONFIG", raising=False)
+    monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)  # not the developer's own data
     monkeypatch.setattr("open_geo_service.data_registry.services.datasets.get_dataset", lambda _id: None)
     envelope = SaveResultEnvelope(_small_dataset(), "Zarr", {"dataset_id": "no_such_dataset"})
     with pytest.raises(ValueError, match="plugins_dir is not configured"):

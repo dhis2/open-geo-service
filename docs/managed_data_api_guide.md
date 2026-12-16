@@ -235,6 +235,9 @@ A feature collection refresh (`POST /features/{id}/refresh`) answers its provide
 
 `GET /datasets` is the native managed-data catalog and the main consumer-facing data surface.
 
+A dataset id names one dataset: a raster, a feature collection or a table. An ingest, refresh,
+openEO publication or table write under an id a dataset of another kind holds is refused.
+
 Example:
 
 ```bash
