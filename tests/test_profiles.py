@@ -176,8 +176,9 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         "period": "2026-01",
         "period_start": "2026-01-01",
         "parts": [
-            {"part": "10", "label": "10", "value": 0.6, "comparison": 0.6, "difference": 0.0},
+            # In the order `part_labels` lists them, then the others.
             {"part": "50", "label": "Tree cover", "value": 0.4, "comparison": 0.4, "difference": 0.0},
+            {"part": "10", "label": "10", "value": 0.6, "comparison": 0.6, "difference": 0.0},
         ],
     }
     assert (elevation["label"], elevation["unit"], elevation["chart"]) == ("Elevation", "m", "none")

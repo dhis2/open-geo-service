@@ -57,7 +57,7 @@ A card's keys are of two kinds:
 | `label` | display | The card's title; the table's name when left out. |
 | `unit` | display | The unit shown; the table's when left out. |
 | `chart` | display | `series` (the default) or `none`. |
-| `part_labels` | display | A label for each part of a card split `by` a column; the part's value when left out. |
+| `part_labels` | display | A label for each part of a card split `by` a column, in the order the parts are shown; a part left out keeps its value as label and comes after. |
 
 Changing a data key rebuilds the profile's file at the next start. A display key is read from
 the definition with each request, so changing it needs no rebuild.

@@ -131,8 +131,17 @@ def _card(card: Card, facts: dict[str, Any], rows: list[dict[str, Any]]) -> dict
         series = [{**period(row["period_start"]), **values(row)} for row in rows]
         latest = next((point for point in reversed(series) if point["value"] is not None), None)
     else:
+        # Parts in the order `part_labels` lists them, then any other in the file's order.
+        listed = {name: index for index, name in enumerate(card.part_labels)}
         by_period: dict[date | None, list[dict[str, Any]]] = {}
-        for row in rows:
+        for row in sorted(
+            rows,
+            key=lambda row: (
+                row["period_start"] is not None,
+                row["period_start"],
+                listed.get(row["part"], len(listed)),
+            ),
+        ):
             by_period.setdefault(row["period_start"], []).append(row)
         series = [{**period(start), "parts": [part(row) for row in group]} for start, group in by_period.items()]
         latest = next(
