@@ -45,21 +45,21 @@ def _template(**overrides: Any) -> dict[str, Any]:
     ],
 )
 def test_ingestability_is_the_presence_of_a_plugin(template: dict[str, Any], expected: bool) -> None:
-    assert registry.is_ingestable(template) is expected
+    assert registry.is_fetched(template) is expected
 
 
 def test_a_static_template_with_a_plugin_is_still_ingestable() -> None:
     """`sync.kind` looks like the same question and is not. Keying on it would refuse
     `era5land_temperature_daily_normal_1991_2020`, which is static and ingests perfectly well —
     so the flag has to follow the plugin, which is what `create_artifact` requires."""
-    assert registry.is_ingestable(_template(sync={"kind": "static"}, ingestion={"plugin": "pkg.mod"})) is True
-    assert registry.is_ingestable(_template(sync={"kind": "temporal"})) is False
+    assert registry.is_fetched(_template(sync={"kind": "static"}, ingestion={"plugin": "pkg.mod"})) is True
+    assert registry.is_fetched(_template(sync={"kind": "temporal"})) is False
 
 
 def test_the_shipped_catalogue_splits_both_ways() -> None:
     """Guards the guard: if every built-in became ingestable the tests above would still pass
     while the listing had nothing left to distinguish."""
-    flags = {registry.is_ingestable(t) for t in registry.list_datasets()}
+    flags = {registry.is_fetched(t) for t in registry.list_datasets()}
     assert flags == {True, False}
 
 
@@ -72,7 +72,11 @@ def test_every_listed_template_reports_ingestability(client: TestClient) -> None
     assert all("ingestable" in t for t in payload)
     # For a raster template the flag is the registry's rule; a feature template's means its
     # provider is available, and is covered with the feature templates.
-    assert all(t["ingestable"] == registry.is_ingestable(t) for t in payload if t["itemType"] == "coverage")
+    rasters = {t["id"]: t for t in payload if t["itemType"] == "coverage"}
+    assert all(t["ingestable"] == registry.ingestability(t)[0] for t in rasters.values())
+    # A derived template is ingestable when it holds a recipe to run (CLIM-2072), and not otherwise.
+    assert rasters["chirps3_precipitation_monthly_anomaly_1991_2020"]["ingestable"] is True
+    assert rasters["chirps3_precipitation_daily_normal_1991_2020"]["ingestable"] is False
 
 
 def test_a_single_template_reports_it_too(client: TestClient) -> None:
@@ -163,7 +167,7 @@ def test_every_built_in_derived_template_names_a_built_in_workflow() -> None:
     from open_geo_service.openeo.workflows import _load_builtin_workflows
 
     workflow_ids = {workflow["id"] for workflow in _load_builtin_workflows()}
-    derived = [t for t in registry._load_builtin_datasets() if not registry.is_ingestable(t)]
+    derived = [t for t in registry._load_builtin_datasets() if not registry.is_fetched(t)]
 
     assert derived, "the built-in catalogue has derived templates"
     unlinked = {t["id"]: t.get("produced_by") for t in derived if producing_workflow(t) not in workflow_ids}
