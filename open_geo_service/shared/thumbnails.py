@@ -438,7 +438,7 @@ _FEATURE_EDGE = "#2f5f2f"
 _FEATURE_LINE_WIDTH = 0.4
 # A point is drawn about 1.6% of the thumbnail's long side across, so it stays visible where the
 # thumbnail is shown at a few hundred pixels.
-_FEATURE_POINT_PIXELS = 16
+FEATURE_POINT_PIXELS = 16
 
 
 def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_column: str | None = None) -> Path:
@@ -482,7 +482,7 @@ def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_co
         raise ValueError(f"No drawable geometry among types {sorted(set(geometry_types))}")
     if not points.empty:
         # Room for half a point around the extent, so a point on its edge is drawn whole.
-        margin_pixels = _FEATURE_POINT_PIXELS / 2 + 1
+        margin_pixels = FEATURE_POINT_PIXELS / 2 + 1
         margin = max(width, height) * margin_pixels / (long_side - 2 * margin_pixels)
         xmin, ymin, xmax, ymax = xmin - margin, ymin - margin, xmax + margin, ymax + margin
         width, height = width + 2 * margin, height + 2 * margin
@@ -513,7 +513,7 @@ def render_features_png(frame: Any, path: str | Path, *, long_side: int, fill_co
                 ax=ax,
                 color=points[fill_column].replace("none", _FEATURE_EDGE).tolist() if fill_column else _FEATURE_EDGE,
                 # Matplotlib sizes a marker by its area in points squared.
-                markersize=(_FEATURE_POINT_PIXELS * 72 / dpi) ** 2,
+                markersize=(FEATURE_POINT_PIXELS * 72 / dpi) ** 2,
                 # An outline keeps a point coloured near white visible on a light page.
                 edgecolor=_FEATURE_EDGE,
                 linewidth=_FEATURE_LINE_WIDTH * 2,

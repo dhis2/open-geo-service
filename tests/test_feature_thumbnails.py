@@ -112,7 +112,7 @@ def test_points_and_lines_are_drawn_as_well_as_polygons() -> None:
     # opaque 5 pixels from its centre, which is inset from the frame, so the frame's edge stays clear.
     _, height = image.size
     alpha = image.getchannel("A")
-    corner = (thumbnails._FEATURE_POINT_PIXELS // 2 + 1, height - 1 - (thumbnails._FEATURE_POINT_PIXELS // 2 + 1))
+    corner = (thumbnails.FEATURE_POINT_PIXELS // 2 + 1, height - 1 - (thumbnails.FEATURE_POINT_PIXELS // 2 + 1))
     assert alpha.getpixel((corner[0] + 5, corner[1])) == 255
     assert alpha.getpixel((0, height - 1)) == 0
 
