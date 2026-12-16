@@ -481,7 +481,7 @@ def test_the_provider_reports_the_release_it_read_the_latest_unless_named(stub_r
     assert (release, calls["release"]) == ("2026-11-18.0", "2026-11-18.0")
 
     # Overture removes releases after about two months; a pin to one is refused naming those there are.
-    with pytest.raises(ValueError, match=r"'2026-08-20\.0' is no longer published.*'2026-11-18\.0'"):
+    with pytest.raises(overture.SourceRefusedError, match=r"'2026-08-20\.0' is no longer published.*'2026-11-18\.0'"):
         overture.overture_features(release="2026-08-20.0", bbox=SIERRA_LEONE)
 
     # A server process reads the catalogue again on every run, so it follows a new release, and

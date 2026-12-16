@@ -6,6 +6,9 @@ dataset. Discovery mirrors `openeo/plugin_processes.py`'s `@process` scan: built
 installed package, then instance `plugins_dir`, last wins — kept as its own module rather than
 sharing code with that scanner, matching how `exports/registry.py` is also its own independent
 discovery path with the same shape.
+
+A provider raises `SourceRefusedError`, re-exported here, when the source cannot serve what its
+template asks for; the caller gets its message as a 502 (`shared/upstream_errors.py`).
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from types import ModuleType
 from typing import Any, TypeVar
 
 from open_geo_service import config as api_config
+from open_geo_service.shared.upstream_errors import SourceRefusedError as SourceRefusedError
 
 logger = logging.getLogger(__name__)
 
