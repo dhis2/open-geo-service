@@ -725,8 +725,9 @@ their source pages as `via`. Its `README.md` lists the columns and gives a DuckD
 table to its feature collection's GeoParquet on `collection_id` and `feature_id`. The dataset page
 shows how many rows it holds and links them as CSV and JSON.
 
-A table whose rows each hold a value of one feature in one period is drawn over those features,
-and its collection says how: `renders.default` gives its colours (the render extension, keyed 0-255
+A table whose rows each hold a value of one feature, in one period where it has periods, is drawn
+over those features; one with no period, such as elevation per station, is drawn as one period. Its
+collection says how: `renders.default` gives its colours (the render extension, keyed 0-255
 as a raster's are, with no `rescale`, since the range depends on the period and choices a reader
 picks), and a `thumbnail` asset its latest period drawn in them, written with each change of its
 rows. Its colours are those of the one published, continuous raster it was computed from whose
