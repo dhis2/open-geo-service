@@ -1693,9 +1693,6 @@ def _write_managed_zarr(
     if not isinstance(dataset_id, str) or not dataset_id:
         raise ValueError(f"'dataset_id' option must be a non-empty string, got {type(dataset_id).__name__}")
     require_segment_safe_id(dataset_id, "'dataset_id' option")
-    from open_geo_service.ingestions.records import require_free_id
-
-    require_free_id(dataset_id, layout.Kind.RASTER)
 
     from open_geo_service.data_registry.services import datasets as _reg
     from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template

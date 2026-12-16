@@ -627,10 +627,6 @@ def create_artifact(
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    try:
-        record_store.require_free_id(str(dataset["id"]), layout.Kind.RASTER)
-    except record_store.DatasetIdTaken as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     if registry_datasets.is_timeless(dataset):
         # No time axis, so no periods to resolve, plan or append: the plugin's `fetch` is called

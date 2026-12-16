@@ -236,9 +236,6 @@ A feature collection refresh (`POST /features/{id}/refresh`) answers its provide
 
 `GET /datasets` is the native managed-data catalog and the main consumer-facing data surface.
 
-A dataset id names one dataset: a raster, a feature collection or a table. An ingest, refresh,
-openEO publication or table write under an id a dataset of another kind holds is refused.
-
 Example:
 
 ```bash
@@ -355,8 +352,9 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9000/datase
 
 - **409** while the dataset is in use: an ingest, sync, feature refresh, derived-dataset
   refresh, or openEO job saving to it is queued or running, a pipeline reads or writes it, or a
-  derived dataset whose recipe reads it exists (the normal as well as the input of an anomaly). The detail names each: wait for the job, change or
-  delete the pipeline, or delete the derived dataset first, then delete again. A recipe whose
+  derived dataset whose recipe reads it exists (the normal as well as the input of an anomaly).
+  The detail names each: wait for the job, change or delete the pipeline, or delete the derived
+  dataset first, then delete again. A recipe whose
   derived dataset was never made does not hold its input. A derived dataset itself can be
   deleted, and its recipe computes it again on its next run.
 - **404** for an id with no dataset.
@@ -366,8 +364,7 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9000/datase
 
 What stays: the dataset's access restriction, so data ingested again under the same id is as
 restricted as before (lift it with `PUT /datasets/{dataset_id}/access`), and its dataset
-template, unless GeoService generated it for an openEO job's result. A template generated before
-this release is not marked as generated and stays.
+template, unless GeoService generated it for an openEO job's result.
 
 ## 7. Open a raster with the Python client
 

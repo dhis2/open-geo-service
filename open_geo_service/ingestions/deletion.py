@@ -14,7 +14,21 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Any
 
+from open_geo_service import storage
+from open_geo_service.data_registry.services import datasets as templates
+from open_geo_service.derivations import service as derivations
+from open_geo_service.derivations.inputs import recipe_inputs
 from open_geo_service.ingestions import records as record_store
+from open_geo_service.ingestions.services import rewrite_catalog
+from open_geo_service.jobs.models import JobStatus
+from open_geo_service.jobs.service import get_job_service
+from open_geo_service.openeo.job_store import store_list_jobs
+from open_geo_service.openeo.schemas import OpenEOJobStatus
+from open_geo_service.openeo.workflows import freeze_process_graph
+from open_geo_service.pipelines import store as pipeline_store
+from open_geo_service.pipelines import workflow
+from open_geo_service.pipelines.service import destination_plugins
+from open_geo_service.scheduler.service import get_scheduler_service
 from open_geo_service.shared.time import utc_now
 from open_geo_service.shared.urls import require_segment_safe_id
 from open_geo_service.state import db
@@ -110,12 +124,6 @@ def _uses(dataset_id: str) -> list[str]:
 
 def _writing_jobs(dataset_id: str) -> list[str]:
     """The native and openEO jobs queued or running that write *dataset_id*."""
-    from open_geo_service.derivations.service import pending_refresh_jobs
-    from open_geo_service.jobs.models import JobStatus
-    from open_geo_service.jobs.service import get_job_service
-    from open_geo_service.openeo.job_store import store_list_jobs
-    from open_geo_service.openeo.schemas import OpenEOJobStatus
-
     active = {JobStatus.ACCEPTED, JobStatus.RUNNING, JobStatus.RETRYING}
     native = [
         job.job_id
@@ -134,13 +142,15 @@ def _writing_jobs(dataset_id: str) -> list[str]:
         # Its publication is planned only once the result is computed, which can take long.
         or (job.status in running and dataset_id in _saved_datasets(job.process))
     ]
-    return native + publishing + [job.id for job in pending_refresh_jobs(dataset_id) if job.id not in publishing]
+    return (
+        native
+        + publishing
+        + [job.id for job in derivations.pending_refresh_jobs(dataset_id) if job.id not in publishing]
+    )
 
 
 def _saved_datasets(process: Mapping[str, Any]) -> set[str]:
     """The managed datasets a job's process graph saves to, through the workflows it calls too."""
-    from open_geo_service.openeo.workflows import freeze_process_graph
-
     graph = process.get("process_graph")
     if not isinstance(graph, dict):
         return set()
@@ -167,10 +177,6 @@ def _save_targets(value: Any) -> Iterator[str]:
 
 def _pipelines(dataset_id: str) -> list[tuple[str, str]]:
     """``(pipeline id, "reads" or "writes")`` for each pipeline that reads or writes *dataset_id*."""
-    from open_geo_service.pipelines import store as pipeline_store
-    from open_geo_service.pipelines import workflow
-    from open_geo_service.pipelines.service import destination_plugins
-
     plugins = destination_plugins()
     found: list[tuple[str, str]] = []
     for record in pipeline_store.list_records():
@@ -185,16 +191,13 @@ def _pipelines(dataset_id: str) -> list[tuple[str, str]]:
 
 def _recipes_reading(dataset_id: str) -> list[str]:
     """The derived datasets that exist and whose recipe reads *dataset_id*; a recipe never run uses nothing."""
-    from open_geo_service.derivations.inputs import recipe_inputs
-    from open_geo_service.derivations.service import RecipeWorkflowError, list_recipes, recipe_workflow
-
     found: list[str] = []
-    for recipe in list_recipes():
+    for recipe in derivations.list_recipes():
         if recipe.output == dataset_id or not record_store.dataset_records(recipe.output):
             continue
         try:
-            reads = {read.dataset_id for read in recipe_inputs(recipe, recipe_workflow(recipe))}
-        except RecipeWorkflowError:
+            reads = {read.dataset_id for read in recipe_inputs(recipe, derivations.recipe_workflow(recipe))}
+        except derivations.RecipeWorkflowError:
             # Its workflow cannot run it now; the arguments still name what it was made from.
             reads = {value for value in recipe.arguments.values() if isinstance(value, str)}
         if dataset_id in reads:
@@ -207,8 +210,6 @@ def _forget(dataset_id: str) -> tuple[int, bool]:
 
     Return how many records were removed and whether there was a schedule.
     """
-    from open_geo_service.ingestions.services import rewrite_catalog
-
     with db.store_write() as connection:
         removed = connection.execute("SELECT count(*) FROM records WHERE dataset_id = ?", (dataset_id,)).fetchone()[0]
         connection.execute("DELETE FROM records WHERE dataset_id = ?", (dataset_id,))
@@ -224,8 +225,6 @@ def _forget(dataset_id: str) -> tuple[int, bool]:
 def _reload_schedules(changed: bool) -> None:
     if not changed:
         return
-    from open_geo_service.scheduler.service import get_scheduler_service
-
     service = get_scheduler_service()
     service.reload()
     if reason := service.status().reload_error:
@@ -234,9 +233,6 @@ def _reload_schedules(changed: bool) -> None:
 
 def _remove_files(dataset_id: str, *, records: int, schedule: bool) -> Deleted:
     """Remove *dataset_id*'s folder of every kind and its generated template, then its mark."""
-    from open_geo_service import storage
-    from open_geo_service.data_registry.services import datasets as templates
-
     files = sum(storage.remove_folder(layout.dataset_dir(kind, dataset_id)) for kind in layout.Kind)
     template = templates.remove_generated_template(dataset_id)
     with db.store_write() as connection:

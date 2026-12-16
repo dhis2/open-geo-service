@@ -24,13 +24,11 @@ from open_geo_service.features import store, tiles
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.ingestions.records import require_free_id
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord, ArtifactVersion
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared import versions
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.thumbnails import write_feature_thumbnail
-from open_geo_service.storage import layout
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +116,6 @@ def _refresh_feature_collection_locked(
     so the new record lists it as replaced and `prune_superseded_files` removes it on a write
     after the grace period (`shared.versions`).
     """
-    require_free_id(dataset_id, layout.Kind.VECTOR)
     id_property = template.get("id_property")
     if not isinstance(id_property, str) or not id_property:
         raise ValueError(f"feature collection template '{dataset_id}' must declare a non-empty 'id_property'")

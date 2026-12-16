@@ -13,7 +13,6 @@ from pydantic import ValidationError
 from shapely.geometry import GeometryCollection, Point, Polygon, mapping
 
 from open_geo_service.ingestions import services
-from open_geo_service.ingestions.records import DatasetIdTaken
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -781,20 +780,22 @@ def test_a_raster_still_keeps_one_record_per_request_scope(monkeypatch: pytest.M
     assert len(services._load_records()) == 2
 
 
-def test_a_raster_under_a_feature_collections_id_is_refused_and_the_collection_stays(
+def test_raster_overwrite_does_not_replace_feature_with_same_dataset_and_scope(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """One id is one dataset, even for a raster of the same request scope."""
     _tmp_record_store(monkeypatch, tmp_path)
     feature = _feature_artifact()
     raster = _raster_artifact(dataset_id=feature.dataset_id, status=PublicationStatus.UNPUBLISHED)
     raster.request_scope = feature.request_scope.model_copy(deep=True)
     services.register_artifact_record(feature, publish=False)
 
-    with pytest.raises(DatasetIdTaken, match="held by a feature collection"):
-        services.register_artifact_record(raster, publish=False)
+    stored_raster = services.register_artifact_record(raster, publish=False)
 
-    assert services._load_records() == [feature]
+    records = services._load_records()
+    assert len(records) == 2
+    assert stored_raster.artifact_id == raster.artifact_id
+    assert records[0] == feature
+    assert records[1].format == ArtifactFormat.ICECHUNK
 
 
 # --- the gates ---------------------------------------------------------------------------

@@ -238,8 +238,13 @@ def test_a_lookup_of_one_dataset_checks_the_storage_of_its_own_records_only(monk
     )
     table = _artifact(artifact_id="table", source_dataset_id="cases", managed_dataset_id="cases")
     table = table.model_copy(update={"format": ArtifactFormat.PARQUET, "variable": None, "variables": []})
+    # A newer draft of another format under the table's id, as a batch job can leave one.
+    draft = _artifact(artifact_id="draft", source_dataset_id="cases", managed_dataset_id="cases").model_copy(
+        update={"created_at": datetime(2026, 2, 1, tzinfo=UTC)}
+    )
+    draft.publication.status = PublicationStatus.UNPUBLISHED
     older = table.model_copy(update={"artifact_id": "older", "created_at": datetime(2026, 1, 1, tzinfo=UTC)})
-    store_records([raster, collection, older, table])
+    store_records([raster, collection, older, table, draft])
     checked: list[str] = []
     monkeypatch.setattr(services, "_artifact_storage_exists", lambda artifact: not checked.append(artifact.artifact_id))
 

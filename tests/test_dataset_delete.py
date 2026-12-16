@@ -78,20 +78,17 @@ def _listed(client: TestClient) -> set[str]:
 
 
 def test_a_deleted_dataset_is_gone_from_every_listing_and_its_folder_and_the_others_stay(
-    client: TestClient, rain: ArtifactRecord, precip_districts: Any
+    client: TestClient, rain: ArtifactRecord, precip_districts: Any, tmp_path: Path
 ) -> None:
     assert _listed(client) == set(KINDS)
     for dataset_id, kind in KINDS.items():
         assert _files(dataset_id), dataset_id
         assert client.get(f"/stac/{kind}/{dataset_id}/collection.json").status_code == 200
-    # One id is one dataset, so a delete has one dataset to remove.
-    with pytest.raises(record_store.DatasetIdTaken, match="held by a table"):
-        store_records(
-            [
-                *ingestion_services._load_records(),
-                _raster_record("precip_districts").model_copy(update={"artifact_id": "p1"}),
-            ]
-        )  # pyright: ignore[reportPrivateUsage]
+    # One id can hold datasets of two kinds, so a delete removes its folder of every kind.
+    rain_rows = layout.dataset_dir(layout.Kind.TABLE, "rain")
+    staged = tmp_path / "rows.parquet"
+    staged.write_bytes(b"rows")
+    storage.write_file(rain_rows / "rows.parquet", staged)
 
     for deleted, kind in KINDS.items():
         assert client.delete(f"/datasets/{deleted}").status_code == 204, deleted
@@ -104,6 +101,7 @@ def test_a_deleted_dataset_is_gone_from_every_listing_and_its_folder_and_the_oth
         assert _listed(client) == set(remaining)
         assert all(_files(dataset_id) for dataset_id in remaining)
 
+    assert storage.scan(rain_rows) == []
     assert schedule_store.get_schedule("rain") is None
     assert not storage.repository_exists(layout.raster_store("rain"))
     assert sorted(path.name for path in registry_datasets.get_instance_datasets_dir().iterdir()) == ["by_hand.yaml"]
