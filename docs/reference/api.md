@@ -143,6 +143,24 @@ With `Prefer: respond-async` the ingestion runs as a background job. The answer 
 checkpoint. Syncs and feature collection
 refreshes sent with the same header are jobs at the same path.
 
+A [derived data source](../data/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe)
+with a recipe is created the same way, after its inputs have been ingested and published:
+
+```bash
+curl -s -i -X POST http://127.0.0.1:9000/ingestions \
+  -H "Content-Type: application/json" \
+  -d '{"dataset_id": "era5land_precipitation_monthly_anomaly_1991_2020"}'
+```
+
+It runs the recipe as an openEO batch job and answers `202` with `Location: /jobs/{job_id}` and
+the job's id as `ingestion_id`; follow the job at `GET /jobs/{job_id}`. That is an openEO job, not
+an ingestion job, so a client following both kinds of data source reads the `Location` header
+rather than building the URL from `ingestion_id`. Like every `Location` from `/ingestions` and
+`/sync`, the path includes any prefix the instance is mounted under. The dataset is computed over
+its input's whole coverage, or the range a recipe such as a normal's fixes, and replaces what it
+held; `start`, `end`, `overwrite` and `publish: false` are refused. Once created, the dataset is
+computed again for each update of its input.
+
 `GET /ingestions` lists the versions ingested, newest first, each as above;
 `GET /ingestions/{ingestion_id}` returns one.
 
@@ -155,16 +173,20 @@ A request that cannot run answers with a message that says why:
 | `400` | The request or the data source cannot work: a required `start` left out, a data source with no plugin that loads, a missing spatial or configuration input |
 | `404` | No data source with that id, or no extent configured |
 | `409` | The source cannot serve the requested range (no data, periods out of order or with gaps), another write of the same store is running, or a raster or vector data source shares its id with a table |
-| `502` | The data provider failed, or the instance lacks access to it |
+| `502` | The data provider failed, could not be reached, or the instance lacks access to it |
+| `504` | The HTTP client reports that the provider did not answer in time. A remote Zarr read that runs past its overall five-minute limit is still a `500`: that limit raises the same error as GeoService's own locks, so it is not taken for the provider's |
 | `503` | The server is a reader (`role: reader`), which refuses every write |
 
-A `502` covers two cases:
+A `502` covers these cases:
 
 - **The instance lacks access.** The plugin says what is missing: an API key, a licence to accept
   or an application to approve. Its message is the detail.
 - **The provider refused or failed the request.** The detail names the provider's host and its HTTP
-  status, with the provider's own explanation when it gives one. It never includes the request
-  URL, which may carry credentials. The full error stays in the server log.
+  status, with the provider's own explanation when it gives one, or the plugin's own message when
+  it found the refusal itself (a release the provider no longer publishes, say). It never includes
+  the request URL, which may carry credentials. The full error stays in the server log.
+- **The provider could not be reached.** The detail names its host: "The data provider
+  thredds.met.no could not be reached".
 
 ```json
 {
@@ -172,7 +194,8 @@ A `502` covers two cases:
 }
 ```
 
-An async ingestion, a sync job and a scheduled sync record the same message in the job's
+A feature collection refresh (`POST /features/{id}/refresh`) answers its provider's failures the
+same way. An async ingestion or refresh, a sync job and a scheduled sync record the same message in the job's
 `error.message`, as the request has already been answered with `202`. Any other failure is a
 `500`, with the traceback in the server log.
 
@@ -278,10 +301,10 @@ readers open by default, so GDAL, the Icechunk libraries and QGIS get the publis
 without being told a branch. Until a dataset is first published, `main` is the repository's
 initial, empty snapshot, and GeoService's own pages read `ingest` for it.
 
-- **An ingest or sync** commits each period to `ingest` as it is fetched, as one snapshot per run:
-  later periods amend the run's first commit. When the update is complete and recorded, `main`
-  moves to it, so readers never see a sync half done. A sync that fails part way keeps the periods
-  it committed on `ingest` for the next attempt to resume from, and readers keep the version they
+- **An ingest or sync** commits the periods it fetches to `ingest` in batches of the plugin's
+  `commit_batch_size`, as one snapshot per run: later batches amend the run's first commit. When
+  the update is complete and recorded, `main` moves to it, so readers never see a sync half done.
+  A sync that fails part way keeps the batches it committed on `ingest` for the next attempt to resume from, and readers keep the version they
   had.
 - **A rematerialization or an overwrite** is built on a temporary branch, from `ingest`, and
   `ingest` moves to it in one step once it is fetched, validated and normalized; publishing then

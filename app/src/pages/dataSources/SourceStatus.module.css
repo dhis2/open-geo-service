@@ -1,0 +1,6 @@
+/* Tag has no warning colour. Doubled to outrank Tag's own `div` rule. */
+.warning.warning {
+    background-color: var(--colors-yellow100);
+    color: var(--colors-yellow900);
+    fill: var(--colors-yellow800);
+}
