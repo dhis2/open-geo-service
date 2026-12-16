@@ -51,36 +51,21 @@ def _recipe_body() -> dict[str, Any]:
     return {"arguments": dict(_ANOMALY.arguments), "refresh_on": "observed_dataset_id"}
 
 
-def test_built_in_monthly_anomalies_refresh_after_their_source() -> None:
+def test_an_instance_recipe_is_refreshed_by_the_dataset_it_names(derived_templates: dict[str, str]) -> None:
     drivers = {recipe.output: recipe.input for recipe in derivations.list_recipes()}
 
-    assert {
-        output: drivers.get(output)
-        for output in (
-            "chirps3_precipitation_monthly_anomaly_1991_2020",
-            "chirps3_precipitation_monthly_relative_anomaly_1991_2020",
-            "era5land_temperature_monthly_anomaly_1991_2020",
-            "era5land_precipitation_monthly_anomaly_1991_2020",
-            "era5land_precipitation_monthly_relative_anomaly_1991_2020",
-        )
-    } == {
-        "chirps3_precipitation_monthly_anomaly_1991_2020": "chirps3_precipitation_monthly",
-        "chirps3_precipitation_monthly_relative_anomaly_1991_2020": "chirps3_precipitation_monthly",
-        "era5land_temperature_monthly_anomaly_1991_2020": "era5land_temperature_monthly",
-        "era5land_precipitation_monthly_anomaly_1991_2020": "era5land_precipitation_monthly",
-        "era5land_precipitation_monthly_relative_anomaly_1991_2020": "era5land_precipitation_monthly",
-    }
+    assert drivers == {derived_templates["anomaly"]: "chirps3_precipitation_monthly"}
 
 
 def test_startup_warns_of_recipes_their_workflow_cannot_run_and_starts(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, derived_templates: dict[str, str]
 ) -> None:
     """A workflow can be edited through the API, so one that cannot run a recipe leaves the instance starting."""
 
     def warned() -> dict[str, str]:
         return {r.args[0]: str(r.args[1]) for r in caplog.records if r.name == derivations.logger.name}  # type: ignore[index]
 
-    derivations.validate_recipes()  # the built-in recipes run
+    derivations.validate_recipes()  # the instance's recipes run
     assert warned() == {}
 
     broken = [

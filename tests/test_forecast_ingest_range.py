@@ -245,17 +245,57 @@ def test_post_ingestions_without_start_rejects_a_historical_dataset(client: Test
 # --- a climatology -------------------------------------------------------------------
 
 
+class DailyNormalPlugin:
+    """A source that publishes a ready-made day-of-year normal; never fetched here."""
+
+    async def periods(self, start: str, end: str) -> list[str]:
+        return [str(day) for day in range(1, 367)]
+
+    def fetch_period(self, period_id: str, bbox: list[float], **params: object) -> object:
+        raise NotImplementedError
+
+
+_FETCHED_NORMAL = "rain_daily_normal_fetched"
+
+
+@pytest.fixture
+def fetched_climatology(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    """A fetched climatology template in the instance's plugins_dir; core ships none (CLIM-2146)."""
+    from open_geo_service import config as api_config
+
+    (tmp_path / "rasters").mkdir()
+    _write_template(
+        tmp_path / "rasters",
+        f"""
+- id: {_FETCHED_NORMAL}
+  name: Fetched daily rainfall normal
+  variable: precip
+  period_type: climatology
+  sync:
+    kind: static
+  source_url: https://example.org/source
+  license: CC-BY-4.0
+  ingestion:
+    plugin: tests.test_forecast_ingest_range.DailyNormalPlugin
+""",
+        name="normal.yaml",
+    )
+    config = api_config.get_config()
+    monkeypatch.setattr(api_config, "get_config", lambda: {**config, "plugins_dir": str(tmp_path)})
+    return _FETCHED_NORMAL
+
+
 def test_a_climatology_is_offered_no_dates_and_logs_no_error(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    client: TestClient, caplog: pytest.LogCaptureFixture, fetched_climatology: str
 ) -> None:
     """Its ids are ordinals, so there is no date to prefill and none to demand.
 
     Asking `datetime_to_period_string` for a climatology raised, which was caught and logged as
-    an "Unexpected error" for the two ERA5-Land normal templates, while still offering a full
-    date for a period type that has no dates.
+    an "Unexpected error" for the ERA5-Land normal templates, while still offering a full date
+    for a period type that has no dates.
     """
     with caplog.at_level(logging.ERROR):
-        body = client.get("/data-sources/era5land_temperature_daily_normal_1991_2020").json()
+        body = client.get(f"/data-sources/{fetched_climatology}").json()
 
     assert body["ingest"] == {
         "start": "",
@@ -282,7 +322,9 @@ def _stop_at_the_plugin(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     return seen
 
 
-def test_a_climatology_ingest_without_dates_reaches_the_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_climatology_ingest_without_dates_reaches_the_plugin(
+    monkeypatch: pytest.MonkeyPatch, fetched_climatology: str
+) -> None:
     """The shared ingest path, not only the form's route, must take a climatology without dates.
 
     `_resolve_request_start` refused every omitted start that was not a forecast, so the form's
@@ -290,7 +332,7 @@ def test_a_climatology_ingest_without_dates_reaches_the_plugin(monkeypatch: pyte
     period". The scope is the whole reference period: the first and last ordinals.
     """
     seen = _stop_at_the_plugin(monkeypatch)
-    template = registry.get_dataset("era5land_temperature_daily_normal_1991_2020")
+    template = registry.get_dataset(fetched_climatology)
     assert template is not None
 
     with pytest.raises(_ReachedThePlugin):
@@ -307,7 +349,9 @@ def test_a_climatology_ingest_without_dates_reaches_the_plugin(monkeypatch: pyte
     assert (seen["start"], seen["end"]) == ("1", "366")
 
 
-def test_a_climatology_ingest_over_http_reaches_the_plugin(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_climatology_ingest_over_http_reaches_the_plugin(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, fetched_climatology: str
+) -> None:
     """The ingest form offers no start, so neither the route nor the ingest behind it may require one.
 
     `is_future_facing` is False for a climatology: its periods are not ahead of now, they are
@@ -317,4 +361,4 @@ def test_a_climatology_ingest_over_http_reaches_the_plugin(client: TestClient, m
     _stop_at_the_plugin(monkeypatch)
 
     with pytest.raises(_ReachedThePlugin):
-        client.post("/ingestions", json={"dataset_id": "era5land_temperature_daily_normal_1991_2020"})
+        client.post("/ingestions", json={"dataset_id": fetched_climatology})
