@@ -1,16 +1,18 @@
 """Table datasets as a pipeline destination: a workflow's value per feature and period, kept in OGS (CLIM-1554).
 
 The `table` destination renders a workflow's vector cube to the rows of a table dataset, in the
-built-in aggregation schema (`tables.schemas`), and delivers them through the one writer,
-`tables.store.write_rows`. The payload is those rows as a Parquet file, checked against the store
-when rendered, so a dry run reports what the writer would accept and a delivery merges exactly
-what was rendered into the table's current-value file.
+built-in aggregation schema (`tables.schemas`), or for a result with no time axis the
+static_aggregation schema, and delivers them through the one writer, `tables.store.write_rows`.
+The payload is those rows as a Parquet file, checked against the store when rendered, so a dry
+run reports what the writer would accept and a delivery merges exactly what was rendered into
+the table's current-value file. A workflow run saved once to a table (`tables.saves`) renders
+and writes through the same code.
 """
 
 from __future__ import annotations
 
 import io
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -41,6 +43,8 @@ _MAPPING_FIELDS = ("dataset_id", "collection_id", "name", "period_type", "unit")
 _NAME_KEY = b"ogs:dataset_name"
 SCHEMA = "aggregation"
 """The table schema the destination writes: values aggregated per feature and period (`tables.schemas`)."""
+STATIC_SCHEMA = "static_aggregation"
+"""The table schema for a result with no time axis: values aggregated per feature, with no period."""
 
 
 class TableDestinationSettings(BaseModel):
@@ -126,7 +130,7 @@ class TableExportPlugin(BaseExportPlugin):
         checks: list[DestinationCheck] = []
         try:
             store.require_table_id(parsed.dataset_id)
-            _require_no_other_pipeline(parsed.dataset_id, context.export_id)
+            require_no_other_pipeline(parsed.dataset_id, context.export_id)
             store.require_writer(parsed.dataset_id, context.export_id)
             checks.append(
                 DestinationCheck(id="table_dataset", status="pass", message=f"rows go to '{parsed.dataset_id}'")
@@ -173,22 +177,18 @@ class TableExportPlugin(BaseExportPlugin):
         from open_geo_service.tables.store import period_label
 
         try:
-            table, _name, period_type = _read_payload(content)
+            table, _name, period_type, _schema = _read_payload(content)
         except Exception:
             return []
         rows = table.to_pylist()
-        rows.sort(key=lambda row: (row["period_start"], row["feature_id"]))
+        rows.sort(key=lambda row: (row.get("period_start") or date.min, row["feature_id"]))
         sample: list[dict[str, Any]] = []
         for row in rows[:limit]:
             name = row.get("feature_name")
-            sample.append(
-                {
-                    "feature": {"value": row["feature_id"], "label": name} if name else row["feature_id"],
-                    "period": period_label(row["period_start"], period_type),
-                    "value": row["value"],
-                    "reducer": row["reducer"],
-                }
-            )
+            entry = {"feature": {"value": row["feature_id"], "label": name} if name else row["feature_id"]}
+            if row.get("period_start") is not None:
+                entry["period"] = period_label(row["period_start"], period_type)
+            sample.append({**entry, "value": row["value"], "reducer": row["reducer"]})
         return sample
 
     # --- render and send ---------------------------------------------------------------------
@@ -208,28 +208,34 @@ class TableExportPlugin(BaseExportPlugin):
         return dict(mapping)
 
     def render(self, data: Any, mapping: dict[str, Any]) -> RenderedExport:
-        """The result's rows, checked by the table store's writer, as a Parquet file."""
+        """The result's rows, checked by the table store's writer, as a Parquet file.
+
+        A result with no time axis, from a source such as elevation, has no period: its rows
+        follow the static_aggregation schema.
+        """
         import pyarrow as pa
         import pyarrow.parquet as pq
 
+        from open_geo_service.exports.service import has_period_axis
         from open_geo_service.features.services import feature_names
         from open_geo_service.plugins.processes.aggregate_spatial_classes import REDUCERS as CLASS_REDUCERS
         from open_geo_service.shared.time import cadence_of
         from open_geo_service.tables import store
 
+        periodic = has_period_axis(data, _PERIOD_FIELD)
         # The result's own cadence: a graph that aggregates in time makes it coarser than its source.
-        period_type = cadence_of(data) or mapping.get("period_type")
+        period_type = (cadence_of(data) or mapping.get("period_type")) if periodic else None
         frame, reducer = _frame(data)
         # A class statistic is not in the source's unit, which the mapping carries; the result says
         # its own unit, when it has one.
         unit = _attr(data, "units") if reducer in CLASS_REDUCERS else mapping.get("unit")
-        id_field, value_field = _fields(frame)
+        id_field, value_field = _fields(frame, periodic=periodic)
         names = feature_names(mapping["collection_id"])
         rows = [
             {
                 "feature_id": str(record[id_field]),
                 "feature_name": names.get(str(record[id_field])),
-                "period_start": _period(record[_PERIOD_FIELD]),
+                **({"period_start": _period(record[_PERIOD_FIELD])} if periodic else {}),
                 "class": str(record[_CLASS_FIELD]) if _CLASS_FIELD in record else None,
                 "value": _value(record[value_field]),
                 "coverage": _value(record.get(COVERAGE_COORD)),
@@ -242,7 +248,7 @@ class TableExportPlugin(BaseExportPlugin):
             dataset_id=mapping["dataset_id"],
             collection_id=mapping["collection_id"],
             rows=rows,
-            schema=SCHEMA,
+            schema=SCHEMA if periodic else STATIC_SCHEMA,
             period_type=period_type,
             written_at=datetime.now(UTC),
             # The delivery names the pipeline, and `send` checks it is the table's writer.
@@ -260,7 +266,7 @@ class TableExportPlugin(BaseExportPlugin):
             record_count=table.num_rows,
             periods=tuple(
                 store.period_label(start, period_type)
-                for start in sorted(set(table.column("period_start").to_pylist()))
+                for start in sorted(set(table.column("period_start").to_pylist() if periodic else []))
             ),
         )
 
@@ -278,37 +284,23 @@ class TableExportPlugin(BaseExportPlugin):
         from open_geo_service.tables import store
 
         created_at = datetime.now(UTC).isoformat()
-        table, name, period_type = _read_payload(payload)
-        collection_id = table.column("collection_id")[0].as_py()
-        # The store fills in the current version, refusing rows computed for another: the one the
-        # job read, else the one current when the payload was rendered.
-        rendered_for = table.column("collection_version")[0].as_py()
-        rows = table.drop_columns(["written_at", "computed_at", "collection_version"]).to_pylist()
-        arguments: dict[str, Any] = {
-            "dataset_id": table.column("dataset_id")[0].as_py(),
-            "collection_id": collection_id,
-            "rows": rows,
-            "schema": SCHEMA,
-            "written_at": table.column("written_at")[0].as_py(),
-        }
+        rendered = _read_payload(payload)
+        submitted = rendered[0].num_rows
         outcome = ExportOutcome.DRY_RUN if dry_run else ExportOutcome.SUCCESS
         message: str | None = None
-        update = None if dry_run or context is None else _Update(context, str(arguments["dataset_id"]))
+        dataset_id = rendered[0].column("dataset_id")[0].as_py()
+        update = None if dry_run or context is None else _Update(context, str(dataset_id))
+        execution = context.source_provenance if context is not None else None
         try:
-            arguments["collection_version"] = _version_read(context, collection_id) or rendered_for
-            arguments["computed_at"] = _computed_at(context)
+            arguments = _write_arguments(*rendered, execution=execution)
             if dry_run:
+                arguments.pop("dataset_name")
                 store.check_rows(
-                    **arguments,
-                    period_type=period_type,
-                    provenance=_provenance(context),
-                    pipeline_id=context.export_id if context else None,
+                    **arguments, provenance=_provenance(context), pipeline_id=context.export_id if context else None
                 )
             else:
                 store.write_rows(
                     **arguments,
-                    dataset_name=name,
-                    period_type=period_type,
                     provenance=_provenance(context),
                     pipeline_id=context.export_id if context else None,
                     on_stored=update.stored if update else None,
@@ -317,19 +309,73 @@ class TableExportPlugin(BaseExportPlugin):
                     update.finish()
         except ValueError as exc:
             outcome, message = ExportOutcome.REJECTED, str(exc)
-        accepted = len(rows) if outcome is not ExportOutcome.REJECTED else 0
+        accepted = submitted if outcome is not ExportOutcome.REJECTED else 0
         return ExportReport(
             plugin_id=self.id,
             dry_run=dry_run,
             outcome=outcome,
             message=message,
             payload_sha256=hashlib.sha256(payload).hexdigest(),
-            submitted=len(rows),
+            submitted=submitted,
             imported=0 if dry_run else accepted,
-            ignored=len(rows) - accepted,
+            ignored=submitted - accepted,
             created_at=created_at,
             finished_at=datetime.now(UTC).isoformat(),
         )
+
+
+def write_saved(
+    payload: bytes,
+    *,
+    execution: dict[str, Any],
+    provenance: ArtifactProvenance,
+    complete_periods: Collection[str] = (),
+    complete: bool = False,
+) -> tuple[ArtifactRecord, list[JobEventDraft]]:
+    """Write a rendered payload as a workflow run saved once (`tables.saves`), with no pipeline.
+
+    *execution* is the run's execution evidence, which says what it read. *complete_periods* and
+    *complete* say which stored rows the payload replaces in full (`tables.store.write_rows`).
+    Returns the table's record and the `dataset.updated` event the write owes, as a delivery's,
+    for the periods it changed: none for a table with no period.
+    """
+    from open_geo_service.tables import store
+
+    changed: list[date] = []
+    record = store.write_rows(
+        **_write_arguments(*_read_payload(payload), execution=execution),
+        provenance=provenance,
+        once=True,
+        complete_periods=complete_periods,
+        complete=complete,
+        on_stored=lambda periods: changed.extend(periods or []),
+    )
+    if not changed:
+        return record, []
+    return record, [_update_event(record, store.period_ranges(changed, record.period_type), None)]
+
+
+def _write_arguments(
+    table: Any, name: str | None, period_type: str | None, schema: str | None, *, execution: dict[str, Any] | None
+) -> dict[str, Any]:
+    """What the table store's writer takes for a rendered payload's rows, with the version the run read.
+
+    The store fills in the current collection version, refusing rows computed for another: the
+    one the run read, else the one current when the payload was rendered.
+    """
+    collection_id = table.column("collection_id")[0].as_py()
+    rendered_for = table.column("collection_version")[0].as_py()
+    return {
+        "dataset_id": table.column("dataset_id")[0].as_py(),
+        "collection_id": collection_id,
+        "rows": table.drop_columns(["written_at", "computed_at", "collection_version"]).to_pylist(),
+        "schema": schema,
+        "written_at": table.column("written_at")[0].as_py(),
+        "dataset_name": name,
+        "period_type": period_type,
+        "collection_version": _version_read(execution, collection_id) or rendered_for,
+        "computed_at": _computed_at(execution),
+    }
 
 
 def _provenance(context: DeliveryContext | None) -> ArtifactProvenance | None:
@@ -341,8 +387,12 @@ def _provenance(context: DeliveryContext | None) -> ArtifactProvenance | None:
     return job_provenance(context.source_job_id, context.source_provenance, pipeline_id=context.export_id)
 
 
-def _require_no_other_pipeline(dataset_id: str, pipeline_id: str) -> None:
-    """Refuse a table dataset another pipeline's destination names, before either has written it."""
+def require_no_other_pipeline(dataset_id: str, pipeline_id: str | None = None) -> None:
+    """Refuse a table dataset another pipeline's destination names, before either has written it.
+
+    *pipeline_id* is the pipeline asking, None for a workflow run saved once, which no pipeline's
+    table may take.
+    """
     from open_geo_service.pipelines import store as pipeline_store
 
     for record in pipeline_store.list_records():
@@ -415,15 +465,15 @@ def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]], produc
     )
 
 
-def _computed_at(context: DeliveryContext | None) -> datetime | None:
-    """When the delivered job's attempt started, from its execution evidence; None when unknown."""
-    started = (context.source_provenance or {}).get("started_at") if context is not None else None
+def _computed_at(execution: dict[str, Any] | None) -> datetime | None:
+    """When the run's attempt started, from its execution evidence; None when unknown."""
+    started = (execution or {}).get("started_at")
     return datetime.fromisoformat(started) if isinstance(started, str) else None
 
 
-def _version_read(context: DeliveryContext | None, collection_id: str) -> str | None:
-    """The version of *collection_id* the delivered job read, from its execution evidence; None when unknown."""
-    sources = (context.source_provenance or {}).get("sources", []) if context is not None else []
+def _version_read(execution: dict[str, Any] | None, collection_id: str) -> str | None:
+    """The version of *collection_id* the run read, from its execution evidence; None when unknown."""
+    sources = (execution or {}).get("sources", [])
     read = {
         source.get("created_at")
         for source in sources
@@ -444,19 +494,22 @@ def _parse_settings(settings: dict[str, Any]) -> TableDestinationSettings:
         raise ValueError(f"{location + ': ' if location else ''}{error['msg']}") from None
 
 
-def _read_payload(payload: bytes) -> tuple[Any, str | None, str | None]:
-    """The rows of a rendered payload, with the dataset name and period type from its footer."""
+def _read_payload(payload: bytes) -> tuple[Any, str | None, str | None, str | None]:
+    """The rows of a rendered payload, with the dataset name, period type and schema id from its footer."""
+    import json
+
     import pyarrow.parquet as pq
 
-    from open_geo_service.tables.store import PERIOD_TYPE_KEY
+    from open_geo_service.tables.store import PERIOD_TYPE_KEY, SCHEMA_KEY
 
     table = pq.read_table(io.BytesIO(payload))
     metadata = table.schema.metadata or {}
-    name, period_type = metadata.get(_NAME_KEY), metadata.get(PERIOD_TYPE_KEY)
+    name, period_type, schema = metadata.get(_NAME_KEY), metadata.get(PERIOD_TYPE_KEY), metadata.get(SCHEMA_KEY)
     return (
         table.replace_schema_metadata(None),
         name.decode() if name else None,
         period_type.decode() if period_type else None,
+        str(json.loads(schema)["id"]) if schema else None,
     )
 
 
@@ -484,14 +537,14 @@ def _attr(data: Any, name: str) -> Any:
     return next((var.attrs.get(name) for var in data.data_vars.values() if var.attrs.get(name) is not None), None)
 
 
-def _fields(frame: Any) -> tuple[str, str]:
-    """The feature id column and the one value column of *frame*."""
+def _fields(frame: Any, *, periodic: bool) -> tuple[str, str]:
+    """The feature id column and the one value column of *frame*, which has a period column when *periodic*."""
     from open_geo_service.exports.tabular import non_value_fields
     from open_geo_service.shared.vectors import feature_id_field
 
     id_field = feature_id_field(frame, GEOMETRY_FIELD)
-    if id_field not in frame.columns or _PERIOD_FIELD not in frame.columns:
-        raise ValueError("a table destination needs a result with feature ids and a time dimension 't'")
+    if id_field not in frame.columns or (periodic and _PERIOD_FIELD not in frame.columns):
+        raise ValueError("a table destination needs a result with feature ids")
     excluded = non_value_fields(frame) | {id_field, _PERIOD_FIELD, _CLASS_FIELD, _CLASS_LABEL_FIELD}
     values = [str(column) for column in frame.columns if str(column) not in excluded]
     if len(values) != 1:

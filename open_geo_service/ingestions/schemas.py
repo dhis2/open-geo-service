@@ -462,7 +462,7 @@ class FeatureDetail(BaseModel):
 
 
 class ArtifactProvenance(BaseModel):
-    """How an artifact was produced, for one produced by an openEO job.
+    """How an artifact was produced: by an openEO job, or by a workflow run saved once to a table.
 
     Three identities stay distinct: ``producer_job_id`` names the job that produced the data,
     the record's ``artifact_id`` names the logical artifact, and ``output_snapshot_id`` names
@@ -470,8 +470,17 @@ class ArtifactProvenance(BaseModel):
     artifact's ``version`` stays None unless OGS deliberately releases it.
     """
 
-    producer_kind: Literal["openeo_job"] = "openeo_job"
-    producer_job_id: str = Field(description="Id of the openEO job whose save_result produced the artifact.")
+    producer_kind: Literal["openeo_job", "workflow_run"] = Field(
+        default="openeo_job",
+        description=(
+            "What produced the artifact: an openEO job, or a workflow run saved once to a table dataset "
+            "(`POST /tables`), which no openEO job ran."
+        ),
+    )
+    producer_job_id: str | None = Field(
+        default=None,
+        description="Id of the openEO job whose save_result produced the artifact; None for a workflow run.",
+    )
     output_snapshot_id: str | None = Field(
         default=None, description="Id of the Icechunk snapshot the producing job committed."
     )
@@ -864,9 +873,9 @@ class DatasetInput(BaseModel):
     changed: bool | None = Field(
         default=None,
         description=(
-            "Whether the input has been updated since the producing job read it. None when that "
-            "cannot be told: the job did not record what it read, the input has no snapshots (a "
-            "feature collection), or it is no longer published."
+            "Whether the input has been updated since the producing job read it: a feature collection "
+            "by its version, a raster by its snapshot. None when that cannot be told: the job did not "
+            "record what it read, or the input is no longer published."
         ),
     )
     href: str = Field(description="Relative API path of the input dataset.")
@@ -875,8 +884,15 @@ class DatasetInput(BaseModel):
 class DatasetProvenance(BaseModel):
     """How a workflow-produced dataset was made. The production time is the dataset's `last_updated`."""
 
-    producer_job_id: str = Field(description="Id of the openEO job whose save_result produced the dataset.")
-    producer_job_href: str = Field(description="Relative API path of the producing job.")
+    producer_kind: Literal["openeo_job", "workflow_run"] = Field(
+        default="openeo_job",
+        description="An openEO job, or a workflow run saved to a table dataset (`POST /tables`).",
+    )
+    producer_job_id: str | None = Field(
+        default=None,
+        description="Id of the openEO job whose save_result produced the dataset; None for a workflow run.",
+    )
+    producer_job_href: str | None = Field(default=None, description="Relative API path of the producing job.")
     process_sha256: str | None = Field(default=None, description="Digest of the process graph the job ran.")
     ogs_version: str | None = Field(default=None, description="Version of Open Geo Service that ran the job.")
     output_snapshot_id: str | None = Field(default=None, description="Icechunk snapshot the job committed.")

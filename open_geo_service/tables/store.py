@@ -113,9 +113,11 @@ def write_rows(
     provenance: ArtifactProvenance | None = None,
     publish: bool = True,
     complete_periods: Collection[str] = (),
+    complete: bool = False,
     collection_version: str | None = None,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
+    once: bool = False,
     on_stored: Callable[[list[date] | None], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
@@ -124,10 +126,11 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed. A write that would store exactly what is
-    stored, under the same name and schema, writes nothing and returns the current record.
-    *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
-    (`require_writer`).
+    row of one of them that *rows* lack is removed. With *complete*, *rows* are the whole table,
+    and every stored row they lack is removed. A write that would store exactly what is stored,
+    under the same name and schema, writes nothing and returns the current record.
+    *pipeline_id* is the pipeline writing the rows, and *once* marks a workflow run saved once
+    (`tables.saves`); neither, a table template's ingest (`require_writer`).
 
     *on_stored* is called inside the transaction that stores the record, so a store write it makes
     commits with the rows or not at all: with the first days of the periods whose values the write
@@ -154,13 +157,19 @@ def write_rows(
             collection_version=collection_version,
             computed_at=computed_at,
             pipeline_id=pipeline_id,
+            once=once,
         )
         existing = latest_record(dataset_id)
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
         merge = merge_rows(
-            stored, table, declared, collection_id, _starts_of(stored, declared, period_type, complete_periods)
+            stored,
+            table,
+            declared,
+            collection_id,
+            _starts_of(stored, declared, period_type, complete_periods),
+            complete=complete,
         )
         merged = merge.table.replace_schema_metadata(_metadata(declared, period_type))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
@@ -229,25 +238,32 @@ def write_rows(
     return registered
 
 
-def require_writer(dataset_id: str, pipeline_id: str | None, existing: ArtifactRecord | None = None) -> None:
-    """Refuse a write to a table dataset from another writer than its own: one pipeline, or its template.
+def require_writer(
+    dataset_id: str, pipeline_id: str | None, existing: ArtifactRecord | None = None, *, once: bool = False
+) -> None:
+    """Refuse a write to a table dataset from another writer than its own.
 
-    *pipeline_id* is the writing pipeline, None for a table template's ingest. Two writers would
-    replace each other's values, and the record would describe only the latest. *existing* is
-    the dataset's current record, read when not given.
+    A table has one writer: one pipeline, its template, or workflow runs saved once
+    (`tables.saves`), which its provenance records as `workflow_run`. *pipeline_id* is the
+    writing pipeline and *once* marks a workflow run saved once; neither, a table template's
+    ingest. Two writers would replace each other's values, and the record would describe only
+    the latest. *existing* is the dataset's current record, read when not given.
     """
     from open_geo_service.tables.templates import get_table_template
 
-    if pipeline_id is not None and get_table_template(dataset_id) is not None:
-        raise ValueError(
-            f"table dataset '{dataset_id}' is written by its data source; a pipeline cannot write it. "
-            "Write to another table dataset"
-        )
+    another = "give each pipeline its own table dataset" if pipeline_id is not None else "save to another table dataset"
+    if (pipeline_id is not None or once) and get_table_template(dataset_id) is not None:
+        raise ValueError(f"table dataset '{dataset_id}' is written by its data source; {another}")
     existing = existing or latest_record(dataset_id)
-    writer = existing.provenance.pipeline_id if existing is not None and existing.provenance is not None else None
-    if writer is not None and writer != pipeline_id:
+    provenance = existing.provenance if existing is not None else None
+    if provenance is None:
+        return
+    if provenance.pipeline_id is not None and provenance.pipeline_id != pipeline_id:
+        raise ValueError(f"table dataset '{dataset_id}' is written by pipeline '{provenance.pipeline_id}'; {another}")
+    if provenance.producer_kind == "workflow_run" and not once:
         raise ValueError(
-            f"table dataset '{dataset_id}' is written by pipeline '{writer}'; give each pipeline its own table dataset"
+            f"table dataset '{dataset_id}' is saved from workflow runs (POST /tables), so a pipeline cannot "
+            "take it over; write to another table dataset"
         )
 
 
@@ -289,6 +305,7 @@ def check_rows(
     check_writer: bool = True,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
+    once: bool = False,
 ) -> pa.Table:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
@@ -317,8 +334,9 @@ def check_rows(
 
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
     refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
-    (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
-    *check_writer* is False for rows whose writer is not known yet. A dataset whose newest record
+    (`require_writer`): *pipeline_id* names the writing pipeline and *once* a workflow run saved
+    once; neither, a table template's ingest. *check_writer* is False for rows whose writer is
+    not known yet. A dataset whose newest record
     does not name its newest file takes no rows until it does (`_require_stored_file`).
     """
     require_segment_safe_id(dataset_id, "table dataset id")
@@ -327,7 +345,7 @@ def check_rows(
     existing = latest_record(dataset_id)
     declared = _dataset_schema(dataset_id, existing, schema)
     if check_writer:
-        require_writer(dataset_id, pipeline_id, existing)
+        require_writer(dataset_id, pipeline_id, existing, once=once)
     _require_same_sources(dataset_id, existing, provenance)
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):

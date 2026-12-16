@@ -34,7 +34,7 @@ open_geo_service/
 open_geo_service/plugins/rasters/   # built-in raster dataset templates (chirps3.yaml, worldpop.yaml, …)
 open_geo_service/plugins/vectors/   # built-in vector dataset templates and providers
 open_geo_service/plugins/tables/   # table plugins (CSV); table templates go here too
-open_geo_service/plugins/tables/schemas/   # built-in table schemas (aggregation.yaml)
+open_geo_service/plugins/tables/schemas/   # built-in table schemas (aggregation.yaml, static_aggregation.yaml)
 app/                 # the web interface: a React app on the public API (docs/app_development.md)
 openeo-editor/       # build inputs for the openEO Web Editor served at /openeo/ (built into open_geo_service/openeo/editor/)
 tests/

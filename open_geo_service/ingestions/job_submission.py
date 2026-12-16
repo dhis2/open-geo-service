@@ -5,6 +5,13 @@ from open_geo_service.jobs.models import JobRecord
 from open_geo_service.jobs.service import get_job_service
 
 INGESTION_JOB_HREF_BASE = "/ingestions/jobs"
+"""Where an ingestion, sync, feature refresh or table save job is followed."""
+
+
+def prefers_async(prefer: str | None) -> bool:
+    """Whether a `Prefer` header asks for `respond-async`: queue the work as a job and answer 202."""
+    directives = [item.strip().split(";", 1)[0].strip().lower() for item in (prefer or "").split(",")]
+    return "respond-async" in directives
 
 
 def submit_sync_job(

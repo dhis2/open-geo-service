@@ -35,6 +35,7 @@ Operational note:
 - `GET /features/{collection_id}/data.pmtiles`
 - `GET /features/{collection_id}/names`
 - `GET /features/{collection_id}/styles/default.json`
+- `POST /tables`
 - `GET /tables/{dataset_id}/rows`
 - `GET /tables/{dataset_id}/data.parquet`
 - `GET /stac/catalog.json`
@@ -664,16 +665,44 @@ aggregation used. A per-class result, from `aggregate_spatial_classes`, gives on
 with the class code in `class`. A dry run shows the first rows and checks them against the store
 without writing.
 
+A workflow's values can also be saved once, with no pipeline: `POST /tables` runs the workflow
+and writes its result to a table dataset, created on the first save. This suits values that are
+computed rarely, such as elevation per health facility:
+
+```bash
+curl -s -X POST http://127.0.0.1:9000/tables -H 'Content-Type: application/json' -d '{
+  "dataset_id": "facility_elevation",
+  "name": "Elevation per facility",
+  "workflow": {
+    "id": "aggregate_by_features",
+    "arguments": {"dataset_id": "copernicus_dem", "geometries": {"from_features": "facilities"}, "method": "mean"}
+  }
+}'
+```
+
+A dataset with no time axis gives one row per feature, in the `static_aggregation` schema. For a
+dataset with periods, `start` and `end` (period names, such as `2026-01`) give the interval the
+workflow's temporal-interval parameter receives, and the rows have the `aggregation` schema; a
+workflow that needs an interval and is given none is refused with 400. Saved again, the result
+replaces what it covers: a save without an interval replaces the whole table, and one with an
+interval replaces the rows of its periods and keeps the others, so a later interval adds its
+periods. The run is in-process, so `Prefer: respond-async` returns 202 with a job under
+`/ingestions/jobs/` for a long one. A run that read a restricted dataset is refused with 409, as
+`POST /result` is, and nothing is written. The request requires the operator role.
+
 Pipeline rows do not record `weights` yet: a weighted aggregation is stored with `weights` empty,
 so keep results computed with different weights datasets in separate table datasets.
 
-A table dataset has one writer: the pipeline that first delivered to it, or the table template of
-the same id. A pipeline whose destination names a table dataset another pipeline or a template
-writes fails its check, and the store refuses a write from any other writer.
+A table dataset has one writer: the pipeline that first delivered to it, `POST /tables`, or the
+table template of the same id. A pipeline whose destination names a table dataset another pipeline,
+a save or a template writes fails its check, a save to a table a pipeline or a template writes is
+refused with 409, and the store refuses a write from any other writer.
 
 `/datasets/{dataset_id}` shows the table's `units` and, under `provenance`, the job that computed
-its latest rows, that job's process graph digest and the datasets it read, as for any dataset a
-workflow produced.
+its latest rows, or `producer_kind: "workflow_run"` for a save, the process graph digest and the
+datasets it read, as for any dataset a workflow produced. A feature collection it read is marked
+`changed` once a newer version of the collection is registered: a facility added or moved is not
+in the table until it is saved again, or the pipeline runs again.
 
 A computed table has no template, so its `source`, `license` and `providers` come from the datasets
 it was computed from, the feature collection among them: each row names a feature, so the
@@ -714,7 +743,8 @@ which stored row a write replaces, and, where it matters, what a column represen
 `tables/schemas/` folder, read from core, then installed plugin packages, then the instance
 `plugins_dir`; a later schema with the same id replaces an earlier one. The built-in
 `aggregation` schema, in `open_geo_service/plugins/tables/schemas/aggregation.yaml`, is the one
-described above. The `table` pipeline destination writes it, and a table dataset that names no
+described above; `static_aggregation` is the same without the period columns, for a value per
+feature that has no period, which `POST /tables` writes for a dataset with no time axis. The `table` pipeline destination writes it, and a table dataset that names no
 schema gets it. A dataset keeps the schema of its first write: its record and its Parquet file's
 metadata (`ogs:table_schema`) hold the schema's declaration, and its rows are read by that, so an
 edited schema file does not change how stored rows read. A later write takes up a new name or

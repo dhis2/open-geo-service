@@ -7,16 +7,11 @@ from open_geo_service import storage
 from open_geo_service.features import refresh_jobs, services
 from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord, FeatureNames
 from open_geo_service.features.tiles import PMTILES_MEDIA_TYPE, STYLE_MEDIA_TYPE
-from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE
+from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, prefers_async
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
 from open_geo_service.shared.urls import absolute_url, mount_prefix, path_segment
 
 router = APIRouter()
-
-
-def _prefers_async(prefer: str | None) -> bool:
-    directives = [item.strip().split(";", 1)[0].strip().lower() for item in (prefer or "").split(",")]
-    return "respond-async" in directives
 
 
 # GET and HEAD alike: a STAC collection links to these, and a link checker sends HEAD. HEAD is
@@ -70,7 +65,7 @@ def refresh_feature_collection(
     queued; refused on a reader like every other write.
     """
     services.refreshable_feature_template_or_error(collection_id)
-    if _prefers_async(prefer):
+    if prefers_async(prefer):
         from open_geo_service.jobs.service import get_job_service
 
         job = get_job_service().submit_callable_job(

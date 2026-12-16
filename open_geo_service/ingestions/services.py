@@ -3009,14 +3009,22 @@ def dataset_provenance(record: ArtifactRecord) -> DatasetProvenance | None:
     """How a workflow-produced artifact was made, and which of its inputs have changed since.
 
     An input is compared with what `load_collection` would read now: a different artifact, or
-    another snapshot of the same Icechunk store, means it was re-ingested or synced since. An
-    input without snapshots, such as a feature collection, keeps its artifact id when refreshed,
-    so whether it changed cannot be told.
+    another snapshot of the same Icechunk store, means it was re-ingested or synced since. A
+    feature collection keeps its artifact id when refreshed, so its version, the record's
+    `created_at`, is compared instead: a table computed for an older version says so.
     """
+    from open_geo_service.features.bindings import version_instant
+
     provenance = record.provenance
     if provenance is None:
         return None
     execution = provenance.execution or {}
+    sources = execution.get("sources")
+    versions_read = {
+        str(source["collection_id"]): source.get("created_at")
+        for source in (sources if isinstance(sources, list) else [])
+        if isinstance(source, dict) and isinstance(source.get("collection_id"), str)
+    }
     current_artifacts = openeo_collection_artifacts_by_dataset()
     inputs: list[DatasetInput] = []
     for recorded in recorded_inputs(record):
@@ -3031,11 +3039,14 @@ def dataset_provenance(record: ArtifactRecord) -> DatasetProvenance | None:
             else None
         )
         changed: bool | None = None
+        version_read = versions_read.get(dataset_id)
         if current is not None and recorded["artifact_id"] is not None:
             if recorded["artifact_id"] != current.artifact_id:
                 changed = True
             elif recorded["snapshot_id"] is not None and current_snapshot is not None:
                 changed = recorded["snapshot_id"] != current_snapshot
+            elif current.format == ArtifactFormat.GEOPARQUET and isinstance(version_read, str):
+                changed = version_instant(version_read) != version_instant(current.created_at)
         inputs.append(
             DatasetInput(
                 dataset_id=dataset_id,
@@ -3048,9 +3059,11 @@ def dataset_provenance(record: ArtifactRecord) -> DatasetProvenance | None:
             )
         )
     process_sha256 = execution.get("process_sha256")
+    job_id = provenance.producer_job_id
     return DatasetProvenance(
-        producer_job_id=provenance.producer_job_id,
-        producer_job_href=f"/jobs/{_segment(provenance.producer_job_id)}",
+        producer_kind=provenance.producer_kind,
+        producer_job_id=job_id,
+        producer_job_href=f"/jobs/{_segment(job_id)}" if job_id is not None else None,
         process_sha256=process_sha256 if isinstance(process_sha256, str) else None,
         ogs_version=provenance.ogs_version,
         output_snapshot_id=provenance.output_snapshot_id,

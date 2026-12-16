@@ -6,17 +6,65 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from open_geo_service import storage
+from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.ingestions.schemas import ArtifactRecord
+from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, prefers_async
+from open_geo_service.ingestions.schemas import ArtifactRecord, DatasetDetailRecord
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
-from open_geo_service.tables import store
+from open_geo_service.shared.urls import mount_prefix
+from open_geo_service.tables import saves, store
 
 router = APIRouter()
+
+
+@router.post(
+    "",
+    response_model=DatasetDetailRecord,
+    responses={202: {"description": "Queued; follow the Location header to the job."}},
+)
+def save_to_table(body: saves.TableSave, request: Request, prefer: str | None = Header(default=None)) -> Any:
+    """Run a workflow once and save its values per feature to a table dataset, with no pipeline.
+
+    For values wanted once, or with no period, such as elevation at a set of stations; a
+    pipeline keeps a table up to date instead. The table dataset is created on the first save
+    and follows the `aggregation` schema, or `static_aggregation` for a result with no time
+    axis. A later save replaces the whole table, or with *start* and *end* the stored rows of
+    the interval's periods. Answers with the dataset, as `GET /datasets/{id}`.
+
+    Pass ``Prefer: respond-async`` to queue it as a background job and get 202 with
+    ``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``.
+    Refused with 409 for a table another writer keeps (a pipeline or a data source) or an id
+    another kind of dataset holds, before anything runs, and for a run that read a restricted
+    dataset; with 400 for a request the workflow cannot run or the table cannot take.
+    """
+    try:
+        if not prefers_async(prefer):
+            return saves.save_inline(body)
+        # Checked before queueing, so a table that cannot be saved to is refused at once.
+        saves.check_writer(body.dataset_id)
+    except (saves.TableTaken, access.AccessRefused) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from open_geo_service.jobs.service import get_job_service
+
+    job = get_job_service().submit_callable_job(
+        func=saves.execute_save,
+        label=saves.SAVE_LABEL,
+        request=body.model_dump(mode="json", exclude_none=True),
+        job_href_base=INGESTION_JOB_HREF_BASE,
+    )
+    location = f"{mount_prefix(request)}{INGESTION_JOB_HREF_BASE}/{job.job_id}"
+    return JSONResponse(
+        status_code=202,
+        headers={"Location": location},
+        content={"job_id": job.job_id, "status": str(getattr(job.status, "value", job.status)), "href": location},
+    )
 
 
 @router.get("/{dataset_id}/rows", response_model=None)
