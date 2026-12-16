@@ -33,6 +33,7 @@ Operational note:
 - `GET /features/{collection_id}`
 - `GET /features/{collection_id}/data.parquet`
 - `GET /features/{collection_id}/data.pmtiles`
+- `GET /features/{collection_id}/names`
 - `GET /features/{collection_id}/styles/default.json`
 - `GET /tables/{dataset_id}/rows`
 - `GET /tables/{dataset_id}/data.parquet`
@@ -170,6 +171,28 @@ What this means:
 - `extent` is realized data coverage, not just the configured bbox
 - `links` point to the native dataset metadata, native Zarr access, and STAC collection metadata
 
+### Example: a derived dataset
+
+A derived data source, such as an anomaly, is computed from other datasets by a workflow rather
+than fetched. Its template's recipe fixes everything but the time range (see [Derived
+datasets](adding_custom_datasets.md#keep-a-derived-dataset-current-with-a-recipe)). Ingesting it
+runs that recipe as an openEO batch job, after its inputs have been ingested and published:
+
+```bash
+curl -s -i -X POST http://127.0.0.1:9000/ingestions \
+  -H "Content-Type: application/json" \
+  -d '{"dataset_id": "era5land_precipitation_monthly_anomaly_1991_2020"}'
+```
+
+It answers `202` with `Location: /jobs/{job_id}` and the job's id as `ingestion_id`; follow the
+job at `GET /jobs/{job_id}`. That is an openEO job, not an ingestion job, so a client following
+both kinds of data source reads the `Location` header rather than building the URL from
+`ingestion_id`. Like every `Location` from `/ingestions` and `/sync`, the path includes any
+prefix the instance is mounted under. The dataset is computed over its input's whole coverage, or the range a recipe
+such as a normal's fixes, and replaces what it held; `start`, `end`, `overwrite` and
+`publish: false` are refused. Once created, the dataset is computed again for each update of its
+input.
+
 ## 3. List ingestion runs
 
 `GET /ingestions` returns ingestion run records for operational and admin use.
@@ -190,12 +213,15 @@ What this means:
 An ingestion that cannot run answers with a message that says why, not a bare `500 Internal Server Error`:
 
 - invalid or missing spatial or config inputs return `400`
-- a failure at the data provider returns `502`
+- a failure at the data provider returns `502`, or `504` when the HTTP client reports that the provider did not
+  answer in time. A remote Zarr read that runs past its overall five-minute limit is still a `500`: that
+  limit raises the same error as GeoService's own locks, so it is not taken for the provider's
 
-A `502` covers two cases:
+A `502` covers these cases:
 
 - **The instance lacks access.** The plugin says what is missing: an API key, a licence to accept or an application to approve. Its message is the detail.
-- **The provider refused or failed the request.** The detail names the provider's host and its HTTP status, with the provider's own explanation when it gives one. It never includes the request URL, which may carry credentials. The full error stays in the server log.
+- **The provider refused or failed the request.** The detail names the provider's host and its HTTP status, with the provider's own explanation when it gives one, or the plugin's own message when it found the refusal itself (a release the provider no longer publishes, say). It never includes the request URL, which may carry credentials. The full error stays in the server log.
+- **The provider could not be reached.** The detail names its host: "The data provider thredds.met.no could not be reached".
 
 ```json
 {
@@ -203,7 +229,7 @@ A `502` covers two cases:
 }
 ```
 
-An async ingestion (`Prefer: respond-async`) and a scheduled sync record the same message in the job's `error.message`. Any other failure is a `500`, with the traceback in the server log.
+A feature collection refresh (`POST /features/{id}/refresh`) answers its provider's failures the same way. An async ingestion or refresh (`Prefer: respond-async`) and a scheduled sync record the same message in the job's `error.message`. Any other failure is a `500`, with the traceback in the server log.
 
 ## 5. Discover managed datasets
 
@@ -553,6 +579,10 @@ Zoomed out, polygons keep every feature large enough to draw, so boundaries show
 dense points and lines are thinned to keep tiles small. A
 failed build is logged and does not fail the refresh; the route then answers 404 and the STAC
 collection has no `tiles` asset.
+
+`GET /features/{collection_id}/names` returns each feature's display name by its id
+(`displayName`, or else `name`), the names a pipeline gives the values it keeps or sends. A
+client that shows values per feature, which carry only its id, reads them here.
 
 `GET /features/{collection_id}/styles/default.json` serves the MapLibre style the map viewer
 draws a collection with: its tiles as filled areas, lines and points, with the collection's
@@ -992,10 +1022,10 @@ Icechunk readers open by default, so GDAL (`ICECHUNK:<path>`), the Icechunk libr
 get the published version without being told a branch. Until a dataset is first published, `main`
 is the repository's initial, empty snapshot, and GeoService's own pages read `ingest` for it.
 
-- **An ingest or sync** commits each period to `ingest` as it is fetched, as one snapshot per run:
-  later periods amend the run's first commit. When the update is complete and recorded,
+- **An ingest or sync** commits the periods it fetches to `ingest` in batches of the plugin's
+  `commit_batch_size`, as one snapshot per run: later batches amend the run's first commit. When the update is complete and recorded,
   `main` moves to it, so readers never see a sync half done. A sync that fails part way
-  keeps the periods it committed on `ingest` for the next attempt to resume from, and readers
+  keeps the batches it committed on `ingest` for the next attempt to resume from, and readers
   keep the version they had.
 - **A rematerialization or an overwrite** is built on a temporary branch, from `ingest`, and
   `ingest` moves to it in one step once it is fetched, validated and normalized. A pyramid rebuild

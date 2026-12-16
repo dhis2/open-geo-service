@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
 import { AppRoutes } from '../app/App'
@@ -53,4 +53,11 @@ export const FRAME = {
         role: 'writer',
     },
     'GET /account': { authentication: false, signed_in: false, name: null, tier: 'operator', actions_closed: null },
+}
+
+/** Picks `option` in the DHIS2 select labelled `label`. */
+export async function choose(label: string, option: string) {
+    const field = screen.getByText(label).closest('[data-test="dhis2-uiwidgets-singleselectfield"]')!
+    fireEvent.click(field.querySelector('[data-test="dhis2-uicore-select-input"]')!)
+    fireEvent.click(await screen.findByText(option, { selector: '[data-test="dhis2-uicore-singleselectoption"] *' }))
 }

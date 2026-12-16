@@ -306,11 +306,16 @@ the shipped template filters to a single `subtype`, coarsest first: `country`, `
 **A window crosses borders.** The bbox is a rectangle, not a country outline, so a neighbouring
 country's divisions come back too. Add `country` to `filters` when that matters.
 
+**Select divisions by name.** `name` in `filters` keeps the divisions with those names (Overture's
+primary name, published as `name`), for example `filters: { subtype: county, name: [Oslo, Bergen] }`.
+A name that matches no division is refused, so check its spelling against Overture's.
+
 ```yaml
 - id: overture_divisions
   name: Administrative divisions (Overture Maps)
   license: ODbL-1.0
   attribution: © OpenStreetMap contributors, © Overture Maps Foundation
+  source_url: https://docs.overturemaps.org/guides/divisions/
   id_property: id
   provider: overture
   params:
@@ -369,6 +374,7 @@ then add `plugins/vectors/districts.yaml`:
     - name: National HMIS (DHIS2)
       url: https://hmis.example.org/dhis
       roles: [producer, host]
+  source_url: https://hmis.example.org/dhis
   id_property: id
   provider: dhis2
   params:
@@ -376,10 +382,11 @@ then add `plugins/vectors/districts.yaml`:
     level: 2
 ```
 
-`level` and `parent` select the organisation units as DHIS2's own queries do: `level: 2` for every
-unit at level 2, `parent: <UID>` for the units under one parent, or both. With neither, DHIS2
-returns level 1. `description` and the first `providers` entry are what the Datasets page shows
-under the collection's name; both are optional.
+`source_url`, the page the features come from, is required of every template with a provider: it is
+published as the collection's `via` link. `level` and `parent` select the organisation units as
+DHIS2's own queries do: `level: 2` for every unit at level 2, `parent: <UID>` for the units under
+one parent, or both. With neither, DHIS2 returns level 1. `description` and the first `providers`
+entry are what the Datasets page shows under the collection's name; both are optional.
 
 **3. Fetch it** with **Fetch** on the template's page, or `POST /features/districts/refresh` (add
 `Prefer: respond-async` to run it as a background job). Fetch again when the hierarchy changes in

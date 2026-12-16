@@ -28,9 +28,9 @@ entry is a page of its own, an address that can be bookmarked and shared.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, data sources and workflows, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds, with temporal coverage and publication status                                                        |
-| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, titled by dataset with the provider beneath |
+| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters and feature collections, and the datasets it derives from them, in two tabs, *Fetched* and *Derived*, each with its count; titled by dataset with the provider beneath, or for a derived one the workflow that produced it, or that an openEO job saved it. A pill above the title, and beside it on its page, says *Ingested* or *Created*, and for a derived one not created yet, as a warning, *Missing recipe*, *Missing workflow* or *Invalid workflow*, when the workflow as it stands cannot run the recipe. One that can be created, or is waiting for its inputs, has no pill: its page says what to do |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
-| **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file                                                         |
+| **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file. Datasets saved by openEO jobs, and those of workflows not registered here, are listed below the workflows |
 | **Processes** (`/app/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
 
 The overview counts the collections and links to them rather than listing them, so the root
@@ -60,6 +60,23 @@ page; when ingestion finishes the page links to the new dataset, and an error is
 always fetched for the instance's configured extent. The form is not shown on a reader
 server or when no extent is configured.
 
+A **derived data source** (under *Derived* in the list), such as an anomaly, is computed from
+other datasets by a workflow rather than fetched: a raster template with no ingestion plugin. The
+list says which workflow produced it, or that an openEO job saved it. Its page shows the recipe instead of the ingest
+form: the workflow, linked, and its parameters, read-only, in two groups: the inputs it reads (the
+input and the normal it is compared with, for an anomaly) and its settings (the method, say). The time range is the input's whole coverage, which the page shows; a recipe with a
+fixed range, such as a 1991–2020 normal, shows that range instead. **Create dataset** runs
+the workflow over that whole range as an openEO job, which replaces what the dataset held and
+publishes it, and follows the job on the page; when it finishes the page links to the dataset, and
+a failed run shows its error in place. Once the dataset exists the button reads **Rerun**. From then
+on each update of the input computes it again. The button is enabled once every data source the
+recipe reads is published, the normal as well as the input for an anomaly. The recipe lists each
+input by name, linked to its data source page, where it is created or published, and tagged
+*published*, *unpublished* or *not created*, as the Datasets page tags datasets. The button is not shown on a reader server. A derived data source whose template names only its
+workflow, with no recipe, cannot be created from its page, and the page says to run the workflow
+directly through the API or the openEO editor instead. Nor can one whose template an openEO job
+wrote when it published a dataset with `save_result`: it has no recipe, as its page says.
+
 A **feature collection template** (boundaries or points, labelled *Features* in the list) has a
 page of its own: the provider, the pinned release, any filters such as the administrative level,
 and the licence with what it requires when the data is served. Its form has no date range, since
@@ -81,7 +98,17 @@ Selecting a workflow opens its page: what it does, including its usage example, 
 publishes a dataset or exports a file, its parameters with their types and defaults, the
 datasets it produces (linked where they have been made), and the derived datasets whose
 recipe runs it again when their input is updated. The process graph itself is at
-`/process_graphs/{workflow_id}`. Workflows cannot yet be started from the page.
+`/process_graphs/{workflow_id}`.
+
+A workflow a pipeline can run, one that returns values per area such as
+`aggregate_by_features`, has a **Run** form with a field per parameter, as the pipeline form has,
+and a range. The run goes through `POST /result` while the page waits, and stores nothing: its
+values are shown as a table, to three decimals and with each area's name beside its id
+(`GET /features/{collection_id}/names`), with the full CSV to download. A feature
+collection is loaded by id in the graph the page sends, as a pipeline loads it, rather than sent
+as geometry. Running takes a signed-in user where authentication is on. **Keep it up to date** on
+a run opens the pipeline form with the run's inputs bound and the `table` destination. Other
+workflows cannot yet be started from the page.
 
 ### The process page (`/app/processes/{process_id}`)
 
@@ -209,16 +236,19 @@ collection fetched over the same connection, and, when a data set is declared, i
 data elements and organisation-unit assignments. The pipeline core knows none of this.
 
 The create form is driven by the same metadata: choose a workflow and a destination, and the form
-shows a field per workflow parameter (a dataset list, a feature collection list, a choice, a
-value, or JSON for anything else) and per destination setting. A setting whose values live at
-the destination is searched there: for DHIS2, the data set and each data element are chosen by
-name from the connected instance, the data elements narrowed to the chosen data set, and the
-UID is what gets stored; an id can still be pasted. **Create pipeline** on a dataset's
-page opens the form with that dataset bound. **Save** validates before it stores and refuses a
-pipeline that fails any check, keeping the form. The validation also reports how each source
-dataset is kept current: the pipeline owns no sync clock, and resolves the names of the stored
-ids, which the pipeline's page and its edit form show beside them. **Re-check** repeats the
-validation.
+shows a field per workflow parameter (a dataset list, a feature collection list, a choice, a value,
+or JSON for anything else) and per destination setting. A setting whose values live at the
+destination is searched there: for DHIS2, the data set and each data element are chosen by name
+from the connected instance, the data elements narrowed to the chosen data set, and the UID is what
+gets stored; an id can still be pasted. Three links open the form prefilled, for an operator only:
+**Create pipeline** on a raster's page binds that dataset; **Send to DHIS2** on a table dataset's
+page runs `values_from_table` on it with the `dhis2` destination, bound to the feature collection
+its provenance names; and **Keep it up to date** on the page of a workflow a pipeline can run
+chooses the `table` destination, unless the workflow reads a table already, and on a run of it
+binds the run's inputs too. **Save** validates before it stores and refuses a pipeline that fails
+any check, keeping the form. The validation also reports how each source dataset is kept current:
+the pipeline owns no sync clock, and resolves the names of the stored ids, which the pipeline's
+page and its edit form show beside them. **Re-check** repeats the validation.
 
 A **dry run** executes the exact graph a run would submit over a bounded range, renders it through
 the destination and, where the destination supports it, submits it as a dry run (DHIS2 validates
@@ -384,9 +414,8 @@ computed from it, or a table computed over a feature collection.
 A raster's page also offers to create a pipeline from it. A feature collection is a pipeline's
 geometries rather than its dataset, so its page does not.
 
-Data sources and Workflows together cover every data source registered on the instance:
-one that can be ingested is listed under Data sources, and one that a workflow writes is
-listed under that workflow (see [Templates that are produced, not
+Data sources lists every data source registered on the instance, ingested or derived. A derived
+one is also listed under the workflow that writes it (see [Templates that are produced, not
 ingested](adding_custom_datasets.md#templates-that-are-produced-not-ingested)).
 
 ---
@@ -398,6 +427,8 @@ There is no separate console: data is added from the page of the thing it concer
 - **Ingest** from a data source page (`/app/data-sources/{dataset_id}`): enter a start and an
   optional end, choose whether to publish and whether to overwrite an existing store, and
   start. The page follows the job's progress and links to the dataset when it finishes.
+- **Create** a derived dataset from its data source page, and **Rerun** it there later. The page
+  follows the job's progress and links to the dataset when it finishes.
 - **Fetch** a feature collection from its data source page: choose whether to publish and start.
   The page follows the job's progress and links to the collection when it finishes.
 - **Sync** from a dataset page (`/app/datasets/{dataset_id}`): the page shows what the source

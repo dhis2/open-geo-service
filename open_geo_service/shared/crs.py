@@ -184,3 +184,33 @@ def store_crs_attrs(code: str | int) -> dict[str, Any]:
             exc_info=True,
         )
     return attrs
+
+
+def write_spatial_ref(ds: "xr.Dataset", code: str | int) -> "xr.Dataset":
+    """Describe *code* on *ds* as its CF grid mapping, the ``spatial_ref`` coordinate.
+
+    Every written store names its grid mapping ``spatial_ref``, whatever the source called it
+    (seNorge's netCDF files call it ``UTM_Zone_33``): readers, the GeoZarr attributes and the check
+    for an already normalised store all look for that name. Any other grid mapping is dropped.
+
+    Three calls: ``proj.assign_crs`` sets the xproj CRS topozarr needs, ``rio.write_crs`` writes
+    the CF attributes on ``spatial_ref`` and names it as each variable's ``grid_mapping``, and
+    ``proj.assign_crs`` again because ``rio.write_crs`` removes xproj's CRS index.
+    """
+    import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates the .rio accessor
+    import xproj  # noqa: F401  # type: ignore[import-untyped]  # pyright: ignore[reportUnusedImport]
+
+    # Named by a variable, or recognisable by the attribute every CF grid mapping carries.
+    named = {
+        str(var.attrs.get("grid_mapping") or var.encoding.get("grid_mapping") or "") for var in ds.data_vars.values()
+    }
+    named |= {str(name) for name, var in ds.variables.items() if "grid_mapping_name" in var.attrs}
+    others = [name for name in named - {"", "spatial_ref"} if name in ds.variables]
+    ds = ds.drop_vars(others)
+    for var in ds.data_vars.values():
+        var.attrs.pop("grid_mapping", None)
+        var.encoding.pop("grid_mapping", None)
+    ds = ds.proj.assign_crs(spatial_ref=code)
+    ds = ds.rio.write_crs(code, grid_mapping_name="spatial_ref")
+    ds = ds.proj.assign_crs(spatial_ref=code)
+    return ds

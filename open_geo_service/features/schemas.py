@@ -95,3 +95,12 @@ class FeatureCollectionListResponse(BaseModel):
             "reading them needs sign-in as one of their readers."
         ),
     )
+
+
+class FeatureNames(BaseModel):
+    """Each feature's display name by its id, as `GET /features/{collection_id}/names` returns them."""
+
+    names: dict[str, str] = Field(
+        description="Display name by feature id; a feature with no name is left out.",
+        examples=[{"O6uvpzGd5pu": "Bo"}],
+    )

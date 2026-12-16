@@ -132,11 +132,18 @@ plugin import surface), alongside `BaseDatasetPlugin`.
   per provider in `open_geo_service/plugins/rasters/providers`; a plugin of your own need not use it.
 - **Errors** — when the instance lacks access (a key not set, a licence not accepted, an
   application not approved), raise `PermissionError` with a message saying what to do. Let an
-  HTTP client's own status error propagate (httpx, requests, aiohttp or urllib). The caller gets either
-  as a `502` that says why, and an async job records the same message
+  HTTP client's own errors propagate (httpx, requests, aiohttp or urllib), both a status error and
+  one for a source that cannot be reached, rather than catching them and returning no periods. When
+  the plugin finds for itself that the source cannot serve the request, raise `SourceRefusedError`
+  (from `open_geo_service.streaming`) with a message saying why. The caller gets each as a `502`
+  that says why, or a `504` when the HTTP client reports that the source did not answer in time, and an async job
+  records the same message
   ([managed data API guide](managed_data_api_guide.md#4-ingestion-failure-behavior)).
 - **Tuning** — set the class attributes `max_concurrency` (default 1) and
-  `commit_batch_size` (default 1) only when the defaults don't fit.
+  `commit_batch_size` (default 1) only when the defaults don't fit. `commit_batch_size` is how many
+  periods are written between commits: set it for a daily or finer source (the built-in plugins
+  use 30 for daily periods), so a long backfill does not write a manifest for every period. A run
+  that stops fetches at most one batch again.
 - **Grid inference** — the framework infers the store grid from the
   **first fetched period** — shape and dtype from the array, the nodata sentinel from the
   source `_FillValue`, and the CRS from the data. CRS inference falls back to **EPSG:4326**
@@ -377,7 +384,9 @@ Name the workflow that produces such a template with `produced_by`:
 ```
 
 A workflow id records where the data comes from, so a reader can get from the dataset to the way
-it is made, and `GET /data-sources` reports it. A template that declares `produced_by` beside
+it is made, and `GET /data-sources` reports it. Such a template is listed as a derived data
+source, but it cannot be created from its page until its `produced_by` holds a recipe (below). A
+template that declares `produced_by` beside
 `ingestion.plugin` is rejected at registration, since a dataset is either fetched or produced.
 
 #### Keep a derived dataset current with a recipe
@@ -400,9 +409,9 @@ Give `produced_by` the whole recipe instead, and Open Geo Service can run it:
 - `arguments` are the fixed parameters that define the product. Changing one makes another
   dataset, with another id.
 - `output_dataset_id` is not given: Open Geo Service passes the template's own id. A recipe's workflow must
-  declare that parameter and publish its result through it, with `save_result` as Zarr and
-  `dataset_id: {from_parameter: output_dataset_id}`, as `climate_normal`, `climate_anomaly` and
-  `temporal_change` do.
+  declare that parameter and publish its result through it, with `save_result` as Zarr,
+  `dataset_id: {from_parameter: output_dataset_id}` and `publish` left out or `true`, as
+  `climate_normal`, `climate_anomaly` and `temporal_change` do.
 - `refresh_on` names the argument holding the dataset that drives this one. When that dataset
   updates, by a sync or by another recipe, Open Geo Service runs the workflow again over each range
   of periods the update changed (see [Workflow automation](workflow_automation.md)), filling the
@@ -413,16 +422,40 @@ Give `produced_by` the whole recipe instead, and Open Geo Service can run it:
   normals) gets wrong values this way (see the
   [limitation](workflow_automation.md#when-an-update-is-announced)).
 - Without `refresh_on` the recipe has a fixed range: set the temporal-interval parameter in
-  `arguments`, as for a normal. Open Geo Service checks such a recipe at startup but never runs it; an
-  operator runs the workflow when the dataset is needed.
+  `arguments`, as for a normal. Open Geo Service checks such a recipe at startup and runs it only
+  when an operator asks.
 
-Only a derived dataset that exists is kept current: create it once by running the workflow over
-its input's full coverage. A built-in recipe therefore does nothing on an instance that never
-created its dataset. The run that creates it covers the input's updates before it, so the first
-refresh comes with the input's next update. Each refresh is an openEO batch job, listed under
-`GET /jobs` with the title `Refresh <dataset id>: <range>`. It runs the workflow as defined when
-it was submitted. One refresh of a dataset runs at a time, since each writes the same store:
-those for later ranges or updates wait as created jobs and start in order as each finishes.
+An instance defines its own recipe the same way, in a template in its `plugins_dir/rasters/`
+folder; the recipe can run any registered workflow that publishes through `output_dataset_id`.
+
+A template with a recipe is listed as ingestable, and an operator creates its dataset the way a
+fetched one is ingested: from its data source page, or with `POST /ingestions` and the template's
+id. Open Geo Service runs the recipe as an openEO batch job and answers `202` with the job in the
+`Location` header: `/jobs/{id}`, an openEO job, where a fetched data source answers with an
+ingestion job under `/ingestions/jobs/{id}`. A recipe with `refresh_on` runs over its input's
+whole coverage and replaces the dataset; one without runs over the range it fixes. Every dataset
+the workflow loads must be loadable first, such as the normal an anomaly compares with as well as
+its input. These are read from the workflow with the recipe's arguments and the workflow's
+defaults filled in, so a dataset the workflow names itself counts too, as does the `refresh_on`
+dataset, whose coverage sets the range. One read by
+`load_collection` or `load_table` must be published, and a feature collection read by
+`load_features` or bound with `from_features` must be ingested. Otherwise the request is refused
+with `409`, and the data source page and list say what the recipe is waiting for. A run also
+checks that its workflow still publishes, since it can be edited after startup. `start`, `end`,
+`overwrite` and `publish: false` are refused: every run covers the
+whole range and replaces the dataset, and the workflow always publishes. A narrower run would
+leave periods computed by different runs, perhaps of different recipes, side by side. Running it
+again later computes it again the same way.
+
+Only a derived dataset an operator asked for is kept current, so a recipe does nothing on an
+instance that never created its dataset. The run that creates it covers the input's updates
+before it, and an update that arrives while it runs waits behind it. If that first run fails or
+is cancelled, the refreshes waiting behind it are dropped and later updates are not acted on:
+the next attempt is the operator's. Each run is an openEO batch
+job, listed under `GET /jobs` with the title `Run <dataset id>: <range>` for one an operator
+asked for and `Refresh <dataset id>: <range>` for one after an update. It runs the workflow as
+defined when it was submitted. One run of a dataset happens at a time, since each writes the same
+store: the others wait as created jobs and start in order as each finishes.
 
 A refresh recomputes the whole history instead, replacing the store, in two cases: the recipe or
 the workflow changed since the last refresh (at startup, or at the input's next update for a
@@ -431,12 +464,16 @@ whose periods were never written (at the input's next update, or at startup). A 
 is not retried by itself beyond its job's attempts. Updates missed while Open Geo Service was
 stopped, or whose refreshes a stop left part-created, are caught up at startup.
 
-The recipe is checked at startup, against the registered workflows: an unknown workflow or
-argument, a missing argument, a time range set where `refresh_on` should fill it (or left open
-without `refresh_on`), a workflow that does not publish through `output_dataset_id`, a
-`refresh_on` dataset that no template declares, and a chain of recipes that leads back to
-itself each refuse startup with the reason. A refreshed dataset's update
-starts the pipelines on it, so a pipeline can deliver the anomaly each time its source syncs.
+A `refresh_on` dataset that no template declares, or a chain of recipes that leads back to
+itself, refuses startup with the reason: both are wrong in the templates themselves. The recipe
+is also checked against its workflow, at startup and before every run, since a workflow can be
+edited through the API: an unknown workflow or argument, a missing argument, a time range set
+where `refresh_on` should fill it (or left open without `refresh_on`), a workflow that does not
+publish through `output_dataset_id`, or a workflow it calls that is gone or calls itself. Such a
+recipe is logged as a warning at startup and is not run, its data source shows *Invalid
+workflow* with the reason, and `POST /ingestions` refuses it with `409`. A refreshed dataset's
+update starts the pipelines on it, so a pipeline can deliver the anomaly each time its source
+syncs.
 
 ### Dekads: a period type with no fixed length
 

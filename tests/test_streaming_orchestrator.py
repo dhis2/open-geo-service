@@ -50,6 +50,12 @@ class _ShapeMismatchPlugin(_FakePlugin):
         return await super().fetch_period(period_id, bbox, **params)
 
 
+class _ShiftedGridPlugin(_FakePlugin):
+    async def fetch_period(self, period_id: str, bbox: list[float], **params: Any) -> xr.Dataset:
+        ds = await super().fetch_period(period_id, bbox, **params)
+        return ds.assign_coords(x=[10.0]) if period_id == "2026-01-02" else ds
+
+
 class _CustomTimeDimPlugin(_FakePlugin):
     # Declare a non-default time dimension via the class attribute to exercise the
     # custom-dim code path; production plugins standardise on "t" but this test must
@@ -542,25 +548,25 @@ def test_orchestrator_rejects_spatial_shape_changes_across_appends(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    store_path = tmp_path / "streaming-store.zarr"
-    repo = _FakeRepo(str(store_path))
-
-    monkeypatch.setattr(storage, "open_or_create_repository", lambda path: repo)
+    monkeypatch.setattr(storage, "open_or_create_repository", lambda path: _FakeRepo(str(path)))
     monkeypatch.setattr(
         streaming_orchestrator, "read_committed_period_ids", lambda path, period_type, time_dim="t", **_: set()
     )
     monkeypatch.setattr(streaming_orchestrator, "is_store_empty", lambda path, **_: not path.exists())
 
-    with pytest.raises(RuntimeError, match="has spatial shape"):
-        run_streaming_ingest_sync(
-            plugin=_ShapeMismatchPlugin(),
-            params={},
-            bbox=[0.0, 0.0, 1.0, 1.0],
-            start="2026-01-01",
-            end="2026-01-03",
-            store_path=store_path,
-            period_type="daily",
-        )
+    # A grid of the same size moved along x would be stored under the first period's x.
+    for plugin, message in ((_ShapeMismatchPlugin(), "has spatial shape"), (_ShiftedGridPlugin(), "'x' coordinates")):
+        store_path = tmp_path / f"{type(plugin).__name__}.zarr"
+        with pytest.raises(RuntimeError, match=message):
+            run_streaming_ingest_sync(
+                plugin=plugin,
+                params={},
+                bbox=[0.0, 0.0, 1.0, 1.0],
+                start="2026-01-01",
+                end="2026-01-03",
+                store_path=store_path,
+                period_type="daily",
+            )
 
 
 def test_orchestrator_writes_and_reads_through_real_icechunk_repo(tmp_path: Path) -> None:
@@ -717,6 +723,7 @@ class _UnpublishedTailPlugin(_FakePlugin):
         self.missing = missing
         self.published = False
         self.fails_on: str | None = None
+        self.commit_batch_size = 1
 
     async def periods(self, start: str, end: str) -> list[str]:
         return [f"2026-01-0{day}" for day in range(1, 7)]
@@ -761,6 +768,15 @@ def test_orchestrator_refuses_empty_periods_at_the_end_of_a_run(
             assert [str(t)[:10] for t in statistics["t"].values] == dates
             assert not np.isnan(statistics["count"].values).any()
             return dates, ds["precip"].values[:, 0, 0].tolist()
+
+    # Committed in batches of two, the gap 2026-01-02 and 03 is committed before 2026-01-04, the
+    # period with data after it. A run that fails before 2026-01-04 is committed resets to before
+    # the gap, rather than ending on it.
+    plugin.commit_batch_size = 2
+    plugin.fails_on = "2026-01-05"
+    with pytest.raises(OSError, match="connection lost"):
+        sync()
+    assert committed()[0] == ["2026-01-01"]
 
     # A run that fails after committing the empty 2026-01-05 does not keep it either.
     plugin.fails_on = "2026-01-06"
