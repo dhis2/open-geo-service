@@ -12,17 +12,15 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Controller, useForm, type Control } from 'react-hook-form'
-import { Link } from 'react-router-dom'
 import { useAccount } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
 import { useMayOperate } from '../../components/Actions'
-import { LinkButtons, Muted, primaryLink, Section } from '../../components/Page'
+import { LinkButtons, Muted, Section } from '../../components/Page'
 import { type ParameterField } from '../pipelines/api'
 import { ParameterInput, useInputs } from '../pipelines/form/WorkflowStep'
-import { type Prefill } from '../pipelines/form/submit'
 import { toArguments, type Values } from '../pipelines/formValues'
-import { keepPath, keepsInTable, parseCsv, runForCsv, runGraph, useFeatureNames } from './run'
-import { SaveToTable } from './SaveToTable'
+import { KeepValues } from './KeepValues'
+import { keepsInTable, parseCsv, runForCsv, runGraph, useFeatureNames } from './run'
 import styles from './Workflows.module.css'
 
 /** The rows shown on the page; the CSV holds them all. */
@@ -34,8 +32,8 @@ type Run = { csv: string; args: Values['args']; start: string; end: string }
 /**
  * Runs a workflow a pipeline can run (GET /pipelines/workflows describes its fields) over a
  * chosen range with `POST /result`, and shows its values per area as a table with the CSV to
- * download. Nothing is stored until asked: "Keep it up to date" opens the pipeline form with the
- * run's arguments, and "Run and save to table" saves the values once (`SaveToTable`).
+ * download. Nothing is stored until asked: `KeepValues` saves the values once to a table, or opens
+ * the pipeline form with the run's arguments to keep them up to date.
  */
 export function RunSection({ workflow }: { workflow: { id: string; fields: ParameterField[] } }) {
     const account = useAccount().data
@@ -108,9 +106,9 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
         <>
             <form onSubmit={submit} noValidate>
                 <p className={styles.note}>
-                    Computes the values while you wait and stores nothing. A long range over a fine grid takes a while:
-                    start with a few periods. A period is dated by its first day, so a range takes the periods that
-                    start in it: for monthly values, start on the first of the month.
+                    Computes the values while you wait; nothing is stored until you keep the values below. A long range
+                    over a fine grid takes a while: start with a few periods. A period is dated by its first day, so a
+                    range takes the periods that start in it: for monthly values, start on the first of the month.
                     {interval && !interval.required && ' Leave From and To empty for a dataset with no time axis.'}
                 </p>
                 <div className={styles.runGrid}>
@@ -187,22 +185,16 @@ function RunValues({ workflow, run }: { workflow: { id: string; fields: Paramete
         }
         return [column, { label: 'name', cell: (row: string[]) => names[row[index] ?? ''] ?? '' }]
     })
-    const prefill: Prefill = { args: run.args }
     const keeps = mayOperate && keepsInTable(workflow)
     const download = `data:text/csv;charset=utf-8,${encodeURIComponent(run.csv)}`
     return (
         <div className={styles.values}>
             <LinkButtons>
-                {keeps && (
-                    <Link className={primaryLink} to={keepPath(workflow.id)} state={prefill}>
-                        Keep it up to date
-                    </Link>
-                )}
                 <a href={download} download={`${workflow.id}.csv`}>
                     Download CSV
                 </a>
             </LinkButtons>
-            {keeps && rows.length > 0 && <SaveToTable workflow={workflow} run={run} />}
+            {keeps && <KeepValues workflow={workflow} run={run} />}
             {rows.length === 0 ? (
                 <Muted>The run returned no values.</Muted>
             ) : (

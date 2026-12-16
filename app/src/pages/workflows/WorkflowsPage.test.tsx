@@ -263,7 +263,8 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
     })
 
     // Keeping it opens the pipeline form with the run's inputs bound; each run gives the interval.
-    fireEvent.click(within(screen.getByText('Download CSV').parentElement!).getByText('Keep it up to date'))
+    const keep = screen.getByRole('region', { name: 'Keep these values' })
+    fireEvent.click(within(keep).getByRole('button', { name: 'Keep it up to date' }))
     expect(await screen.findByText('Rain, monthly (monthly, 2025-01 to 2025-02)')).toBeTruthy()
     expect(screen.getByText('Districts (2 features, Polygon)')).toBeTruthy()
     expect((screen.getByPlaceholderText('Supplied by each run') as HTMLInputElement).value).toBe('')

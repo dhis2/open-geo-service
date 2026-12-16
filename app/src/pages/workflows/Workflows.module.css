@@ -136,14 +136,49 @@
     margin-top: var(--spacers-dp16);
     overflow-x: auto;
 }
-.save {
+/* The two ways to keep a run's values: saved once, or kept up to date by a pipeline. */
+.keep {
     margin: var(--spacers-dp16) 0;
     padding: var(--spacers-dp16);
     border: 1px solid var(--colors-grey300);
     border-radius: 4px;
 }
+.subhead {
+    margin: 0 0 var(--spacers-dp12);
+    font-size: 16px;
+    font-weight: 600;
+}
+.keepWays {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacers-dp24);
+}
+.wayHead {
+    margin: 0 0 var(--spacers-dp4);
+    font-size: 14px;
+    font-weight: 600;
+}
+.keepWays .note {
+    margin: 0 0 var(--spacers-dp12);
+}
+.keepWays form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacers-dp8);
+}
+.keepWays form .note {
+    margin: 0 0 var(--spacers-dp4);
+}
+.wayAction {
+    margin-top: var(--spacers-dp4);
+}
 .saveProgress {
     margin-top: var(--spacers-dp12);
+}
+@media (max-width: 700px) {
+    .keepWays {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 @media (max-width: 700px) {
     .runGrid {
