@@ -1,0 +1,111 @@
+# Profiles per area
+
+A profile answers "what is this place like, and how is it changing?" for each feature of a
+feature collection, such as every district: its population, elevation, rainfall this season
+against the long-term mean, and more, side by side. Each card of a profile shows one table
+dataset for the place. The profile computes nothing: the values come from table datasets that
+workflows and pipelines keep current, so a profile shows what is already stored.
+
+GeoService provides a profile as data; clients decide how to show it. The JSON for one feature
+holds each card's latest value, its comparison and their difference, and the series behind its
+chart; a client turns them into a page, a chart or a sentence.
+
+## Defining a profile
+
+A profile is a YAML file in the `profiles/` folder of the instance's `plugins_dir`, or of an
+installed plugin package, one profile per file. A profile with the same id as an earlier one
+replaces it. Core ships none: the tables a profile reads are the instance's own.
+
+```yaml
+# plugins/profiles/overview.yaml
+id: overview
+title: Place overview
+features: [districts]                 # the feature collections it is built for
+sections:
+  - title: People
+    cards:
+      - table: population_yearly
+  - title: Land
+    cards:
+      - table: elevation_mean         # one value per feature, no period
+        chart: none
+  - title: Rainfall
+    cards:
+      - table: rain_wet_season_total
+        where: {reducer: sum}
+        compare_to: rain_wet_season_mean
+        history: 10y
+        label: Wet season rainfall
+```
+
+A card's keys are of two kinds:
+
+| Key | Kind | Meaning |
+|---|---|---|
+| `table` | data | The table dataset the card shows. Required. |
+| `id` | data | The card's id, unique in the profile; the table's id when left out. |
+| `value` | data | The value column, for a table with more than one. |
+| `where` | data | Column values that select one row per feature and period, such as `reducer: sum`. |
+| `compare_to` | data | A table dataset to compare with: a long-term mean, a normal, another source. |
+| `history` | data | How many years of the series to keep, such as `10y`; all of it when left out. |
+| `label` | display | The card's title; the table's name when left out. |
+| `unit` | display | The unit shown; the table's when left out. |
+| `chart` | display | `series` (the default) or `none`. |
+
+Changing a data key rebuilds the profile's file at the next start. A display key is read from
+the definition with each request, so changing it needs no rebuild.
+
+A definition that is wrong, with an unknown key, a card without a table or two cards with one id,
+stops the instance from starting, naming the file and line. A card whose table is not published
+yet, or cannot be shown, is left out of the profile with the reason; the others are shown.
+
+## Tables a profile can show
+
+A card can show any published table dataset with a column for the feature and one for the value,
+whatever its schema. After `where`, the table must hold one row per feature and period. A table
+without a period column, such as an elevation, has one value per feature.
+
+The comparison is matched to each value on the feature and the period. A comparison table
+without a period column, such as a long-term mean, is matched on the feature alone. The card's
+`where` applies to the comparison's columns of the same name. A normal with
+one value per calendar month cannot be stored as a table yet, so it cannot be compared with.
+
+Weighting and seasonal sums are done by the workflow that fills a table; the `reducer` and
+`weights` columns of its rows say how.
+
+## When a profile is rebuilt
+
+Each profile has one Parquet file per feature collection, rebuilt from its tables:
+
+- after an update of a table it reads, such as a pipeline run that writes the table or a sync
+  of a table data source: once per update, not once per period or feature;
+- at startup, for a changed definition or an update a stopped instance missed.
+
+A rebuild reads each table once, so it costs one read per card, whatever the number of features.
+
+## Reading a profile
+
+| Route | Returns |
+|---|---|
+| `GET /profiles` | Every profile's definition: its collections, sections and cards. |
+| `GET /profiles/{profile_id}` | One definition, and whether its file is built for each collection. |
+| `GET /profiles/{profile_id}/{collection_id}/features/{feature_id}` | One feature's profile as JSON. |
+| `GET /profiles/{profile_id}/{collection_id}/data.parquet` | The collection's file. |
+
+```bash
+curl -s http://127.0.0.1:9000/profiles/overview/districts/features/D1 | jq
+```
+
+In the JSON, each section lists its cards with `latest` (the latest period with a value, its
+`comparison` and their `difference`), `series` (every period kept) and `links` to the tables.
+Cards that are left out are listed under `left_out` with the reason. To find a feature by name,
+a client reads each feature's name by id from `GET /features/{collection_id}/names`.
+
+The Parquet file holds every card's rows for every feature in long format: `card`, `feature_id`,
+`period_start`, `value`, `comparison` and `unit`. It is sorted by feature in row groups of a few
+features each, so a client reading ranges of it reads one feature's rows without the rest. The
+file is stored in the catalog folder, on disk or in a bucket, but no STAC collection describes
+it, and a public bucket does not open it: read it through GeoService.
+
+Only readers of every table a profile reads, and of its feature collection, may read it (see
+[Restricting data access](../security/restricting-data-access.md)).

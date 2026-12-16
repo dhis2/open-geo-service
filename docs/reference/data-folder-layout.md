@@ -29,6 +29,9 @@ data/
       <id>/
         collection.json  README.md  AGENTS.md
         <stamp>-<uuid>.parquet   the current Parquet file; a replaced one stays a minute
+    profiles/
+      <id>/<collection>.parquet  a profile's values for every feature of a collection, rebuilt
+                                 from table datasets; no STAC collection describes it
   state.sqlite3                  the state database: the dataset records, which name each
                                  dataset's current files, the restricted datasets' readers,
                                  jobs, schedules, pipelines and the rest of GeoService's state

@@ -25,6 +25,7 @@ open_geo_service/
   ingestions/       # artifact lifecycle: create, list, sync, publish
   features/         # feature collection store, GeoParquet reader, GET /features
   tables/           # table store, schemas, templates and their ingest, GET /tables
+  profiles/         # profiles per feature built from table datasets, GET /profiles
   publications/     # STAC publication metadata
   extents/          # spatial extent config
   shared/           # dhis2 adapter, time utils

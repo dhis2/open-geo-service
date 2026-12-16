@@ -107,6 +107,7 @@ nav:
           - Overview: analysis/index.md
           - Processes: analysis/processes.md
           - Climate indices: analysis/climate-indices.md
+          - Profiles per area: analysis/profiles.md
           - Workflows: analysis/workflows.md
           - openEO: analysis/openeo.md
       - Automation:

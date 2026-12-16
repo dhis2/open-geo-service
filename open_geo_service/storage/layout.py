@@ -20,6 +20,8 @@ CATALOG = "catalog"
 """The catalog root, a folder of the data folder."""
 STAGING = "tmp"
 """The folder files are written in before they are moved into place (`staging_dir`)."""
+PROFILES = "profiles"
+"""The folder of the profiles' files in `catalog/` (`profile_file`)."""
 RASTER_STORE = "data.icechunk"
 """The name of a raster's Icechunk repository in its dataset folder, which names the dataset."""
 
@@ -93,6 +95,16 @@ def find_thumbnail(stored_as: str, dataset_id: str) -> Path | None:
 
     path = thumbnail(kind_of(stored_as), dataset_id)
     return path if storage.exists(path) else None
+
+
+def profile_file(profile_id: str, collection_id: str) -> Path:
+    """The Parquet file holding a profile's values for every feature of *collection_id*.
+
+    In `catalog/`, so it is stored where the catalog is, on disk or in a bucket. A profile is a
+    view rebuilt from table datasets, not a dataset: no STAC collection describes it, and the
+    catalog writer leaves the file alone.
+    """
+    return local(f"{PROFILES}/{profile_id}/{collection_id}.parquet")
 
 
 def staging_dir() -> Path:

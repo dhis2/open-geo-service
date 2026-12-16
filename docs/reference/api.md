@@ -578,6 +578,14 @@ draws.
 Table schemas and table templates, for data that arrives already aggregated, are described in
 [Table plugins](../plugins/tables.md).
 
+## Profiles
+
+A profile shows values from several table datasets side by side for each feature of a
+collection. `GET /profiles` lists the profiles, `GET /profiles/{profile_id}/{collection_id}/features/{feature_id}`
+gives one feature's profile as JSON, and `GET /profiles/{profile_id}/{collection_id}/data.parquet`
+the collection's file. Defining one, and what the JSON holds, is described in
+[Profiles per area](../analysis/profiles.md).
+
 ## STAC
 
 `/stac` serves the STAC catalog the instance writes into its data folder (see

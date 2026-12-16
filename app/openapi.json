@@ -8464,6 +8464,186 @@
     ]
    }
   },
+  "/profiles": {
+   "get": {
+    "description": "Every profile: its feature collections, sections and cards, with their display keys.",
+    "operationId": "list_profile_definitions_profiles_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response List Profile Definitions Profiles Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Profile Definitions",
+    "tags": [
+     "Profiles"
+    ]
+   }
+  },
+  "/profiles/{profile_id}": {
+   "get": {
+    "description": "A profile's definition, and for each of its feature collections whether its file is built.",
+    "operationId": "get_profile_definition_profiles__profile_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "profile_id",
+      "required": true,
+      "schema": {
+       "title": "Profile Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Profile Definition Profiles  Profile Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Profile Definition",
+    "tags": [
+     "Profiles"
+    ]
+   }
+  },
+  "/profiles/{profile_id}/{collection_id}/data.parquet": {
+   "get": {
+    "description": "Serve the Parquet file holding the profile's values for every feature of the collection.\n\nSorted by feature in row groups of a few features each, so a client reading ranges reads\none feature's rows without the rest.",
+    "operationId": "download_profile_profiles__profile_id___collection_id__data_parquet_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "profile_id",
+      "required": true,
+      "schema": {
+       "title": "Profile Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "collection_id",
+      "required": true,
+      "schema": {
+       "title": "Collection Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Download Profile",
+    "tags": [
+     "Profiles"
+    ]
+   }
+  },
+  "/profiles/{profile_id}/{collection_id}/features/{feature_id}": {
+   "get": {
+    "description": "One feature's profile: per card the latest value, its comparison and their difference, and its series.\n\nA card whose table is not published, cannot be read as values per feature, or has no row\nfor this feature is listed under `left_out` with the reason, not in its section.",
+    "operationId": "get_feature_profile_profiles__profile_id___collection_id__features__feature_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "profile_id",
+      "required": true,
+      "schema": {
+       "title": "Profile Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "collection_id",
+      "required": true,
+      "schema": {
+       "title": "Collection Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "feature_id",
+      "required": true,
+      "schema": {
+       "title": "Feature Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Feature Profile Profiles  Profile Id   Collection Id  Features  Feature Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Feature Profile",
+    "tags": [
+     "Profiles"
+    ]
+   }
+  },
   "/ready": {
    "get": {
     "description": "Say whether this server can serve datasets, for a readiness check and the container's.\n\n503 with the reason while it cannot read the state database, as on a reader started before\nthe writer has created it, or cannot enforce the stored restrictions, with no token or OIDC\nprovider configured.",

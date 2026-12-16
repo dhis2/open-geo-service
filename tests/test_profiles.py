@@ -1,0 +1,230 @@
+"""Profiles per feature, built from table datasets into one Parquet file per collection (CLIM-1764)."""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pyarrow.parquet as pq
+import pytest
+from fastapi.testclient import TestClient
+
+from open_geo_service import config as api_config
+from open_geo_service import storage
+from open_geo_service.jobs import dispatch
+from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
+from open_geo_service.profiles import build
+from open_geo_service.profiles.definitions import get_profile, list_profiles, reset_profile_caches
+from open_geo_service.storage import layout
+from open_geo_service.tables import store
+from open_geo_service.tables.schemas import reset_schema_caches
+from tests.test_authentication import (
+    CLIENT_SECRET,
+    OPERATOR_SECRET,
+    OTHER_SECRET,
+    _bearer,  # pyright: ignore[reportPrivateUsage]
+    _turn_on,  # pyright: ignore[reportPrivateUsage]
+)
+from tests.test_table_datasets import _box, _register_districts  # pyright: ignore[reportPrivateUsage]
+
+ALICE, BOB, OPERATOR = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET), _bearer(OPERATOR_SECRET)
+
+PROFILE = """\
+id: overview
+title: Place overview
+features: [districts]
+sections:
+  - title: Rainfall
+    cards:
+      - table: rain
+        where: {reducer: sum}
+        compare_to: rain_mean
+        label: Rainfall
+      - {id: rain_all, table: rain}
+  - title: Land
+    cards:
+      - table: elevation
+        chart: none
+      - table: ndvi
+"""
+
+# One value per district and no period, as a long-term mean or an elevation is.
+PER_FEATURE_SCHEMA = """\
+- id: per_feature
+  name: One value per feature
+  columns:
+    - {name: collection_id, type: string, nullable: false}
+    - {name: feature_id, type: string, required: true, nullable: false}
+    - {name: value, type: double, required: true}
+    - {name: unit, type: string}
+  key: [collection_id, feature_id]
+"""
+
+
+@pytest.fixture(autouse=True)
+def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str) -> Iterator[Path]:
+    """Districts D1 and D2, token authentication, and a plugins_dir holding the overview profile."""
+    monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
+    _turn_on(monkeypatch)
+    root = tmp_path / "plugins"
+    (root / "profiles").mkdir(parents=True)
+    (root / "tables" / "schemas").mkdir(parents=True)
+    (root / "profiles" / "overview.yaml").write_text(PROFILE, encoding="utf-8")
+    (root / "tables" / "schemas" / "per_feature.yaml").write_text(PER_FEATURE_SCHEMA, encoding="utf-8")
+    monkeypatch.setattr(api_config, "_cache", {**api_config.get_config(), "plugins_dir": str(root)})
+    monkeypatch.setattr(api_config, "get_config_path", lambda: tmp_path / "geoservice.yaml")
+    reset_profile_caches()
+    reset_schema_caches()
+    _register_districts(_box("D1", 30, -2), _box("D2", 31, -1))
+    yield root
+    reset_profile_caches()
+    reset_schema_caches()
+
+
+def _rain(month: str, d1: float, d2: float) -> None:
+    rows = [
+        {"feature_id": feature, "period_start": f"2026-{month}-01", "value": value * scale, "reducer": reducer}
+        for feature, value in (("D1", d1), ("D2", d2))
+        for reducer, scale in (("sum", 1.0), ("mean", 1 / 30))
+    ]
+    store.write_rows(
+        dataset_id="rain",
+        collection_id="districts",
+        rows=[{**row, "unit": "mm"} for row in rows],
+        dataset_name="Rainfall by district",
+        period_type="monthly",
+        written_at=datetime.now(UTC),
+    )
+
+
+def _per_feature(dataset_id: str, name: str, unit: str, d1: float, d2: float) -> None:
+    store.write_rows(
+        dataset_id=dataset_id,
+        collection_id="districts",
+        rows=[{"feature_id": "D1", "value": d1, "unit": unit}, {"feature_id": "D2", "value": d2, "unit": unit}],
+        schema="per_feature",
+        dataset_name=name,
+    )
+
+
+def _updated(*dataset_ids: str) -> None:
+    """Hand `dataset.updated` events to the consumers, as a finished ingest or pipeline delivery does."""
+    dispatch.consume(
+        [
+            JobEvent(
+                type=DATASET_UPDATED_EVENT_TYPE,
+                source=f"/datasets/{dataset_id}",
+                data={"dataset_id": dataset_id},
+                event_id=f"update-{dataset_id}",
+                time=datetime.now(UTC),
+            )
+            for dataset_id in dataset_ids
+        ]
+    )
+
+
+def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
+    client: TestClient, instance: Path, restart_writer: Any
+) -> None:
+    _rain("01", 100.0, 80.0)
+    _rain("02", 120.0, 90.0)
+    _per_feature("rain_mean", "Mean rainfall", "mm", 110.0, 95.0)
+    _per_feature("elevation", "Elevation", "m", 1500.0, 900.0)
+
+    url = "/profiles/overview/districts/features/D1"
+    assert client.get(url).status_code == 404  # not built before an update or a start
+    assert [profile["id"] for profile in client.get("/profiles").json()] == ["overview"]
+
+    _updated("rain")
+    profile = client.get(url).json()
+    rainfall, land = profile["sections"]
+    [rain] = rainfall["cards"]
+    assert (rain["label"], rain["unit"], rain["chart"], rain["period_type"]) == ("Rainfall", "mm", "series", "monthly")
+    # The sum rows, each against the district's long-term mean, matched on the feature alone.
+    assert rain["latest"] == {
+        "period": "2026-02",
+        "period_start": "2026-02-01",
+        "value": 120.0,
+        "comparison": 110.0,
+        "difference": 10.0,
+    }
+    assert [(point["period"], point["value"]) for point in rain["series"]] == [("2026-01", 100.0), ("2026-02", 120.0)]
+    [elevation] = land["cards"]
+    assert (elevation["label"], elevation["unit"], elevation["chart"]) == ("Elevation", "m", "none")
+    assert elevation["latest"]["period"] is None and elevation["latest"]["value"] == 1500.0
+    assert profile["left_out"] == [
+        {
+            "card": "rain_all",
+            "table": "rain",
+            "reason": "table dataset 'rain' has more than one row per feature and period; select one with 'where'",
+        },
+        {"card": "ndvi", "table": "ndvi", "reason": "table dataset 'ndvi' is not published"},
+    ]
+
+    # The collection's file is in the catalog, on disk or in the bucket, and holds the same rows,
+    # sorted by feature, for a client reading ranges.
+    assert storage.key(layout.profile_file("overview", "districts")) == "catalog/profiles/overview/districts.parquet"
+    assert storage.exists(layout.profile_file("overview", "districts"))
+    response = client.get("/profiles/overview/districts/data.parquet")
+    assert response.status_code == 200
+    rows = pq.read_table(io.BytesIO(response.content)).to_pylist()
+    assert [row["feature_id"] for row in rows] == ["D1"] * 3 + ["D2"] * 3
+    assert [(row["card"], row["value"], row["comparison"]) for row in rows if row["feature_id"] == "D1"] == [
+        ("elevation", 1500.0, None),
+        ("rain", 100.0, 110.0),
+        ("rain", 120.0, 110.0),
+    ]
+
+    # A new month reaches the profile with the update that wrote it; another table's update rebuilds nothing.
+    _rain("03", 60.0, 50.0)
+    _updated("rain", "unrelated")
+    assert client.get(url).json()["sections"][0]["cards"][0]["latest"]["difference"] == -50.0
+    assert build.rebuild_stale(["unrelated"]) == []
+
+    # Only readers of every table the profile reads may read it.
+    restricted = {"mode": "restricted", "readers": ["token:notebook"]}
+    assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=BOB).status_code == 403
+    assert client.get("/profiles/overview/districts/data.parquet", headers=BOB).status_code == 403
+
+    # A display key is read from the definition, so it shows without a rebuild; a data key rebuilds at the next start.
+    definition = instance / "profiles" / "overview.yaml"
+    definition.write_text(PROFILE.replace("label: Rainfall", "label: Rain").replace("chart: none", "chart: series"))
+    reset_profile_caches()
+    assert client.get(url, headers=ALICE).json()["sections"][0]["cards"][0]["label"] == "Rain"
+    assert build.is_current(_overview(), "districts")
+    definition.write_text(PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}"))
+    reset_profile_caches()
+    assert not build.is_current(_overview(), "districts")
+    restart_writer()
+    assert build.is_current(_overview(), "districts")
+    assert client.get(url, headers=ALICE).json()["sections"][0]["cards"][0]["latest"]["value"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(
+    ("definition", "message"),
+    [
+        (PROFILE.replace("chart: none", "colour: red"), "overview.yaml, line 14: unknown key 'colour'"),
+        (PROFILE.replace("      - table: ndvi", "      - table: elevation"), "more than one card 'elevation'"),
+        (PROFILE.replace("label: Rainfall", "history: ten years"), "line 7: 'history' must be a number of years"),
+        (PROFILE.replace("features: [districts]\n", ""), "line 1: profile 'overview' must name its feature"),
+    ],
+)
+def test_a_definition_that_is_wrong_is_refused_naming_its_file_and_line(
+    instance: Path, client: TestClient, definition: str, message: str
+) -> None:
+    (instance / "profiles" / "overview.yaml").write_text(definition, encoding="utf-8")
+    reset_profile_caches()
+    with pytest.raises(ValueError, match=message.replace("(", r"\(")):
+        list_profiles()
+    assert message in client.get("/profiles").json()["detail"]
+
+
+def _overview() -> Any:
+    profile = get_profile("overview")
+    assert profile is not None
+    return profile
