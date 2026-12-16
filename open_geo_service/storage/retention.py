@@ -1,7 +1,7 @@
 """Keeping a raster store's history in bounds: its write locks, expiry and garbage collection.
 
 An ingest or publication writes a new version beside the one readers use, then moves a branch
-(`docs/data_folder_layout.md`). What that leaves behind, an abandoned attempt, a replaced version
+(`docs/reference/data-folder-layout.md`). What that leaves behind, an abandoned attempt, a replaced version
 past the retention setting (`snapshot_retention_days`), branches of an ingest killed part way, is
 freed here, under the store's write lock. The recorded size is the caller's to refresh: these
 functions say whether they freed anything.

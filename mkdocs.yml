@@ -8,6 +8,11 @@ edit_uri: edit/main/docs/
 # Measurement records kept in the repository, not published on the site.
 exclude_docs: |
   measurements/
+  hooks/
+
+hooks:
+  - docs/hooks/openapi_table.py
+  - docs/hooks/redirects.py
 
 theme:
   name: material
@@ -46,10 +51,16 @@ theme:
 extra_css:
   - stylesheets/extra.css
 
+extra_javascript:
+  - javascripts/nav-state.js
+
 markdown_extensions:
   - admonition
   - pymdownx.details
   - pymdownx.superfences
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.tabbed:
       alternate_style: true
   - pymdownx.highlight:
@@ -64,38 +75,75 @@ markdown_extensions:
 validation:
   links:
     not_found: warn
+    anchors: warn
 
 nav:
   - Home: index.md
-  - Quick start: setup_guide.md
-  - Concepts:
-      - Architecture: architecture.md
-      - Zarr and GeoZarr: zarr_and_geozarr.md
-      - Data folder layout: data_folder_layout.md
-      - Raster conventions: conventions.md
-      - Project overview: project_description.md
-      - Authentication: authentication.md
-  - Guides:
-      - Instance guide: instance_guide.md
-      - Using the web interface: app.md
-      - The web app: app_development.md
-      - Accessing data: user_guide.md
-      - openEO: openeo.md
-      - Built-in datasets: built_in_datasets.md
-      - ERA5-Land datasets: era5_land_datasets.md
-      - Data source credentials: credentials.md
-      - Processes: processes.md
-      - Climate indices: climate_indices.md
-      - Workflows: workflows.md
-      - Scheduled dataset synchronization: scheduled_sync.md
-      - Dataset-update automation: workflow_automation.md
-      - Import to DHIS2 and Chap: importing_to_dhis2.md
-      - GeoLibre plugin: geolibre_plugin.md
-      - AI assistants (MCP): mcp.md
-      - Adding custom datasets: adding_custom_datasets.md
-      - Extensibility: extensibility.md
-      - Installable plugins: installable_plugins.md
-      - Export plugins: export_plugins.md
-      - API reference: managed_data_api_guide.md
-  - Roadmap: roadmap.md
-  - Team: team.md
+  - Documentation:
+      - Setup:
+          - Quick start: setup/quick-start.md
+          - Instance guide: setup/instance-guide.md
+          - Data source credentials: setup/credentials.md
+          - Run on an S3 bucket: setup/s3-bucket.md
+      - Datasets:
+          - Overview: datasets/index.md
+          - Built-in data sources:
+              - Overview: datasets/sources/index.md
+              - ERA5-Land and ERA5-HEAT: datasets/sources/era5.md
+              - CHIRPS v3: datasets/sources/chirps.md
+              - WorldPop: datasets/sources/worldpop.md
+              - ESA CCI land cover: datasets/sources/esa-cci-land-cover.md
+              - Copernicus DEM: datasets/sources/copernicus-dem.md
+              - Copernicus CLMS NDVI: datasets/sources/clms-ndvi.md
+              - NOAA GEFS forecast: datasets/sources/gefs.md
+              - C3S seasonal forecast: datasets/sources/c3s-seasonal.md
+              - Overture Maps: datasets/sources/overture-maps.md
+              - DHIS2 organisation units: datasets/sources/dhis2-org-units.md
+          - Derived datasets: datasets/derived-datasets.md
+      - Interfaces:
+          - Using the web interface: interfaces/web-interface.md
+          - STAC catalog: interfaces/stac-catalog.md
+          - Accessing data: interfaces/accessing-data.md
+          - AI assistants (MCP): interfaces/mcp.md
+      - Analysis:
+          - Overview: analysis/index.md
+          - Processes: analysis/processes.md
+          - Climate indices: analysis/climate-indices.md
+          - Workflows: analysis/workflows.md
+          - openEO: analysis/openeo.md
+      - Automation:
+          - Overview: automation/index.md
+          - Scheduled sync: automation/scheduled-sync.md
+          - Pipelines: automation/pipelines.md
+          - Dataset-update automation: automation/dataset-updates.md
+          - Automation internals: automation/automation-internals.md
+      - Integrations:
+          - Overview: integrations/index.md
+          - GeoLibre plugin: integrations/geolibre-plugin.md
+          - DHIS2 and Chap: integrations/dhis2-and-chap.md
+      - Plugins:
+          - Overview: plugins/index.md
+          - Raster plugins: plugins/rasters.md
+          - Vector plugins: plugins/vectors.md
+          - Table plugins: plugins/tables.md
+          - Process plugins: plugins/processes.md
+          - Workflow plugins: plugins/workflows.md
+          - Export plugins: plugins/exports.md
+          - Plugin packages: plugins/packages.md
+      - Security:
+          - Authentication: security/authentication.md
+          - Restricting data access: security/restricting-data-access.md
+          - Authentication design: security/authentication-design.md
+      - Reference:
+          - API reference: reference/api.md
+          - Try the API: reference/try-the-api.md
+          - Architecture: reference/architecture.md
+          - Data folder layout: reference/data-folder-layout.md
+          - Operational state (SQLite): reference/operational-state.md
+          - Zarr and GeoZarr: reference/zarr-and-geozarr.md
+          - Raster conventions: reference/raster-conventions.md
+          - The web app: reference/web-app.md
+  - About:
+      - Project overview: about/project-overview.md
+      - Roadmap: about/roadmap.md
+      - Team: about/team.md

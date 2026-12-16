@@ -2,7 +2,7 @@
 
 dynamical.org republishes the CHC final (``rnl``) and preliminary (``sat``) daily products as
 Icechunk stores on AWS Open Data, updated daily, with no lag behind CHC. A year of an extent is
-one chunk read per 3 degree tile. See docs/built_in_datasets.md.
+one chunk read per 3 degree tile. See docs/datasets/sources/chirps.md.
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ class CHIRPS3MonthlyPlugin(CHIRPS3DailyPlugin):
         start = month.astype("datetime64[ns]")
         days = self._read_days(start, (month + np.timedelta64(1, "M")).astype("datetime64[ns]"), bbox)
         # Every day is present (checked by _read_days). A cell with no data on any day, such as the
-        # sea, stays no-data rather than a total of 0 mm (docs/adding_custom_datasets.md).
+        # sea, stays no-data rather than a total of 0 mm (docs/plugins/rasters.md).
         monthly = monthly_reduce(
             days, how="sum", time_dim="t", remove_partial_periods=False, how_kwargs={"min_count": 1}
         )

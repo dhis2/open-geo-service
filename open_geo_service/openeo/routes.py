@@ -692,6 +692,8 @@ def put_workflow(process_graph_id: str, request: Request, body: dict[str, Any] =
         return workflow_store.put_workflow(process_graph_id, body, by=principal_of(request))
     except workflow_store.WorkflowAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except workflow_store.WorkflowCycleError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @udp_router.delete("/{process_graph_id}", status_code=204)

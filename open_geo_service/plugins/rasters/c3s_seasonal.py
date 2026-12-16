@@ -34,6 +34,7 @@ from typing import Any
 import numpy as np
 import xarray as xr
 
+from open_geo_service.plugins.rasters.providers import cds
 from open_geo_service.shared import forecast
 from open_geo_service.streaming import BaseDatasetPlugin
 
@@ -220,14 +221,14 @@ class C3SSeasonalAnomalyPlugin(BaseDatasetPlugin):
 
 
 def _cds_client() -> Any:
-    """The CDS client, resolving credentials the way the ERA5-Land plugins do.
+    """The CDS client, with CDS_API_KEY as the other CDS plugins read it.
 
     Imported lazily so that merely loading the dataset registry does not require the CDS
     dependency, and constructed per request so a rotated key is picked up without a restart.
     """
     from ecmwf.datastores import Client
 
-    return Client()
+    return Client(url=_CDS_CATALOGUE_URL, key=cds.api_key())
 
 
 def _availability_cutoff() -> date:

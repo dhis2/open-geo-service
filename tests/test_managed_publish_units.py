@@ -250,9 +250,9 @@ def test_relative_anomaly_publishes_as_percent_end_to_end(managed_instance: Path
 def test_publish_against_a_preregistered_absolute_template_is_refused(managed_instance: Path) -> None:
     """The guard must be reachable from the publish path, not merely exist.
 
-    This is the shipped-template case: `chirps3_precipitation_daily_anomaly_1991_2020`
-    declares `units: mm/d`, so publishing a relative anomaly into it would stamp mm/d over
-    the percentages. Pre-register such a template and check the publish stops.
+    An instance's anomaly template declaring `units: mm/d` would have mm/d stamped over the
+    percentages of a relative anomaly published into it. Pre-register such a template and check
+    the publish stops.
     """
     registry.write_dataset_template(
         {

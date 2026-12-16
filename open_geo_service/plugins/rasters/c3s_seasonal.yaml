@@ -7,7 +7,7 @@
 # against each system's own 1993-2016 hindcast climatology is both the bias-corrected quantity
 # and the one a planner acts on.
 #
-# Needs CDS credentials (~/.cdsapirc or CDSAPI_URL / CDSAPI_KEY), same as the ERA5-Land datasets.
+# Needs CDS_API_KEY, as the other CDS data sources do (docs/setup/credentials.md).
 - id: c3s_seasonal_temperature_anomaly
   name: Temperature anomaly, seasonal forecast (C3S)
   short_name: Temp anomaly forecast

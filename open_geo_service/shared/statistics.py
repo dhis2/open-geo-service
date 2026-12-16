@@ -7,7 +7,7 @@ summaries, so a sync reads them and none of the data however long the record has
 describe every period: the minimum and maximum exactly, the mean to the float32 precision of each
 period's sum, the percentiles as the distribution the summaries describe. A replaced period
 replaces its summary, and a rollback takes the summaries back with the data. See "statistics"
-in docs/zarr_and_geozarr.md.
+in docs/reference/zarr-and-geozarr.md.
 
 Summarised on the full-resolution data, a pyramid's level 0, where the coarser levels are averaged
 and understate the extremes; the coarser levels have none.
