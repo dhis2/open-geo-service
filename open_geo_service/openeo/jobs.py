@@ -1266,7 +1266,7 @@ class OpenEOJobService:
             raise HTTPException(403, "Publishing to a managed dataset ('dataset_id') needs the operator tier")
         if inputs is not None:
             # The result is held to its inputs' current policies; publishing or exporting it would
-            # hand a restricted input's data to others (docs/authentication.md, "Private data").
+            # hand a restricted input's data to others (docs/security/restricting-data-access.md, "Private data").
             if managed or "export" in options:
                 access.refuse_carrying(inputs)
             # Stored even when empty: a result known to read no dataset is not one of unknown lineage.
@@ -2032,7 +2032,7 @@ def _reject_incompatible_template_units(ds: Any, variable: str, cf_attrs: dict[s
     A pre-registered template's units are authoritative over a *placeholder* left on the
     variable — that is what the overwrite at the call site is for. They are not a licence to
     relabel a quantity as something it is not: publishing `compute_anomaly(method="relative")`
-    against the shipped `..._anomaly_1991_2020` templates would stamp `mm/d` over the `%`
+    against an absolute anomaly's template would stamp `mm/d` over the `%`
     earthkit produced, turning 20 percent-of-normal into 20 mm of rain per day. Both values
     are plausible and the template's diverging range covers both, so no later check could
     notice.
@@ -2210,7 +2210,7 @@ def _derived_output_kind(dataset_id: str, variable: str) -> str | None:
 
 
 def _humanize_identifier(value: str) -> str:
-    """Convert an identifier like `worldpop_population_change` into title case."""
+    """Convert an identifier like `rain_monthly_anomaly` into title case."""
     return re.sub(r"\s+", " ", re.sub(r"[_-]+", " ", value)).strip().title()
 
 

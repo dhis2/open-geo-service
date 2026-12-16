@@ -1,4 +1,4 @@
-"""Deleting a managed dataset: its records, its sync schedule and its folder (docs/managed_data_api_guide.md).
+"""Deleting a managed dataset: its records, its sync schedule and its folder (docs/reference/api.md).
 
 A delete marks the dataset in the state database in the transaction that removes its records,
 then removes its files and the mark. A delete stopped in between is finished by the next one or

@@ -539,7 +539,7 @@ def start_derivation(
     job (`derivations.service.run`). It always covers the whole range, which replaces the store,
     and the workflow always publishes, so a range, ``overwrite`` and ``publish=False`` are
     refused rather than ignored. A range would leave periods computed by different runs side by
-    side, which only a refresh after an input update may do (docs/adding_custom_datasets.md).
+    side, which only a refresh after an input update may do (docs/datasets/derived-datasets.md).
     """
     from open_geo_service.derivations import service as derivations
 
@@ -1628,7 +1628,7 @@ def _create_streaming_artifact(
         # A brand-new store may legitimately clamp its end to source availability; an
         # update was already planned from the source's exact available period sequence.
         # A run that held back empty periods at its end (see "Empty periods at the end of a run are
-        # not stored" in docs/architecture.md) ends before the plan, like a first ingest may.
+        # not stored" in docs/reference/architecture.md) ends before the plan, like a first ingest may.
         if coverage.temporal.start is not None:
             coverage_matches_plan = (
                 _temporal_coverage_matches_request_scope(coverage.temporal, materialization_scope)
@@ -2474,7 +2474,7 @@ def _size_after_update(dataset_id: str, store_path: Path, *, appended_since: str
     the size of the dataset's newest record, without reading every kept version as `stored_bytes`
     does (CLIM-2181); anything else, or a previous size of 0, is measured in full. The sum can
     drift from the store until the next collection measures it ("Size" in
-    `docs/managed_data_api_guide.md`).
+    `docs/reference/api.md`).
     """
     if appended_since is not None:
         path = os.path.abspath(store_path)
@@ -2846,7 +2846,7 @@ _reported_stale: set[str] = set()
 """Records already warned about by `_materialized_records`, which most lookups run.
 
 Never cleared: a file restored and lost again is not warned about twice in one process, which is
-acceptable since a restore restarts the instance (docs/instance_guide.md).
+acceptable since a restore restarts the instance (docs/setup/instance-guide.md).
 """
 
 

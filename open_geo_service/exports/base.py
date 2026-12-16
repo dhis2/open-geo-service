@@ -158,7 +158,8 @@ class BaseExportPlugin(ABC):
 
     Plugin modules expose an instance as ``plugin``. Configuration validation must
     also be pure. Instances may be shared between threads; keep invocation state
-    in local variables. Delivery will be introduced as a separate capability.
+    in local variables. A plugin that also delivers sets ``supports_delivery`` and
+    implements ``send``.
     """
 
     id: str

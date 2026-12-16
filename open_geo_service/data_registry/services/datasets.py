@@ -165,14 +165,13 @@ def is_fetched(dataset: dict[str, Any]) -> bool:
     """Whether this template's data is fetched from an upstream source rather than computed here.
 
     A fetched template declares ``ingestion.plugin``: the fetch path. Whether a dataset can be
-    created from a template, by fetching or by its recipe, is `ingestability`. Half the shipped
-    catalogue does not — anomalies, normals and change rasters are *produced* by a workflow
-    through ``save_result`` and registered as static templates, so there is nothing upstream
-    to fetch.
+    created from a template, by fetching or by its recipe, is `ingestability`. A derived
+    template does not: an anomaly or a normal is *produced* by a workflow through
+    ``save_result`` and registered as a static template, so there is nothing upstream to fetch.
 
     Keyed on the plugin rather than on ``sync.kind``, which looks like the same question and
-    is not: ``era5land_temperature_daily_normal_1991_2020`` is ``kind: static`` *and* has a
-    plugin, so a kind-based rule would refuse a template that ingests perfectly well. The
+    is not: ``copdem30_elevation_static`` is ``kind: static`` *and* has a plugin, so a
+    kind-based rule would refuse a template that ingests perfectly well. The
     plugin is what `create_artifact` actually requires, so it is what this reports.
     """
     ingestion = dataset.get("ingestion")
