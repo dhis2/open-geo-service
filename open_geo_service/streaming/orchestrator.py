@@ -32,6 +32,7 @@ import xarray as xr
 from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
+from open_geo_service.shared.crs import write_spatial_ref
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
 from open_geo_service.shared.raster_contract import TIME_ALIASES, prepare_for_publication, spatial_coords_match
 from open_geo_service.shared.statistics import (
@@ -150,12 +151,15 @@ def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> No
 
     Source datasets frequently carry CF encoding hints that are useful for
     one-off writes but unstable across repeated append sessions. The streaming
-    path strips them to keep later commits shape-compatible.
+    path strips them to keep later commits shape-compatible, and with them what a
+    netCDF file read over OPeNDAP leaves behind: its chunk sizes on each variable and
+    its ``DODS_EXTRA`` attributes on the dataset.
     """
-    cf_keys = frozenset({"scale_factor", "add_offset", "missing_value", "_FillValue", "coordinates"})
+    cf_keys = frozenset({"scale_factor", "add_offset", "missing_value", "_FillValue", "coordinates", "_ChunkSizes"})
     for name in list(ds.data_vars) + list(ds.coords):
         ds[name].encoding.clear()
         ds[name].attrs = {key: value for key, value in ds[name].attrs.items() if key not in cf_keys}
+    ds.attrs = {key: value for key, value in ds.attrs.items() if not str(key).startswith("DODS")}
     # Only force datetime CF encoding for an actual datetime axis. An ordinal step
     # dimension (e.g. an integer day-of-year climatology) is left as-is.
     if time_dim in ds.coords and ds[time_dim].dtype.kind == "M":
@@ -480,6 +484,8 @@ async def run_streaming_ingest(
 
                 _strip_cf_encoding(ds, period_type, time_dim=spec.time_dim)
                 apply_cf_metadata(ds, cf_attrs, variable=template_variable, overwrite=True)
+                # Under one name in every store, so a finished ingest need not rewrite it to add it.
+                ds = write_spatial_ref(ds, spec.crs)
                 try:
                     spatial_shape = (int(ds.sizes[spec.y_dim]), int(ds.sizes[spec.x_dim]))
                 except KeyError as exc:

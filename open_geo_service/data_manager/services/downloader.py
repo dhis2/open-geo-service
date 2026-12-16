@@ -17,7 +17,7 @@ from xarray.backends.zarr import FillValueCoder
 from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.classes import classification_from_template
-from open_geo_service.shared.crs import store_crs_attrs
+from open_geo_service.shared.crs import store_crs_attrs, write_spatial_ref
 from open_geo_service.shared.geozarr import (
     check_grid_description,
     grid_geometry,
@@ -611,6 +611,16 @@ def ensure_time_coordinate_chunking(
     return True
 
 
+def _time_coord_encoding(ds: xr.Dataset, name: str, chunk: int) -> dict[str, Any]:
+    """The write encoding of a coordinate along time, with a chunk of ``chunk`` values.
+
+    An encoding given to a write replaces the variable's own, so its CF keys are carried over:
+    `fetched_at` is float64 seconds (FETCHED_AT_ENCODING), not whole days.
+    """
+    kept = {key: value for key, value in ds[name].encoding.items() if key in ("units", "calendar", "dtype")}
+    return {**kept, "chunks": (chunk,)}
+
+
 def write_to_icechunk_store(
     ds: xr.Dataset,
     store_path: Path,
@@ -650,13 +660,8 @@ def write_to_icechunk_store(
     the same store: a readonly session keeps the version it opened, so the commit does not
     change what it reads.
 
-    Three CRS calls are required: ``proj.assign_crs`` sets the xproj CRS needed by
-    topozarr, ``rio.write_crs`` populates ``spatial_ref`` attrs and encodes
-    ``grid_mapping`` per variable, then ``proj.assign_crs`` again because
-    ``rio.write_crs`` destroys xproj CRS detection.
+    The CRS is written as the ``spatial_ref`` coordinate (`shared.crs.write_spatial_ref`).
     """
-    import rioxarray as _rxr  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio accessor
-
     # Bring the cube up to the published-store contract, and resolve the CRS that describes it,
     # at the write boundary — rather than relying on every plugin to get it right (CLIM-821).
     # The published axis is always `t`; a dataset without one (CLIM-1448) has none to name.
@@ -715,9 +720,7 @@ def write_to_icechunk_store(
         store=store_path.parent.name,
     )
 
-    ds = ds.proj.assign_crs(spatial_ref=crs)
-    ds = ds.rio.write_crs(crs)
-    ds = ds.proj.assign_crs(spatial_ref=crs)
+    ds = write_spatial_ref(ds, crs)
     refuse_reserved_names(ds)
     if variable is None:
         variable = summarised_variable(ds, x_dim=x_dim, y_dim=y_dim)
@@ -761,15 +764,9 @@ def write_to_icechunk_store(
         pyramid = create_pyramid(
             ds, levels=levels, x_dim=x_dim, y_dim=y_dim, method=cast(CoarseningMethod, pyramid_method)
         )
-        # An encoding given to the write replaces the variable's own, so carry its CF keys over:
-        # `fetched_at` is float64 seconds (FETCHED_AT_ENCODING), not whole days.
-        time_coord_encodings = {
-            name: {key: value for key, value in ds[name].encoding.items() if key in ("units", "calendar", "dtype")}
-            for name in time_coords
-        }
         for level_encoding in pyramid.encoding.values():
-            for name, encoding in time_coord_encodings.items():
-                level_encoding[name] = {**encoding, "chunks": (_ROOT_TIME_COORD_MAX_CHUNK,)}
+            for name in time_coords:
+                level_encoding[name] = _time_coord_encoding(ds, name, _ROOT_TIME_COORD_MAX_CHUNK)
         # Pyramid.write() writes the root group attributes from ``pyramid.attrs``,
         # so merge the GeoZarr conventions (multiscales / proj / spatial) in here.
         pyramid.attrs.update(geozarr_attrs)
@@ -839,13 +836,20 @@ def write_to_icechunk_store(
         )
         ds = ds.assign_attrs({**ds.attrs, **geozarr_attrs})
         ds = _uniform_chunks(_one_step_per_chunk(ds, x_dim, y_dim))
-        # Bound the time-coordinate chunk so map clients read the axis in a few requests
-        # rather than one per timestep (data variables keep their own chunking). Set it for
-        # every length: a store reopened after a streaming ingest carries a chunk of 1 in the
-        # coordinate's encoding, which the write would otherwise keep.
+        # Bound the chunk of the time coordinates so map clients read the axis, and every sync
+        # `fetched_at`, in a few requests rather than one per timestep (data variables keep their
+        # own chunking). Set it for every length: a store reopened after a streaming ingest
+        # carries a chunk of 1 in their encoding, which the write would otherwise keep.
         flat_encoding = {}
         if t_dim is not None and t_dim in ds.coords and ds.sizes.get(t_dim, 0) > 0:
-            flat_encoding[t_dim] = {"chunks": (min(ds.sizes[t_dim], _ROOT_TIME_COORD_MAX_CHUNK),)}
+            chunk = min(ds.sizes[t_dim], _ROOT_TIME_COORD_MAX_CHUNK)
+            flat_encoding = {
+                name: _time_coord_encoding(ds, name, chunk) for name in (t_dim, FETCHED_AT) if name in ds.coords
+            }
+            if FETCHED_AT in ds.coords:
+                # Read with the chunk of one value per period it was appended with, which the
+                # bounded chunk would overlap. One value per period, so small enough to load.
+                ds = ds.assign_coords({FETCHED_AT: ds[FETCHED_AT].compute()})
         ds.to_zarr(session.store, mode="w", zarr_format=3, encoding=flat_encoding or None)
 
         # xarray demotes scalar coordinates (like spatial_ref) to data variables in zarr v3.
@@ -896,8 +900,6 @@ def merge_into_icechunk_store(
     the store's, or the pyramid's levels cannot be updated in place: such a result needs a full
     rewrite.
     """
-    import rioxarray as _rxr  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio accessor
-
     from open_geo_service.shared.time import numpy_datetime_to_period_string
     from open_geo_service.streaming.store import assert_appendable_axes, committed_data_group, write_periods
 
@@ -906,9 +908,7 @@ def merge_into_icechunk_store(
     prepared = prepare_for_publication(ds, fallback_crs=crs, time_dim=t_dim, x_dim=x_dim, y_dim=y_dim)
     # As `write_to_icechunk_store` describes the CRS, since an append rewrites `spatial_ref`.
     ds = prepared.dataset.assign_attrs(store_crs_attrs(prepared.crs)).sortby(t_dim)
-    ds = ds.proj.assign_crs(spatial_ref=prepared.crs)
-    ds = ds.rio.write_crs(prepared.crs)
-    ds = ds.proj.assign_crs(spatial_ref=prepared.crs)
+    ds = write_spatial_ref(ds, prepared.crs)
     assert_appendable_axes(store_path, ds, x_dim=x_dim, y_dim=y_dim, branch=branch)
     group = committed_data_group(store_path, branch=branch)
     session = storage.open_repository(store_path).writable_session(branch)

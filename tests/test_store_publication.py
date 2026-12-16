@@ -287,7 +287,8 @@ def test_an_append_adds_what_it_wrote_and_expiry_alone_is_collected_weekly(
     # collection, so the sum may run ahead of the store.
     _ingest(store, overwrite=False, end=DAYS[0], publish=True)
     # A size that could not be read is recorded as 0, which is no base to add to: measured in full.
-    # (Without the first ingest's pending collection, which would measure it first.)
+    # (Collected once, as the weekly sweep would, so the expiry this sync makes is not due.)
+    collect(store["path"])
     unreadable[0], measured[:] = False, []
     collection_markers.clear(dataset)
     remeasured = _ingest(store, overwrite=False, end=DAYS[1])
