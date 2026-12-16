@@ -68,6 +68,7 @@ def _cube(
     temporal: bool = True,
     freq: str = "D",
     empty_tail: int = 0,
+    reverse: bool = False,
 ) -> xr.Dataset:
     if not temporal:
         flat = xr.DataArray(
@@ -88,6 +89,8 @@ def _cube(
         name="precip",
         attrs={"units": "mm/d"},
     )
+    if reverse:
+        data = data.isel(t=slice(None, None, -1))
     return data.to_dataset(name="precip").rio.write_crs("EPSG:4326")
 
 
@@ -137,6 +140,7 @@ def _job(
     merge: bool = False,
     freq: str = "D",
     empty_tail: int = 0,
+    reverse: bool = False,
 ) -> None:
     """A queued, user-submitted job whose graph publishes `value` as a managed dataset."""
 
@@ -144,7 +148,15 @@ def _job(
         if graph_runs is not None:
             graph_runs.append(job_id)
         envelope = SaveResultEnvelope(
-            _cube(value, start=start, periods=periods, temporal=temporal, freq=freq, empty_tail=empty_tail),
+            _cube(
+                value,
+                start=start,
+                periods=periods,
+                temporal=temporal,
+                freq=freq,
+                empty_tail=empty_tail,
+                reverse=reverse,
+            ),
             "ZARR",
             {"dataset_id": _DATASET, "variable": "precip", "publish": publish},
         )
@@ -340,6 +352,19 @@ def test_a_merge_writes_its_periods_into_the_dataset_and_its_update_lists_only_t
     assert _record("job-5").status == OpenEOJobStatus.ERROR
     assert "Every period of the result for 'derived_precip' is missing" in (_record("job-5").error_message or "")
     assert _head() == head and received == [_record("job-1").events[0], event, replaced]
+
+
+def test_an_empty_latest_period_is_left_out_of_a_result_in_any_order(
+    service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # February first, empty, then January: what is left is one month, still labelled monthly.
+    _job("job-1", 5.0, monkeypatch, periods=2, empty_tail=1, freq="MS", reverse=True)
+    service._execute("job-1")
+    [artifact] = _artifacts()
+    assert artifact.period_type == "monthly"
+    assert (artifact.coverage.temporal.start, artifact.coverage.temporal.end) == ("2026-01", "2026-01")
+    with xr.open_zarr(_store_session(), zarr_format=3) as stored:
+        assert stored["precip"].mean(dim=("x", "y")).values.tolist() == [5.0]
 
 
 def _store_session() -> Any:

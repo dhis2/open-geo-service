@@ -1749,6 +1749,11 @@ def _write_managed_zarr(
 
     variable = _derive_variable(ds, options)
     if t_dim is not None:
+        if not ds.indexes[t_dim].is_monotonic_increasing:
+            ds = ds.sortby(t_dim)  # so the empty tail is the latest periods
+        # The cadence of the whole result, since the trimmed result may hold a single period.
+        if not options.get("period_type") and (cadence := _infer_period_type(ds, t_dim)):
+            options = {**options, "period_type": cadence}
         ds = _without_empty_tail(ds, variable, t_dim, dataset_id, job_id)
     source_template = _resolve_source_template(options)
     _publish_raw = options.get("publish", True)
