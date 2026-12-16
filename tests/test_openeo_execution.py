@@ -273,6 +273,10 @@ def test_a_spatial_extent_selects_the_same_area_whatever_its_crs(
     arguments["spatial_extent"] = beside
     with pytest.raises(Exception, match=r"selects no cells of dataset 'tg'. Its extent in lon/lat \(EPSG:4326\)"):
         run_process_graph({"process_graph": graph})
+    # So is an extent with a bound left out, rather than read as the whole dataset.
+    arguments["spatial_extent"] = {"west": 8.0, "south": 60.5, "east": 8.4}
+    with pytest.raises(Exception, match="spatial_extent has no north"):
+        run_process_graph({"process_graph": graph})
 
 
 # ---------------------------------------------------------------------------

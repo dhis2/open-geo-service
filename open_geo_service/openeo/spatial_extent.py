@@ -51,17 +51,20 @@ def select_spatial_extent(ds: xr.Dataset, spatial_extent: Any, dataset_id: str) 
 
     The extent is transformed into the dataset's own CRS, as a box containing the whole of it,
     before the cells are selected. An extent that selects no cells is refused with the
-    dataset's extent in the CRS the request used.
+    dataset's extent in the CRS the request used. An extent with a bound left out is refused.
     """
     from open_geo_service.shared.crs import dataset_crs, transform_bbox
 
     extent = spatial_extent_with_crs(spatial_extent)
     bbox = bbox_to_dict(extent)
-    if not bbox:
+    if bbox is None:
         return ds
+    if missing := [side for side in ("west", "south", "east", "north") if side not in bbox]:
+        # Not the whole dataset: an extent with a bound left out is a mistake, not a request for everything.
+        raise HTTPException(status_code=400, detail=f"load_collection: spatial_extent has no {', '.join(missing)}")
     x_dim = next((d for d in ("x", "longitude") if d in ds.dims), None)
     y_dim = next((d for d in ("y", "latitude") if d in ds.dims), None)
-    if x_dim is None or y_dim is None or len(bbox) < 4:
+    if x_dim is None or y_dim is None:
         return ds
     requested = _crs_code((extent or {}).get("crs") or _WGS84)
     stored = dataset_crs(ds)
