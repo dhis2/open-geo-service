@@ -645,6 +645,10 @@ def test_put_udp_refuses_a_workflow_that_calls_itself(client: TestClient) -> Non
     # A value that merely holds a process_id is data, not a call; a callback in a default is a call.
     data = {"c": {"process_id": "constant", "arguments": {"x": {"process_id": "data"}}, "result": True}}
     assert client.put("/process_graphs/data", json={"process_graph": data}).status_code == 200
+    # A malformed draft is still saved; the run reports what is wrong with it.
+    malformed_callback = {"process_id": "apply", "arguments": {"process": {"process_graph": {"x": 1}}}}
+    for draft in ({"a": 1}, {"a": malformed_callback}):
+        assert client.put("/process_graphs/draft", json={"process_graph": draft}).status_code == 200
     by_default = callback_calling("by_default")
     by_default["process_graph"]["apply"]["arguments"]["process"] = {"from_parameter": "reducer"}
     by_default["parameters"] = [
