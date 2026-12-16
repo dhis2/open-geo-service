@@ -102,7 +102,6 @@ test('lists what can be fetched or derived, of every kind, and marks what is ing
     fireEvent.click(screen.getByText('Derived (2)'))
     const anomaly = screen.getByText('Precipitation anomaly').closest('a')?.textContent
     expect(anomaly).toContain('Produced by the climate_anomaly workflow')
-    // Ready to create needs no pill, as a fetched source not ingested yet has none.
     expect(anomaly).not.toContain('Ready')
     expect(screen.getByText('Rainfall hotspots').closest('a')?.textContent).toContain('Saved by an openEO job')
 

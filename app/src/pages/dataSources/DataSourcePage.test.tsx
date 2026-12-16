@@ -333,18 +333,25 @@ test('a derived data source shows its recipe, and what to publish before it can 
         ...FRAME,
         'GET /datasets': { items: [held('rain', 'unpublished')] },
         'GET /data-sources/rain_anomaly': anomaly,
+        'GET /data-sources': [
+            { id: 'rain', name: 'Rain', itemType: 'coverage', ingestable: true },
+            { id: 'rain_normal', name: 'Rain normal', itemType: 'coverage', ingestable: true },
+        ],
     })
     await screen.findByRole('heading', { name: 'Precipitation anomaly' })
-    expect(screen.getByText('Waiting for input')).toBeTruthy()
-    // An input held links to its dataset; the range is the input's, as far as it is published.
-    expect((await screen.findByText('rain', { selector: 'dd a' })).getAttribute('href')).toBe('/datasets/rain')
-    expect(screen.getByText('All of rain')).toBeTruthy()
+    // Waiting for its inputs, the normal state, has no pill; its inputs say what to do.
+    expect(screen.queryByText('Ready')).toBeNull()
+    // Each input by name, under the parameter that names it, linked to its data source page, where
+    // it is created or published, and tagged with what POST /ingestions would refuse it for.
+    const rain = await screen.findByText('Rain', { selector: 'dd a' })
+    expect(rain.getAttribute('href')).toBe('/data-sources/rain')
+    expect(rain.closest('dd')?.textContent).toBe('Rainunpublished')
+    expect(screen.getByText('Rain normal').closest('dd')?.textContent).toBe('Rain normalnot created')
+    expect(screen.getByText('Rain normal').closest('dd')?.previousElementSibling?.textContent).toBe('normal_dataset_id')
+    // The settings apart from them; the range is the input's, as far as it is published.
+    expect(screen.getByText('All of Rain')).toBeTruthy()
     expect(screen.getByText(/absolute/).textContent).toBe('absolute (default)')
-    expect(screen.getByText(/Recomputed each time rain updates/)).toBeTruthy()
-    // What POST /ingestions would refuse it for, marked on each input, and the button disabled.
-    expect(screen.getByText(/No dataset yet/).textContent).toBe(' No dataset yet. Create it first.')
-    expect(screen.getByText('Create it').getAttribute('href')).toBe('/data-sources/rain_normal')
-    expect(screen.getByText('Publish it').getAttribute('href')).toBe('/data-sources/rain')
+    expect(screen.getByText(/Recomputed each time Rain updates/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Create dataset' }).hasAttribute('disabled')).toBe(true)
 })
 

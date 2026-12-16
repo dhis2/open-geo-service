@@ -10,8 +10,8 @@ const BROKEN = {
 }
 
 /**
- * Whether a data source is held, and for a derived one not created yet what stops it, the same on
- * the list and on its page. Nothing when it can be fetched or created now: there is nothing to say.
+ * Whether a data source is held, and for a derived one not created yet what must be fixed before it
+ * can be, the same on the list and on its page.
  */
 export function SourceStatus({
     derived,
@@ -31,12 +31,10 @@ export function SourceStatus({
             </Tag>
         )
     }
-    if (!derived || !status || status === 'ready') {
+    // Ready or waiting for its inputs is the normal state of a derived dataset, as not ingested yet is
+    // of a fetched one: no pill, and its page says what to do.
+    if (!derived || !status || status === 'ready' || status === 'waiting_for_input') {
         return null
-    }
-    // Waiting on its inputs is the normal state of a derived dataset, so it is grey, not a warning.
-    if (status === 'waiting_for_input') {
-        return <Tag className={className}>Waiting for input</Tag>
     }
     return <Tag className={[styles.warning, className].filter(Boolean).join(' ')}>{BROKEN[status]}</Tag>
 }

@@ -1,9 +1,10 @@
-import { Button, CircularLoader, IconWarning16, NoticeBox } from '@dhis2/ui'
+import { Button, CircularLoader, IconWarning16, NoticeBox, Tag } from '@dhis2/ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { jobIdFrom } from '../../api/jobs'
+import { useDataSources } from '../../api/queries'
 import { hasEnded, useOpenEOJob, useOpenEOJobError } from '../../api/openeoJobs'
 import { instanceUrl } from '../../app/config'
 import { Actions } from '../../components/Actions'
@@ -31,11 +32,13 @@ export function RecipeSection({
     recipe: Recipe
     datasets: Datasets
 }) {
+    // Inputs by name, which the recipe holds by id; an id stands in until the list loads.
+    const sources = useDataSources()
+    const names = new Map(((sources.data ?? []) as unknown as DataSource[]).map((s) => [s.id, s.name ?? ''] as const))
     if (recipe.workflow === null) {
         return (
-            <NoticeBox warning title="Saved by an openEO job">
-                It was saved by an openEO job, so it cannot be created here. Run it again through the API or the{' '}
-                <a href={instanceUrl('/openeo/')}>openEO editor</a> instead.
+            <NoticeBox title="Saved by an openEO job">
+                It was saved by an openEO job, so it does not have a recipe and cannot be recreated here.
             </NoticeBox>
         )
     }
@@ -58,34 +61,68 @@ export function RecipeSection({
     }
     const created = ingestedFrom(datasets, source.id)
     const { absent, drafts } = recipe.missing
-    const blocked = recipe.problem
-        ? 'Its workflow must be fixed first.'
+    // A workflow to fix is a fault; inputs to create or publish are the normal way there.
+    const blocked: Blocked | null = recipe.problem
+        ? { text: 'Its workflow must be fixed first.', fault: true }
         : absent.length > 0 || drafts.length > 0
-          ? 'Waiting for the inputs marked above.'
+          ? { text: 'Create and publish the inputs above first.', fault: false }
           : null
+    const name = (id: string) => names.get(id) || id
+    const reads = recipe.reads ?? []
+    const isInput = (parameter: RecipeParameter) =>
+        typeof parameter.value === 'string' && reads.includes(parameter.value)
+    // The datasets it reads, each under the parameter that names it; one the workflow loads by
+    // itself, named by no parameter, is listed under its own id.
+    const named = new Set(recipe.parameters.filter(isInput).map((p) => p.value as string))
+    const inputs: [string, string][] = [
+        ...recipe.parameters.filter(isInput).map((p): [string, string] => [p.name, p.value as string]),
+        ...reads.filter((id) => !named.has(id)).map((id): [string, string] => [id, id]),
+    ]
+    const settings = recipe.parameters.filter((p) => !isInput(p))
     return (
         <>
             {recipe.problem && (
-                <NoticeBox warning title="Workflow cannot run">
+                <NoticeBox warning title="Workflow cannot run" className={styles.notice}>
                     The {workflow} workflow cannot run this recipe as it stands: {recipe.problem}.
                 </NoticeBox>
             )}
             <p className={styles.note}>
                 Computed by the {workflow} workflow.{' '}
-                {recipe.input ? `Recomputed each time ${recipe.input} updates.` : 'Fixed range.'}
+                {recipe.input ? `Recomputed each time ${name(recipe.input)} updates.` : 'Fixed range.'}
             </p>
             <div className={styles.recipe}>
-                <Facts
-                    rows={recipe.parameters.map((parameter) => [
-                        parameter.name,
-                        <ParameterValue
-                            key={parameter.name}
-                            parameter={parameter}
-                            recipe={recipe}
-                            datasets={datasets}
-                        />,
-                    ])}
-                />
+                {inputs.length > 0 && (
+                    <>
+                        <h3 className={styles.subhead}>Inputs</h3>
+                        <Facts
+                            rows={inputs.map(([label, id]) => [
+                                label,
+                                <InputDataset
+                                    key={label}
+                                    id={id}
+                                    name={name(id)}
+                                    state={absent.includes(id) ? 'absent' : drafts.includes(id) ? 'draft' : 'published'}
+                                />,
+                            ])}
+                        />
+                    </>
+                )}
+                {settings.length > 0 && (
+                    <>
+                        <h3 className={styles.subhead}>Settings</h3>
+                        <Facts
+                            rows={settings.map((parameter) => [
+                                parameter.name,
+                                <ParameterValue
+                                    key={parameter.name}
+                                    parameter={parameter}
+                                    input={recipe.input ? name(recipe.input) : ''}
+                                    coverage={inputCoverage(datasets, recipe.input)}
+                                />,
+                            ])}
+                        />
+                    </>
+                )}
             </div>
             <Actions action="create datasets here">
                 <DeriveForm sourceId={source.id} created={Boolean(created)} blocked={blocked} />
@@ -94,25 +131,26 @@ export function RecipeSection({
     )
 }
 
+/** The published range of the input whose updates rerun the recipe, if it has one. */
+function inputCoverage(datasets: Datasets, input: string | null | undefined): string | null {
+    const published = input ? ingestedFrom(datasets, input) : undefined
+    return published?.publication.status === 'published' ? periodRange(published.extent) : null
+}
+
+/** A setting the recipe runs with: a fixed value, the workflow's default, or the input's whole range. */
 function ParameterValue({
     parameter,
-    recipe,
-    datasets,
+    input,
+    coverage,
 }: {
     parameter: RecipeParameter
-    recipe: Recipe
-    datasets: Datasets
+    input: string
+    coverage: string | null
 }): ReactNode {
     if (parameter.source === 'input') {
-        const input = recipe.input ?? ''
-        const published = ingestedFrom(datasets, input)
-        const coverage = published?.publication.status === 'published' ? periodRange(published.extent) : null
         return `All of ${input}${coverage ? `, ${coverage}` : ''}`
     }
     const value = parameter.value
-    if (typeof value === 'string' && recipe.reads?.includes(value)) {
-        return <InputDataset id={value} recipe={recipe} datasets={datasets} />
-    }
     const shown =
         Array.isArray(value) && value.length === 2 && value.every((end) => typeof end === 'string')
             ? `${value[0]} – ${value[1]}`
@@ -123,38 +161,31 @@ function ParameterValue({
 }
 
 /**
- * A dataset the recipe reads, linked to the dataset itself, and marked when the workflow cannot read
- * it yet, with a link to its data source page, where it is ingested or created and published.
+ * A dataset the recipe reads: its name, linked to its data source page, where it is created or
+ * published and which links to the dataset, and its state, tagged as the Datasets page tags it.
  */
-function InputDataset({ id, recipe, datasets }: { id: string; recipe: Recipe; datasets: Datasets }) {
-    const held = ingestedFrom(datasets, id)
-    const name = held ? <Link to={datasetPath(held.dataset_id)}>{id}</Link> : id
-    if (recipe.missing?.absent.includes(id)) {
-        return (
-            <>
+function InputDataset({ id, name, state }: { id: string; name: string; state: 'absent' | 'draft' | 'published' }) {
+    return (
+        <span className={styles.input}>
+            <Link to={sourcePath(id)} title={id}>
                 {name}
-                <span className={styles.blocker}>
-                    <IconWarning16 /> No dataset yet. <Link to={sourcePath(id)}>Create it</Link> first.
-                </span>
-            </>
-        )
-    }
-    if (held && recipe.missing?.drafts.includes(id)) {
-        return (
-            <>
-                {name}
-                <span className={styles.blocker}>
-                    <IconWarning16 /> Not published. <Link to={sourcePath(id)}>Publish it</Link> first.
-                </span>
-            </>
-        )
-    }
-    return name
+            </Link>
+            {state === 'published' ? (
+                <Tag positive>published</Tag>
+            ) : state === 'draft' ? (
+                <Tag neutral>unpublished</Tag>
+            ) : (
+                <Tag>not created</Tag>
+            )}
+        </span>
+    )
 }
 
-/** Runs the recipe as an openEO job and follows it until it ends. */
-/** ``blocked`` says why the recipe cannot run now, which disables the button. */
-function DeriveForm({ sourceId, created, blocked }: { sourceId: string; created: boolean; blocked: string | null }) {
+/** Why the recipe cannot run now, and whether that is a fault to fix. */
+type Blocked = { text: string; fault: boolean }
+
+/** Runs the recipe as an openEO job and follows it until it ends. ``blocked`` disables the button. */
+function DeriveForm({ sourceId, created, blocked }: { sourceId: string; created: boolean; blocked: Blocked | null }) {
     const queryClient = useQueryClient()
     const [jobId, setJobId] = useState<string | null>(null)
     const job = useOpenEOJob(jobId)
@@ -185,10 +216,12 @@ function DeriveForm({ sourceId, created, blocked }: { sourceId: string; created:
                 <Button primary type="submit" disabled={blocked !== null || running}>
                     {created ? 'Rerun' : 'Create dataset'}
                 </Button>
-                {blocked ? (
+                {blocked?.fault ? (
                     <span className={`${styles.note} ${styles.waiting}`}>
-                        <IconWarning16 /> {blocked}
+                        <IconWarning16 /> {blocked.text}
                     </span>
+                ) : blocked ? (
+                    <span className={styles.note}>{blocked.text}</span>
                 ) : (
                     <span className={styles.note}>
                         Replaces the dataset and publishes it. May take several minutes.

@@ -36,28 +36,34 @@
     margin: 0;
     font-size: 13px;
 }
+/* A notice above the recipe, clear of the text below it. */
+.notice {
+    margin-bottom: var(--spacers-dp16);
+}
+/* The recipe: what it reads and what it runs with, a read-only block of its own. */
 .recipe {
-    margin: var(--spacers-dp16) 0 var(--spacers-dp24);
+    margin: var(--spacers-dp12) 0 var(--spacers-dp24);
+    padding: var(--spacers-dp12) var(--spacers-dp16);
+    border-radius: 4px;
+    background: var(--colors-grey050);
 }
-/* Beside an input the workflow cannot read yet: a pill in the colours of a warning notice box. */
-.blocker {
-    display: flex;
-    width: fit-content;
+.subhead {
+    margin: 0 0 var(--spacers-dp4);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--colors-grey900);
+}
+.subhead:not(:first-child) {
+    margin-top: var(--spacers-dp16);
+}
+/* An input's name and its state tag, which wraps below the name in a narrow column rather than
+   splitting it. */
+.input {
+    display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--spacers-dp4);
-    margin-top: var(--spacers-dp4);
-    padding: 2px var(--spacers-dp8);
-    border: 1px solid var(--colors-yellow200);
-    border-radius: 12px;
-    background: var(--colors-yellow050);
-    color: var(--colors-yellow900);
-    font-size: 13px;
-    line-height: 18px;
+    gap: var(--spacers-dp4) var(--spacers-dp8);
 }
-.blocker a {
-    color: inherit;
-}
-.blocker svg,
 .waiting svg {
     flex: none;
     fill: var(--colors-yellow700);
