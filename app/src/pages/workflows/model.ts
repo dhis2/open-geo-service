@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, unwrap, type Schemas } from '../../api/client'
+import { isDerived, producingWorkflow, type DataSource } from '../dataSources/dataSource'
 
 // The area's queries and how it words what they return.
 
@@ -144,33 +145,18 @@ export function usesProcess(graph: unknown, processId: string): boolean {
     return false
 }
 
-/** A raster data source a workflow produces rather than one fetched from upstream. */
+/**
+ * A raster data source a workflow produces rather than one fetched from upstream. `workflow` is
+ * null for one an openEO job saved, whose template names no workflow.
+ */
 export type Output = { id: string; name: string; workflow: string | null }
 
-/**
- * The workflow outputs among the data sources: rasters with no ingestion plugin. A plugin that
- * cannot be loaded leaves `ingestable` false with a reason; that one is still fetched, not produced.
- */
+/** The workflow outputs among the data sources: the derived ones, as the Data sources page has them. */
 export function workflowOutputs(sources: Record<string, unknown>[]): Output[] {
-    return sources
-        .filter((s) => s.itemType === 'coverage' && !s.ingestable && !s.ingestion_error)
-        .map((s) => ({
-            id: String(s.id),
-            name: typeof s.name === 'string' && s.name ? s.name : String(s.id),
-            workflow: producingWorkflow(s.produced_by),
-        }))
+    return (sources as unknown as DataSource[])
+        .filter(isDerived)
+        .map((s) => ({ id: s.id, name: s.name || s.id, workflow: producingWorkflow(s) }))
         .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
-}
-
-/** A template's `produced_by`: a workflow id, or a recipe naming one. */
-function producingWorkflow(producedBy: unknown): string | null {
-    if (typeof producedBy === 'string') {
-        return producedBy
-    }
-    if (isObject(producedBy) && typeof producedBy.workflow === 'string') {
-        return producedBy.workflow
-    }
-    return null
 }
 
 /** A short label for a parameter's schema: its type or subtype, or its allowed values. */

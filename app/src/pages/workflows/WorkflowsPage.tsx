@@ -27,8 +27,9 @@ export function WorkflowsPage() {
 function Catalogue({ workflows, outputs }: { workflows: Workflow[]; outputs: Output[] }) {
     const sorted = [...workflows].sort((a, b) => a.id.localeCompare(b.id))
     const ids = new Set(sorted.map((w) => w.id))
+    const saved = outputs.filter((o) => o.workflow === null)
     // A workflow output whose workflow is not registered here is still listed, not dropped.
-    const unattributed = outputs.filter((o) => o.workflow === null || !ids.has(o.workflow))
+    const unattributed = outputs.filter((o) => o.workflow !== null && !ids.has(o.workflow))
     return (
         <>
             {sorted.length === 0 ? (
@@ -54,18 +55,37 @@ function Catalogue({ workflows, outputs }: { workflows: Workflow[]; outputs: Out
                     })}
                 </div>
             )}
-            {unattributed.length > 0 && (
-                <Section title="Other workflow outputs">
-                    <p>
-                        <Muted>Datasets produced by a workflow that is not registered on this instance.</Muted>
-                    </p>
-                    <ul className={styles.plain}>
-                        {unattributed.map((o) => (
-                            <li key={o.id}>{o.name}</li>
-                        ))}
-                    </ul>
-                </Section>
-            )}
+            <OutputSection
+                title="Saved by openEO jobs"
+                lead="Datasets an openEO job published with save_result."
+                outputs={saved}
+            />
+            <OutputSection
+                title="Other workflow outputs"
+                lead="Datasets produced by a workflow that is not registered on this instance."
+                outputs={unattributed}
+            />
         </>
+    )
+}
+
+/** Outputs no registered workflow lists, each linked to its data source page. */
+function OutputSection({ title, lead, outputs }: { title: string; lead: string; outputs: Output[] }) {
+    if (outputs.length === 0) {
+        return null
+    }
+    return (
+        <Section title={title}>
+            <p>
+                <Muted>{lead}</Muted>
+            </p>
+            <ul className={styles.plain}>
+                {outputs.map((o) => (
+                    <li key={o.id}>
+                        <Link to={`/data-sources/${encodeURIComponent(o.id)}`}>{o.name}</Link>
+                    </li>
+                ))}
+            </ul>
+        </Section>
     )
 }
