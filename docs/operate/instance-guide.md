@@ -318,7 +318,7 @@ bucket, the bucket moves on with the new release, so fix forward instead.
   uv run python -c "import xvec, odc.geo, dask_geopandas, planetary_computer, pystac_client, stac_validator; print('ok')"
   ```
 
-- **`pip install open-geo-service[server]` does not work** — the `[server]` extra needs dependency overrides (for upstream version caps) that `uv` applies but `pip` cannot. Install the server stack with **uv** (this guide) or **Docker**. The base client and `[xarray]` extras install fine with `pip`.
+- **`pip install open-geo-service[server]` does not work** — the `[server]` extra needs a dependency override (for an upstream version cap in `geojson-pydantic`) that `uv` applies but `pip` cannot. Install the server stack with **uv** (this guide) or **Docker**. The base client and `[xarray]` extras install fine with `pip`.
 
 ---
 
