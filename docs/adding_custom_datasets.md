@@ -136,7 +136,8 @@ plugin import surface), alongside `BaseDatasetPlugin`.
   one for a source that cannot be reached, rather than catching them and returning no periods. When
   the plugin finds for itself that the source cannot serve the request, raise `SourceRefusedError`
   (from `open_geo_service.streaming`) with a message saying why. The caller gets each as a `502`
-  that says why, or a `504` when the source did not answer in time, and an async job records the same message
+  that says why, or a `504` when the HTTP client reports that the source did not answer in time, and an async job
+  records the same message
   ([managed data API guide](managed_data_api_guide.md#4-ingestion-failure-behavior)).
 - **Tuning** — set the class attributes `max_concurrency` (default 1) and
   `commit_batch_size` (default 1) only when the defaults don't fit.

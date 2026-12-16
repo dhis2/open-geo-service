@@ -191,7 +191,9 @@ What this means:
 An ingestion that cannot run answers with a message that says why, not a bare `500 Internal Server Error`:
 
 - invalid or missing spatial or config inputs return `400`
-- a failure at the data provider returns `502`, or `504` when the provider did not answer in time
+- a failure at the data provider returns `502`, or `504` when the HTTP client reports that the provider did not
+  answer in time. A remote Zarr read that runs past its overall five-minute limit is still a `500`: that
+  limit raises the same error as GeoService's own locks, so it is not taken for the provider's
 
 A `502` covers these cases:
 
