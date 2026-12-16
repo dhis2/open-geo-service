@@ -10,7 +10,7 @@ The platform has four first-class concepts. Understanding the distinction betwee
 
 ### Data source
 
-A **data source** is an upstream dataset this instance can fetch. It is described by a **dataset template**, a YAML blueprint: raster templates in `rasters/`, vector templates in `vectors/`, table templates in `tables/`. Built-ins live in `open_geo_service/plugins/rasters/`, `open_geo_service/plugins/vectors/` and `open_geo_service/plugins/tables/` inside the package (loaded via `importlib.resources`). Custom ones live in the same folders under `plugins_dir`, set in `geoservice.yaml`, or come from an [installed plugin package](../extend/installable-plugins.md). A data source has no state — it describes what _could_ be ingested, not what _has been_ ingested.
+A **data source** is an upstream dataset this instance can fetch. It is described by a **dataset template**, a YAML blueprint: raster templates in `rasters/`, vector templates in `vectors/`, table templates in `tables/`. Built-ins live in `open_geo_service/plugins/rasters/`, `open_geo_service/plugins/vectors/` and `open_geo_service/plugins/tables/` inside the package (loaded via `importlib.resources`). Custom ones live in the same folders under `plugins_dir`, set in `geoservice.yaml`, or come from an [installed plugin package](../plugins/packages.md). A data source has no state — it describes what _could_ be ingested, not what _has been_ ingested.
 
 A raster dataset template defines:
 
@@ -20,7 +20,7 @@ A raster dataset template defines:
 - any data transformations applied inside the plugin before returning
 - what sync strategy to use (`sync.kind`, `sync.execution`)
 
-A vector dataset template names a `provider` (a `@feature_provider` function) and its `params` instead, and is fetched with `POST /features/{id}/refresh` rather than `POST /ingestions`. A table template names a table plugin and a schema, the columns its rows have, and is ingested with `POST /ingestions` like a raster (see [Table data sources](../extend/table-data-sources.md)).
+A vector dataset template names a `provider` (a `@feature_provider` function) and its `params` instead, and is fetched with `POST /features/{id}/refresh` rather than `POST /ingestions`. A table template names a table plugin and a schema, the columns its rows have, and is ingested with `POST /ingestions` like a raster (see [Table data sources](../plugins/tables.md)).
 
 Templates are config, not code. If a template needs custom logic, the logic goes into a Python function referenced by dotted path from the YAML.
 
@@ -42,9 +42,9 @@ An **artifact** is the internal record of a completed data ingestion. It is the 
 
 Multiple artifacts can exist for the same data source if data was ingested at different times (they form the version history). `/datasets` describes the newest artifact for a given `dataset_id`, published or not; the routes that serve published data (`/stac`, `/features`, `/tables`) serve the newest published one.
 
-Artifacts are stored in the state database, `{data_dir}/state.sqlite3`, where `data_dir` is the path configured in `geoservice.yaml` (see [Data folder layout](../data/data-folder-layout.md#the-state-database)). This is an internal implementation detail — consumers should never depend on artifact IDs or artifact paths directly.
+Artifacts are stored in the state database, `{data_dir}/state.sqlite3`, where `data_dir` is the path configured in `geoservice.yaml` (see [Data folder layout](data-folder-layout.md#the-state-database)). This is an internal implementation detail — consumers should never depend on artifact IDs or artifact paths directly.
 
-Store paths are persisted relative to `data_dir` (`catalog/rasters/foo/data.icechunk`, see [Data folder layout](../data/data-folder-layout.md)) and resolved to absolute paths when records are loaded, so the data directory stays portable: it can be moved, copied to another host, or written in a container at `/app/data` and read from the host. Records written before this convention hold absolute paths and are re-rooted onto the current `data_dir` on read, then rewritten in relative form on the next update. Stores kept outside `data_dir` are recorded as absolute paths.
+Store paths are persisted relative to `data_dir` (`catalog/rasters/foo/data.icechunk`, see [Data folder layout](data-folder-layout.md)) and resolved to absolute paths when records are loaded, so the data directory stays portable: it can be moved, copied to another host, or written in a container at `/app/data` and read from the host. Records written before this convention hold absolute paths and are re-rooted onto the current `data_dir` on read, then rewritten in relative form on the next update. Stores kept outside `data_dir` are recorded as absolute paths.
 
 ### Managed dataset
 
@@ -84,7 +84,7 @@ Open Geo Service owns two web surfaces with distinct purposes:
   synchronization, schedules and pipelines, through the same API any client uses (see
   [The web app](web-app.md)). The actions are closed to callers without an operator credential, and on a reader server.
 
-See [Using the web interface](../operate/web-interface.md) for the available views and actions.
+See [Using the web interface](../interfaces/web-interface.md) for the available views and actions.
 
 ### Access boundaries
 
@@ -105,7 +105,7 @@ treated as public merely because reading them does not mutate state. See
 
 Schedule definitions are kept in the state database, saved through the web interface or API. The instance-wide
 clock switch and timezone remain in `geoservice.yaml`. See
-[Scheduled dataset synchronization](../automate/scheduled-sync.md) for configuration, the
+[Scheduled dataset synchronization](../automation/scheduled-sync.md) for configuration, the
 schedule API and the reload rules.
 
 The current CLI starts the server. Commands for ingestion, job inspection,
@@ -115,7 +115,7 @@ shared domain services and may call them directly while the HTTP server is stopp
 Every write of a managed Icechunk store (ingestion, sync, and openEO jobs publishing a
 managed dataset) holds the store's writer lock, so two writes of one store never overlap.
 Other processes are kept out by the writer lease (see
-[One writer per instance](../operate/instance-guide.md#one-writer-per-instance)), so the lock is held
+[One writer per instance](../setup/instance-guide.md#one-writer-per-instance)), so the lock is held
 within the writer only. A synchronous ingestion or sync request encountering an active
 writer is refused with `409` before source data is fetched or written. An asynchronous request
 has already returned `202` by that point, so its job fails with the same explanation instead.
@@ -131,10 +131,10 @@ exits, and a store's lock lives in the writer's memory, so a crash never leaves 
 locked.
 
 Job, artifact and schedule records are rows of the state database, `{data_dir}/state.sqlite3`,
-and each write is one transaction (see [Operational state (SQLite)](../operate/operational-state.md)).
+and each write is one transaction (see [Operational state (SQLite)](operational-state.md)).
 They rely on one writer per instance, which the writer lease enforces: every write to a store or
 a record takes or checks it, so a process that is not the writer is refused. See
-[One writer per instance](../operate/instance-guide.md#one-writer-per-instance).
+[One writer per instance](../setup/instance-guide.md#one-writer-per-instance).
 
 ---
 
@@ -237,7 +237,7 @@ outcomes and submit openEO workflows. A deterministic job ID makes replay after 
 idempotent. A scheduled sync job persists an `automation.failed` or `automation.succeeded` event
 with its final outcome, and a pipeline run one for each change it causes in the pipeline's health
 (`automation.resolved` when an operator acknowledged the failure). These drive the
-[failure alerts](../automate/scheduled-sync.md#failure-alerts).
+[failure alerts](../automation/scheduled-sync.md#failure-alerts).
 
 Jobs provide:
 
@@ -256,14 +256,14 @@ Each kind of plugin has a narrow contract, and the framework handles everything 
 
 | Plugin | What it adds | Guide |
 | --- | --- | --- |
-| Raster data source plugin | A `BaseDatasetPlugin` subclass that lists a source's periods and fetches one at a time | [Raster data sources](../extend/raster-data-sources.md) |
-| Feature provider | A `@feature_provider` function that returns a feature collection as GeoJSON | [Vector data sources](../extend/vector-data-sources.md) |
-| Table plugin and schema | A `BaseTablePlugin` subclass that fetches rows, and a schema that declares their columns | [Table data sources](../extend/table-data-sources.md) |
-| Process | A `@process` function, callable in any openEO process graph | [Processes](../extend/processes.md) |
-| Workflow | A saved openEO process graph with parameters, run by id | [Workflows](../extend/workflows.md) |
-| Export | A plugin that renders a result for another system, and can deliver it as a pipeline destination | [Exports](../extend/exports.md) |
+| Raster data source plugin | A `BaseDatasetPlugin` subclass that lists a source's periods and fetches one at a time | [Raster data sources](../plugins/rasters.md) |
+| Feature provider | A `@feature_provider` function that returns a feature collection as GeoJSON | [Vector data sources](../plugins/vectors.md) |
+| Table plugin and schema | A `BaseTablePlugin` subclass that fetches rows, and a schema that declares their columns | [Table data sources](../plugins/tables.md) |
+| Process | A `@process` function, callable in any openEO process graph | [Processes](../plugins/processes.md) |
+| Workflow | A saved openEO process graph with parameters, run by id | [Workflows](../plugins/workflows.md) |
+| Export | A plugin that renders a result for another system, and can deliver it as a pipeline destination | [Exports](../plugins/exports.md) |
 
-Plugins live in `plugins_dir` or in an [installable plugin package](../extend/installable-plugins.md). The two below are the contracts the framework relies on most.
+Plugins live in `plugins_dir` or in an [installable plugin package](../plugins/packages.md). The two below are the contracts the framework relies on most.
 
 ### Streaming plugin
 

@@ -22,14 +22,14 @@ stored in open formats that other tools read without it.
 
 - **Fetches data** from upstream data sources for the instance's area and a time range, and
   **keeps it current** on a schedule, adding only the periods that are new. The built-in data
-  sources are listed in [Built-in data sources](../data/sources/index.md); an instance can add its
-  own through plugins ([Extend Open Geo Service](../extend/index.md)).
-- **Analyses it** with processes and workflows, run on demand through [openEO](../analyse/openeo.md), or to
-  make [derived datasets](../data/derived-datasets.md) such as an anomaly or a climate normal.
-- **Delivers results** through [pipelines](../automate/pipelines.md): values per area, sent to DHIS2, Chap or
+  sources are listed in [Built-in data sources](../datasets/sources/index.md); an instance can add its
+  own through plugins ([Extend Open Geo Service](../plugins/index.md)).
+- **Analyses it** with processes and workflows, run on demand through [openEO](../analysis/openeo.md), or to
+  make [derived datasets](../datasets/derived-datasets.md) such as an anomaly or a climate normal.
+- **Delivers results** through [pipelines](../automation/pipelines.md): values per area, sent to DHIS2, Chap or
   other systems through an export.
-- **Publishes it** in a [catalog](../deliver/catalog.md) that any STAC tool reads, and serves the data to
-  Python, GIS tools, the built-in [web interface](../operate/web-interface.md) and AI assistants ([MCP](../operate/mcp.md)).
+- **Publishes it** in a [catalog](../interfaces/stac-catalog.md) that any STAC tool reads, and serves the data to
+  Python, GIS tools, the built-in [web interface](../interfaces/web-interface.md) and AI assistants ([MCP](../interfaces/mcp.md)).
 
 ## Data kinds
 
@@ -49,8 +49,8 @@ optional `name` and an optional `country_code`. Every dataset is fetched for tha
 not chosen per request.
 
 Datasets are kept in `catalog/` in the instance's data folder, on the local disk or in an
-S3-compatible bucket ([Data folder layout](../data/data-folder-layout.md),
-[Run on an S3 bucket](../operate/s3-bucket.md)). The service's own state, such as records, jobs and
+S3-compatible bucket ([Data folder layout](../reference/data-folder-layout.md),
+[Run on an S3 bucket](../setup/s3-bucket.md)). The service's own state, such as records, jobs and
 schedules, is kept beside it in a SQLite database.
 
 The **catalog** describes every published dataset in STAC documents, in the shape of a Portolan

@@ -242,7 +242,7 @@ no token or OIDC provider configured, it answers `503` to every read that consul
 
 On a bucket with `read_role`, a reader gets temporary credentials for the dataset's folder, after
 the same check, and reads it from the bucket with GDAL or boto3
-([In an S3 bucket](../data/data-folder-layout.md#in-an-s3-bucket)).
+([In an S3 bucket](../reference/data-folder-layout.md#in-an-s3-bucket)).
 
 **Signed links (design).** Signed links, for browser map readers outside the web interface, would
 work in QGIS, Python and browser readers alike, where a cookie serves only the web interface: a

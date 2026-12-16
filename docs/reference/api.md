@@ -19,10 +19,10 @@ Generated from the API's OpenAPI description when this site is built.
 
 <!-- openapi:endpoints -->
 
-openEO, pipelines, schedules and exports have their own guides: [openEO](../analyse/openeo.md),
-[Pipelines](../automate/pipelines.md), [Scheduled sync](../automate/scheduled-sync.md) and
-[Export plugins](../extend/exports.md#deliver-a-saved-export). Workflows stored at
-`/process_graphs` are described in [Workflows](../extend/workflows.md).
+openEO, pipelines, schedules and exports have their own guides: [openEO](../analysis/openeo.md),
+[Pipelines](../automation/pipelines.md), [Scheduled sync](../automation/scheduled-sync.md) and
+[Export plugins](../plugins/exports.md#deliver-a-saved-export). Workflows stored at
+`/process_graphs` are described in [Workflows](../plugins/workflows.md).
 
 ## Data sources
 
@@ -143,7 +143,7 @@ With `Prefer: respond-async` the ingestion runs as a background job. The answer 
 checkpoint. Syncs and feature collection
 refreshes sent with the same header are jobs at the same path.
 
-A [derived data source](../data/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe), such as an anomaly an instance defines in its `plugins_dir`,
+A [derived data source](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe), such as an anomaly an instance defines in its `plugins_dir`,
 with a recipe is created the same way, after its inputs have been ingested and published:
 
 ```bash
@@ -271,7 +271,7 @@ ds = xr.open_zarr(repo.readonly_session("main").store, zarr_format=3, consolidat
 ```
 
 `GeoService("http://127.0.0.1:9000").open_dataset("chirps3_precipitation_daily")` in the Python
-client does the same (see [Accessing data](../deliver/accessing-data.md)). From GDAL 3.14, GDAL opens a repository
+client does the same (see [Accessing data](../interfaces/accessing-data.md)). From GDAL 3.14, GDAL opens a repository
 through its `repo` file:
 `gdalinfo "ICECHUNK:/vsicurl/http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/data.icechunk/repo"`.
 
@@ -319,7 +319,7 @@ initial, empty snapshot, and GeoService's own pages read `ingest` for it.
 
 Each sync leaves one snapshot in the history of `ingest`: its periods, pyramid levels and other
 normalization in one commit, marked complete once the sync has finished. The snapshots of the last
-`snapshot_retention_days` (default 30, see the [instance guide](../operate/instance-guide.md)) are kept, also
+`snapshot_retention_days` (default 30, see the [instance guide](../setup/instance-guide.md)) are kept, also
 across an overwrite, and older ones are expired at the next update of the store.
 
 A dataset can be rolled back to any kept, complete version by publishing it again. It writes to
@@ -519,7 +519,7 @@ A published collection is served as files:
 ## Table datasets
 
 A table dataset holds rows in one Parquet file, with the columns its schema declares (see
-[Table schemas](../extend/table-data-sources.md#table-schemas)). Most hold the built-in aggregation schema:
+[Table schemas](../plugins/tables.md#table-schemas)). Most hold the built-in aggregation schema:
 values per feature and period, such as monthly precipitation per district, which this section
 describes. A table is listed under `/datasets` with `itemType: "table"`, and its rows are served
 as JSON or, with `format=csv`, as CSV:
@@ -557,7 +557,7 @@ in place. A value from a table template's data source has no `computed_at`.
 
 A table has one writer: the pipeline that first delivered to it, or the table template of the
 same id. A pipeline with the `table` destination creates its table on its first delivery (see
-[Pipelines](../automate/pipelines.md)); the rows take the period type of the workflow's result, the source
+[Pipelines](../automation/pipelines.md)); the rows take the period type of the workflow's result, the source
 dataset's units, and the `reducer` the aggregation used.
 
 A computed table has no template, so its `source`, `license` and `providers` come from the
@@ -576,12 +576,12 @@ latest period, drawn only while every reader of the table may read the feature c
 draws.
 
 Table schemas and table templates, for data that arrives already aggregated, are described in
-[Table data sources](../extend/table-data-sources.md).
+[Table data sources](../plugins/tables.md).
 
 ## STAC
 
 `/stac` serves the STAC catalog the instance writes into its data folder (see
-[Data folder layout](../data/data-folder-layout.md#the-catalog) and [The catalog](../deliver/catalog.md)):
+[Data folder layout](data-folder-layout.md#the-catalog) and [The catalog](../interfaces/stac-catalog.md)):
 
 ```bash
 curl -s "http://127.0.0.1:9000/stac/catalog.json" | jq

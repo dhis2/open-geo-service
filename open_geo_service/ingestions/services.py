@@ -539,7 +539,7 @@ def start_derivation(
     job (`derivations.service.run`). It always covers the whole range, which replaces the store,
     and the workflow always publishes, so a range, ``overwrite`` and ``publish=False`` are
     refused rather than ignored. A range would leave periods computed by different runs side by
-    side, which only a refresh after an input update may do (docs/data/derived-datasets.md).
+    side, which only a refresh after an input update may do (docs/datasets/derived-datasets.md).
     """
     from open_geo_service.derivations import service as derivations
 
@@ -2846,7 +2846,7 @@ _reported_stale: set[str] = set()
 """Records already warned about by `_materialized_records`, which most lookups run.
 
 Never cleared: a file restored and lost again is not warned about twice in one process, which is
-acceptable since a restore restarts the instance (docs/operate/instance-guide.md).
+acceptable since a restore restarts the instance (docs/setup/instance-guide.md).
 """
 
 

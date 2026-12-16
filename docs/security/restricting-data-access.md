@@ -95,7 +95,7 @@ curl -X PUT https://geoservice.example.org/datasets/facility_cases/access \
   keep the bucket private and its credentials with the writer alone: anyone who can read the
   bucket reads a restricted dataset's files past these checks. Public reads from a bucket leave
   restricted datasets out; with `read_role`, a restricted dataset's readers get temporary
-  credentials for its folder alone ([Run on an S3 bucket](../operate/s3-bucket.md#reads-of-what-needs-sign-in)).
+  credentials for its folder alone ([Run on an S3 bucket](../setup/s3-bucket.md#reads-of-what-needs-sign-in)).
 
 The written catalog lists every published dataset, restricted ones included: a restricted one is
 marked with the STAC Authentication extension, and its folder is served through the check only.
