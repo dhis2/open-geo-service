@@ -222,7 +222,7 @@ plugins/
     └── aggregate_for_dhis2.json
 ```
 
-See [Extend Open Geo Service](../plugins/index.md) for the plugin types, and [Adding custom datasets](../plugins/rasters.md) for the dataset template field reference and streaming plugin contract.
+See [Plugins](../plugins/index.md) for the plugin types, and [Raster plugins](../plugins/rasters.md) for the dataset template field reference and streaming plugin contract.
 
 ---
 

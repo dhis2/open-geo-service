@@ -1,4 +1,4 @@
-# Extend Open Geo Service
+# Plugins
 
 Open Geo Service is built to be extended. Add any data source, analysis or output format as
 a plugin, and it runs on the same storage, catalog and processing engine as the built-in ones:
@@ -16,7 +16,7 @@ No fork, no changes to the core, no waiting for a release.
     Maps that change over time, such as rainfall, temperature, vegetation or population.
     Describe where the data comes from, and the service downloads and updates it.
 
-    [:octicons-arrow-right-24: Raster data sources](rasters.md)
+    [:octicons-arrow-right-24: Raster plugins](rasters.md)
 
 -   ![District boundaries with health facilities](../assets/plugins/vector.svg){ .extend-card__img .extend-card__img--vector }
 
@@ -27,7 +27,7 @@ No fork, no changes to the core, no waiting for a release.
     Boundaries and places, such as districts, health facilities or settlements, from a
     health information system, a registry or any other source.
 
-    [:octicons-arrow-right-24: Vector data sources](vectors.md)
+    [:octicons-arrow-right-24: Vector plugins](vectors.md)
 
 -   ![A table with a value per row](../assets/plugins/table.svg){ .extend-card__img .extend-card__img--table }
 
@@ -38,7 +38,7 @@ No fork, no changes to the core, no waiting for a release.
     Figures that are already summarised, such as station readings, survey results or
     model outputs. Often a spreadsheet is enough, with no code.
 
-    [:octicons-arrow-right-24: Table data sources](tables.md)
+    [:octicons-arrow-right-24: Table plugins](tables.md)
 
 -   ![A map turned into a new map by a function](../assets/plugins/processes.svg){ .extend-card__img .extend-card__img--processes }
 
@@ -49,7 +49,7 @@ No fork, no changes to the core, no waiting for a release.
     Your own calculations, such as a health risk index, available to everyone who
     analyses data on the service.
 
-    [:octicons-arrow-right-24: Processes](processes.md)
+    [:octicons-arrow-right-24: Process plugins](processes.md)
 
 -   ![Four steps in a row](../assets/plugins/workflows.svg){ .extend-card__img .extend-card__img--workflows }
 
@@ -60,7 +60,7 @@ No fork, no changes to the core, no waiting for a release.
     A series of steps saved under a name, such as monthly rainfall per district, that
     anyone can run again in one go.
 
-    [:octicons-arrow-right-24: Workflows](workflows.md)
+    [:octicons-arrow-right-24: Workflow plugins](workflows.md)
 
 -   ![A chart sent to another system](../assets/plugins/exports.svg){ .extend-card__img .extend-card__img--exports }
 
@@ -71,7 +71,7 @@ No fork, no changes to the core, no waiting for a release.
     Results delivered to the systems that use them, in the format each one reads, and
     to new systems as they are added.
 
-    [:octicons-arrow-right-24: Exports](exports.md)
+    [:octicons-arrow-right-24: Export plugins](exports.md)
 
 </div>
 
@@ -91,7 +91,7 @@ suits a plugin made for one instance, or a change to a built-in data source.
 
 **As a package to install.** Publish the plugin as a package, and any instance can install it
 with one command. This suits a plugin shared by several instances. See
-[Installable plugins](packages.md).
+[Plugin packages](packages.md).
 
 A plugin can also replace a built-in one with the same id, so an instance can adjust what
 ships with the service without changing it.
@@ -112,7 +112,9 @@ plugins/
 ```
 
 Built-ins load first, then installed packages, then `plugins_dir`; a later plugin with
-the same id replaces an earlier one.
+the same id replaces an earlier one. So an operator can put a dataset template in their own
+`plugins/rasters/` or `plugins/vectors/` to replace a built-in or an installed package's one. A
+replaced raster or vector dataset template is logged when it loads.
 
 ### When a change takes effect
 
@@ -131,5 +133,5 @@ the same id replaces an earlier one.
 
 A data source that most instances can use belongs in Open Geo Service itself. See
 [Contributing a data source](rasters.md#contributing-a-data-source) for the
-checklist. A more specialised plugin works as well from `plugins_dir` or an
-[installable package](packages.md).
+checklist. A more specialised plugin works as well from `plugins_dir` or a
+[plugin package](packages.md).

@@ -68,6 +68,12 @@ SECTIONS = {
         "apps-inside-dhis2": _DESIGN,
         "order-of-delivery": _DESIGN,
     },
+    "credentials": {
+        "which-data-sources-need-which-key": "datasets/sources",
+    },
+    "installable_plugins": {
+        "precedence": "plugins#folder-layout",
+    },
     "instance_guide": {
         "restricting-a-dataset": "security/restricting-data-access#private-data",
     },

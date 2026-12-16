@@ -1,4 +1,4 @@
-# The catalog
+# STAC catalog
 
 Every published dataset is described in a catalog that any tool can read, with or without Open
 Geo Service. The catalog is plain files beside the data: [STAC](https://stacspec.org) documents

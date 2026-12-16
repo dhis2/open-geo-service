@@ -1,4 +1,4 @@
-# Analyse data
+# Analysis
 
 Turn the data on Open Geo Service into the figures a health programme needs: rainfall per
 district and month, temperature anomalies against a 30-year normal, drought and heat indices,
@@ -59,4 +59,4 @@ Analysis is available however you work:
 - **AI assistants**: ask in plain language for values at a place or per district, over time,
   through [MCP](../interfaces/mcp.md).
 
-To add a process or workflow of your own, see [Extend](../plugins/index.md).
+To add a process or workflow of your own, see [Plugins](../plugins/index.md).

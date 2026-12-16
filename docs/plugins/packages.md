@@ -1,6 +1,6 @@
-# Installable plugins
+# Plugin packages
 
-An installable plugin is a Python package that adds data sources, processes, workflows and
+A plugin package is a Python package that adds data sources, processes, workflows and
 exports to any instance that installs it. Use one for a plugin you want to share across
 instances and version on its own. For a plugin made for one instance, a folder on that instance
 is simpler: see [Two ways to add a plugin](index.md#two-ways-to-add-a-plugin).
@@ -38,10 +38,10 @@ example_geoservice_plugin/
     my_export.py         # exposes plugin = an instance of a BaseExportPlugin subclass
 ```
 
-Each file follows the same rules as in `plugins_dir`: see [Raster data
-sources](rasters.md), [Vector data sources](vectors.md), [Table data
-sources](tables.md), [Processes](processes.md),
-[Workflows](workflows.md) and [Export plugins](exports.md). Moving a
+Each file follows the same rules as in `plugins_dir`: see [Raster
+plugins](rasters.md), [Vector plugins](vectors.md), [Table
+plugins](tables.md), [Process plugins](processes.md),
+[Workflow plugins](workflows.md) and [Export plugins](exports.md). Moving a
 `plugins_dir` plugin into a package is mostly moving its files and adding the entry point below.
 
 ## Declare the entry point
@@ -82,17 +82,8 @@ every package in the `open_geo_service.plugins` group and loads its raster, vect
 dataset templates, its table schemas, its `@feature_provider` functions, its `@process`
 functions, its workflows and its export plugins. The package's data sources then appear at
 `GET /data-sources` and on the **Data sources** page, and can be ingested like any built-in one.
-
-## Precedence
-
-For each kind of plugin, Open Geo Service loads the built-in ones first, then installed packages,
-then the instance's `plugins_dir`:
-
-**built-in → installed plugins → instance `plugins_dir`**
-
-So `plugins_dir` wins when two plugins have the same id: an operator can put a dataset template
-in their own `plugins/rasters/` or `plugins/vectors/` to replace an installed package's one.
-A replaced raster or vector dataset template is logged when it loads.
+A plugin in the instance's `plugins_dir` with the same id replaces the package's one (see
+[Folder layout](index.md#folder-layout)).
 
 ## Naming convention
 

@@ -10,7 +10,7 @@ of the [web interface](../interfaces/web-interface.md#pipelines-and-schedules-ap
 A derived dataset is kept current by its recipe instead of a pipeline (see
 [Derived datasets](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe)). For a
 step-by-step setup of a pipeline that delivers values per district, see
-[Import to DHIS2 and Chap](../integrations/dhis2-and-chap.md).
+[DHIS2 and Chap](../integrations/dhis2-and-chap.md).
 
 ## What a pipeline is
 

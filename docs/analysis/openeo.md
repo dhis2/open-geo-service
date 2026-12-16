@@ -306,14 +306,13 @@ curl -s -X POST http://127.0.0.1:9000/result \
   }' --output rainfall.csv
 ```
 
-See [Workflows](workflows.md) for the built-in ones, and [Workflows](../plugins/workflows.md) under
-Extend for writing and storing your own.
+See [Workflows](workflows.md) for the built-in ones, and [Workflow plugins](../plugins/workflows.md) for writing and storing your own.
 
 ---
 
 ## Custom processes (plugins)
 
-Processing plugins are Python functions decorated with `@process` that extend the process library. A plugin with the same `id` as a standard process shadows the built-in. See [Processes](../plugins/processes.md) under Extend for the plugin contract.
+Processing plugins are Python functions decorated with `@process` that extend the process library. A plugin with the same `id` as a standard process shadows the built-in. See [Process plugins](../plugins/processes.md) under Extend for the plugin contract.
 
 ---
 

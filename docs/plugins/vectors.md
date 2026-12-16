@@ -1,4 +1,4 @@
-# Vector data sources
+# Vector plugins
 
 A vector data source brings in boundaries or points, such as districts, health facilities or
 settlements, as a feature collection. It is a function that returns GeoJSON and a dataset template that
@@ -87,4 +87,4 @@ The collection is then listed at `GET /features/{id}`, its features served as Ge
 `GET /features/{id}/data.parquet`, published in the catalog like any dataset, and loaded in a process graph with `load_features`, for example to
 aggregate a raster to each district.
 
-To share a provider across instances, package it (see [Installable plugins](packages.md)).
+To share a provider across instances, package it (see [Plugin packages](packages.md)).

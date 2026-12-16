@@ -1,17 +1,6 @@
 # Data source credentials
 
-Some built-in data sources read from providers that need a free account and a key. Only the data sources you ingest need theirs: CHIRPS v3, WorldPop and Overture Maps need none. Listing data sources needs no keys; a missing key is reported when an ingestion or sync opens its source.
-
-## Which data sources need which key
-
-| Data sources | Key |
-| --- | --- |
-| [ERA5-Land](../datasets/sources/era5.md#era5-land) monthly (`era5land_*_monthly`) | [`EDH_API_KEY`](#edh) |
-| [Copernicus DEM](../datasets/sources/copernicus-dem.md) (`copdem30_elevation_static`, `copdem90_elevation_static`) | [`EDH_API_KEY`](#edh) |
-| [ERA5-Land](../datasets/sources/era5.md#era5-land) daily (`era5land_*_daily`, `_daily_min`, `_daily_max`) | [`CDS_API_KEY`](#cds) |
-| [ERA5-Heat](../datasets/sources/era5.md#era5-heat-thermal-comfort-utci) (`era5heat_utci_daily*`) | [`CDS_API_KEY`](#cds) |
-| [ESA CCI land cover](../datasets/sources/esa-cci-land-cover.md) (`esacci_landcover_class_yearly`) | [`CDS_API_KEY`](#cds) |
-| [CLMS NDVI](../datasets/sources/clms-ndvi.md) (`clms_ndvi_v3_dekadal`) | [`CDSE_S3_ACCESS_KEY` and `CDSE_S3_SECRET_KEY`](#cdse) |
+Some built-in data sources read from providers that need a free account and a key. The Key column of [Built-in data sources](../datasets/sources/index.md) says which key each one needs: Earth Data Hub ([EDH](#edh)), the Copernicus Climate Data Store ([CDS](#cds)) or the Copernicus Data Space Ecosystem ([CDSE](#cdse)). Only the data sources you ingest need theirs. Listing data sources needs no keys; a missing key is reported when an ingestion or sync opens its source.
 
 ## Where the keys go
 

@@ -310,7 +310,7 @@ inputs to one. They are processes too; see
 ## Customising an index
 
 To change an index's defaults or replace it on one instance, see
-[Processes](../plugins/processes.md) under Extend.
+[Process plugins](../plugins/processes.md).
 
 ---
 

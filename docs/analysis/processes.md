@@ -35,8 +35,7 @@ administrative data:
 | `load_features` | A registered feature collection, such as districts, to aggregate over |
 | `load_table` | A table dataset's values per feature and period |
 
-When the process you need is not here, add it: see [Processes](../plugins/processes.md) under
-Extend.
+When the process you need is not here, add it: see [Process plugins](../plugins/processes.md).
 
 ## Meteorological calculations (earthkit-meteo)
 

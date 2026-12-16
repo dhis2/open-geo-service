@@ -1,4 +1,4 @@
-# Raster data sources
+# Raster plugins
 
 A raster data source brings in gridded data that changes over time, such as rainfall,
 temperature, vegetation or population, from a national meteorological service, a regional
@@ -15,7 +15,7 @@ plugins/rasters/
 
 Put both in the `rasters/` folder of your instance's `plugins_dir` (see
 [Step 3](#step-3-point-the-instance-at-your-plugins-directory)), or in an
-[installable package](packages.md).
+[plugin package](packages.md).
 
 ## Step 1: Write the streaming plugin
 
@@ -597,7 +597,7 @@ A data source added to Open Geo Service core is maintained by the team rather th
 - **Open access.** The source can be fetched with a free account at most, from the provider itself.
 - **Maintained.** The provider still updates and supports the dataset.
 - **A declared licence.** `license` is set from the licence the source names; a non-commercial licence is allowed, but must be declared.
-- **Useful beyond one instance.** Core holds sources that most instances can use. A more specialised source works as well from a `plugins_dir` or an [installable package](packages.md).
+- **Useful beyond one instance.** Core holds sources that most instances can use. A more specialised source works as well from a `plugins_dir` or a [plugin package](packages.md).
 
 And before opening the PR:
 
@@ -606,11 +606,11 @@ And before opening the PR:
 - **Tests.** Test `periods()` and `fetch_period()` with the network faked, and run `make lint` and `make test`.
 - **Describe access.** The `description` names the account or key the source needs, and any limit (a short rolling window, a data lag). A key is read from an environment variable, listed with its sign-up link in `.env.example`.
 
-## Distributing a plugin as an installable package
+## Distributing a plugin as a package
 
 The `plugins_dir` above is ideal for instance-specific customisation. To make a plugin
 **reusable across instances** — packaged and installed with `uv add`, no path wiring — see the
-[Installable plugins](packages.md) guide. The layout mirrors `plugins_dir`, so migrating
+[Plugin packages](packages.md) guide. The layout mirrors `plugins_dir`, so migrating
 is mostly moving the files into a package and declaring one entry point.
 
 [open-geo-service-plugins](https://github.com/dhis2-chap/open-geo-service-plugins) is an

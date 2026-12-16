@@ -1,4 +1,4 @@
-# Table data sources
+# Table plugins
 
 A table dataset holds values that are already aggregated, such as rainfall per district and
 month. Its columns come from a **schema** and its rows from a **table template**. Many sources

@@ -81,7 +81,7 @@ Before handing work back, fix and format only the files you changed (`uv run ruf
 - **Read the diff before pushing.** When the tests and comments are several times longer than the code change, look for a test that could be merged and an explanation copied from one level to another.
 - **No backward compatibility yet.** Renames, schema changes and forced re-downloads on existing instances are fine; say so in one line of the PR.
 - **Suppress narrowly.** A `# type: ignore`, `# pyright: ignore` or `# noqa` names the specific code it silences. Lint rejects a blanket `# type: ignore` or `# noqa`; a blanket `# pyright: ignore` is not caught, so review for it. Fix the type rather than suppress it where you can.
-- **Wording.** "Data source" in the API and web interface; "dataset template" for the YAML files that describe one.
+- **Wording.** "Data source" in the API and web interface; "dataset template" for the YAML files that describe one. British spelling in prose (organisation, normalise, analyse); code identifiers keep the names they have.
 
 ## Known pitfalls
 

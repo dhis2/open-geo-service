@@ -1,4 +1,4 @@
-# Automate
+# Automation
 
 Open Geo Service can run work on its own instead of waiting for someone to start it. Two
 mechanisms do this: **scheduled sync** keeps datasets up to date with their sources, and
@@ -49,5 +49,5 @@ the same way, through a recipe (see
 
 </div>
 
-Where pipelines can send results, and the other ways data leaves the service, are under
-[Deliver](../integrations/index.md).
+The systems pipelines deliver to are under [Integrations](../integrations/index.md), and the other
+ways to read data from the service under [Interfaces](../interfaces/web-interface.md).

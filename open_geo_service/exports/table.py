@@ -396,7 +396,9 @@ class _Update:
 
 
 def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]], producer_job_id: str | None) -> JobEventDraft:
-    """The `dataset.updated` event for a delivery that changed the rows of *changes* (docs/automation/dataset-updates.md).
+    """The `dataset.updated` event for a delivery that changed the rows of *changes*.
+
+    See docs/automation/dataset-updates.md.
 
     *producer_job_id* is the job whose result the delivery wrote. The record's own producer is the
     latest write's, which, for a recovered delivery, may be a later one's.

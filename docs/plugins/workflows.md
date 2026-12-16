@@ -1,4 +1,4 @@
-# Workflows
+# Workflow plugins
 
 A workflow saves a chain of processes under a name, with parameters, so anyone can run it again
 in one call. Add one when your country repeats the same analysis, such as a seasonal rainfall
@@ -111,7 +111,7 @@ Workflows come from four places. Each overrides the ones before it when two have
 | Source | Location | Read |
 |---|---|---|
 | Built-in | `open_geo_service/plugins/workflows/` | On each request |
-| Installed package | `workflows/` in a package with an `open_geo_service.plugins` entry point (see [Installable plugins](packages.md)) | On each request; a newly installed package after a restart |
+| Installed package | `workflows/` in a package with an `open_geo_service.plugins` entry point (see [Plugin packages](packages.md)) | On each request; a newly installed package after a restart |
 | Instance plugin | `plugins_dir/workflows/` | On each request |
 | Stored | `PUT /process_graphs/{id}` | Immediately |
 

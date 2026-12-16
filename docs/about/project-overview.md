@@ -23,7 +23,7 @@ stored in open formats that other tools read without it.
 - **Fetches data** from upstream data sources for the instance's area and a time range, and
   **keeps it current** on a schedule, adding only the periods that are new. The built-in data
   sources are listed in [Built-in data sources](../datasets/sources/index.md); an instance can add its
-  own through plugins ([Extend Open Geo Service](../plugins/index.md)).
+  own through plugins ([Plugins](../plugins/index.md)).
 - **Analyses it** with processes and workflows, run on demand through [openEO](../analysis/openeo.md), or to
   make [derived datasets](../datasets/derived-datasets.md) such as an anomaly or a climate normal.
 - **Delivers results** through [pipelines](../automation/pipelines.md): values per area, sent to DHIS2, Chap or

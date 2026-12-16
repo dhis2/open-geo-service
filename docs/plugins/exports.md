@@ -7,7 +7,7 @@ bytes, and, if the plugin should also send what it renders, add delivery and the
 it a pipeline destination.
 
 Two export plugins are built in: `dhis2`, which renders and delivers DHIS2 data values (see
-[Import to DHIS2 and Chap](../integrations/dhis2-and-chap.md#how-the-dhis2-export-maps-values) for how it maps
+[DHIS2 and Chap](../integrations/dhis2-and-chap.md#how-the-dhis2-export-maps-values) for how it maps
 values), and `table`, which keeps a result as a table dataset in this instance. Read them in
 `open_geo_service/exports/dhis2_renderer.py`, `dhis2_destination.py` and `table.py`.
 
@@ -82,7 +82,7 @@ followed by lowercase letters or digits; Zarr directories are not allowed. Media
 ### Where the plugin goes and how it loads
 
 Put the module in `plugins_dir/exports/` on your instance, or in `<package>/exports/` of an
-[installable package](packages.md) (with an `__init__.py`; no separate entry point is
+[plugin package](packages.md) (with an `__init__.py`; no separate entry point is
 needed). Relative helper imports work; start helper filenames with `_` so they are not loaded as
 plugins.
 

@@ -1,7 +1,7 @@
-# Processes
+# Process plugins
 
 Open Geo Service ships with a large library of processes: the standard openEO ones, climate
-indices, meteorological calculations and its own (see [Processes](../analysis/processes.md) under Analyse).
+indices, meteorological calculations and its own (see [Processes](../analysis/processes.md)).
 When the one you need is missing, such as a national drought index or a disease risk model,
 add it as a plugin. It is listed beside the built-in ones and used the same way, by name, in
 openEO, the openEO Web Editor, [workflows](workflows.md),
@@ -10,7 +10,7 @@ openEO, the openEO Web Editor, [workflows](workflows.md),
 ## Write a process
 
 A process is a Python function decorated with `@process`, in a file in `plugins_dir/processes/`
-or in an [installable package](packages.md). It takes and returns xarray data, and
+or in a [plugin package](packages.md). It takes and returns xarray data, and
 appears at `GET /processes`, callable by its `process_id` in any process graph.
 
 ```python

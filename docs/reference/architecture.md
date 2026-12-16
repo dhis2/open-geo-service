@@ -20,7 +20,7 @@ A raster dataset template defines:
 - any data transformations applied inside the plugin before returning
 - what sync strategy to use (`sync.kind`, `sync.execution`)
 
-A vector dataset template names a `provider` (a `@feature_provider` function) and its `params` instead, and is fetched with `POST /features/{id}/refresh` rather than `POST /ingestions`. A table template names a table plugin and a schema, the columns its rows have, and is ingested with `POST /ingestions` like a raster (see [Table data sources](../plugins/tables.md)).
+A vector dataset template names a `provider` (a `@feature_provider` function) and its `params` instead, and is fetched with `POST /features/{id}/refresh` rather than `POST /ingestions`. A table template names a table plugin and a schema, the columns its rows have, and is ingested with `POST /ingestions` like a raster (see [Table plugins](../plugins/tables.md)).
 
 Templates are config, not code. If a template needs custom logic, the logic goes into a Python function referenced by dotted path from the YAML.
 
@@ -252,18 +252,18 @@ Jobs provide:
 
 ## The plugin contract
 
-Each kind of plugin has a narrow contract, and the framework handles everything else. The Extend pages describe each one:
+Each kind of plugin has a narrow contract, and the framework handles everything else. The [Plugins](../plugins/index.md) pages describe each one:
 
 | Plugin | What it adds | Guide |
 | --- | --- | --- |
-| Raster data source plugin | A `BaseDatasetPlugin` subclass that lists a source's periods and fetches one at a time | [Raster data sources](../plugins/rasters.md) |
-| Feature provider | A `@feature_provider` function that returns a feature collection as GeoJSON | [Vector data sources](../plugins/vectors.md) |
-| Table plugin and schema | A `BaseTablePlugin` subclass that fetches rows, and a schema that declares their columns | [Table data sources](../plugins/tables.md) |
-| Process | A `@process` function, callable in any openEO process graph | [Processes](../plugins/processes.md) |
-| Workflow | A saved openEO process graph with parameters, run by id | [Workflows](../plugins/workflows.md) |
-| Export | A plugin that renders a result for another system, and can deliver it as a pipeline destination | [Exports](../plugins/exports.md) |
+| Raster data source plugin | A `BaseDatasetPlugin` subclass that lists a source's periods and fetches one at a time | [Raster plugins](../plugins/rasters.md) |
+| Feature provider | A `@feature_provider` function that returns a feature collection as GeoJSON | [Vector plugins](../plugins/vectors.md) |
+| Table plugin and schema | A `BaseTablePlugin` subclass that fetches rows, and a schema that declares their columns | [Table plugins](../plugins/tables.md) |
+| Process | A `@process` function, callable in any openEO process graph | [Process plugins](../plugins/processes.md) |
+| Workflow | A saved openEO process graph with parameters, run by id | [Workflow plugins](../plugins/workflows.md) |
+| Export | A plugin that renders a result for another system, and can deliver it as a pipeline destination | [Export plugins](../plugins/exports.md) |
 
-Plugins live in `plugins_dir` or in an [installable plugin package](../plugins/packages.md). The two below are the contracts the framework relies on most.
+Plugins live in `plugins_dir` or in a [plugin package](../plugins/packages.md). The two below are the contracts the framework relies on most.
 
 ### Streaming plugin
 

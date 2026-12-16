@@ -1,4 +1,4 @@
-# Data
+# Datasets
 
 Open Geo Service brings geospatial data for a country into one place and keeps it up to date:
 climate and weather, earth observation, population, land cover, boundaries and facilities, and
@@ -92,4 +92,4 @@ can restrict any dataset to named readers, so others see only its name. See
 ## Add your own
 
 A national source, your own boundaries or a spreadsheet of figures can be added as a data
-source: see [Extend](../plugins/index.md).
+source: see [Plugins](../plugins/index.md).

@@ -10,7 +10,7 @@ Geo Service records a durable `dataset.updated` event. Two things act on it, eac
 - **Deliver with a pipeline.** A [pipeline](pipelines.md) runs
   one workflow on its input dataset's updates, or by hand, and delivers the result to a
   destination such as DHIS2, with validation, a dry-run gate and run history; see
-  [Importing to DHIS2](../integrations/dhis2-and-chap.md).
+  [DHIS2 and Chap](../integrations/dhis2-and-chap.md).
 
 A refreshed derived dataset announces its own update, so a pipeline on it runs next: a sync of
 ERA5-Land monthly precipitation refreshes the anomaly, and the anomaly's update runs the
@@ -119,7 +119,7 @@ How such a job recovers its publication after a restart or an error is in
 
 A pipeline binds a workflow's geometry parameter as `{ from_features: districts }`, naming a
 feature collection declared under `plugins/vectors/` (see
-[Installable plugins](../plugins/packages.md#package-layout)) instead of embedding a
+[Plugin packages](../plugins/packages.md#package-layout)) instead of embedding a
 `FeatureCollection`. This shorthand is resolved when the pipeline submits its job and is not a
 general openEO process-graph argument: direct process graphs call `load_features` explicitly.
 

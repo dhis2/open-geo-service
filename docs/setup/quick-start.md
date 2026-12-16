@@ -121,4 +121,4 @@ and map-viewer pages.
   country, with custom datasets and deliberate upgrades (the recommended path for operators).
 - **[Using the web interface](../interfaces/web-interface.md)** — manage ingestion, sync, and the map viewer.
 - **[Accessing data](../interfaces/accessing-data.md)** — discover and open datasets from Python or any tool.
-- **[Adding custom datasets](../plugins/rasters.md)** — add sources beyond the built-in templates.
+- **[Raster plugins](../plugins/rasters.md)** — add sources beyond the built-in templates.

@@ -6,7 +6,7 @@ you run the workflow by name with your own dataset and dates, from any openEO cl
 openEO Web Editor, or a pipeline that delivers the result to another system.
 
 This page describes the workflows that ship with Open Geo Service and how to run them. To
-write your own, see [Workflows](../plugins/workflows.md) under Extend.
+write your own, see [Workflow plugins](../plugins/workflows.md).
 
 ---
 
@@ -23,7 +23,7 @@ Open Geo Service ships with ready-to-use workflows for aggregating **any publish
 
 `values_from_table` reads the values a table dataset already stores per feature and period,
 through `load_table`, so a pipeline can send them on, to DHIS2 for example, without aggregating
-again. See [Table data sources](../plugins/tables.md) for what a table holds and how it is kept
+again. See [Table plugins](../plugins/tables.md) for what a table holds and how it is kept
 current.
 
 The first two run `load_collection → aggregate_spatial_weighted → save_result`, and `aggregate_by_features` stops before `save_result`, so a pipeline or a process graph decides the format: they load the dataset over a time range, compute a spatial statistic of the variable within each feature, with each cell weighted by the share of it the feature covers, and emit one value per feature per time step. A point feature takes the value of the cell it falls in. Each value comes with its `coverage`, the share of the feature, from 0 to 1, with valid cells; a feature without valid cells has no value, for `sum` too, never 0. Each feature's GeoJSON `id` becomes the DHIS2 `orgUnit` (Chap `location`), and each time step becomes the DHIS2 `period` (Chap `time_period`).
@@ -54,7 +54,7 @@ the same on every instance. When the export declares `aggregation`, the workflow
 
 Mean monthly precipitation per district, as DHIS2 data values, delivered by the
 `rainfall-monthly` pipeline created in
-[Import to DHIS2 and Chap](../integrations/dhis2-and-chap.md#1-create-a-pipeline):
+[DHIS2 and Chap](../integrations/dhis2-and-chap.md#1-create-a-pipeline):
 
 ```json
 {
@@ -343,8 +343,8 @@ when authentication is on it needs the operator tier (see
 workflow argument; see [what a process graph publishes](openeo.md#what-a-process-graph-publishes).
 
 The examples below call the built-in `aggregate_to_chap_csv` over the districts of a registered
-feature collection. A workflow of your own, such as `monthly_precipitation` under
-[Extend](../plugins/workflows.md#anatomy-of-a-workflow), is called the same way once it is stored
+feature collection. A workflow of your own, such as `monthly_precipitation` in
+[Workflow plugins](../plugins/workflows.md#anatomy-of-a-workflow), is called the same way once it is stored
 on the instance.
 
 ### Python (openEO client)

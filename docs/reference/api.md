@@ -22,7 +22,7 @@ Generated from the API's OpenAPI description when this site is built.
 openEO, pipelines, schedules and exports have their own guides: [openEO](../analysis/openeo.md),
 [Pipelines](../automation/pipelines.md), [Scheduled sync](../automation/scheduled-sync.md) and
 [Export plugins](../plugins/exports.md#deliver-a-saved-export). Workflows stored at
-`/process_graphs` are described in [Workflows](../plugins/workflows.md).
+`/process_graphs` are described in [Workflow plugins](../plugins/workflows.md).
 
 ## Data sources
 
@@ -576,12 +576,12 @@ latest period, drawn only while every reader of the table may read the feature c
 draws.
 
 Table schemas and table templates, for data that arrives already aggregated, are described in
-[Table data sources](../plugins/tables.md).
+[Table plugins](../plugins/tables.md).
 
 ## STAC
 
 `/stac` serves the STAC catalog the instance writes into its data folder (see
-[Data folder layout](data-folder-layout.md#the-catalog) and [The catalog](../interfaces/stac-catalog.md)):
+[Data folder layout](data-folder-layout.md#the-catalog) and [STAC catalog](../interfaces/stac-catalog.md)):
 
 ```bash
 curl -s "http://127.0.0.1:9000/stac/catalog.json" | jq

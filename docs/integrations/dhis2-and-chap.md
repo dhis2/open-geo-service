@@ -1,4 +1,4 @@
-# Import to DHIS2 and Chap
+# DHIS2 and Chap
 
 This guide shows the full round-trip: pull organisation unit boundaries from DHIS2, aggregate a published dataset to those org units with Open Geo Service, and import the result back into DHIS2 as data values.
 
