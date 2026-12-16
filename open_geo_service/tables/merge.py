@@ -62,7 +62,10 @@ def merge_rows(
     With a column representing `collection_version`, when every written row names one version of
     the collection, the collection's rows of any other version are dropped, so values for two
     boundary versions never mix. A stored row of a period starting on one of *complete_starts*
-    that *new* lacks is dropped.
+    that *new* lacks is dropped, unless a later computation wrote it; and where a later
+    computation wrote a complete period, *new* adds no key that computation left out. So a write
+    that leaves out a missing value removes the stored one, and a result delivered late does
+    neither undo.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
@@ -99,17 +102,28 @@ def merge_rows(
     written_at = pc.if_else(differs, new.column(WRITTEN_AT), current.column(WRITTEN_AT))
     new = new.set_column(new.schema.get_field_index(WRITTEN_AT), new.schema.field(WRITTEN_AT), written_at)
 
-    # Stored rows that go: replaced by a written row, or of a complete period the write lacks.
     indices = pc.fill_null(matched, -1).to_numpy()
-    is_matched, replaced = np.zeros(stored.num_rows, dtype=bool), np.zeros(stored.num_rows, dtype=bool)
+    is_matched = np.zeros(stored.num_rows, dtype=bool)
     is_matched[indices[indices >= 0]] = True
-    replaced[indices[(indices >= 0) & taken.to_numpy(zero_copy_only=False)]] = True
     period_column = declared.represented_by("period_start")
     gone = np.zeros(stored.num_rows, dtype=bool)
-    if complete_starts and period_column:
-        in_complete = pc.is_in(stored.column(period_column), pa.array(list(complete_starts), pa.date32()))
-        gone = in_complete.to_numpy(zero_copy_only=False) & ~is_matched
+    if complete_starts and period_column and new.num_rows:
+        in_complete = pc.is_in(stored.column(period_column), pa.array(list(complete_starts), pa.date32())).to_numpy(
+            zero_copy_only=False
+        )
+        # Every written row shares one `computed_at`; a stored row a later computation wrote stays.
+        newer = pc.fill_null(pc.greater(stored.column(COMPUTED_AT), new.column(COMPUTED_AT)[0]), False)
+        newer = newer.to_numpy(zero_copy_only=False)
+        gone = in_complete & ~is_matched & ~newer
         removed.append(stored.filter(pa.array(gone)))
+        # A key a later computation of the period left out stays out.
+        newer_periods = pc.unique(stored.filter(pa.array(in_complete & newer)).column(period_column))
+        left_out = pc.and_(pc.is_null(matched), pc.is_in(new.column(period_column), newer_periods))
+        taken = pc.and_(taken, pc.invert(left_out)).combine_chunks()
+
+    # Stored rows that go: replaced by a written row, or of a complete period the write lacks.
+    replaced = np.zeros(stored.num_rows, dtype=bool)
+    replaced[indices[(indices >= 0) & taken.to_numpy(zero_copy_only=False)]] = True
     kept = ~(replaced | gone)
 
     # The rows that stay, sorted on their order columns alone, then taken: one copy of the table.

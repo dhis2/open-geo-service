@@ -171,6 +171,16 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
         renamed.dataset_name == "Rain" and store.read_rows(renamed).to_pylist() == store.read_rows(record).to_pylist()
     )
 
+    # An earlier computation that had no value for D2 does not remove the later one's (CLIM-2307).
+    late = store.write_rows(
+        dataset_id="precip_districts",
+        collection_id="districts",
+        rows=[_row("D1", 10.0)],
+        computed_at=FIRST,
+        complete_periods=["2026-01"],
+    )
+    assert store.read_rows(late).to_pylist() == store.read_rows(renamed).to_pylist()
+
 
 def test_a_new_collection_version_replaces_the_collections_rows_and_refuses_rows_for_the_old_one() -> None:
     """Values for two boundary versions never mix: a feature the new version dropped goes too."""
@@ -482,10 +492,10 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     from open_geo_service.openeo.job_store import store_create_job
     from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 
-    # As aggregate_spatial_weighted gives it: D2 has no valid cells.
+    # As aggregate_spatial_weighted gives it: D2 has no valid cells, so no value and no row (CLIM-2307).
     cube = _cube([1.5, math.nan]).assign_coords(coverage=(("t", "geometry"), [[0.8, 0.0]]))
     rendered = plugin.render(cube, plugin.validate_mapping(dict(_MAPPING)))
-    assert rendered.record_count == 2 and rendered.periods == ("2026-01-01",)
+    assert (rendered.record_count, rendered.skipped_count, rendered.periods) == (1, 1, ("2026-01-01",))
     metadata = pq.ParquetFile(io.BytesIO(rendered.content)).metadata
     assert {metadata.row_group(0).column(i).compression for i in range(metadata.num_columns)} == {"ZSTD"}
 
@@ -498,7 +508,7 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     }
     store_create_job(OpenEOJobRecord(id="job-1", status=OpenEOJobStatus.FINISHED, created=FIRST, process=process))
     report = plugin.send(rendered.content, "tables", context=JobDeliveryContext(source_job_id="job-1"))
-    assert report.outcome == "success" and report.imported == 2
+    assert report.outcome == "success" and report.imported == 1
     # The table's STAC collection says how the job computed its rows.
     [processor] = [
         provider
@@ -514,10 +524,9 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     rows = store.read_rows(record).to_pylist()
     assert [(row["feature_id"], row["value"], row["coverage"], row["reducer"], row["unit"]) for row in rows] == [
         ("D1", 1.5, 0.8, "mean", "mm"),
-        ("D2", None, 0.0, "mean", "mm"),
     ]
 
-    # Sent again, as an operator may after an unconfirmed delivery: the same two values, unchanged.
+    # Sent again, as an operator may after an unconfirmed delivery: the same value, unchanged.
     assert plugin.send(rendered.content, "tables").outcome == "success"
     again = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert store.read_rows(again).to_pylist() == rows

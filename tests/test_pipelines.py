@@ -3215,7 +3215,8 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     """The built-in workflow through the real job service into the table store, read back over /tables (CLIM-1554).
 
     Only data and feature loading are stubbed. The dry run writes nothing; a live run writes one
-    row per feature and period; a dataset update with revised values replaces them.
+    row per feature and period; a dataset update with revised values replaces them, and removes
+    the value it no longer has (CLIM-2307).
     """
     from openeo_pg_parser_networkx.process_registry import Process
 
@@ -3260,6 +3261,8 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
     def load_collection(id: str | None = None, temporal_extent: Any = None, **_: Any) -> xr.DataArray:
         record_source(str(id), SimpleNamespace(artifact_id="artifact-1", source_dataset_id=id, path=None))
         values = np.arange(2 * 4 * 5, dtype="float32").reshape(2, 4, 5) * scale[0]
+        if scale[0] != 1.0:
+            values[1, 2:, 3:] = np.nan  # the revision has no data over the second district in February
         cube = xr.DataArray(
             values,
             dims=("t", "y", "x"),
@@ -3417,9 +3420,8 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         assert delivery.status == JobStatus.SUCCESSFUL, delivery.error
 
         revised = current()
-        assert [value for _, _, value in revised] == [value * 10 for _, _, value in first]
-        # The revised values replace the first ones: still one row per feature and period.
-        assert len(revised) == 4
+        # The revised values replace the first ones, and the value the revision has no data for is gone.
+        assert revised == [(feature, period, value * 10) for feature, period, value in first[:3]]
 
         # The revision's update runs the DHIS2 pipeline over the periods it changed, with the stored values.
         runner.consume([event for event in read_event_log().events if event.data.get("dataset_id") == "rain_districts"])

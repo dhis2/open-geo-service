@@ -10,6 +10,7 @@ what was rendered into the table's current-value file.
 from __future__ import annotations
 
 import io
+import json
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Any
@@ -39,6 +40,8 @@ _CLASS_LABEL_FIELD = "class_label"
 _MAPPING_FIELDS = ("dataset_id", "collection_id", "name", "period_type", "unit")
 # Dataset-level facts travel in the Parquet footer, so `send` needs nothing but the payload.
 _NAME_KEY = b"ogs:dataset_name"
+# The result's periods, which the payload holds in full: a stored row of one it lacks is removed.
+_PERIODS_KEY = b"ogs:complete_periods"
 SCHEMA = "aggregation"
 """The table schema the destination writes: values aggregated per feature and period (`tables.schemas`)."""
 
@@ -173,7 +176,7 @@ class TableExportPlugin(BaseExportPlugin):
         from open_geo_service.tables.store import period_label
 
         try:
-            table, _name, period_type = _read_payload(content)
+            table, _name, period_type, _periods = _read_payload(content)
         except Exception:
             return []
         rows = table.to_pylist()
@@ -225,6 +228,7 @@ class TableExportPlugin(BaseExportPlugin):
         unit = _attr(data, "units") if reducer in CLASS_REDUCERS else mapping.get("unit")
         id_field, value_field = _fields(frame)
         names = feature_names(mapping["collection_id"])
+        records = frame.to_dict(orient="records")
         rows = [
             {
                 "feature_id": str(record[id_field]),
@@ -236,8 +240,12 @@ class TableExportPlugin(BaseExportPlugin):
                 "reducer": reducer,
                 "unit": unit,
             }
-            for record in frame.to_dict(orient="records")
+            for record in records
+            if not _missing(record[value_field])
         ]
+        # A feature without a value has no row, as in a DHIS2 delivery; the store removes the one it held.
+        if not rows:
+            raise ValueError("the result has no values to write")
         table = store.check_rows(
             dataset_id=mapping["dataset_id"],
             collection_id=mapping["collection_id"],
@@ -248,20 +256,24 @@ class TableExportPlugin(BaseExportPlugin):
             # The delivery names the pipeline, and `send` checks it is the table's writer.
             check_writer=False,
         )
-        # The store's metadata carries the period type; the payload adds the dataset name.
-        metadata = {**(table.schema.metadata or {}), _NAME_KEY: mapping.get("name", mapping["dataset_id"]).encode()}
+        # The period type the store settled on, which may be the dataset's own.
+        resolved = (table.schema.metadata or {}).get(store.PERIOD_TYPE_KEY)
+        period_type = resolved.decode() if resolved else None
+        starts = sorted({store.start_of_period(_period(record[_PERIOD_FIELD]), period_type) for record in records})
+        periods = [store.period_label(start, period_type) for start in starts]
+        # The store's metadata carries the period type; the payload adds the dataset name and periods.
+        metadata = {
+            **(table.schema.metadata or {}),
+            _NAME_KEY: mapping.get("name", mapping["dataset_id"]).encode(),
+            _PERIODS_KEY: json.dumps(periods).encode(),
+        }
         sink = pa.BufferOutputStream()
         pq.write_table(table.replace_schema_metadata(metadata), sink, compression=PARQUET_COMPRESSION)
-        # The period type the store settled on, which may be the dataset's own.
-        resolved = metadata.get(store.PERIOD_TYPE_KEY)
-        period_type = resolved.decode() if resolved else None
         return RenderedExport(
             content=sink.getvalue().to_pybytes(),
             record_count=table.num_rows,
-            periods=tuple(
-                store.period_label(start, period_type)
-                for start in sorted(set(table.column("period_start").to_pylist()))
-            ),
+            skipped_count=len(records) - table.num_rows,
+            periods=tuple(periods),
         )
 
     def send(
@@ -278,7 +290,7 @@ class TableExportPlugin(BaseExportPlugin):
         from open_geo_service.tables import store
 
         created_at = datetime.now(UTC).isoformat()
-        table, name, period_type = _read_payload(payload)
+        table, name, period_type, periods = _read_payload(payload)
         collection_id = table.column("collection_id")[0].as_py()
         # The store fills in the current version, refusing rows computed for another: the one the
         # job read, else the one current when the payload was rendered.
@@ -311,6 +323,7 @@ class TableExportPlugin(BaseExportPlugin):
                     period_type=period_type,
                     provenance=_provenance(context),
                     pipeline_id=context.export_id if context else None,
+                    complete_periods=periods,
                     on_stored=update.stored if update else None,
                 )
                 if update:
@@ -446,19 +459,20 @@ def _parse_settings(settings: dict[str, Any]) -> TableDestinationSettings:
         raise ValueError(f"{location + ': ' if location else ''}{error['msg']}") from None
 
 
-def _read_payload(payload: bytes) -> tuple[Any, str | None, str | None]:
-    """The rows of a rendered payload, with the dataset name and period type from its footer."""
+def _read_payload(payload: bytes) -> tuple[Any, str | None, str | None, list[str]]:
+    """The rows of a rendered payload, with the dataset name, period type and periods from its footer."""
     import pyarrow.parquet as pq
 
     from open_geo_service.tables.store import PERIOD_TYPE_KEY
 
     table = pq.read_table(io.BytesIO(payload))
     metadata = table.schema.metadata or {}
-    name, period_type = metadata.get(_NAME_KEY), metadata.get(PERIOD_TYPE_KEY)
+    name, period_type, periods = metadata.get(_NAME_KEY), metadata.get(PERIOD_TYPE_KEY), metadata.get(_PERIODS_KEY)
     return (
         table.replace_schema_metadata(None),
         name.decode() if name else None,
         period_type.decode() if period_type else None,
+        json.loads(periods) if periods else [],
     )
 
 
@@ -508,6 +522,13 @@ def _period(value: Any) -> date:
 
     stamp: pd.Timestamp = pd.Timestamp(value)
     return stamp.date()
+
+
+def _missing(value: Any) -> bool:
+    """True for a value the writer would store as missing: None, NaN, NA or NaT."""
+    import pandas as pd
+
+    return bool(pd.isna(value))
 
 
 def _value(value: Any) -> Any:

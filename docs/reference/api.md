@@ -558,7 +558,10 @@ in place. A value from a table template's data source has no `computed_at`.
 A table has one writer: the pipeline that first delivered to it, or the table template of the
 same id. A pipeline with the `table` destination creates its table on its first delivery (see
 [Pipelines](../automation/pipelines.md)); the rows take the period type of the workflow's result, the source
-dataset's units, and the `reducer` the aggregation used.
+dataset's units, and the `reducer` the aggregation used. A feature without a value in a period,
+such as one with no land in an elevation band, has no row there: a delivery leaves it out and
+removes the value it held, unless a later job wrote that value, and a late delivery does not
+bring back a value a later job left out.
 
 A computed table has no template, so its `source`, `license` and `providers` come from the
 datasets it was computed from, the feature collection among them. One licence shared by every
