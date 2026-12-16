@@ -3598,7 +3598,7 @@ export interface components {
          * @description Credentials that read one dataset's folder in an S3 bucket until they expire.
          *
          *     The AWS SDKs' container credentials response, so an SDK or GDAL fetches and renews them from
-         *     the route itself (docs/operate/s3-bucket.md). Where the bucket and the files are is in the
+         *     the route itself (docs/setup/s3-bucket.md). Where the bucket and the files are is in the
          *     dataset's collection (`storage:schemes`, each asset's `alternate.s3`).
          */
         S3ReadCredentials: {

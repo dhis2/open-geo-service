@@ -80,55 +80,54 @@ validation:
 nav:
   - Home: index.md
   - Documentation:
-      - Operate:
-          - Quick start: operate/quick-start.md
-          - Instance guide: operate/instance-guide.md
-          - Run on an S3 bucket: operate/s3-bucket.md
-          - Data source credentials: operate/credentials.md
-          - Using the web interface: operate/web-interface.md
-          - AI assistants (MCP): operate/mcp.md
-          - Operational state (SQLite): operate/operational-state.md
-      - Data:
-          - Overview: data/index.md
+      - Setup:
+          - Quick start: setup/quick-start.md
+          - Instance guide: setup/instance-guide.md
+          - Data source credentials: setup/credentials.md
+          - Run on an S3 bucket: setup/s3-bucket.md
+      - Datasets:
+          - Overview: datasets/index.md
           - Built-in data sources:
-              - Overview: data/sources/index.md
-              - ERA5-Land and ERA5-HEAT: data/sources/era5.md
-              - CHIRPS v3: data/sources/chirps.md
-              - WorldPop: data/sources/worldpop.md
-              - ESA CCI land cover: data/sources/esa-cci-land-cover.md
-              - Copernicus DEM: data/sources/copernicus-dem.md
-              - Copernicus CLMS NDVI: data/sources/clms-ndvi.md
-              - Overture Maps: data/sources/overture-maps.md
-              - DHIS2 organisation units: data/sources/dhis2-org-units.md
-          - Derived datasets: data/derived-datasets.md
-          - Data folder layout: data/data-folder-layout.md
-      - Analyse:
-          - Overview: analyse/index.md
-          - Processes: analyse/processes.md
-          - Workflows: analyse/workflows.md
-          - openEO: analyse/openeo.md
-          - Climate indices: analyse/climate-indices.md
-      - Automate:
-          - Overview: automate/index.md
-          - Scheduled sync: automate/scheduled-sync.md
-          - Pipelines: automate/pipelines.md
-          - Dataset-update automation: automate/dataset-updates.md
-          - Automation internals: automate/automation-internals.md
-      - Deliver:
-          - Overview: deliver/index.md
-          - The catalog: deliver/catalog.md
-          - Accessing data: deliver/accessing-data.md
-          - GeoLibre plugin: deliver/geolibre-plugin.md
-          - Import to DHIS2 and Chap: deliver/dhis2-and-chap.md
-      - Extend:
-          - Overview: extend/index.md
-          - Raster data sources: extend/raster-data-sources.md
-          - Vector data sources: extend/vector-data-sources.md
-          - Table data sources: extend/table-data-sources.md
-          - Processes: extend/processes.md
-          - Workflows: extend/workflows.md
-          - Exports: extend/exports.md
-          - Installable plugins: extend/installable-plugins.md
+              - Overview: datasets/sources/index.md
+              - ERA5-Land and ERA5-HEAT: datasets/sources/era5.md
+              - CHIRPS v3: datasets/sources/chirps.md
+              - WorldPop: datasets/sources/worldpop.md
+              - ESA CCI land cover: datasets/sources/esa-cci-land-cover.md
+              - Copernicus DEM: datasets/sources/copernicus-dem.md
+              - Copernicus CLMS NDVI: datasets/sources/clms-ndvi.md
+              - Overture Maps: datasets/sources/overture-maps.md
+              - DHIS2 organisation units: datasets/sources/dhis2-org-units.md
+          - Derived datasets: datasets/derived-datasets.md
+      - Interfaces:
+          - Using the web interface: interfaces/web-interface.md
+          - STAC catalog: interfaces/stac-catalog.md
+          - Accessing data: interfaces/accessing-data.md
+          - AI assistants (MCP): interfaces/mcp.md
+      - Analysis:
+          - Overview: analysis/index.md
+          - Processes: analysis/processes.md
+          - Climate indices: analysis/climate-indices.md
+          - Workflows: analysis/workflows.md
+          - openEO: analysis/openeo.md
+      - Automation:
+          - Overview: automation/index.md
+          - Scheduled sync: automation/scheduled-sync.md
+          - Pipelines: automation/pipelines.md
+          - Dataset-update automation: automation/dataset-updates.md
+          - Automation internals: automation/automation-internals.md
+      - Integrations:
+          - Overview: integrations/index.md
+          - GeoLibre plugin: integrations/geolibre-plugin.md
+          - DHIS2 and Chap: integrations/dhis2-and-chap.md
+      - Plugins:
+          - Overview: plugins/index.md
+          - Raster plugins: plugins/rasters.md
+          - Vector plugins: plugins/vectors.md
+          - Table plugins: plugins/tables.md
+          - Process plugins: plugins/processes.md
+          - Workflow plugins: plugins/workflows.md
+          - Export plugins: plugins/exports.md
+          - Plugin packages: plugins/packages.md
       - Security:
           - Authentication: security/authentication.md
           - Restricting data access: security/restricting-data-access.md
@@ -137,6 +136,8 @@ nav:
           - API reference: reference/api.md
           - Try the API: reference/try-the-api.md
           - Architecture: reference/architecture.md
+          - Data folder layout: reference/data-folder-layout.md
+          - Operational state (SQLite): reference/operational-state.md
           - Zarr and GeoZarr: reference/zarr-and-geozarr.md
           - Raster conventions: reference/raster-conventions.md
           - The web app: reference/web-app.md

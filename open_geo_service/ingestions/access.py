@@ -62,7 +62,7 @@ def restricted_datasets() -> dict[str, DatasetAccess]:
         raise RestrictedWithoutAuthentication(
             f"Datasets {', '.join(policies)} are restricted, but no token or OIDC provider is configured: "
             "with authentication off anyone would read them, and with it on no one could. Configure a token "
-            "or an OIDC provider (docs/operate/instance-guide.md, Authentication)."
+            "or an OIDC provider (docs/setup/instance-guide.md, Authentication)."
         )
     return policies
 
@@ -111,7 +111,7 @@ def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
     if access.mode == "restricted" and not readers_can_sign_in():
         raise AccessRefused(
             "A dataset can be restricted only while its readers can sign in; configure a token or an "
-            "OIDC provider first (docs/operate/instance-guide.md, Authentication)."
+            "OIDC provider first (docs/setup/instance-guide.md, Authentication)."
         )
     with db.store_write() as connection:
         if access.mode == "restricted":

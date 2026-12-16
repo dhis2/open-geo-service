@@ -45,7 +45,7 @@ def get_connection(connection_id: str) -> DHIS2Client:
             raise
         raise RuntimeError(
             "Named DHIS2 connections require the optional dhis2-client package: install the "
-            "dhis2 extra, open-geo-service[dhis2]. See docs/deliver/dhis2-and-chap.md."
+            "dhis2 extra, open-geo-service[dhis2]. See docs/integrations/dhis2-and-chap.md."
         ) from None
 
     return DHIS2Client(

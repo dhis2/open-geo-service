@@ -117,13 +117,13 @@ def test_syncing_an_unknown_dataset_is_refused(client: TestClient) -> None:
     assert response.status_code == 404, response.text
 
 
-def test_the_template_list_answers_every_template(client: TestClient) -> None:
+def test_the_template_list_answers_every_template(client: TestClient, derived_templates: dict[str, str]) -> None:
     """The JSON lists every template and flags `ingestable`; a workflow output is listed too."""
     listing = client.get("/data-sources")
 
     assert listing.headers["content-type"].startswith("application/json")
     ids = {template["id"] for template in listing.json()}
-    assert {"chirps3_precipitation_daily", "chirps3_precipitation_daily_normal_1991_2020"} <= ids
+    assert {"chirps3_precipitation_daily", derived_templates["normal"]} <= ids
 
 
 @pytest.mark.parametrize("collection", ["/datasets", "/data-sources", "/processes"])
@@ -162,7 +162,7 @@ def test_an_unknown_template_is_a_404(client: TestClient) -> None:
 
 
 def test_a_workflow_output_without_a_recipe_is_described_but_not_ingestable(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, derived_templates: dict[str, str]
 ) -> None:
     """It names only its workflow, or none when an openEO job wrote its template, so its page has nothing to run."""
     from open_geo_service.data_registry.services import datasets
@@ -173,7 +173,7 @@ def test_a_workflow_output_without_a_recipe_is_described_but_not_ingestable(
     monkeypatch.setattr(datasets, "list_datasets", lambda: [*templates, saved])
 
     for template_id, recipe in [
-        ("chirps3_precipitation_daily_normal_1991_2020", {"workflow": "climate_normal", "registered": True}),
+        (derived_templates["normal"], {"workflow": "climate_normal", "registered": True}),
         ("rain_hotspots", {"workflow": None, "registered": False}),
     ]:
         listed = client.get(f"/data-sources/{template_id}")
@@ -184,14 +184,18 @@ def test_a_workflow_output_without_a_recipe_is_described_but_not_ingestable(
 
 
 def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, derived_templates: dict[str, str]
 ) -> None:
     """What its page shows, and the inputs `POST /ingestions` would refuse it for (CLIM-2072)."""
     from types import SimpleNamespace
 
     from open_geo_service.ingestions import services as ingestion_services
 
-    observed, normal = "era5land_precipitation_monthly", "era5land_precipitation_monthly_normal_1991_2020"
+    observed, normal, anomaly = (
+        "chirps3_precipitation_monthly",
+        derived_templates["normal"],
+        derived_templates["anomaly"],
+    )
     published: dict[str, Any] = {}
     held: dict[str, Any] = {}
     tables: dict[str, Any] = {}
@@ -201,7 +205,7 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     monkeypatch.setattr(ingestion_services, "dataset_artifacts", lambda i: held.get(i, []))
 
     def recipe() -> dict[str, Any]:
-        source = client.get("/data-sources/era5land_precipitation_monthly_anomaly_1991_2020").json()
+        source = client.get(f"/data-sources/{anomaly}").json()
         assert source["ingestable"] is True and "ingest" not in source
         return source["recipe"]
 
@@ -210,7 +214,7 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     assert waiting["reads"] == [observed, normal]
     assert waiting["missing"] == {"absent": [observed, normal], "drafts": []}
     values = {p["name"]: (p["value"], p["source"]) for p in waiting["parameters"]}
-    assert values["observed_dataset_id"] == (observed, "recipe") and values["variable"] == ("tp", "recipe")
+    assert values["observed_dataset_id"] == (observed, "recipe") and values["variable"] == ("precip", "recipe")
     assert values["temporal_extent"] == (None, "input")  # every run covers the input's whole range
     assert values["method"] == ("absolute", "default")
     assert "output_dataset_id" not in values
@@ -220,7 +224,6 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
         listed = {s["id"]: s for s in client.get("/data-sources").json()}
         assert "status" not in listed[observed]
         assert listed[normal]["status"] == "missing_recipe"  # its template names only its workflow
-        anomaly = "era5land_precipitation_monthly_anomaly_1991_2020"
         assert client.get(f"/data-sources/{anomaly}").json()["status"] == listed[anomaly]["status"]
         return listed[anomaly]["status"]
 
@@ -236,13 +239,13 @@ def test_a_derived_source_answers_its_recipe_and_what_it_cannot_load_yet(
     # The observed dataset is no longer loaded, but it still gives each run its range.
     from open_geo_service.openeo import workflows
 
-    anomaly = workflows.get_workflow("climate_anomaly")
-    assert anomaly is not None
-    extended = anomaly.model_copy(
+    workflow = workflows.get_workflow("climate_anomaly")
+    assert workflow is not None
+    extended = workflow.model_copy(
         update={
-            "parameters": [*anomaly.parameters, {"name": "mask_id", "schema": {"type": "string"}, "default": "mask"}],
+            "parameters": [*workflow.parameters, {"name": "mask_id", "schema": {"type": "string"}, "default": "mask"}],
             "process_graph": {
-                **anomaly.process_graph,
+                **workflow.process_graph,
                 "observed": {"process_id": "load_collection", "arguments": {"id": {"from_parameter": "mask_id"}}},
                 "cases": {"process_id": "load_table", "arguments": {"id": "cases", "geometries": None}},
             },

@@ -222,7 +222,7 @@ def person_from_access_token(token: str, provider: OidcProvider, *, for_mcp: boo
 
 
 def _require_access_token(header: dict[str, Any], claims: dict[str, Any], provider: OidcProvider) -> None:
-    """Refuse a token that is not an access token under the provider's profile (docs/operate/instance-guide.md).
+    """Refuse a token that is not an access token under the provider's profile (docs/setup/instance-guide.md).
 
     - `rfc9068`, the default: the header's `typ` is `at+jwt`, and the claims RFC 9068 requires are there.
     - `keycloak`: Keycloak marks access tokens `typ: Bearer` in the claims, and ID tokens `typ: ID`.

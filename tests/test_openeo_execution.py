@@ -622,6 +622,49 @@ def test_put_udp_rejects_predefined_process_id(client: TestClient) -> None:
     assert "conflicts with a predefined process" in response.json()["detail"]
 
 
+def test_put_udp_refuses_a_workflow_that_calls_itself(client: TestClient) -> None:
+    def calling(process_id: str) -> dict[str, Any]:
+        return {"process_graph": {"call": {"process_id": process_id, "arguments": {}, "result": True}}}
+
+    def callback_calling(process_id: str) -> dict[str, Any]:
+        reducer = {"process_graph": {"inner": {"process_id": process_id, "arguments": {}, "result": True}}}
+        node = {"process_id": "apply", "arguments": {"data": 1, "process": reducer}, "result": True}
+        return {"process_graph": {"apply": node}}
+
+    itself = client.put("/process_graphs/loop", json=calling("loop"))
+    assert itself.status_code == 400
+    assert itself.json()["detail"] == "workflow 'loop' calls itself: loop > loop"
+
+    assert client.put("/process_graphs/outer", json=callback_calling("inner_wf")).status_code == 200
+    assert client.put("/process_graphs/inner_wf", json=calling("add")).status_code == 200
+    closing = client.put("/process_graphs/inner_wf", json=calling("outer"))
+    assert closing.status_code == 400
+    assert closing.json()["detail"] == "workflow 'inner_wf' calls itself: inner_wf > outer > inner_wf"
+
+    assert client.get("/process_graphs/loop").status_code == 404
+    assert client.get("/process_graphs/inner_wf").json()["process_graph"]["call"]["process_id"] == "add"
+
+    # A value that merely holds a process_id is data, not a call; a callback in a default is a call.
+    data = {"c": {"process_id": "constant", "arguments": {"x": {"process_id": "data"}}, "result": True}}
+    assert client.put("/process_graphs/data", json={"process_graph": data}).status_code == 200
+    # A malformed draft is still saved; the run reports what is wrong with it.
+    malformed_callback = {"process_id": "apply", "arguments": {"process": {"process_graph": {"x": 1}}}}
+    for draft in ({"a": 1}, {"a": malformed_callback}):
+        assert client.put("/process_graphs/draft", json={"process_graph": draft}).status_code == 200
+    by_default = callback_calling("by_default")
+    by_default["process_graph"]["apply"]["arguments"]["process"] = {"from_parameter": "reducer"}
+    by_default["parameters"] = [
+        {
+            "name": "reducer",
+            "schema": {},
+            "default": callback_calling("by_default")["process_graph"]["apply"]["arguments"]["process"],
+        }
+    ]
+    refused = client.put("/process_graphs/by_default", json=by_default)
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "workflow 'by_default' calls itself: by_default > by_default"
+
+
 def test_run_process_graph_maps_invalid_graph_errors_to_400(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeGraph:
         def __init__(self, process_graph: dict[str, Any]) -> None:

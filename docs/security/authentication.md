@@ -40,7 +40,7 @@ computed, through MCP either. `POST /result` stays at the authenticated tier, as
 costliest route. Add a token or provider for the operators and for those who compute, such as a
 token with the `authenticated` tier for each organisation using the openEO Web Editor.
 
-On a [reader](../operate/instance-guide.md#a-reader-beside-the-writer), the tiers are the same; after the
+On a [reader](../setup/instance-guide.md#a-reader-beside-the-writer), the tiers are the same; after the
 check, the reader answers every route above public with `503`, except `POST /result`.
 
 ## Machine clients: named tokens
@@ -214,7 +214,7 @@ client as audience, so register a client for MCP clients there and list its id.
 
 `/mcp` publishes metadata naming the providers that issue tokens for it (RFC 9728), and a `401`
 from it points there, so an MCP client finds where to sign in. Setup for a client is in
-[AI assistants (MCP)](../operate/mcp.md#sign-in).
+[AI assistants (MCP)](../interfaces/mcp.md#sign-in).
 
 ## Limits
 
@@ -226,4 +226,4 @@ fill an idle instance but not queue work ahead of everyone else. A start over th
 of the others has finished. Operators are held to it too. Jobs that pipelines and derived datasets
 start are not counted, and nothing is capped while authentication is off. `POST /result` has no
 size limit yet, which is why it needs the authenticated tier. See
-[Compute limits](../operate/instance-guide.md#compute-limits) for the instance-wide settings.
+[Compute limits](../setup/instance-guide.md#compute-limits) for the instance-wide settings.

@@ -49,7 +49,7 @@ The Open Geo Service targets the same access pattern at country scale for arbitr
 
 ## Store layout on disk
 
-Each managed dataset has exactly one store on disk, `{data_dir}/catalog/rasters/{dataset_id}/data.icechunk` (see [Data folder layout](../data/data-folder-layout.md)). All stores use the [Icechunk](https://icechunk.io) versioned Zarr v3 format.
+Each managed dataset has exactly one store on disk, `{data_dir}/catalog/rasters/{dataset_id}/data.icechunk` (see [Data folder layout](data-folder-layout.md)). All stores use the [Icechunk](https://icechunk.io) versioned Zarr v3 format.
 
 Inside the store, the layout is either:
 
@@ -176,7 +176,7 @@ The recorded CRS is decided in this order:
 1. The data's own CRS: its `proj:code` attribute, or what rioxarray detects from the CF grid
    mapping.
 2. The CRS the dataset plugin declares with its `crs` class attribute, for a source whose data
-   carries none (see [Projected-grid sources](../extend/raster-data-sources.md#projected-grid-non-wgs84-sources)).
+   carries none (see [Projected-grid sources](../plugins/rasters.md#projected-grid-non-wgs84-sources)).
 3. `EPSG:4326`.
 
 A CRS in linear units over coordinates that can only be degrees is replaced by `EPSG:4326`, and

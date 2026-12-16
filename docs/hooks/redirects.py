@@ -18,29 +18,29 @@ log = logging.getLogger("mkdocs.hooks.redirects")
 
 # Old page (its URL path) -> new page (its URL path).
 PAGES = {
-    "setup_guide": "operate/quick-start",
-    "instance_guide": "operate/instance-guide",
-    "credentials": "operate/credentials",
-    "app": "operate/web-interface",
-    "mcp": "operate/mcp",
-    "sqlite_for_operational_storage": "operate/operational-state",
+    "setup_guide": "setup/quick-start",
+    "instance_guide": "setup/instance-guide",
+    "credentials": "setup/credentials",
+    "app": "interfaces/web-interface",
+    "mcp": "interfaces/mcp",
+    "sqlite_for_operational_storage": "reference/operational-state",
     "authentication": "security/authentication",
-    "built_in_datasets": "data/sources",
-    "era5_land_datasets": "data/sources/era5",
-    "data_folder_layout": "data/data-folder-layout",
-    "processes": "analyse/processes",
-    "workflows": "analyse/workflows",
-    "openeo": "analyse/openeo",
-    "climate_indices": "analyse/climate-indices",
-    "scheduled_sync": "automate/scheduled-sync",
-    "workflow_automation": "automate/dataset-updates",
-    "user_guide": "deliver/accessing-data",
-    "geolibre_plugin": "deliver/geolibre-plugin",
-    "importing_to_dhis2": "deliver/dhis2-and-chap",
-    "extensibility": "extend",
-    "adding_custom_datasets": "extend/raster-data-sources",
-    "export_plugins": "extend/exports",
-    "installable_plugins": "extend/installable-plugins",
+    "built_in_datasets": "datasets/sources",
+    "era5_land_datasets": "datasets/sources/era5",
+    "data_folder_layout": "reference/data-folder-layout",
+    "processes": "analysis/processes",
+    "workflows": "analysis/workflows",
+    "openeo": "analysis/openeo",
+    "climate_indices": "analysis/climate-indices",
+    "scheduled_sync": "automation/scheduled-sync",
+    "workflow_automation": "automation/dataset-updates",
+    "user_guide": "interfaces/accessing-data",
+    "geolibre_plugin": "integrations/geolibre-plugin",
+    "importing_to_dhis2": "integrations/dhis2-and-chap",
+    "extensibility": "plugins",
+    "adding_custom_datasets": "plugins/rasters",
+    "export_plugins": "plugins/exports",
+    "installable_plugins": "plugins/packages",
     "managed_data_api_guide": "reference/api",
     "architecture": "reference/architecture",
     "zarr_and_geozarr": "reference/zarr-and-geozarr",
@@ -68,29 +68,35 @@ SECTIONS = {
         "apps-inside-dhis2": _DESIGN,
         "order-of-delivery": _DESIGN,
     },
+    "credentials": {
+        "which-data-sources-need-which-key": "datasets/sources",
+    },
+    "installable_plugins": {
+        "precedence": "plugins#folder-layout",
+    },
     "instance_guide": {
         "restricting-a-dataset": "security/restricting-data-access#private-data",
     },
     "built_in_datasets": {
-        "temporal-resampling": "analyse/processes#temporal-resampling",
-        "chirps-v3-daily-precipitation": "data/sources/chirps",
-        "chirps-v3-monthly-precipitation": "data/sources/chirps",
-        "chirps-v3-preliminary-daily-precipitation": "data/sources/chirps",
-        "chirps-v3-where-the-data-is-read-from": "data/sources/chirps",
-        "copernicus-clms-vegetation-index-ndvi-v3-dekadal": "data/sources/clms-ndvi",
-        "copernicus-elevation-static": "data/sources/copernicus-dem",
-        "dhis2-organisation-units-feature-collection": "data/sources/dhis2-org-units",
-        "era5-heat-thermal-comfort-index-utci-daily": "data/sources/era5",
-        "era5-land-temperature-and-precipitation": "data/sources/era5",
-        "esa-cci-c3s-land-cover-class-yearly": "data/sources/esa-cci-land-cover",
-        "overture-maps-administrative-divisions-feature-collection": "data/sources/overture-maps",
-        "worldpop-global2-total-population-yearly": "data/sources/worldpop",
+        "temporal-resampling": "analysis/processes#temporal-resampling",
+        "chirps-v3-daily-precipitation": "datasets/sources/chirps",
+        "chirps-v3-monthly-precipitation": "datasets/sources/chirps",
+        "chirps-v3-preliminary-daily-precipitation": "datasets/sources/chirps",
+        "chirps-v3-where-the-data-is-read-from": "datasets/sources/chirps",
+        "copernicus-clms-vegetation-index-ndvi-v3-dekadal": "datasets/sources/clms-ndvi",
+        "copernicus-elevation-static": "datasets/sources/copernicus-dem",
+        "dhis2-organisation-units-feature-collection": "datasets/sources/dhis2-org-units",
+        "era5-heat-thermal-comfort-index-utci-daily": "datasets/sources/era5",
+        "era5-land-temperature-and-precipitation": "datasets/sources/era5",
+        "esa-cci-c3s-land-cover-class-yearly": "datasets/sources/esa-cci-land-cover",
+        "overture-maps-administrative-divisions-feature-collection": "datasets/sources/overture-maps",
+        "worldpop-global2-total-population-yearly": "datasets/sources/worldpop",
     },
     "app": {
-        "the-pipeline-pages-apppipelines": "automate/pipelines",
+        "the-pipeline-pages-apppipelines": "automation/pipelines",
     },
     "workflows": {
-        anchor: f"extend/workflows#{anchor}"
+        anchor: f"plugins/workflows#{anchor}"
         for anchor in (
             "anatomy-of-a-workflow",
             "creating-a-workflow",
@@ -100,36 +106,36 @@ SECTIONS = {
         )
     },
     "climate_indices": {
-        "units-are-converted-for-you": "analyse/processes#units-are-converted-for-you",
+        "units-are-converted-for-you": "analysis/processes#units-are-converted-for-you",
     },
     "extensibility": {
-        "processes": "extend/processes",
-        "workflows": "extend/workflows",
+        "processes": "plugins/processes",
+        "workflows": "plugins/workflows",
         "choosing-between-a-standard-process-and-a-library": (
-            "extend/processes#choosing-between-a-standard-process-and-a-library"
+            "plugins/processes#choosing-between-a-standard-process-and-a-library"
         ),
         "scientific-libraries-available-to-your-process": (
-            "extend/processes#scientific-libraries-available-to-your-process"
+            "plugins/processes#scientific-libraries-available-to-your-process"
         ),
-        "units-are-part-of-the-contract": "extend/processes#units-are-part-of-the-contract",
+        "units-are-part-of-the-contract": "plugins/processes#units-are-part-of-the-contract",
     },
     "adding_custom_datasets": {
         "keep-a-derived-dataset-current-with-a-recipe": (
-            "data/derived-datasets#keep-a-derived-dataset-current-with-a-recipe"
+            "datasets/derived-datasets#keep-a-derived-dataset-current-with-a-recipe"
         ),
     },
     "export_plugins": {
         "the-exports-period-must-be-reachable-from-the-datasets-cadence": (
-            "deliver/dhis2-and-chap#the-exports-period-must-be-reachable-from-the-datasets-cadence"
+            "integrations/dhis2-and-chap#the-exports-period-must-be-reachable-from-the-datasets-cadence"
         ),
     },
     "managed_data_api_guide": {
-        "table-schemas": "extend/table-data-sources#table-schemas",
-        "table-templates": "extend/table-data-sources#table-templates",
+        "table-schemas": "plugins/tables#table-schemas",
+        "table-templates": "plugins/tables#table-templates",
     },
     "zarr_and_geozarr": {
         "reaching-a-local-instance-from-a-hosted-page": (
-            "operate/instance-guide#reaching-a-local-instance-from-a-hosted-page"
+            "setup/instance-guide#reaching-a-local-instance-from-a-hosted-page"
         ),
     },
 }
