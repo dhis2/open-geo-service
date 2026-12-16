@@ -31,7 +31,7 @@ def convert_units(data: xr.DataArray, units: str) -> xr.DataArray:
     from pint.errors import DimensionalityError, UndefinedUnitError
 
     current = data.attrs.get("units")
-    if not isinstance(current, str) or not current.strip():
+    if not isinstance(current, str):  # an empty string declares the data dimensionless
         raise ValueError(f"convert_units: the data has no units to convert to '{units}' from")
     try:
         converted: xr.DataArray = convert_units_to(data, units)

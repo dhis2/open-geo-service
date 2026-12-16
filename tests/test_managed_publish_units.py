@@ -383,8 +383,11 @@ def test_an_xclim_index_is_converted_into_its_templates_units(
     assert ds["tas"].attrs["units"] == "degC"
     assert ds["tas"].values.ravel().tolist() == pytest.approx([10.0] * 8)
 
+    # Empty units declare a dimensionless result, such as SPI, which converts to another ratio.
+    assert convert_units(daily.assign_attrs(units=""), "%").attrs["units"] == "%"
     # Units of another quantity, unknown units and data without units are refused, naming them.
     for units, attrs, refusal in (
+        ("degC", {"units": ""}, "cannot convert '' to 'degC'"),
         ("mm", {"units": "K"}, "cannot convert 'K' to 'mm'"),
         ("degrees_celcius", {"units": "K"}, "unknown units in 'K' to 'degrees_celcius'"),
         ("degC", {}, "no units to convert to 'degC'"),
