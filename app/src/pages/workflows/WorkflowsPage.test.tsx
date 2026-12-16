@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { choose, FRAME, renderApp } from '../../test/render'
 import { destinations, inputs, workflows as pipelineWorkflows } from '../pipelines/fixtures'
@@ -262,10 +262,38 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
         end: '2025-01-31',
     })
 
+    // A dataset with no time axis runs and saves with no interval.
+    fireEvent.change(screen.getByLabelText('From (optional)', { exact: false }), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('To (optional)', { exact: false }), { target: { value: '' } })
+    await choose('dataset_id', 'Elevation')
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    await waitFor(() => expect(requests.filter((r) => r.call === 'POST /result').length).toBe(3))
+    const elevationRun = requests.filter((r) => r.call === 'POST /result').at(-1)?.body as {
+        process: { process_graph: { run: { arguments: unknown } } }
+    }
+    expect(elevationRun.process.process_graph.run.arguments).toEqual({
+        dataset_id: 'elevation',
+        geometries: { from_node: 'features_districts' },
+    })
+    await screen.findByText('2 rows.')
+    await saveTo('heights')
+    await waitFor(() =>
+        expect(requests.filter((r) => r.call === 'POST /tables').at(-1)?.body).toEqual({
+            dataset_id: 'heights',
+            name: null,
+            workflow: {
+                id: 'aggregate_by_features',
+                arguments: { dataset_id: 'elevation', geometries: { from_features: 'districts' } },
+            },
+            start: null,
+            end: null,
+        }),
+    )
+
     // Keeping it opens the pipeline form with the run's inputs bound; each run gives the interval.
     const keep = screen.getByRole('region', { name: 'Keep these values' })
     fireEvent.click(within(keep).getByRole('button', { name: 'Keep it up to date' }))
-    expect(await screen.findByText('Rain, monthly (monthly, 2025-01 to 2025-02)')).toBeTruthy()
+    expect(await screen.findByText('Elevation')).toBeTruthy()
     expect(screen.getByText('Districts (2 features, Polygon)')).toBeTruthy()
     expect((screen.getByPlaceholderText('Supplied by each run') as HTMLInputElement).value).toBe('')
 

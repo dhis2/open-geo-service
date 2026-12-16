@@ -21,6 +21,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from open_geo_service.pipelines.schemas import WorkflowReference
+from open_geo_service.shared.cancellation import ExecutionCancelled, cancellation_scope, enter_publication
 from open_geo_service.shared.urls import SEGMENT_SAFE_ID_PATTERN
 
 _EXPORT_ID = "table-save"
@@ -114,6 +115,8 @@ def save(
     rendered = render_resolved_export(envelope.data, resolved, provenance=envelope.provenance)
     if rendered.record_count == 0:
         raise ValueError(f"workflow '{request.workflow.id}' produced no values to save")
+    # A save job cancelled by now writes nothing; one that passes this point writes its rows.
+    enter_publication()
     _, events = write_saved(
         rendered.content,
         execution=envelope.provenance,
@@ -137,12 +140,19 @@ def execute_save(**kwargs: Any) -> Any:
     The job passes its stored request, the `TableSave` body, as keyword arguments, beside its
     callbacks; a save keeps its changed periods in the job's cursor.
     """
-    from open_geo_service.jobs.models import JobExecutionResult
+    from open_geo_service.jobs.models import JobCancelledError, JobExecutionResult
 
     request = {name: value for name, value in kwargs.items() if name in TableSave.model_fields}
-    detail, events = save(
-        TableSave.model_validate(request), load_cursor=kwargs.get("load_cursor"), save_cursor=kwargs.get("save_cursor")
-    )
+    is_cancel_requested = kwargs.get("is_cancel_requested") or (lambda: False)
+    try:
+        with cancellation_scope(is_cancel_requested):
+            detail, events = save(
+                TableSave.model_validate(request),
+                load_cursor=kwargs.get("load_cursor"),
+                save_cursor=kwargs.get("save_cursor"),
+            )
+    except ExecutionCancelled:
+        raise JobCancelledError("Table save cancelled") from None
     return JobExecutionResult(result=detail.model_dump(mode="json"), events=events)
 
 

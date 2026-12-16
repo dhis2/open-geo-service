@@ -181,6 +181,15 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
             computed_at=FIRST,
             complete=True,
         )
+    # So is one holding every later row's key: its other rows may be ones the later write removed.
+    with pytest.raises(ValueError, match="later computation"):
+        store.write_rows(
+            dataset_id="precip_districts",
+            collection_id="districts",
+            rows=[*same, _row("D1", 1.0, reducer="max")],
+            computed_at=FIRST,
+            complete=True,
+        )
     latest = store.latest_record("precip_districts")
     assert latest is not None and store.read_rows(latest).to_pylist() == store.read_rows(renamed).to_pylist()
 

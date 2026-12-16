@@ -23,6 +23,7 @@ from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactProvenance
+from open_geo_service.jobs.models import JobCancelledError
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
 from open_geo_service.tables import saves, store
 
@@ -269,6 +270,12 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
         saves.execute_save(**job)
     events = saves.execute_save(**job).events
     assert len(events) == 1 and "2026-03" in events[0].model_dump_json()
+
+    # A save job cancelled while it runs writes nothing and ends cancelled.
+    before = _rows(client, table)
+    with pytest.raises(JobCancelledError):
+        saves.execute_save(**{**job, "method": "max", "is_cancel_requested": lambda: True})
+    assert _rows(client, table) == before
 
 
 def test_a_table_keeps_one_writer_and_a_run_of_restricted_data_is_not_saved(

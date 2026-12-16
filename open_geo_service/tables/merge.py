@@ -65,8 +65,8 @@ def merge_rows(
     the collection, the collection's rows of any other version are dropped, so values for two
     boundary versions never mix. A stored row of a period starting on one of *complete_starts*
     that *new* lacks is dropped; with *complete*, *new* is the whole table, and every stored row
-    it lacks is dropped. Raises ValueError, so nothing is written, when a row it would drop was
-    computed later than *new*: a late result never replaces a newer one, whatever its keys.
+    it lacks is dropped. Raises ValueError, so nothing is written, when a stored row of what it
+    replaces was computed later than *new*: a late result never replaces a newer one, whatever its keys.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
@@ -109,21 +109,25 @@ def merge_rows(
     is_matched[indices[indices >= 0]] = True
     replaced[indices[(indices >= 0) & taken.to_numpy(zero_copy_only=False)]] = True
     period_column = declared.represented_by("period_start")
-    gone = np.zeros(stored.num_rows, dtype=bool)
+    replacing = np.zeros(stored.num_rows, dtype=bool)
     if complete:
-        gone = ~is_matched
+        replacing = np.ones(stored.num_rows, dtype=bool)
     elif complete_starts and period_column:
         in_complete = pc.is_in(stored.column(period_column), pa.array(list(complete_starts), pa.date32()))
-        gone = in_complete.to_numpy(zero_copy_only=False) & ~is_matched
-    if gone.any():
+        replacing = in_complete.to_numpy(zero_copy_only=False)
+    # A write replacing what it covers is stale if any row there is later, whether it would remove,
+    # replace or keep that row: one it lacks may have been removed by the later write.
+    if replacing.any():
         newest = pc.max(new.column(COMPUTED_AT))
         if (
             newest.is_valid
             and pc.any(
-                pc.fill_null(pc.greater(stored.filter(pa.array(gone)).column(COMPUTED_AT), newest), False)
+                pc.fill_null(pc.greater(stored.filter(pa.array(replacing)).column(COMPUTED_AT), newest), False)
             ).as_py()
         ):
             raise ValueError("a later computation wrote rows this write would replace; it is not saved")
+    gone = replacing & ~is_matched
+    if gone.any():
         removed.append(stored.filter(pa.array(gone)))
     kept = ~(replaced | gone)
 
