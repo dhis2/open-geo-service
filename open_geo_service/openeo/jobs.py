@@ -1693,6 +1693,9 @@ def _write_managed_zarr(
     if not isinstance(dataset_id, str) or not dataset_id:
         raise ValueError(f"'dataset_id' option must be a non-empty string, got {type(dataset_id).__name__}")
     require_segment_safe_id(dataset_id, "'dataset_id' option")
+    from open_geo_service.ingestions.records import require_free_id
+
+    require_free_id(dataset_id, layout.Kind.RASTER)
 
     from open_geo_service.data_registry.services import datasets as _reg
     from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
@@ -1955,7 +1958,9 @@ def _derive_period_type(
 def _derive_managed_dataset_template(
     ds: Any, options: dict[str, Any], source_template: dict[str, Any] | None, t_dim: str | None
 ) -> dict[str, Any]:
-    """Synthesize a static dataset template for a managed openEO publish output."""
+    """Synthesize a static dataset template for a managed openEO publish output, marked as generated."""
+    from open_geo_service.data_registry.services import datasets as _reg
+
     dataset_id = str(options["dataset_id"])
     variable = _derive_variable(ds, options)
     output_kind = _derived_output_kind(dataset_id, variable)
@@ -1971,6 +1976,7 @@ def _derive_managed_dataset_template(
         "variable": variable,
         "sync": {"kind": "static"},
         "display": display,
+        _reg.GENERATED: True,
     }
     if period_type is not None:
         template["period_type"] = period_type

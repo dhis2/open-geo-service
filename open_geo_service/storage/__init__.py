@@ -12,6 +12,7 @@ docs/data_folder_layout.md.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 from collections.abc import Iterator
@@ -27,6 +28,7 @@ from open_geo_service.storage import s3
 from open_geo_service.storage.icechunk import (
     RefNotFoundError,
     added_chunk_bytes,
+    forget_repository,
     icechunk_storage,
     open_or_create_repository,
     open_repository,
@@ -59,6 +61,7 @@ __all__ = [
     "read",
     "read_credential_issuer",
     "remove",
+    "remove_folder",
     "replace_file",
     "repository_exists",
     "scan",
@@ -80,6 +83,7 @@ class ObjectStore(Protocol):
     def stat(self, key: str) -> Listed | None: ...
     def get(self, key: str) -> bytes: ...
     def delete(self, key: str) -> None: ...
+    def delete_many(self, keys: list[str]) -> None: ...
     def scan(self, prefix: str) -> Iterator[Listed]: ...
     def level(self, prefix: str) -> tuple[list[str], list[str]]: ...
 
@@ -253,6 +257,36 @@ def remove(path: Path) -> None:
     """Remove *path* through the object interface (`locate`); nothing happens when it is gone."""
     store, key = locate(path)
     store.delete(key)
+
+
+def remove_folder(folder: Path) -> int:
+    """Remove every file in *folder*, at any depth, and on the local disk the folders left empty; return how many files.
+
+    For deleting one dataset's folder, `catalog/<kind>/<id>/`: nothing outside *folder* is touched.
+    The `repo` file of an Icechunk repository in it goes first, so a removal stopped part way leaves
+    no store that reads as existing, only files the next removal finds. A folder that cannot be
+    removed, such as a mount point, is left in place, empty.
+    """
+    store, prefix = locate(folder)
+    keys = [listed.key for listed in store.scan(prefix) if listed.key.startswith(f"{prefix}/")]
+    roots = {found for found in keys if found.endswith(".icechunk/repo")}
+    for root in roots:
+        forget_repository(store.path(root.rpartition("/")[0]))
+    store.delete_many(sorted(roots))
+    store.delete_many([found for found in keys if found not in roots])
+    if isinstance(store, Objects):
+        _remove_empty_folders(store.path(prefix))
+    return len(keys)
+
+
+def _remove_empty_folders(folder: Path) -> None:
+    if not folder.is_dir():
+        return
+    for path in sorted((found for found in folder.rglob("*") if found.is_dir()), reverse=True):
+        with contextlib.suppress(OSError):
+            path.rmdir()
+    with contextlib.suppress(OSError):
+        folder.rmdir()
 
 
 def parquet_filesystem() -> pyarrow.fs.FileSystem:

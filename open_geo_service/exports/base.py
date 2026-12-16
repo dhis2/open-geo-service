@@ -216,6 +216,13 @@ class BaseExportPlugin(ABC):
         """
         return None
 
+    def written_dataset(self, settings: dict[str, Any]) -> str | None:
+        """The id of the GeoService dataset a pipeline with *settings* writes, or None when it writes none.
+
+        Read to refuse deleting a dataset a pipeline still writes (`ingestions/deletion.py`).
+        """
+        return None
+
     def pipeline_settings_form(self) -> PipelineSettingsForm | None:
         """Presentation metadata for this plugin's pipeline settings, or schema defaults.
 

@@ -8,7 +8,7 @@ from starlette.responses import Response
 
 from open_geo_service import storage
 from open_geo_service.extents.services import get_extent_or_404
-from open_geo_service.ingestions import access, services
+from open_geo_service.ingestions import access, deletion, services
 from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.ingestions.ingest_range import ensure_start_given
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, submit_sync_job
@@ -24,6 +24,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.jobs.models import JobLink, JobRecord
 from open_geo_service.jobs.service import get_job_service
+from open_geo_service.shared.api_errors import error_responses
 from open_geo_service.shared.urls import mount_prefix
 from open_geo_service.stac import bucket_reads
 from open_geo_service.storage import bucket_policy, layout
@@ -205,6 +206,26 @@ def set_dataset_access(dataset_id: str, body: DatasetAccess) -> DatasetAccess:
         raise HTTPException(
             status_code=503, detail=f"The policy is saved, but the bucket may still let anyone read it: {exc}"
         ) from exc
+
+
+@datasets_router.delete("/{dataset_id}", status_code=204, responses=error_responses(403, 404, 409, 503))
+def delete_dataset(dataset_id: str) -> Response:
+    """Delete every version of the dataset, its files and its sync schedule. Operators only.
+
+    Refused with 409 while an ingest, sync, refresh or openEO job writes it, or while a pipeline
+    or a derived dataset's recipe uses it; the detail names each, to change or delete first.
+    Its access restriction stays, for data ingested again under the same id. 503 when the
+    dataset is deleted but some files remain; deleting it again or a restart removes them.
+    """
+    try:
+        deletion.delete_dataset(dataset_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except deletion.DatasetInUse as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except deletion.DeleteUnfinished as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return Response(status_code=204)
 
 
 @datasets_router.get("/{dataset_id}/thumbnail.png", response_class=FileResponse)

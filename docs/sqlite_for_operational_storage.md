@@ -76,6 +76,7 @@ timestamps are UTC at a fixed precision, so they sort as text.
 | `delivery_reservations` | idempotency key | `delivery_job_id`, unique | `exports/delivery_reservations.json` |
 | `gc_pending` | `dataset_id` | | `gc-pending/<id>` |
 | `state_meta` | name | | nothing: the import's receipt (when) |
+| `dataset_deletions` | `dataset_id` | | nothing: new |
 
 - Nested state stays inside its record, as today: a job's events and checkpoints, and a
   pipeline's runs, validation and checkpoint. A pipeline keeps only its newest runs.
@@ -92,6 +93,9 @@ timestamps are UTC at a fixed precision, so they sort as text.
 - `gc_pending` holds the time from which a raster store's unreachable data may be collected. It
   is written after the rollback or replacement that left the data, under the store's write lock,
   as the marker file is today.
+- `dataset_deletions` marks a dataset whose delete has removed its records but maybe not yet its
+  files. It is written in the transaction that removes the records and cleared once the files are
+  gone; the writer finishes any marked delete at startup, and no record of a marked id is written.
 - Pipelines, process graphs and schedules are more than definitions. The runner writes a
   pipeline's runs and automation state. Any signed-in person stores process graphs, and every
   openEO execution reads them. A schedule belongs with its results. Setting schedules up by
