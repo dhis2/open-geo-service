@@ -64,7 +64,7 @@ support, not of workflows in general:
   accepts, only datasets of that kind.
 
 Of the built-in workflows `aggregate_by_features` and `values_from_table` meet it: the
-`aggregate_to_*` workflows save their own result, and the climate normal, anomaly, change and dekad workflows write a
+`aggregate_to_*` workflows save their own result, and the climate normal, anomaly and dekad workflows write a
 managed dataset. The create form lists only the workflows that meet the contract.
 
 ## Destinations

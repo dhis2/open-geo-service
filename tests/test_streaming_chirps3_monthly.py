@@ -88,13 +88,11 @@ def test_template_is_registered_with_the_monthly_plugin() -> None:
 
 
 def test_precipitation_templates_declare_totals() -> None:
-    """Every precipitation dataset is a total in mm (CLIM-1638), so an observed month, its
-    normal and their absolute anomaly agree, and only a relative anomaly is in percent."""
+    """Every precipitation dataset is a total in mm (CLIM-1638), so a normal and an absolute
+    anomaly computed from it are totals in mm too."""
     precipitation = [d for d in registry.list_datasets() if d.get("variable") in {"precip", "tp"}]
-    assert len(precipitation) >= 15
+    assert precipitation
     for template in precipitation:
-        expected = "%" if "relative_anomaly" in template["id"] else "mm"
-        assert template["units"] == expected, template["id"]
-        if template.get("ingestion") and template["period_type"] != "climatology":
-            assert template["standard_name"] == "lwe_thickness_of_precipitation_amount", template["id"]
-            assert template["cell_methods"] == "time: sum", template["id"]
+        assert template["units"] == "mm", template["id"]
+        assert template["standard_name"] == "lwe_thickness_of_precipitation_amount", template["id"]
+        assert template["cell_methods"] == "time: sum", template["id"]

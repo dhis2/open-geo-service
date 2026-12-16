@@ -539,7 +539,7 @@ def start_derivation(
     job (`derivations.service.run`). It always covers the whole range, which replaces the store,
     and the workflow always publishes, so a range, ``overwrite`` and ``publish=False`` are
     refused rather than ignored. A range would leave periods computed by different runs side by
-    side, which only a refresh after an input update may do (docs/adding_custom_datasets.md).
+    side, which only a refresh after an input update may do (docs/data/derived-datasets.md).
     """
     from open_geo_service.derivations import service as derivations
 

@@ -22,7 +22,7 @@ stay up to date or delivered to the systems that use them.
     ---
 
     Ready-made analyses run by name: values per district for a health information system or a model, climate
-    normals and anomalies, change between two periods.
+    normals and anomalies.
 
     [:octicons-arrow-right-24: Workflows](workflows.md)
 

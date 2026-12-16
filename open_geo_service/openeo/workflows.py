@@ -26,6 +26,10 @@ class WorkflowAccessError(Exception):
     """A principal tried to store a workflow under an id it may not take."""
 
 
+class WorkflowCycleError(ValueError):
+    """A workflow would call itself, directly or through the workflows it calls."""
+
+
 def _stored_owner(raw: dict[str, object]) -> str | None:
     owner = raw.get("owner")
     return owner if isinstance(owner, str) else None
@@ -76,16 +80,17 @@ def get_workflow(process_graph_id: str, visible_to: Principal | None = None) -> 
     for raw in _visible_records(visible_to):
         if raw.get("id") == process_graph_id:
             return WorkflowRecord.model_validate(raw)
-    for raw in _load_plugin_workflows():
-        if raw.get("id") == process_graph_id:
-            return WorkflowRecord.model_validate(raw)
-    for raw in _load_entry_point_workflows():
-        if raw.get("id") == process_graph_id:
-            return WorkflowRecord.model_validate(raw)
-    for raw in _load_builtin_workflows():
-        if raw.get("id") == process_graph_id:
-            return WorkflowRecord.model_validate(raw)
-    return None
+    shipped = _shipped_records().get(process_graph_id)
+    return WorkflowRecord.model_validate(shipped) if shipped is not None else None
+
+
+def _shipped_records() -> dict[str, dict[str, object]]:
+    """The built-in, entry-point and plugin workflows by id; a plugin's replaces the others'."""
+    records: dict[str, dict[str, object]] = {}
+    for raw in (*_load_builtin_workflows(), *_load_entry_point_workflows(), *_load_plugin_workflows()):
+        if isinstance(workflow_id := raw.get("id"), str):
+            records[workflow_id] = raw
+    return records
 
 
 def put_workflow(process_graph_id: str, body: dict[str, object], by: Principal) -> WorkflowRecord:
@@ -93,13 +98,17 @@ def put_workflow(process_graph_id: str, body: dict[str, object], by: Principal) 
 
     Raises WorkflowAccessError when `by` would replace another principal's workflow, or, unless
     it is an operator, take the id of a built-in or plugin workflow, which every caller and
-    pipeline would then run instead.
+    pipeline would then run instead. Raises WorkflowCycleError when the workflow would call
+    itself, directly or through the workflows `by` sees, which no run could resolve; it is
+    checked in the write transaction, against the workflows stored when it commits.
     """
     record = WorkflowRecord.model_validate({**body, "id": process_graph_id})
-    if by.tier is not Tier.OPERATOR and _is_shipped(process_graph_id):
+    shipped = _shipped_records()
+    if by.tier is not Tier.OPERATOR and process_graph_id in shipped:
         raise WorkflowAccessError(f"Process graph id '{process_graph_id}' is a built-in or plugin workflow")
 
     def _mutation(records: list[dict[str, object]]) -> WorkflowRecord:
+        _refuse_cycle(record, records, shipped, by)
         payload = record.model_dump(mode="json")
         for index, existing in enumerate(records):
             if existing.get("id") == process_graph_id:
@@ -111,6 +120,37 @@ def put_workflow(process_graph_id: str, body: dict[str, object], by: Principal) 
         return record
 
     return _mutate_records(_mutation)
+
+
+def _refuse_cycle(
+    record: WorkflowRecord, records: list[dict[str, object]], shipped: dict[str, dict[str, object]], by: Principal
+) -> None:
+    """Raise WorkflowCycleError if a run of `record` would reach a workflow call cycle.
+
+    The call is inlined as a run would inline it (`freeze_process_graph`), with `record` in
+    place of its stored version and the other workflows as `by` sees them in *records* and
+    *shipped*. Only those: a client's runs resolve workflows the same way, and the error must
+    not name another principal's. A loop through workflows `by` cannot see is left to the
+    run-time check. Any other problem with the graph, a malformed node included, is left for
+    the run to report, so a draft can still be saved.
+    """
+
+    def lookup(process_id: str) -> WorkflowRecord | None:
+        if process_id == record.id:
+            return record
+        for raw in records:
+            if raw.get("id") == process_id and by.may_access(_stored_owner(raw)):
+                return WorkflowRecord.model_validate(raw)
+        found = shipped.get(process_id)
+        return WorkflowRecord.model_validate(found) if found is not None else None
+
+    call = {"call": {"process_id": record.id, "arguments": {}, "result": True}}
+    try:
+        freeze_process_graph(call, resolve=lookup)
+    except WorkflowCycleError:
+        raise
+    except (ValueError, TypeError, AttributeError):
+        pass
 
 
 def delete_workflow(process_graph_id: str, by: Principal) -> bool:
@@ -130,19 +170,11 @@ def delete_workflow(process_graph_id: str, by: Principal) -> bool:
 
     if _mutate_records(_mutation):
         return True
-    if _is_shipped(process_graph_id):
+    if process_graph_id in _shipped_records():
         raise WorkflowAccessError(
             f"Process graph '{process_graph_id}' is a built-in or plugin workflow and cannot be deleted"
         )
     return False
-
-
-def _is_shipped(process_graph_id: str) -> bool:
-    """Whether a built-in or plugin workflow has this id."""
-    return any(
-        raw.get("id") == process_graph_id
-        for raw in (*_load_builtin_workflows(), *_load_entry_point_workflows(), *_load_plugin_workflows())
-    )
 
 
 def _load_records() -> list[dict[str, object]]:
@@ -306,7 +338,7 @@ def freeze_process_graph(
             _insert(node_id, node)
             continue
         if record.id in _stack:
-            raise ValueError(f"workflow '{record.id}' calls itself: {' > '.join((*_stack, record.id))}")
+            raise WorkflowCycleError(f"workflow '{record.id}' calls itself: {' > '.join((*_stack, record.id))}")
         prefix = f"{node_id}__"
 
         def _prefixed(name: str, prefix: str = prefix) -> str:

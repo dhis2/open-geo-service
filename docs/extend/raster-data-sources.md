@@ -232,7 +232,7 @@ from the dimension's metadata, so there's nothing extra to configure.
 Datasets that can be ingested from an external data source are specified with the `ingestion.plugin` parameter. `GET /data-sources` reports these as `ingestable`, the web interface's ingest
 form offers only the ingestable ones, and asking to ingest one that is not ingestable returns `400` naming
 the reason. Read the flag rather than inferring it from `sync.kind`: the two are not the same
-question, e.g. `era5land_temperature_daily_normal_1991_2020` is `static` *and* ingestable.
+question, e.g. `copdem30_elevation_static` is `static` *and* ingestable.
 
 A raster or table template whose plugin cannot be loaded (a typo in the path, a package that is not installed,
 or a class that is not a plugin) is reported as not ingestable, with the reason in `ingestion_error`. So is a

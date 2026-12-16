@@ -1,48 +1,96 @@
 # Derived datasets
 
 A derived dataset is computed from other datasets by a workflow rather than fetched from a
-source: a rainfall anomaly, a climate normal, the change between two periods. Many built-in data
-sources are derived. A derived dataset's template has no `ingestion.plugin`, unlike an
-[ingested one](../extend/raster-data-sources.md#ingestable-datasets), since there is nothing upstream
-to fetch: the workflow writes the data with `save_result`, and the template names that
-workflow with `produced_by`:
+source: a rainfall anomaly or a climate normal, say. Its template has no `ingestion.plugin`,
+unlike an [ingested one](../extend/raster-data-sources.md#ingestable-datasets), since there is
+nothing upstream to fetch: the workflow writes the data with `save_result`.
+
+Open Geo Service ships data sources and the workflows that derive products from them, but no
+derived datasets: each instance chooses its own inputs, reference period and ids. There are two
+ways to make one:
+
+- **Run the workflow once.** Submit it as a batch job (see
+  [Workflows](../analyse/workflows.md#climate-normals)). If no template has the output id,
+  `save_result` registers one from the result.
+- **Define it in a template** in the instance's `plugins_dir/rasters/`, with a recipe in
+  `produced_by`. The dataset then has a data source page it can be created from, and a recipe
+  with `refresh_on` keeps it current.
+
+This file defines a monthly rainfall normal over 1991-2020 and the anomaly measured against it,
+both from the CHIRPS3 monthly data source. Ingest `chirps3_precipitation_monthly` for 1991 to now,
+create the normal from its data source page, then the anomaly:
 
 ```yaml
-- id: chirps3_precipitation_monthly_normal_1991_2020
+# plugins_dir/rasters/rainfall.yaml
+- id: rain_monthly_normal_1991_2020
+  name: Rainfall monthly normal (CHIRPS3, 1991-2020)
+  short_name: Rainfall normal
+  description: The mean CHIRPS3 monthly rainfall total for each calendar month over 1991-2020.
+  variable: precip
+  period_type: climatology
   sync:
     kind: static
-  produced_by: climate_normal
-```
+  units: mm
+  license: CC-BY-4.0
+  providers:
+    - name: UCSB Climate Hazards Center
+      url: https://www.chc.ucsb.edu/data/chirps
+  produced_by:
+    workflow: climate_normal
+    arguments:
+      dataset_id: chirps3_precipitation_monthly
+      variable: precip
+      temporal_extent: ["1991-01-01", "2020-12-31"]
+      frequency: month
+  display:
+    colormap: blues
+    range: [0, p98]
 
-A workflow id records where the data comes from, so a reader can get from the dataset to the way
-it is made, and `GET /data-sources` reports it. Such a template is listed as a derived data
-source, but it cannot be created from its page until its `produced_by` holds a recipe (below). A
-template that declares `produced_by` beside
-`ingestion.plugin` is rejected at registration, since a dataset is either fetched or produced.
-
-## Keep a derived dataset current with a recipe
-
-Give `produced_by` the whole recipe instead, and Open Geo Service can run it:
-
-```yaml
-- id: era5land_precipitation_monthly_anomaly_1991_2020
+- id: rain_monthly_anomaly
+  name: Rainfall monthly anomaly (CHIRPS3, vs 1991-2020 normal)
+  short_name: Rainfall anomaly
+  description: >-
+    A month's CHIRPS3 rainfall total minus its 1991-2020 normal. Negative is drier than usual,
+    positive wetter.
+  variable: precip
+  period_type: monthly
   sync:
     kind: static
+  units: mm
+  license: CC-BY-4.0
+  providers:
+    - name: UCSB Climate Hazards Center
+      url: https://www.chc.ucsb.edu/data/chirps
   produced_by:
     workflow: climate_anomaly
     arguments:
-      observed_dataset_id: era5land_precipitation_monthly
-      normal_dataset_id: era5land_precipitation_monthly_normal_1991_2020
-      variable: tp
+      observed_dataset_id: chirps3_precipitation_monthly
+      normal_dataset_id: rain_monthly_normal_1991_2020
+      variable: precip
     refresh_on: observed_dataset_id
+  display:
+    colormap: RdBu
+    midpoint: 0
 ```
+
+A daily normal is made the same way from any daily data source, such as
+`chirps3_precipitation_daily` or `era5land_temperature_daily`: set `frequency: dayofyear`, with
+`smoothing_window: 31` for the WMO smoothing. The whole reference period must be ingested first,
+30 years of daily data.
+
+`produced_by` may also hold just the workflow's id (`produced_by: climate_normal`). That records
+where the data comes from, and `GET /data-sources` reports it, but such a dataset cannot be
+created from its page. A template that declares `produced_by` beside `ingestion.plugin` is
+rejected at registration, since a dataset is either fetched or produced.
+
+## Keep a derived dataset current with a recipe
 
 - `arguments` are the fixed parameters that define the product. Changing one makes another
   dataset, with another id.
 - `output_dataset_id` is not given: Open Geo Service passes the template's own id. A recipe's workflow must
   declare that parameter and publish its result through it, with `save_result` as Zarr,
   `dataset_id: {from_parameter: output_dataset_id}` and `publish` left out or `true`, as
-  `climate_normal`, `climate_anomaly` and `temporal_change` do.
+  `climate_normal` and `climate_anomaly` do.
 - `refresh_on` names the argument holding the dataset that drives this one. When that dataset
   updates, by a sync or by another recipe, Open Geo Service runs the workflow again over each range
   of periods the update changed (see [Workflow automation](../automate/dataset-updates.md)), filling the
@@ -56,8 +104,8 @@ Give `produced_by` the whole recipe instead, and Open Geo Service can run it:
   `arguments`, as for a normal. Open Geo Service checks such a recipe at startup and runs it only
   when an operator asks.
 
-An instance defines its own recipe the same way, in a template in its `plugins_dir/rasters/`
-folder; the recipe can run any registered workflow that publishes through `output_dataset_id`.
+A recipe can run any registered workflow that publishes through `output_dataset_id`, including
+one the instance defined itself.
 
 A template with a recipe is listed as ingestable, and an operator creates its dataset the way a
 fetched one is ingested: from its data source page, or with `POST /ingestions` and the template's

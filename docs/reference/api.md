@@ -143,13 +143,13 @@ With `Prefer: respond-async` the ingestion runs as a background job. The answer 
 checkpoint. Syncs and feature collection
 refreshes sent with the same header are jobs at the same path.
 
-A [derived data source](../data/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe)
+A [derived data source](../data/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe), such as an anomaly an instance defines in its `plugins_dir`,
 with a recipe is created the same way, after its inputs have been ingested and published:
 
 ```bash
 curl -s -i -X POST http://127.0.0.1:9000/ingestions \
   -H "Content-Type: application/json" \
-  -d '{"dataset_id": "era5land_precipitation_monthly_anomaly_1991_2020"}'
+  -d '{"dataset_id": "rain_monthly_anomaly"}'
 ```
 
 It runs the recipe as an openEO batch job and answers `202` with `Location: /jobs/{job_id}` and
