@@ -35,15 +35,15 @@ class _OrgUnitClient(Protocol):
     def get_organisation_units(self, **params: Any) -> Any: ...
 
 
-# What each property of an organisation unit means. `parentGraph` and `groups` are left
-# undescribed: their form differs between DHIS2 versions.
+# What each property of an organisation unit means. `parentGraph` and `groups` are passed on as
+# DHIS2 sends them and left undescribed, as their form is not checked here.
 _COLUMNS = {
     "id": "UID of the organisation unit in DHIS2.",
-    "code": "Code of the organisation unit, empty when it has none.",
+    "code": "Code of the organisation unit, when it has one.",
     "name": "Name of the organisation unit.",
-    "displayName": "Name of the organisation unit, as DHIS2 displays it.",
+    "displayName": "Name of the organisation unit: a copy of `name`, unless DHIS2 sent its own.",
     "level": "Level of the organisation unit in the hierarchy: 1 for the root, higher for each level below.",
-    "parent": "UID of the parent organisation unit.",
+    "parent": "UID of the parent organisation unit; the root has none.",
 }
 
 

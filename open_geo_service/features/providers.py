@@ -97,11 +97,18 @@ def feature_provider(name: object, *, columns: ColumnDescriber | None = None) ->
 def column_descriptions(provider: str | None, params: Mapping[str, Any]) -> Mapping[str, str]:
     """The description of each feature property the named provider writes with these `params`.
 
-    Empty when the provider is not registered or describes nothing.
+    Empty when the provider is not registered or describes nothing, and when its describer
+    fails: descriptions never cost a collection its document.
     """
     found = get_feature_provider(provider) if provider else None
     describe: ColumnDescriber | None = getattr(found, _OGS_FEATURE_COLUMNS_ATTR, None)
-    return describe(params) if describe is not None else {}
+    if describe is None:
+        return {}
+    try:
+        return describe(params)
+    except Exception:
+        logger.warning("Feature provider '%s' could not describe its columns", provider, exc_info=True)
+        return {}
 
 
 def get_feature_provider_name(obj: Any) -> str | None:
@@ -122,9 +129,9 @@ def load_feature_providers() -> dict[str, Callable[..., ProviderResult]]:
     A name registered at a later stage silently replaces an earlier one — a `plugins_dir`
     provider named `dhis2` can override the built-in of the same name, matching how a template
     at that stage overrides a built-in template. This is not cached the way built-in datasets
-    are: providers are rarely-invoked, explicit actions rather than a per-request path, so the
-    modest cost of re-scanning is not worth the staleness risk `reset_template_caches` exists to
-    manage for the busier dataset path.
+    are: a provider run is a rare, explicit action, and the STAC documents' per-request lookup of
+    a provider's column descriptions costs well under a millisecond, so re-scanning is not worth
+    the staleness risk `reset_template_caches` exists to manage for the busier dataset path.
     """
     found: dict[str, Callable[..., ProviderResult]] = {}
     for func in _scan_builtin_providers():

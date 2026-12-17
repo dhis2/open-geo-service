@@ -77,7 +77,7 @@ def isolated_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 @pytest.fixture
 def districts(monkeypatch: pytest.MonkeyPatch) -> ArtifactRecord:
-    """A real GeoParquet on disk, registered the way a provider run registers one."""
+    """A real GeoParquet on disk, registered as an upload is: with no provider."""
     from open_geo_service.features import services as feature_services
 
     record = feature_services.refresh_feature_collection(
@@ -158,7 +158,7 @@ def test_a_published_feature_collection_appears_in_the_stac_catalogue(
 
 
 def test_the_collection_declares_the_table_extension_from_the_stored_data(
-    client: TestClient, provided_districts: ArtifactRecord
+    client: TestClient, provided_districts: ArtifactRecord, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
@@ -177,6 +177,11 @@ def test_the_collection_declares_the_table_extension_from_the_stored_data(
     assert descriptions["level"] == "Level in the health hierarchy."
     assert descriptions["orgUnitCode"] is None
     assert "geometry" in by_name
+    # A describer that fails costs the columns their descriptions, never the document.
+    _declare_template(monkeypatch, {"id": "districts", "provider": "boundaries", "params": {}})
+    failed = client.get("/stac/vectors/districts/collection.json")
+    assert failed.status_code == 200
+    assert not [column for column in failed.json()["table:columns"] if "description" in column]
 
 
 def test_the_covering_bbox_column_is_not_advertised_as_data(client: TestClient, districts: ArtifactRecord) -> None:

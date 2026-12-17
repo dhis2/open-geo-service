@@ -87,9 +87,9 @@ _NAMES_COLUMN = "names"
 ANY_COUNTRY = "any"
 
 
-# What each property means, from Overture's schema (https://docs.overturemaps.org/schema/). `id`
-# and `name` mean the same in every theme; the rest only for the type they are written for.
-_SCHEMA_REFERENCE = "https://docs.overturemaps.org/schema/reference/divisions/division_area/"
+# What each property means, from Overture's schema
+# (https://docs.overturemaps.org/schema/reference/divisions/division_area/). `id` and `name` mean
+# the same in every theme; the rest only for the type they are written for.
 _COMMON_COLUMNS = {
     "id": "Overture's feature ID, a GERS ID when the feature is part of the Global Entity Reference System.",
     "name": "Primary name of the feature, Overture's names.primary.",
@@ -102,7 +102,7 @@ _TYPE_COLUMNS: dict[str, dict[str, str]] = {
             "country, e.g. Puerto Rico), macroregion (a bundle of regions), region (state or province, the "
             "largest sub-country unit in most countries), macrocounty (a bundle of counties), county (the "
             "largest unit below a region in most countries), localadmin, locality (a populated place), "
-            "borough, macrohood, neighborhood, microhood. Defined at " + _SCHEMA_REFERENCE
+            "borough, macrohood, neighborhood, microhood."
         ),
         "class": (
             "land: the area does not extend beyond the coastline. maritime: it extends beyond the coastline, "
@@ -111,8 +111,8 @@ _TYPE_COLUMNS: dict[str, dict[str, str]] = {
         "country": "ISO 3166-1 alpha-2 code of the country the division belongs to.",
         "region": "ISO 3166-2 code of the principal subdivision the division belongs to.",
         "admin_level": (
-            "Position of the division in its country's administrative hierarchy: 0 for a country, 1 for a "
-            "region, higher for each level below. Set for subtypes from country to county."
+            "Position of the division in its country's administrative hierarchy, from 0 to 16: lower numbers "
+            "are higher units. Set for subtypes from country to county."
         ),
     },
 }
