@@ -64,7 +64,8 @@ def download_profile(profile_id: str, collection_id: str) -> Response:
     return storage.file_response(path, media_type=PARQUET_MEDIA_TYPE, filename=f"{profile_id}-{collection_id}.parquet")
 
 
-@router.get("/{profile_id}/{collection_id}/features/{feature_id}")
+# `path`: a feature id may hold a slash, as an OpenStreetMap id (`node/123`) does.
+@router.get("/{profile_id}/{collection_id}/features/{feature_id:path}")
 def get_feature_profile(profile_id: str, collection_id: str, feature_id: str, request: Request) -> dict[str, Any]:
     """One feature's profile: per card the latest value, its comparison and their difference, and its series.
 

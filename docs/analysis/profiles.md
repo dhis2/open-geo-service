@@ -125,7 +125,7 @@ profile definitions as its writer. A profile whose data keys differ on the reade
 |---|---|
 | `GET /profiles` | Every profile's definition: its collections, sections and cards. |
 | `GET /profiles/{profile_id}` | One definition, and whether its file is built for each collection. |
-| `GET /profiles/{profile_id}/{collection_id}/features/{feature_id}` | One feature's profile as JSON. |
+| `GET /profiles/{profile_id}/{collection_id}/features/{feature_id}` | One feature's profile as JSON. The id may hold a slash, as an OpenStreetMap id (`node/123`) does. |
 | `GET /profiles/{profile_id}/{collection_id}/data.parquet` | The collection's file. |
 | `GET /stac/profiles/{profile_id}/collection.json` | The profile in the STAC catalog, with each collection's file as an asset. |
 

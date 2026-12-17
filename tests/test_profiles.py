@@ -84,7 +84,7 @@ PER_FEATURE_SCHEMA = """\
 
 @pytest.fixture(autouse=True)
 def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str) -> Iterator[Path]:
-    """Districts D1 and D2, token authentication, and a plugins_dir holding the overview profile."""
+    """Districts D1 and D/2, token authentication, and a plugins_dir holding the overview profile."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
     _turn_on(monkeypatch)
     root = tmp_path / "plugins"
@@ -96,7 +96,7 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: s
     monkeypatch.setattr(api_config, "get_config_path", lambda: tmp_path / "geoservice.yaml")
     reset_profile_caches()
     reset_schema_caches()
-    _register_districts(_box("D1", 30, -2), _box("D2", 31, -1))
+    _register_districts(_box("D1", 30, -2), _box("D/2", 31, -1))
     yield root
     reset_profile_caches()
     reset_schema_caches()
@@ -105,7 +105,7 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: s
 def _rain(month: str, d1: float, d2: float) -> None:
     rows = [
         {"feature_id": feature, "period_start": f"2026-{month}-01", "value": value * scale, "reducer": reducer}
-        for feature, value in (("D1", d1), ("D2", d2))
+        for feature, value in (("D1", d1), ("D/2", d2))
         for reducer, scale in (("sum", 1.0), ("mean", 1 / 30))
     ]
     store.write_rows(
@@ -123,14 +123,14 @@ def _land(shares: dict[str, tuple[float, float]]) -> None:
     rows = [
         {"feature_id": feature, "period_start": "2026-01-01", "class": code, "value": value, "reducer": "share"}
         for code, (d1, d2) in shares.items()
-        for feature, value in (("D1", d1), ("D2", d2))
+        for feature, value in (("D1", d1), ("D/2", d2))
     ]
     store.write_rows(dataset_id="land", collection_id="districts", rows=rows, period_type="monthly")
 
 
 def _per_feature(dataset_id: str, name: str, d1: float, d2: float | None, unit: str | None = None) -> None:
     """One value per district, in the schema's unit (m), or in *unit* when given."""
-    rows = [{"feature_id": "D1", "value": d1}, {"feature_id": "D2", "value": d2}]
+    rows = [{"feature_id": "D1", "value": d1}, {"feature_id": "D/2", "value": d2}]
     store.write_rows(
         dataset_id=dataset_id,
         collection_id="districts",
@@ -167,7 +167,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     _rain("01", 100.0, 80.0)
     _rain("02", 120.0, 90.0)
     _per_feature("rain_mean", "Mean rainfall", 110.0, 95.0, unit="mm")
-    _per_feature("elevation", "Elevation", 1500.0, None)  # D2 has no value, as a district outside a band
+    _per_feature("elevation", "Elevation", 1500.0, None)  # D/2 has no value, as a district outside a band
     _land({"10": (0.6, 0.3), "50": (0.4, 0.7)})
 
     url = "/profiles/overview/districts/features/D1"
@@ -229,7 +229,8 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         },
         {"card": "ndvi", "table": "ndvi", "reason": "table dataset 'ndvi' is not published"},
     ]
-    other = client.get("/profiles/overview/districts/features/D2").json()
+    # A feature id may hold a slash, as an OpenStreetMap id (`node/123`) does.
+    other = client.get("/profiles/overview/districts/features/D/2").json()
     assert {"card": "elevation", "table": "elevation", "reason": "no values for this feature"} in other["left_out"]
 
     # The collection's file is in the catalog, on disk or in the bucket, in the folder of the
@@ -240,7 +241,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     response = client.get("/profiles/overview/districts/data.parquet")
     assert response.status_code == 200
     rows = pq.read_table(io.BytesIO(response.content)).to_pylist()
-    assert [row["feature_id"] for row in rows] == ["D1"] * 5 + ["D2"] * 5
+    assert [row["feature_id"] for row in rows] == ["D/2"] * 5 + ["D1"] * 5
     assert [(row["card"], row["value"], row["comparison"]) for row in rows if row["feature_id"] == "D1"] == [
         ("elevation", 1500.0, None),
         ("land_cover", 0.6, 0.6),
@@ -269,7 +270,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     assert "## Licence" in readme and "## Provenance" in readme
     assert "- Computed from: [rain](../../tables/rain/collection.json)" in readme
     # Its example names a feature in the file, so it runs as written.
-    assert "WHERE feature_id = 'D1';" in client.get("/stac/profiles/overview/AGENTS.md").text
+    assert "WHERE feature_id = 'D/2';" in client.get("/stac/profiles/overview/AGENTS.md").text
     if storage_backend == "local":
         # rashid finds nothing in it that it does not find in the tables it reads, which in this
         # test have neither a template nor an instance address.
@@ -308,7 +309,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         collection_id="districts",
         rows=[
             {"feature_id": feature, "period_start": "2026-04-01", "member": member, "value": value, "unit": "mm"}
-            for feature in ("D1", "D2")
+            for feature in ("D1", "D/2")
             for member, value in ((0, 70.0), (1, 75.0))
         ],
         period_type="monthly",
@@ -335,7 +336,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     assert client.get("/profiles/overview/districts/data.parquet", headers=BOB).status_code == 403
 
     # A new version of the collection leaves out rows computed for the earlier boundaries.
-    _register_districts(_box("D1", 30, -2), _box("D2", 31, -1))
+    _register_districts(_box("D1", 30, -2), _box("D/2", 31, -1))
     _updated("districts")
     profile = client.get(url, headers=ALICE).json()
     assert {"card": "rain", "table": "rain", "reason": "no values for this feature"} in profile["left_out"]
