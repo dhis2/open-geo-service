@@ -69,6 +69,7 @@ def _cube(
     freq: str = "D",
     empty_tail: int = 0,
     reverse: bool = False,
+    full_variable: str | None = None,
 ) -> xr.Dataset:
     if not temporal:
         flat = xr.DataArray(
@@ -91,7 +92,10 @@ def _cube(
     )
     if reverse:
         data = data.isel(t=slice(None, None, -1))
-    return data.to_dataset(name="precip").rio.write_crs("EPSG:4326")
+    ds = data.to_dataset(name="precip")
+    if full_variable is not None:  # a second variable with values in every period
+        ds[full_variable] = data.fillna(value)
+    return ds.rio.write_crs("EPSG:4326")
 
 
 @pytest.fixture
@@ -141,6 +145,7 @@ def _job(
     freq: str = "D",
     empty_tail: int = 0,
     reverse: bool = False,
+    full_variable: str | None = None,
 ) -> None:
     """A queued, user-submitted job whose graph publishes `value` as a managed dataset."""
 
@@ -156,6 +161,7 @@ def _job(
                 freq=freq,
                 empty_tail=empty_tail,
                 reverse=reverse,
+                full_variable=full_variable,
             ),
             "ZARR",
             {"dataset_id": _DATASET, "variable": "precip", "publish": publish},
@@ -365,6 +371,15 @@ def test_an_empty_latest_period_is_left_out_of_a_result_in_any_order(
     assert (artifact.coverage.temporal.start, artifact.coverage.temporal.end) == ("2026-01", "2026-01")
     with xr.open_zarr(_store_session(), zarr_format=3) as stored:
         assert stored["precip"].mean(dim=("x", "y")).values.tolist() == [5.0]
+
+    # A period is left out only when every saved variable is empty there, not only the primary one.
+    _job("job-2", 6.0, monkeypatch, periods=2, empty_tail=1, freq="MS", full_variable="tmax")
+    service._execute("job-2")
+    [artifact] = _artifacts()
+    assert (artifact.coverage.temporal.start, artifact.coverage.temporal.end) == ("2026-01", "2026-02")
+    with xr.open_zarr(_store_session(), zarr_format=3) as stored:
+        assert stored["tmax"].mean(dim=("x", "y")).values.tolist() == [6.0, 6.0]
+        assert np.isnan(stored["precip"].values[1]).all()
 
 
 def _store_session() -> Any:

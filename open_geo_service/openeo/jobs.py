@@ -1656,14 +1656,14 @@ def _plan_publication(job_id: str, publication: ManagedPublication) -> None:
     store_update_job(job_id, lambda r: r.model_copy(update={"publication": publication, "updated": utc_now()}))
 
 
-def _without_empty_tail(ds: Any, variable: str, t_dim: str, dataset_id: str, job_id: str | None) -> Any:
-    """``ds`` without the periods at its end whose values are all missing, as an ingest holds them back.
+def _without_empty_tail(ds: Any, t_dim: str, dataset_id: str, job_id: str | None) -> Any:
+    """``ds`` without the periods at its end where every variable is missing, as an ingest holds them back.
 
     The job's log names the periods left out. A result with no values at all is refused.
     """
     from open_geo_service.shared.missing import empty_tail_length
 
-    empty = empty_tail_length(ds[variable], t_dim)
+    empty = empty_tail_length(ds, t_dim)
     if empty == 0:
         return ds
     if empty == ds.sizes[t_dim]:
@@ -1754,7 +1754,7 @@ def _write_managed_zarr(
         # The cadence of the whole result, since the trimmed result may hold a single period.
         if not options.get("period_type") and (cadence := _infer_period_type(ds, t_dim)):
             options = {**options, "period_type": cadence}
-        ds = _without_empty_tail(ds, variable, t_dim, dataset_id, job_id)
+        ds = _without_empty_tail(ds, t_dim, dataset_id, job_id)
     source_template = _resolve_source_template(options)
     _publish_raw = options.get("publish", True)
     if not isinstance(_publish_raw, bool):

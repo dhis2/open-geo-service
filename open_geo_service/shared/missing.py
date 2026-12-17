@@ -27,14 +27,16 @@ def all_values_missing(da: xr.DataArray) -> bool:
     return bool(missing.all())
 
 
-def empty_tail_length(da: xr.DataArray, time_dim: str) -> int:
-    """How many periods at the end of ``da`` hold no values, checked from the last one back.
+def empty_tail_length(ds: xr.Dataset, time_dim: str) -> int:
+    """How many periods at the end of ``ds`` hold no values in any variable on ``time_dim``.
 
-    Stops at the first period with values, so a lazy result computes only its last periods here.
+    Checked from the last period back, and stops at the first period with values, so a lazy result
+    computes only its last periods here.
     """
+    timed = [da for da in ds.data_vars.values() if time_dim in da.dims]
     count = 0
-    for index in range(da.sizes[time_dim] - 1, -1, -1):
-        if not all_values_missing(da.isel({time_dim: index})):
+    for index in range(ds.sizes[time_dim] - 1, -1, -1):
+        if not all(all_values_missing(da.isel({time_dim: index})) for da in timed):
             break
         count += 1
     return count
