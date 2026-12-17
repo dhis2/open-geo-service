@@ -58,7 +58,7 @@ sections:
 """
 
 # One value per district and no period, as a long-term mean or an elevation is; its unit
-# declared by the schema, with no unit column.
+# declared by the schema, with no unit column, or in a unit column.
 PER_FEATURE_SCHEMA = """\
 - id: per_feature
   name: One value per feature
@@ -66,6 +66,14 @@ PER_FEATURE_SCHEMA = """\
     - {name: collection_id, type: string, nullable: false}
     - {name: feature_id, type: string, required: true, nullable: false}
     - {name: value, type: double, required: true, unit: m}
+  key: [collection_id, feature_id]
+- id: per_feature_with_unit
+  name: One value per feature, with its unit
+  columns:
+    - {name: collection_id, type: string, nullable: false}
+    - {name: feature_id, type: string, required: true, nullable: false}
+    - {name: value, type: double, required: true}
+    - {name: unit, type: string}
   key: [collection_id, feature_id]
 """
 
@@ -116,12 +124,14 @@ def _land(shares: dict[str, tuple[float, float]]) -> None:
     store.write_rows(dataset_id="land", collection_id="districts", rows=rows, period_type="monthly")
 
 
-def _per_feature(dataset_id: str, name: str, d1: float, d2: float | None) -> None:
+def _per_feature(dataset_id: str, name: str, d1: float, d2: float | None, unit: str | None = None) -> None:
+    """One value per district, in the schema's unit (m), or in *unit* when given."""
+    rows = [{"feature_id": "D1", "value": d1}, {"feature_id": "D2", "value": d2}]
     store.write_rows(
         dataset_id=dataset_id,
         collection_id="districts",
-        rows=[{"feature_id": "D1", "value": d1}, {"feature_id": "D2", "value": d2}],
-        schema="per_feature",
+        rows=[{**row, "unit": unit} for row in rows] if unit else rows,
+        schema="per_feature_with_unit" if unit else "per_feature",
         dataset_name=name,
     )
 
@@ -147,7 +157,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
 ) -> None:
     _rain("01", 100.0, 80.0)
     _rain("02", 120.0, 90.0)
-    _per_feature("rain_mean", "Mean rainfall", 110.0, 95.0)
+    _per_feature("rain_mean", "Mean rainfall", 110.0, 95.0, unit="mm")
     _per_feature("elevation", "Elevation", 1500.0, None)  # D2 has no value, as a district outside a band
     _land({"10": (0.6, 0.3), "50": (0.4, 0.7)})
 
@@ -219,6 +229,18 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     _updated("rain", "unrelated")
     assert client.get(url).json()["sections"][0]["cards"][0]["latest"]["difference"] == -50.0
     assert build.rebuild_stale(["unrelated"]) == []
+    # A comparison in another unit is not compared.
+    definition = instance / "profiles" / "overview.yaml"
+    definition.write_text(PROFILE.replace("compare_to: rain_mean", "compare_to: rain_mean_m"))
+    reset_profile_caches()
+    _per_feature("rain_mean_m", "Mean rainfall", 0.11, 0.095, unit="m")
+    _updated("rain_mean_m")
+    rain = client.get(url).json()["sections"][0]["cards"][0]
+    assert (rain["latest"]["comparison"], rain["latest"]["difference"]) == (None, None)
+    assert rain["notes"] == ["comparison table dataset 'rain_mean_m' is in m, not mm; it is not compared"]
+    definition.write_text(PROFILE)
+    reset_profile_caches()
+    _updated("rain")
 
     # Only readers of every table the profile reads may read it.
     restricted = {"mode": "restricted", "readers": ["token:notebook"]}
@@ -238,7 +260,6 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
 
     # Definitions are read at startup (`reset_profile_caches` stands in for it): a display key
     # shows without a rebuild, a data key rebuilds.
-    definition = instance / "profiles" / "overview.yaml"
     definition.write_text(PROFILE.replace("label: Rainfall", "label: Rain").replace("chart: none", "chart: series"))
     reset_profile_caches()
     assert client.get(url, headers=ALICE).json()["sections"][0]["cards"][0]["label"] == "Rain"

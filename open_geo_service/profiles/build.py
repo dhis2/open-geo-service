@@ -15,7 +15,8 @@ row groups of a few features each, so a reader of one feature reads a small part
 The profile computes no values: aggregation and weighting are done by the workflow that fills
 each table. A card split by a column (`by`) has one row per part, each value of that column,
 such as a class. A comparison row is matched on the feature, on the period when the comparison
-table has one, and on the part when it has the card's `by` column.
+table has one, and on the part when it has the card's `by` column; one in another unit than the
+value is left out.
 
 See docs/analysis/profiles.md.
 """
@@ -261,11 +262,11 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
         latest = max(starts)
         rows = rows.filter(pc.field("period_start") >= _years_before(latest, card.history_years))
     comparison = _comparison(card, collection_id, result)
-    joined = (
-        rows.join(comparison[0].select([*comparison[1], "comparison"]), keys=comparison[1], join_type="left outer")
-        if comparison is not None
-        else rows.append_column("comparison", pa.nulls(len(rows), pa.float64()))
-    )
+    if comparison is None:
+        joined = rows.append_column("comparison", pa.nulls(len(rows), pa.float64()))
+    else:
+        values, keys = comparison[0].select([*comparison[1], "comparison", "comparison_unit"]), comparison[1]
+        joined = _same_unit(rows.join(values, keys=keys, join_type="left outer"), result)
     result.rows = pa.table(
         {
             "card": pa.array([card.id] * len(joined), pa.string()),
@@ -306,7 +307,26 @@ def _comparison(card: Card, collection_id: str, result: CardRows) -> tuple[pa.Ta
     keys = ["feature_id"]
     keys += ["period_start"] if declared.represented_by("period_start") is not None else []
     keys += ["part"] if by is not None else []
-    return rows.rename_columns(["feature_id", "period_start", "part", "comparison", "unit"]), keys
+    return rows.rename_columns(["feature_id", "period_start", "part", "comparison", "comparison_unit"]), keys
+
+
+def _same_unit(joined: pa.Table, result: CardRows) -> pa.Table:
+    """The *joined* rows without the comparisons in another unit than their value, noted in *result*.
+
+    A difference is only meaningful in one unit; a unit missing on either side is taken as the same.
+    """
+    differs = pc.fill_null(pc.not_equal(joined.column("unit"), joined.column("comparison_unit")), False)
+    if pc.any(differs).as_py():
+        other = joined.filter(differs)
+        theirs, ours = (
+            ", ".join(sorted(pc.unique(other.column(name)).to_pylist())) for name in ["comparison_unit", "unit"]
+        )
+        result.notes.append(
+            f"comparison table dataset '{result.card.compare_to}' is in {theirs}, not {ours}; it is not compared"
+        )
+        kept = pc.if_else(differs, pa.scalar(None, pa.float64()), joined.column("comparison"))
+        joined = joined.set_column(joined.schema.get_field_index("comparison"), "comparison", kept)
+    return joined
 
 
 def _values(

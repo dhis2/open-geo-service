@@ -82,7 +82,8 @@ without a period column, such as an elevation, has one value per feature.
 The comparison is matched to each value on the feature and the period. A comparison table
 without a period column, such as a long-term mean, is matched on the feature alone. A split card's
 comparison is matched on the part too, when the comparison table has the `by` column. The card's
-`where` applies to the comparison's columns of the same name. A normal with
+`where` applies to the comparison's columns of the same name. A comparison in another unit than
+the card's values is not converted: it is left out, with a note on the card. A normal with
 one value per calendar month cannot be stored as a table yet, so it cannot be compared with.
 
 Weighting and seasonal sums are done by the workflow that fills a table; the `reducer` and
