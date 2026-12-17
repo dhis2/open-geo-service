@@ -1,6 +1,8 @@
 services:
   api:
-    image: ghcr.io/dhis2/open-geo-service:main
+    # Pin a release (0.2.0) or one build of main (sha-1a2b3c4) by setting GEOSERVICE_IMAGE_TAG
+    # in .env; main moves with every push (docs/setup/instance-guide.md#image-tags).
+    image: ghcr.io/dhis2/open-geo-service:${GEOSERVICE_IMAGE_TAG:-main}
     pull_policy: always
     env_file: .env
     ports:

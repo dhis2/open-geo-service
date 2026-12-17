@@ -343,6 +343,28 @@ For containerised deployment, the core open-geo-service repository ships a `Dock
 and a `compose.yml` that can serve as a starting point for packaging an instance. A
 dedicated instance Docker guide is planned.
 
+#### Image tags
+
+The image `ghcr.io/dhis2/open-geo-service` is published with these tags:
+
+| Tag | Names |
+| --- | --- |
+| `0.2.0` | a release |
+| `0.2` | the newest release of 0.2 |
+| `latest` | the newest release |
+| `main` | the newest build of the `main` branch; it moves with every push |
+| `sha-1a2b3c4` | the build of `main` at that commit |
+
+Pin a release, or a `sha-` tag to run a build between releases, so that pulling the image
+again does not move the instance to the next build and a bug report can name the one it runs.
+`compose.ghcr.yml` reads the tag from `GEOSERVICE_IMAGE_TAG` in `.env`, and uses `main`
+without it.
+
+A tag names a version, not one image: rebuilding it, as when a failed publish is run again,
+replaces the image it points to. A deployment that must run exactly the same image pins its
+digest instead, `ghcr.io/dhis2/open-geo-service@sha256:<digest>`, which
+`docker buildx imagetools inspect ghcr.io/dhis2/open-geo-service:<tag>` prints.
+
 ### Compute limits
 
 Background jobs share the machine with the web server, and usually with the rest of a

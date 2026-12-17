@@ -17,8 +17,12 @@ jobs:
       push: true
       platforms: linux/amd64,linux/arm64
       meta-images: ghcr.io/dhis2/open-geo-service
+      # main moves with the branch; sha-<short sha> names one build of it, and only main's
+      # build, so a release of the same commit does not replace it. A v* tag adds X.Y.Z, X.Y
+      # and latest (docs/setup/instance-guide.md#image-tags).
       meta-tags: |
         type=ref,event=branch
+        type=sha,enable={{is_default_branch}}
         type=semver,pattern={{version}}
         type=semver,pattern={{major}}.{{minor}}
       set-meta-labels: true
