@@ -19,24 +19,38 @@ _PYTHON_TYPE_MAP: dict[type, str] = {
     bool: "boolean",
 }
 
+_DATACUBE_SCHEMA: dict[str, Any] = {"type": "object", "subtype": "datacube"}
+"""How openEO describes a data cube, as the xclim and earthkit processes declare theirs."""
+
+
+def _is_datacube(ann: Any) -> bool:
+    """True for xarray's DataArray and Dataset, told by name so this module does not import xarray."""
+    return getattr(ann, "__module__", "").startswith("xarray.") and getattr(ann, "__name__", "") in (
+        "DataArray",
+        "Dataset",
+    )
+
 
 def _annotation_to_schema(ann: Any) -> dict[str, Any]:
     """Convert a supported Python type annotation to JSON Schema."""
     direct = _PYTHON_TYPE_MAP.get(ann)
     if direct:
         return {"type": direct}
+    if _is_datacube(ann):
+        return dict(_DATACUBE_SCHEMA)
     # str | None  →  UnionType (Python 3.10+) or typing.Union
     origin = getattr(ann, "__origin__", None)
     args: tuple[Any, ...] = getattr(ann, "__args__", ())
     if isinstance(ann, types.UnionType) or origin is typing.Union:
         non_none = [a for a in args if a is not type(None)]
-        if len(non_none) == 1:
-            inner = _annotation_to_schema(non_none[0])
-            if not inner:
-                return {}
-            if len(non_none) < len(args):
-                return {**inner, "type": [inner["type"], "null"]}
-            return inner
+        # One schema for every member, such as `xr.Dataset | xr.DataArray`, which are both a data cube.
+        inners = [_annotation_to_schema(a) for a in non_none]
+        if not inners or not inners[0] or any(inner != inners[0] for inner in inners):
+            return {}
+        inner = inners[0]
+        if len(non_none) < len(args):
+            return {**inner, "type": [inner["type"], "null"]}
+        return inner
     return {}
 
 
@@ -176,7 +190,7 @@ def process(
             "summary": summary or (doc.splitlines()[0] if doc else fn.__name__),
             "description": description or doc,
             "parameters": params,
-            "returns": {"schema": {}},
+            "returns": {"schema": _annotation_to_schema(hints.get("return"))},
         }
 
         setattr(fn, _GEOSERVICE_PROCESS_ATTR, meta)
