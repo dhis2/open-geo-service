@@ -331,7 +331,6 @@ def write_saved(
     provenance: ArtifactProvenance,
     complete_periods: Collection[str] = (),
     complete: bool = False,
-    noted: Collection[str] = (),
     note: Callable[[list[str]], None] | None = None,
 ) -> tuple[ArtifactRecord, list[JobEventDraft]]:
     """Write a rendered payload as a workflow run saved once (`tables.saves`), with no pipeline.
@@ -341,19 +340,18 @@ def write_saved(
     Returns the table's record and the `dataset.updated` event the write owes, as a delivery's,
     for the periods it changed: none for a table with no period.
 
-    *noted* are the changed periods (first days, ISO) an earlier attempt of the same save
-    committed, and *note* is called with every changed period in the transaction that stores the
-    rows, as `_Update` keeps a delivery's: a save run again after a crash still owes their event.
+    *note* is called with the changed periods (first days, ISO; none when no value changed) in
+    the transaction that stores the rows, so a save job run again knows they committed and what
+    it owes (`saved_events`). A write that stores nothing does not call it.
     """
     from open_geo_service.tables import store
 
-    changed = {date.fromisoformat(day) for day in noted}
+    changed: list[str] = []
 
     def stored(periods: list[date] | None) -> None:
-        if periods:
-            changed.update(periods)
-            if note is not None:
-                note(sorted(day.isoformat() for day in changed))
+        changed.extend(day.isoformat() for day in periods or [])
+        if note is not None:
+            note(sorted(changed))
 
     record = store.write_rows(
         **_write_arguments(*_read_payload(payload), execution=execution),
@@ -363,9 +361,24 @@ def write_saved(
         complete=complete,
         on_stored=stored,
     )
+    return record, _saved_events(record, changed)
+
+
+def saved_events(dataset_id: str, changed: Collection[str]) -> list[JobEventDraft]:
+    """The `dataset.updated` event a save owes for its committed *changed* periods (first days, ISO)."""
+    from open_geo_service.tables import store
+
+    record = store.latest_record(dataset_id)
+    return _saved_events(record, changed) if record is not None else []
+
+
+def _saved_events(record: ArtifactRecord, changed: Collection[str]) -> list[JobEventDraft]:
+    from open_geo_service.tables import store
+
     if not changed:
-        return record, []
-    return record, [_update_event(record, store.period_ranges(sorted(changed), record.period_type), None)]
+        return []
+    starts = sorted(date.fromisoformat(day) for day in changed)
+    return [_update_event(record, store.period_ranges(starts, record.period_type), None)]
 
 
 def _write_arguments(

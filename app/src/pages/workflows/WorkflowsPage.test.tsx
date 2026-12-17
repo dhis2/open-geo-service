@@ -243,6 +243,11 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
         fireEvent.change(screen.getByLabelText('Table id', { exact: false }), { target: { value: id } })
         fireEvent.click(screen.getByRole('button', { name: 'Run and save to table' }))
     }
+    expect(
+        screen.getByText(
+            /replaces the rows of the periods wholly inside 2025-01-01 to 2025-01-31 and keeps the others/,
+        ),
+    ).toBeTruthy()
     await saveTo('Rain table')
     expect(await screen.findByText('Lowercase letters, digits, _ and -, starting with a letter')).toBeTruthy()
     await saveTo('rain_piped')
@@ -276,6 +281,7 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
         geometries: { from_node: 'features_districts' },
     })
     await screen.findByText('2 rows.')
+    expect(screen.getByText(/replaces the whole table, as no dates were given/)).toBeTruthy()
     await saveTo('heights')
     await waitFor(() =>
         expect(requests.filter((r) => r.call === 'POST /tables').at(-1)?.body).toEqual({

@@ -571,12 +571,13 @@ curl -s -X POST http://127.0.0.1:9000/tables -H 'Content-Type: application/json'
 ```
 
 A dataset with no time axis gives one row per feature, in the `static_aggregation` schema. For a
-dataset with periods, `start` and `end` (period names, such as `2026-01`) give the interval the
-workflow's temporal-interval parameter receives, and the rows have the `aggregation` schema; a
+dataset with periods, `start` and `end` (period names, such as `2026-01`, or dates; a timestamp is
+refused with 422) give the interval the workflow's temporal-interval parameter receives, and the rows have the `aggregation` schema; a
 workflow that needs an interval and is given none is refused with 400. Saved again, the result
 replaces what it covers: a save without an interval replaces the whole table, and one with an
-interval replaces the rows of its periods and keeps the others, so a later interval adds its
-periods. A save is refused, rather than replace later values, when any row in what it covers was
+interval replaces the rows of the periods wholly inside it and keeps the others, so a later
+interval adds its periods. A period the interval covers in part, as `2026-01-15` to `2026-02-15`
+covers January and February, keeps its rows: the save updates those it has values for. A save is refused, rather than replace later values, when any row in what it covers was
 written by a run that started after its own. The run is in-process, so `Prefer: respond-async` returns
 202 with a job under `/ingestions/jobs/` for a long one; cancelling that job before it writes leaves
 the table as it was. A run that read a restricted dataset is refused with 409, as
