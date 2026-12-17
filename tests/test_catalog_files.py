@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -227,11 +228,18 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     tiles_name = source["url"].removeprefix(f"pmtiles://{PUBLIC}/stac/vectors/districts/")
     assert tiles_name.endswith(".pmtiles") and (districts / tiles_name).is_file(), source["url"]
     for path in catalog.rglob("*.md"):
-        # Only this instance named as a provider, as in the JSON.
-        assert PUBLIC not in path.read_text().replace(f"({PUBLIC}/)", ""), path
-    # A table's example reads the file beside it, and says what its path is relative to.
-    agents = (catalog / "tables" / "rain_districts" / "AGENTS.md").read_text()
-    assert 'pd.read_parquet("./' in agents and catalog_files.RELATIVE_PATHS_NOTE in agents
+        # Prose names only this instance as a provider, as in the JSON; a code example reads the
+        # published URL, as it runs anywhere.
+        prose = re.sub(r"```.*?```", "", path.read_text(), flags=re.DOTALL)
+        assert PUBLIC not in prose.replace(f"({PUBLIC}/)", ""), path
+    agents = {
+        kind: (catalog / kind / name / "AGENTS.md").read_text()
+        for kind, name in (("rasters", "rain"), ("vectors", "districts"), ("tables", "rain_districts"))
+    }
+    assert f'icechunk.http_storage("{PUBLIC}/stac/rasters/rain/data.icechunk/")' in agents["rasters"]
+    assert f"FROM '{PUBLIC}/stac/vectors/districts/" in agents["vectors"]
+    assert f'pd.read_parquet("{PUBLIC}/stac/tables/rain_districts/' in agents["tables"]
+    assert not [kind for kind, text in agents.items() if catalog_files.RELATIVE_PATHS_NOTE in text]
 
 
 def test_a_write_is_in_the_files_before_it_returns_and_an_unpublished_folder_has_no_collection(
@@ -384,6 +392,7 @@ def test_the_style_follows_the_configured_address(
     assert [provider.get("url") for provider in written["providers"] if "host" in provider["roles"]] == [None]
     # The raster's AGENTS.md opens the store beside it, run in its folder as it says.
     agents = (collection.parent / "AGENTS.md").read_text()
+    assert catalog_files.RELATIVE_PATHS_NOTE in agents
     example = agents.split("```python\n")[1].split("```")[0]
     monkeypatch.chdir(collection.parent)
     namespace: dict[str, Any] = {}
