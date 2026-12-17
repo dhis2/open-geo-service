@@ -21,7 +21,7 @@ from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.profiles import build
 from open_geo_service.profiles.definitions import get_profile, list_profiles, reset_profile_caches
 from open_geo_service.stac.catalog_files import write_catalog
-from open_geo_service.storage import layout
+from open_geo_service.storage import layout, writer_lease
 from open_geo_service.storage.s3 import S3Settings
 from open_geo_service.tables import store
 from open_geo_service.tables.schemas import reset_schema_caches
@@ -273,7 +273,11 @@ def _anonymous_status(url: str, status: int) -> int:
 
 
 def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
-    request: pytest.FixtureRequest, storage_backend: str, client: TestClient
+    request: pytest.FixtureRequest,
+    storage_backend: str,
+    client: TestClient,
+    restart_writer: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     if storage_backend == "local":
         pytest.skip("a bucket policy needs a bucket")
@@ -283,6 +287,27 @@ def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
     _updated("rain")
     write_catalog()
     url = f"{settings.public_url}/profiles/overview/districts.parquet"
+    assert _anonymous_status(url, 200) == 200
+
+    # A file no current definition serves, such as one of a collection no longer named, may hold
+    # a table the definition no longer reads: while a failed cleanup leaves it, the folder is closed.
+    stray = layout.profile_file("overview", "regions")
+    staged = layout.staging_dir() / f"{stray.name}.writing"
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_bytes(storage.read(layout.profile_file("overview", "districts")))
+    storage.write_file(stray, staged)
+
+    def unreachable() -> list[Path]:
+        raise OSError("the bucket is unreachable")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(build, "remove_outdated", unreachable)
+        restart_writer()
+    assert _anonymous_status(url, 403) == 403
+    writer_lease.release_all()  # each start as a new process
+    restart_writer()
+    writer_lease.release_all()
+    assert not storage.exists(stray)
     assert _anonymous_status(url, 200) == 200
 
     restricted = {"mode": "restricted", "readers": ["token:notebook"]}

@@ -110,8 +110,10 @@ def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
 
     A dataset's folder is public while the catalog has its `collection.json`, from its publication,
     and `access` lets an anonymous caller read it; a profile's while anyone may read every table
-    and feature collection it reads. Nothing is while every read needs sign-in.
+    and feature collection it reads and the folder holds only files built from its current
+    definition. Nothing is while every read needs sign-in.
     """
+    from open_geo_service.profiles.build import serves_only_current
     from open_geo_service.profiles.definitions import list_profiles
 
     if auth_required_for_read():
@@ -124,7 +126,9 @@ def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
         elif parts[2:] == ("collection.json",) and bucket_reads.readable_by_anyone(parts[1]):
             keys.append(f"{layout.CATALOG}/{parts[0]}/{parts[1]}/")
     for profile in list_profiles():
-        if all(bucket_reads.readable_by_anyone(read) for read in profile.tables() | set(profile.features)):
+        if all(
+            bucket_reads.readable_by_anyone(read) for read in profile.tables() | set(profile.features)
+        ) and serves_only_current(profile):
             keys.append(f"{layout.CATALOG}/{layout.PROFILES}/{profile.id}/")
     return keys
 

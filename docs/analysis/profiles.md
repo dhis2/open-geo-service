@@ -126,7 +126,9 @@ The Parquet file holds every card's rows for every feature in long format: `card
 features each, so a client reading ranges of it reads one feature's rows without the rest. The
 file is stored in the catalog folder, on disk or in a bucket; no STAC collection describes it.
 A bucket open to public reads lets anyone read a profile's files while anyone may read every
-table and feature collection the profile reads.
+table and feature collection the profile reads, and while its folder holds only files built from
+its current definition: a file left from an earlier one, which startup could not remove, keeps the
+folder closed until it is removed.
 
 Only readers of every table a profile reads, and of its feature collection, may read it (see
 [Restricting data access](../security/restricting-data-access.md)).

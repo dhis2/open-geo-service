@@ -6,8 +6,9 @@ version. `consume` checks the profiles that read a table or collection after eac
 `dataset.updated` event of it, so a pipeline run or an ingest rebuilds a profile once, not once
 per period or per feature; `reconcile` checks every profile at startup, which also picks up a
 changed definition. Before that, `remove_outdated` removes the files a changed definition no
-longer serves, so the catalog written at startup never opens one to a public bucket. A rebuild reads each table once,
-so it costs one read per card, whatever the number of features.
+longer serves; while one is left, a public bucket keeps its profile's folder closed
+(`serves_only_current`). A rebuild reads each table once, so it costs one read per card,
+whatever the number of features.
 
 Rows are in long format (card, feature, period, part, value, comparison, unit), sorted by feature, in
 row groups of a few features each, so a reader of one feature reads a small part of the file.
@@ -135,20 +136,35 @@ def remove_outdated() -> list[Path]:
     """Remove every profile file that no current definition would serve, and return them.
 
     A file of a profile or collection no longer defined, or built from an earlier definition of
-    its cards. Run by the writer at startup before the catalog is written, since the bucket
-    policy opens a profile's folder by what its current definition reads.
+    its cards. Run by the writer at startup before the catalog is written, so a bucket open to
+    public reads opens every profile folder that `serves_only_current` allows.
     """
     profiles = {profile.id: profile for profile in list_profiles()}
     removed: list[Path] = []
     for folder in storage.folders(layout.profiles_dir()):
         profile = profiles.get(folder.name)
         for path in storage.files(folder, ".parquet"):
-            if profile is None or path.stem not in profile.features or built_metadata(profile, path.stem) is None:
+            if _outdated(profile, path):
                 storage.remove(path)
                 removed.append(path)
     if removed:
         logger.info("Removed profile files no current definition serves: %s", [str(path) for path in removed])
     return removed
+
+
+def serves_only_current(profile: Profile) -> bool:
+    """Whether every file in the profile's folder is one its current definition serves.
+
+    The bucket policy opens a profile's folder by the tables its current definition reads. A file
+    left from an earlier definition, when `remove_outdated` failed, may hold a table no longer
+    read, so its folder stays closed until the file is removed.
+    """
+    return not any(_outdated(profile, path) for path in storage.files(layout.profiles_dir() / profile.id, ".parquet"))
+
+
+def _outdated(profile: Profile | None, path: Path) -> bool:
+    """Whether the profile file at *path* is one no current definition serves; *profile* None when undefined."""
+    return profile is None or path.stem not in profile.features or built_metadata(profile, path.stem) is None
 
 
 def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
