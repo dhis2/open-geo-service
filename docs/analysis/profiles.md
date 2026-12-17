@@ -96,6 +96,7 @@ Each profile has one Parquet file per feature collection, rebuilt from its table
 
 - after an update of a table it reads, such as a pipeline run that writes the table or a sync
   of a table data source: once per update, not once per period or feature;
+- after a table it reads is deleted, whose card is then left out;
 - after a new version of its feature collection, whose rows of earlier versions it leaves out,
   as they were computed for other boundaries;
 - at startup, for a changed definition or an update a stopped instance missed.

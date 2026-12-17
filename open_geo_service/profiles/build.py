@@ -236,9 +236,13 @@ def consume(events: list[Any]) -> None:
     """Have the builder rebuild the profiles reading a table or collection these `dataset.updated` events changed."""
     from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE
 
-    tables = {event.data["dataset_id"] for event in events if event.type == DATASET_UPDATED_EVENT_TYPE}
-    if tables and not api_config.is_reader() and list_profiles():
-        _builder.add(tables)
+    datasets_changed({event.data["dataset_id"] for event in events if event.type == DATASET_UPDATED_EVENT_TYPE})
+
+
+def datasets_changed(dataset_ids: set[str]) -> None:
+    """Have the builder rebuild the profiles reading any of these tables or collections, updated or deleted."""
+    if dataset_ids and not api_config.is_reader() and list_profiles():
+        _builder.add(dataset_ids)
 
 
 def reconcile() -> None:

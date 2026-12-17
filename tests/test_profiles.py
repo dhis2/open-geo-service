@@ -89,6 +89,7 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: s
     _turn_on(monkeypatch)
     root = tmp_path / "plugins"
     (root / "profiles").mkdir(parents=True)
+    (root / "rasters").mkdir()  # read by a delete, for the templates it removes
     (root / "tables" / "schemas").mkdir(parents=True)
     (root / "profiles" / "overview.yaml").write_text(PROFILE, encoding="utf-8")
     (root / "tables" / "schemas" / "per_feature.yaml").write_text(PER_FEATURE_SCHEMA, encoding="utf-8")
@@ -324,6 +325,14 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         "reason": "table dataset 'forecast' cannot be selected with 'where': column 'member' holds int32 values, "
         "not 'zero'",
     } in profile["left_out"]
+    # Deleting a table it reads rebuilds it without that table's cards.
+    assert client.delete("/datasets/forecast", headers=OPERATOR).status_code == 204
+    build.run_pending()
+    profile = client.get(url).json()
+    assert profile["sections"][2]["cards"] == []
+    assert {"card": "forecast", "table": "forecast", "reason": "table dataset 'forecast' is not published"} in profile[
+        "left_out"
+    ]
     definition.write_text(PROFILE)
     reset_profile_caches()
     _updated("rain")
