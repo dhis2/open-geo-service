@@ -115,8 +115,8 @@ def profile_file(profile_id: str, collection_id: str, digest: str) -> Path:
     """The Parquet file holding a profile's values for every feature of *collection_id*, as *digest* defines them.
 
     In `catalog/`, so it is stored where the catalog is, on disk or in a bucket. A profile is a
-    view rebuilt from table datasets, not a dataset: no STAC collection describes it, and the
-    catalog writer leaves the file alone.
+    view rebuilt from table datasets, not a dataset: the profiles build it, and the catalog
+    writer describes it as an asset of the profile's collection without writing it.
     """
     return profile_folder(profile_id, digest) / f"{collection_id}.parquet"
 

@@ -2,7 +2,9 @@
 
 The JSON holds data, not presentation: each card's latest value, its comparison and the
 difference, and the series behind its chart, with the display keys of the definition (label,
-unit, chart) for a client to lay out. Only readers of every table a profile reads may read it.
+unit, chart) for a client to lay out. Only readers of every table a profile reads, and of its
+feature collection, may read it: the tables are checked here, the collection by the router's
+`readable_path_dataset` dependency on the `collection_id` path parameter.
 """
 
 from __future__ import annotations
@@ -220,7 +222,10 @@ def _built(profile: Profile, collection_id: str) -> dict[str, Any]:
 
 
 def _readable_profile(profile_id: str, collection_id: str) -> Profile:
-    """The profile, once the caller may read every table it reads; 404 for a collection it is not built for."""
+    """The profile, once the caller may read every table it reads; 404 for a collection it is not built for.
+
+    The collection's own access is checked before, by the router's `readable_path_dataset` dependency.
+    """
     profile = _profile_or_404(profile_id)
     if collection_id not in profile.features:
         raise HTTPException(status_code=404, detail=f"Profile '{profile_id}' is not built for '{collection_id}'")

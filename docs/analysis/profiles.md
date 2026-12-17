@@ -27,7 +27,7 @@ sections:
       - table: population_yearly
   - title: Land
     cards:
-      - table: elevation_mean         # one value per feature, no period
+      - table: elevation_mean         # one value per feature, no period; see "When a profile is rebuilt"
         chart: none
   - title: Rainfall
     cards:
@@ -99,11 +99,19 @@ Each profile has one Parquet file per feature collection, rebuilt from its table
   as they were computed for other boundaries;
 - at startup, for a changed definition or an update a stopped instance missed.
 
+A write to a table without a period column, such as an elevation, is not announced as an
+update, so it does not rebuild the profiles that read it. They show its new values after the
+next start, or after an update of another table the profile reads.
+
 The files of each definition are kept in a folder of their own, named by the definition's data
 keys, and a profile is only ever served from the current definition's folder. At startup, files
 of an earlier definition and of a profile or collection no longer defined are removed.
 
 A rebuild reads each table once, so it costs one read per card, whatever the number of features.
+
+Only the writer builds profiles. A [reader](../setup/instance-guide.md#a-reader-beside-the-writer)
+serves the files the writer built, from the folder its own definitions name, so it needs the same
+profile definitions as its writer. A profile whose data keys differ on the reader is not served there.
 
 ## Reading a profile
 
