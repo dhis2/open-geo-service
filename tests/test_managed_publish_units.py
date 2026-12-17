@@ -330,6 +330,7 @@ def test_an_xclim_index_is_converted_into_its_templates_units(
 
     from open_geo_service.openeo import execution
     from open_geo_service.openeo import workflows as workflow_store
+    from open_geo_service.plugins.processes.climatological_normal import climatological_normal
     from open_geo_service.plugins.processes.convert_units import convert_units
 
     registry.write_dataset_template(
@@ -389,6 +390,13 @@ def test_an_xclim_index_is_converted_into_its_templates_units(
     in_celsius = convert_units(difference, "degC")
     assert in_celsius.values.ravel().tolist() == pytest.approx([5.0] * difference.size)
     assert in_celsius.attrs == {"units": "degC", "units_metadata": "temperature: difference"}
+    # So does an absolute anomaly of the index, which compute_anomaly marks as a difference.
+    in_kelvin = convert_units(envelope.data, "K")
+    normal = climatological_normal(in_kelvin, frequency="month")
+    anomaly = compute_anomaly((in_kelvin + 0.5).assign_attrs(in_kelvin.attrs), normal)
+    anomaly_in_celsius = convert_units(anomaly, "degC")
+    assert anomaly_in_celsius.values.ravel().tolist() == pytest.approx([0.5] * anomaly.size)
+    assert anomaly_in_celsius.attrs["units_metadata"] == "temperature: difference"
 
     # Empty units declare a dimensionless result, such as SPI, which converts to another ratio.
     assert convert_units(daily.assign_attrs(units=""), "%").attrs["units"] == "%"

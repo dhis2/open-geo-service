@@ -38,6 +38,8 @@ monthly = temperature.process("tg_mean", arguments={"tas": temperature, "freq": 
 celsius = monthly.process("convert_units", arguments={"data": monthly, "units": "degC"})
 ```
 
+A temperature difference, such as an absolute anomaly from `compute_anomaly` or a diurnal temperature range, converts without the offset: an anomaly of -0.2 K is -0.2 degC.
+
 Units of another quantity, such as kelvin to `mm`, are refused, and so is data that does not say its units.
 
 ---
