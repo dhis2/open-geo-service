@@ -256,6 +256,32 @@ ingest, sync, refresh or table write. The route answers `404` only when none has
 that fails to draw leaves the previous image, so a thumbnail can be a run or more out of date. The
 STAC collection names it as its `thumbnail` asset only while the image exists.
 
+### Delete a dataset
+
+`DELETE /datasets/{dataset_id}` removes a raster, feature collection or table dataset: every
+version of it, its folder `catalog/<kind>/<dataset_id>/` and its sync schedule. It leaves
+`/datasets`, the STAC catalog and openEO at once. Operators only; it answers 204.
+
+```bash
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9000/datasets/mosquito_hotspots
+```
+
+- **409** while the dataset is in use: an ingest, sync, feature refresh, derived-dataset
+  refresh, or openEO job saving to it is queued or running, a pipeline reads or writes it, or a
+  derived dataset whose recipe reads it exists (the normal as well as the input of an anomaly).
+  The detail names each: wait for the job, change or delete the pipeline, or delete the derived
+  dataset first, then delete again. A recipe whose derived dataset was never made does not hold
+  its input. A derived dataset itself can be deleted, and its recipe computes it again on its
+  next run.
+- **404** for an id with no dataset.
+- **503** when the dataset is deleted but some of its files could not be removed, as when the
+  bucket is unreachable. Deleting it again, or restarting GeoService, removes them; until then
+  nothing can be ingested under the id.
+
+What stays: the dataset's access restriction, so data ingested again under the same id is as
+restricted as before (lift it with `PUT /datasets/{dataset_id}/access`), and its dataset
+template, unless GeoService generated it for an openEO job's result.
+
 ## Rasters: Icechunk repositories
 
 `/stac/rasters/{dataset_id}/data.icechunk/{path}` serves the files of a raster's Icechunk

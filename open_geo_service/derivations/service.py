@@ -278,6 +278,11 @@ def _jobs(output: str) -> list[OpenEOJobRecord]:
     return sorted(jobs, key=lambda job: (job.created, job.id))
 
 
+def pending_refresh_jobs(output: str) -> list[OpenEOJobRecord]:
+    """The refresh jobs of *output* that are created, queued or running."""
+    return [job for job in _jobs(output) if job.status in _PENDING]
+
+
 def _full_due(jobs: list[OpenEOJobRecord], recipe: Recipe, definition: _Definition, *, after_failure: bool) -> bool:
     """Whether the next refresh must compute the whole history.
 

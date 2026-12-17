@@ -46,6 +46,10 @@ def columns(record: ArtifactRecord) -> tuple[str, str, int, str]:
     )
 
 
+class DatasetBeingDeleted(ValueError):
+    """A record refused for a dataset whose delete has not finished (`ingestions/deletion.py`)."""
+
+
 def load_records() -> list[ArtifactRecord]:
     """The stored records, in the order they were stored."""
     rows = db.connection().execute("SELECT artifact_id, record FROM records ORDER BY seq").fetchall()
@@ -154,12 +158,19 @@ def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], r
             continue
         previous = seq
         artifact_id, dataset_id, published, created_at = columns(record)
+        if record.artifact_id not in stored and _being_deleted(connection, dataset_id):
+            raise DatasetBeingDeleted(f"Dataset '{dataset_id}' is being deleted; try again once the delete finishes")
         connection.execute(
             "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (artifact_id) DO UPDATE SET "
             "seq = excluded.seq, dataset_id = excluded.dataset_id, published = excluded.published, "
             "created_at = excluded.created_at, record = excluded.record",
             (artifact_id, seq, dataset_id, published, created_at, text),
         )
+
+
+def _being_deleted(connection: sqlite3.Connection, dataset_id: str) -> bool:
+    found = connection.execute("SELECT 1 FROM dataset_deletions WHERE dataset_id = ?", (dataset_id,)).fetchone()
+    return found is not None
 
 
 def _decode(artifact_id: str, text: str) -> ArtifactRecord:

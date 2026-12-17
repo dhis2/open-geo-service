@@ -84,6 +84,10 @@ class TableExportPlugin(BaseExportPlugin):
     def destination_settings_schema(self) -> dict[str, Any] | None:
         return TableDestinationSettings.model_json_schema()
 
+    def written_dataset(self, settings: dict[str, Any]) -> str | None:
+        dataset_id = settings.get("dataset_id")
+        return dataset_id if isinstance(dataset_id, str) else None
+
     def pipeline_settings_form(self) -> PipelineSettingsForm | None:
         return PipelineSettingsForm(
             title="Table dataset",
