@@ -16,7 +16,7 @@ from open_geo_service.shared.raster_contract import normalize_y_direction
 from open_geo_service.shared.time import daily_period_ids, monthly_period_ids
 from open_geo_service.shared.zarr import DEFAULT_MAX_CACHE_BYTES, CachedTimeSeriesZarr
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
-from open_geo_service.transforms.unit_conversion import amount_as_rate, is_accumulated
+from open_geo_service.transforms.unit_conversion import amount_as_rate, is_accumulated, reject_unit_transform
 
 _EDH_DAILY_URL = "https://data.earthdatahub.destine.eu/era5/era5-land-daily-utc-v1.zarr"
 _EDH_TIME_DIM = "valid_time"
@@ -39,6 +39,7 @@ class ERA5LandEDHDailyPlugin(BaseDatasetPlugin):
         chunks_per_read: int = 5,
         **kwargs: Any,
     ) -> None:
+        reject_unit_transform(kwargs)
         self.variable = variable
 
         self._zarr = CachedTimeSeriesZarr(

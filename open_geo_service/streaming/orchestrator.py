@@ -470,7 +470,7 @@ async def run_streaming_ingest(
                         tail_ended = True
 
                 _strip_cf_encoding(ds, period_type, time_dim=spec.time_dim)
-                ds = convert_to_template_units(ds, cf_attrs, variable=template_variable)
+                ds = convert_to_template_units(ds, dataset)
                 apply_cf_metadata(ds, cf_attrs, variable=template_variable, overwrite=True)
                 # Under one name in every store, so a finished ingest need not rewrite it to add it.
                 ds = write_spatial_ref(ds, spec.crs)
@@ -709,7 +709,7 @@ def run_static_ingest_sync(
             spec = _grid_spec_from_dataset(ds, time_dim="t", x_dim=x_dim, y_dim=y_dim, crs=prepared.crs)
             cf_attrs = cf_attrs_from_template(dataset)
             # Before the fill values are read: a converted variable keeps no encoding.
-            ds = convert_to_template_units(ds, cf_attrs, variable=(dataset or {}).get("variable"))
+            ds = convert_to_template_units(ds, dataset)
             # Written once and never appended to, so each variable keeps its fill value: an integer
             # raster's no-data sentinel (255, say) would otherwise be stored as an ordinary value.
             fills = {

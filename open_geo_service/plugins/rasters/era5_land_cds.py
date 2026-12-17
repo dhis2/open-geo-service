@@ -21,7 +21,7 @@ from open_geo_service.shared.time import (
 )
 from open_geo_service.shared.zarr import DEFAULT_MAX_CACHE_BYTES, CachedTimeSeriesZarr
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
-from open_geo_service.transforms.unit_conversion import amount_as_rate, is_accumulated
+from open_geo_service.transforms.unit_conversion import amount_as_rate, is_accumulated, reject_unit_transform
 
 _CDS_ZARR_GROUPS = {
     "sfc-soil-water": "005",
@@ -72,6 +72,7 @@ class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
         max_cache_bytes: int = DEFAULT_MAX_CACHE_BYTES,
         **kwargs: Any,
     ) -> None:
+        reject_unit_transform(kwargs)
         source_url = zarr_url or _CDS_ZARR_STORES.get(variable)
         if not source_url:
             raise ValueError(
@@ -210,6 +211,7 @@ class ERA5LandCDSDailyRelHumPlugin(BaseDatasetPlugin):
         max_cache_bytes: int = DEFAULT_MAX_CACHE_BYTES,
         **kwargs: Any,
     ) -> None:
+        reject_unit_transform(kwargs)
         if temporal_aggregation not in {"mean", "min", "max"}:
             raise ValueError(
                 f"temporal_aggregation must be one of 'mean', 'min', or 'max'; got {temporal_aggregation!r}"
