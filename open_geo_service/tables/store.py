@@ -399,12 +399,19 @@ def read_rows(
     start: date | None = None,
     end: date | None = None,
     equals: Mapping[str, str] | None = None,
+    current_version: bool | Mapping[str, str | datetime] = False,
 ) -> pa.Table:
     """Return a table dataset's rows, filtered, in the order the file keeps them (`row_order`).
 
     *collection_id*, *feature_id*, *start* and *end* filter on the columns representing them;
     *start* and *end* bound the period, inclusive. *equals* keeps rows whose named columns hold
     the given values. A filter on a column the table's schema lacks raises ValueError.
+
+    *current_version* leaves out the rows computed for another version of their feature
+    collection than its current one, for a reader that puts the values on its geometries. A
+    mapping instead names the version to keep for some collections, such as the one their
+    geometries were read at; the others keep their current one. Rows naming no version, of a
+    collection not registered, or of a table without a collection or version column are kept.
     """
     declared = schema_of(record)
     conditions = []
@@ -424,7 +431,37 @@ def read_rows(
     flt = None
     for condition in conditions:
         flt = condition if flt is None else flt & condition
-    return _dataset(record, declared).to_table(filter=flt).sort_by(row_order(declared))
+    rows = _dataset(record, declared).to_table(filter=flt)
+    if current_version is not False:
+        rows = _of_current_versions(rows, declared, {} if current_version is True else current_version)
+    return rows.sort_by(row_order(declared))
+
+
+def _of_current_versions(rows: pa.Table, declared: TableSchema, pinned: Mapping[str, str | datetime]) -> pa.Table:
+    """The *rows* without those naming another version of their collection than *pinned* or its current one."""
+    from open_geo_service.features.bindings import version_instant
+    from open_geo_service.features.services import registered_collections
+
+    collection, version = declared.represented_by("collection_id"), declared.represented_by("collection_version")
+    if collection is None or version is None or len(rows) == 0:
+        return rows
+    current = {key: record.created_at for key, record in registered_collections().items()} | dict(pinned)
+    other = [
+        (pc.field(collection) == named_collection) & (pc.field(version) == named_version)
+        for named_collection, named_version in (
+            (pair[collection], pair[version])
+            for pair in rows.select([collection, version]).group_by([collection, version]).aggregate([]).to_pylist()
+        )
+        if named_version is not None
+        and (kept := current.get(str(named_collection))) is not None
+        and version_instant(named_version) != version_instant(kept)
+    ]
+    if not other:
+        return rows
+    leave_out = other[0]
+    for condition in other[1:]:
+        leave_out = leave_out | condition
+    return rows.filter(~leave_out)
 
 
 def _column_representing(declared: TableSchema, meaning: str) -> str:

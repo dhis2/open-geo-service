@@ -66,8 +66,12 @@ def load_table(id: str, geometries: Any, temporal_extent: Any = None) -> xr.Data
         )
     value_column = declared.values[0]
     start, end = _bounds(temporal_extent, record.period_type)
-    rows = store.read_rows(record, start=start, end=end).to_pylist()
-    rows = _rows_for_geometries(id, rows, declared, _source_of(geometries))
+    source = _source_of(geometries)
+    # The version the geometries were read at, which a boundary refresh since leaves behind.
+    rows = store.read_rows(
+        record, start=start, end=end, current_version=dict([source]) if source is not None else True
+    ).to_pylist()
+    _require_collection(id, rows, declared, source)
     record_features(geometries)
     frame = geometries_to_frame(geometries)
     ids = [str(label) for label in frame.index]
@@ -129,40 +133,23 @@ def _source_of(geometries: Any) -> tuple[str, str] | None:
     return None
 
 
-def _rows_for_geometries(
+def _require_collection(
     table_id: str, rows: list[dict[str, Any]], declared: TableSchema, source: tuple[str, str] | None
-) -> list[dict[str, Any]]:
-    """The *rows* computed for the geometries: their collection's version, the current one when unknown.
+) -> None:
+    """Refuse *rows* reporting on another collection than the one a registered collection's read gave (*source*).
 
-    Geometries a registered collection's read gave (*source*) must be the collection the rows
-    report on: another with the same feature ids but other shapes would pass the id check and give
+    Another collection with the same feature ids but other shapes would pass the id check and give
     the rows shapes they were not computed for. Geometries that name no collection, as inline
-    GeoJSON, are checked by feature id alone. Without a collection or version column, all rows.
+    GeoJSON, are checked by feature id alone.
     """
-    from open_geo_service.features.bindings import version_instant
-    from open_geo_service.features.services import registered_collections
-
     collection_column = declared.represented_by("collection_id")
-    version_column = declared.represented_by("collection_version")
-    if collection_column is None:
-        return rows
-    if source is not None and (reported := sorted({str(row[collection_column]) for row in rows} - {source[0]})):
+    if source is None or collection_column is None:
+        return
+    if reported := sorted({str(row[collection_column]) for row in rows} - {source[0]}):
         raise ValueError(
             f"load_table: table dataset '{table_id}' reports on {reported}, but the geometries are from "
             f"'{source[0]}'; bind the feature collection the table was computed for"
         )
-    if version_column is None:
-        return rows
-    if source is not None:
-        versions = {source[0]: version_instant(source[1])}
-    else:
-        versions = {key: version_instant(record.created_at) for key, record in registered_collections().items()}
-
-    def current(row: dict[str, Any]) -> bool:
-        version = versions.get(str(row[collection_column]))
-        return version is None or row[version_column] is None or version_instant(row[version_column]) == version
-
-    return [row for row in rows if current(row)]
 
 
 _QUARTER = re.compile(r"(?P<year>\d{4})-Q(?P<quarter>[1-4])")

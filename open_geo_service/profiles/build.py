@@ -314,9 +314,9 @@ def _values(
 
     Columns are found by what they represent, so any table schema with a feature and a value
     column can be shown; *value* names the value column of a table with several. *by* names the
-    column whose values are the parts of a card. Rows of another version of the collection than
-    its current one are left out, as `load_table` leaves them out: they were computed for other
-    boundaries. Each feature, period and part must have one row left after *where*.
+    column whose values are the parts of a card. Only the rows of the collection's current
+    version are read: others were computed for other boundaries. Each feature, period and part
+    must have one row left after *where*.
     """
     from open_geo_service.tables import store
 
@@ -335,12 +335,9 @@ def _values(
     period, unit = declared.represented_by("period_start"), declared.represented_by("unit")
     collection = collection_id if declared.represented_by("collection_id") is not None else None
     try:
-        rows = store.read_rows(record, collection_id=collection, equals=where)
+        rows = store.read_rows(record, collection_id=collection, equals=where, current_version=True)
     except ValueError as exc:
         return None, f"cannot be selected with 'where': {exc}"
-    version = declared.represented_by("collection_version")
-    if version is not None and collection is not None:
-        rows = _of_version(rows, version, _collection_version(collection_id))
     count = len(rows)
     values = pa.table(
         {
@@ -369,19 +366,6 @@ def _collection_version(collection_id: str) -> str | None:
 
     record = registered_collections().get(collection_id)
     return version_instant(record.created_at).isoformat() if record is not None else None
-
-
-def _of_version(rows: pa.Table, column: str, current: str | None) -> pa.Table:
-    """The *rows* of the *current* version, or naming none; all of them when the version is not known."""
-    from open_geo_service.features.bindings import version_instant
-
-    if current is None:
-        return rows
-    named = [name for name in pc.unique(rows.column(column)).to_pylist() if name is not None]
-    other = [name for name in named if version_instant(name).isoformat() != current]
-    if not other:
-        return rows
-    return rows.filter(pc.invert(pc.is_in(rows.column(column), pa.array(other, rows.schema.field(column).type))))
 
 
 def _years_before(day: date, years: int) -> date:

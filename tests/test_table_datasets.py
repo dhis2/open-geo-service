@@ -692,6 +692,10 @@ def test_load_table_reads_the_current_values_as_a_cube() -> None:
     )
     # The earlier read's geometries are the boundaries the values were computed for.
     assert load_table("precip_districts", districts).sizes["t"] == 1
+    # Once the table is written for the new boundaries, it is the other way round.
+    _write([_row("D1", 1.5), _row("D2", 2.5)], written_at=LATER)
+    assert load_table("precip_districts", collection).values.tolist() == [[1.5, 2.5]]
+    assert load_table("precip_districts", districts).sizes["t"] == 0
 
 
 def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() -> None:
