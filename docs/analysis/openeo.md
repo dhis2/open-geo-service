@@ -91,7 +91,7 @@ cube = conn.load_collection(
 )
 ```
 
-`spatial_extent` is in longitude and latitude (EPSG:4326) unless it names a `crs`, as openEO defines it. It is transformed into the dataset's own CRS, so the same extent selects the same area of a dataset stored in a national projection. An extent that selects no cells is refused, and the error gives the dataset's extent.
+`spatial_extent` is in longitude and latitude (EPSG:4326) unless it names a `crs`, as openEO defines it. It is transformed into the dataset's own CRS, so the same extent selects the same area of a dataset stored in a national projection: the cube covers the extent, and its cells centred outside the extent are no data. An extent that selects no cells is refused, and the error gives the dataset's extent.
 
 Chain operations exactly as in the [openEO Python client docs](https://open-eo.github.io/openeo-python-client/):
 

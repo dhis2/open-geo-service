@@ -267,6 +267,13 @@ def test_a_spatial_extent_selects_the_same_area_whatever_its_crs(
     full = cube()
     assert loaded.sizes["x"] == int(((full.x >= west) & (full.x <= east)).sum())
     assert loaded.sizes["y"] == int(((full.y >= south) & (full.y <= north)).sum())
+    # Of those, the cells whose centres fall outside the extent itself are masked, so they cannot
+    # reach an aggregation; every cell centred inside it keeps its value.
+    to_extent = Transformer.from_crs(store_crs, f"EPSG:{extent.get('crs', 4326)}", always_xy=True)
+    xs, ys = to_extent.transform(*np.meshgrid(loaded.x.values, loaded.y.values))
+    inside = (xs >= extent["west"]) & (xs <= extent["east"]) & (ys >= extent["south"]) & (ys <= extent["north"])
+    assert (loaded.isel(t=0).notnull().values == inside).all()
+    assert loaded.dtype == np.float32
 
     # An extent beside the data is refused, with the dataset's extent in the request's CRS.
     beside = {"west": 20.0, "south": 60.5, "east": 20.5, "north": 60.7}

@@ -50,8 +50,10 @@ def select_spatial_extent(ds: xr.Dataset, spatial_extent: Any, dataset_id: str) 
     """The cells of *ds* inside *spatial_extent*, given in any CRS (EPSG:4326 when it names none).
 
     The extent is transformed into the dataset's own CRS, as a box containing the whole of it,
-    before the cells are selected. An extent that selects no cells is refused with the
-    dataset's extent in the CRS the request used. An extent with a bound left out is refused.
+    and the cells in that box are selected. In another CRS that box reaches beyond the extent,
+    so the cells whose centres fall outside the extent are then set to NaN. An extent that
+    selects no cells is refused with the dataset's extent in the CRS the request used. An
+    extent with a bound left out is refused.
     """
     from open_geo_service.shared.crs import dataset_crs, transform_bbox
 
@@ -77,7 +79,10 @@ def select_spatial_extent(ds: xr.Dataset, spatial_extent: Any, dataset_id: str) 
 
     selected = ds.sel({x_dim: _ascending_or_descending(ds[x_dim], west, east)})
     selected = selected.sel({y_dim: _ascending_or_descending(ds[y_dim], south, north)})
-    if selected.sizes[x_dim] == 0 or selected.sizes[y_dim] == 0:
+    inside = None
+    if requested != stored and selected.sizes[x_dim] and selected.sizes[y_dim]:
+        inside = _centres_inside(selected, x_dim, y_dim, stored, requested, bbox)
+    if selected.sizes[x_dim] == 0 or selected.sizes[y_dim] == 0 or (inside is not None and not inside.any()):
         available = _extent_in(ds, x_dim, y_dim, stored, requested)
         raise HTTPException(
             status_code=400,
@@ -87,7 +92,25 @@ def select_spatial_extent(ds: xr.Dataset, spatial_extent: Any, dataset_id: str) 
                 f"east {available[2]:.6g}, north {available[3]:.6g}."
             ),
         )
-    return selected
+    if inside is None:
+        return selected
+    # Only the variables on the grid: a mask broadcast onto any other would give it the grid's dimensions.
+    return selected.assign(
+        {name: var.where(inside) for name, var in selected.data_vars.items() if x_dim in var.dims and y_dim in var.dims}
+    )
+
+
+def _centres_inside(
+    ds: xr.Dataset, x_dim: str, y_dim: str, stored: str, requested: str, bbox: dict[str, float]
+) -> xr.DataArray:
+    """Whether each cell centre of *ds*, transformed into *requested*, lies inside *bbox*."""
+    import numpy as np
+    from pyproj import Transformer
+
+    xs, ys = np.meshgrid(ds[x_dim].values, ds[y_dim].values)
+    x, y = Transformer.from_crs(stored, requested, always_xy=True).transform(xs, ys)
+    inside = (x >= bbox["west"]) & (x <= bbox["east"]) & (y >= bbox["south"]) & (y <= bbox["north"])
+    return xr.DataArray(inside, coords={y_dim: ds[y_dim], x_dim: ds[x_dim]}, dims=(y_dim, x_dim))
 
 
 def _ascending_or_descending(coord: xr.DataArray, low: float, high: float) -> slice:
