@@ -30,6 +30,7 @@ from open_geo_service.storage import layout
 
 if TYPE_CHECKING:
     from open_geo_service.tables.schemas import TableSchema
+    from open_geo_service.tables.sources import TableSources
 
 
 def catalog_readme(where: stac_links.Links) -> str:
@@ -195,11 +196,30 @@ def collection_agents(kind: layout.Kind, dataset_id: str, where: stac_links.Link
 
 def _providers(template: dict[str, Any], artifact: ArtifactRecord, where: stac_links.Links) -> list[str]:
     """The providers the STAC document publishes, this instance last as processor and host, so the two agree."""
+    return provider_lines(
+        provenance._published_providers(template, where, provenance._processor_provider(artifact, where))
+    )
+
+
+def provider_lines(providers: list[dict[str, Any]]) -> list[str]:
+    """A README's list of the providers a STAC document publishes, with their roles."""
     lines = []
-    for provider in provenance._published_providers(template, where, provenance._processor_provider(artifact, where)):
+    for provider in providers:
         name = f"[{provider['name']}]({provider['url']})" if provider.get("url") else provider["name"]
         roles = f" ({', '.join(provider['roles'])})" if provider.get("roles") else ""
         lines.append(f"- {name}{roles}")
+    return lines
+
+
+def licence_lines(sources: TableSources) -> list[str]:
+    """A README's licence section for data computed from *sources*: each licence that binds it."""
+    licences = [licence for licence in sources.licences if licence.identifier or licence.name]
+    if not licences:
+        return ["Not declared." if sources.own is not None else "Not declared by the datasets it was computed from."]
+    lines = ["Computed from several datasets, so the licence of each applies:", ""] if len(sources.licences) > 1 else []
+    for licence in sources.licences:
+        text = licence.name or licence.identifier or "Not declared"
+        lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
     return lines
 
 
@@ -304,18 +324,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
     summary = summarize(artifact)
     declared = schema_of(artifact)
     lines = [f"# {artifact.dataset_name}", "", sources.description(artifact)]
-    lines += ["", "## Licence", ""]
-    licences = [licence for licence in sources.licences if licence.identifier or licence.name]
-    if not licences:
-        lines.append(
-            "Not declared." if sources.own is not None else "Not declared by the datasets it was computed from."
-        )
-    else:
-        if len(sources.licences) > 1:
-            lines += ["Computed from several datasets, so the licence of each applies:", ""]
-        for licence in sources.licences:
-            text = licence.name or licence.identifier or "Not declared"
-            lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
+    lines += ["", "## Licence", "", *licence_lines(sources)]
     lines += ["", "## Provenance", ""]
     lines += _providers(template, artifact, where)
     for link in provenance._derived_from(artifact, where):

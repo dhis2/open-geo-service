@@ -64,6 +64,22 @@ SCHEMA = pa.schema(
         pa.field("unit", pa.string()),
     ]
 )
+COLUMN_DESCRIPTIONS = {
+    "card": "Id of the card the row belongs to, as the profile's definition names it.",
+    "feature_id": (
+        "Identifier of the feature, as the feature collection's identifier property holds it: "
+        "joins each row to its feature."
+    ),
+    "period_start": "First day of the period the value is for; empty for a value without a period.",
+    "part": "The part of the card the value is for, such as one land cover class, when the card is split; else empty.",
+    "value": "The card's value for the feature, period and part.",
+    "comparison": (
+        "The value it is compared with, such as the long-term mean for the same period; empty when "
+        "the card compares with nothing."
+    ),
+    "unit": "Unit of `value` and `comparison`.",
+}
+"""What each column of a profile file holds, for its STAC collection's `table:columns`."""
 _build_lock = threading.Lock()
 
 

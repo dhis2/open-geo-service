@@ -147,8 +147,9 @@ file is stored in the catalog folder, on disk or in a bucket.
 
 Each profile with a built file is in the [STAC catalog](../interfaces/stac-catalog.md), in its
 `profiles` sub-catalog, as datasets are: its title and description, the tables and feature
-collections it is built from as `derived_from` links, their licences and providers, and one
-Parquet asset per feature collection: the file of its current definition. To read a file
+collections it is built from as `derived_from` links, their licences and providers, the first
+and last period of its cards, its columns described with the table extension, and one Parquet
+asset per feature collection: the file of its current definition. To read a file
 directly from storage, follow the asset's `href`, relative to the collection, as for a dataset's
 data. A bucket open to public reads lets anyone read a profile's collection and the files of its
 current definition while anyone may read every table and feature collection it reads; a profile

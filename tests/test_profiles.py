@@ -261,12 +261,24 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         "../../vectors/districts/collection.json",
     }
     assert client.get(f"/stac/profiles/overview/{digest}/districts.parquet").content == response.content
+    # Its columns described, its time range that of the cards with periods (land is for 2026-01 only).
+    assert [column["name"] for column in collection["table:columns"]][:2] == ["card", "feature_id"]
+    assert all(column["description"] for column in collection["table:columns"])
+    assert collection["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"]]
+    readme = client.get("/stac/profiles/overview/README.md").text
+    assert "## Licence" in readme and "## Provenance" in readme
+    assert "- Computed from: [rain](../../tables/rain/collection.json)" in readme
+    # Its example names a feature in the file, so it runs as written.
+    assert "WHERE feature_id = 'D1';" in client.get("/stac/profiles/overview/AGENTS.md").text
     if storage_backend == "local":
         # rashid finds nothing in it that it does not find in the tables it reads, which in this
         # test have neither a template nor an instance address.
-        findings = [f for f in _rashid(instance.parent / "catalog") if f["severity"] == "error"]
-        ours = {f["rule_id"] for f in findings if f["path"].startswith("profiles/")}
-        assert ours and ours <= {f["rule_id"] for f in findings if f["path"].startswith("tables/")}
+        findings = _rashid(instance.parent / "catalog")
+        errors = [f for f in findings if f["severity"] == "error"]
+        ours = {f["rule_id"] for f in errors if f["path"].startswith("profiles/")}
+        assert ours and ours <= {f["rule_id"] for f in errors if f["path"].startswith("tables/")}
+        # And no tabular warning: its columns and time range are described.
+        assert not [f for f in findings if f["path"].startswith("profiles/") and f["rule_id"] == "PTL-DAT-015"]
 
     # A new month reaches the profile with the update that wrote it; another table's update rebuilds nothing.
     _rain("03", 60.0, 50.0)
