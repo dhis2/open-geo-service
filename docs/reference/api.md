@@ -201,6 +201,9 @@ same way. An async ingestion or refresh, a sync job and a scheduled sync record 
 
 ## Datasets
 
+A dataset id names one dataset: a raster, a feature collection or a table. An ingest, refresh,
+openEO publication or table write under an id a dataset of another kind holds is refused.
+
 `GET /datasets` lists the managed datasets: rasters, feature collections and tables. A dataset
 the caller may not read is not among `items`; it is named, by id and title only, in
 `restricted`:

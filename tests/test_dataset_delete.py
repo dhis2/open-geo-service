@@ -84,7 +84,8 @@ def test_a_deleted_dataset_is_gone_from_every_listing_and_its_folder_and_the_oth
     for dataset_id, kind in KINDS.items():
         assert _files(dataset_id), dataset_id
         assert client.get(f"/stac/{kind}/{dataset_id}/collection.json").status_code == 200
-    # One id can hold datasets of two kinds, so a delete removes its folder of every kind.
+    # A table folder under the raster's id, as an instance from before one id named one dataset can
+    # hold: a delete removes the id's folder of every kind.
     rain_rows = layout.dataset_dir(layout.Kind.TABLE, "rain")
     staged = tmp_path / "rows.parquet"
     staged.write_bytes(b"rows")

@@ -63,7 +63,8 @@ class Deleted:
 def delete_dataset(dataset_id: str) -> Deleted:
     """Delete every version of *dataset_id*, its sync schedule and its folders, then rewrite the catalog.
 
-    Its folder of every kind is removed, as one id can hold a raster and a table at once.
+    Its folder of every kind is removed: an instance from before one id named one dataset can
+    hold a raster and a table under the same id.
 
     Raises `LookupError` for a dataset with no records and no unfinished delete,
     :class:`DatasetInUse` while it is written or a pipeline or recipe uses it, and
