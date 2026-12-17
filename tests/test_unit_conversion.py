@@ -56,6 +56,7 @@ def test_amount_as_rate_leaves_a_variable_without_units() -> None:
         ({"units": "K"}, {"units": "degC"}, [-273.15, 0.0, 26.85]),  # the same quantity: converted
         ({"units": "m"}, {"units": "mm"}, [0.0, 273150.0, 300000.0]),
         ({"units": "mm/day"}, {"units": "mm/d"}, [0.0, 273.15, 300.0]),  # another spelling of the same unit
+        ({"units": ""}, {"units": "%"}, [0.0, 27315.0, 30000.0]),  # dimensionless
         ({}, {"units": "degC"}, [0.0, 273.15, 300.0]),  # no units
         ({"units": "m of water equivalent"}, {"units": "mm"}, [0.0, 273.15, 300.0]),  # unknown units
         ({"units": "K"}, {"units": "people"}, [0.0, 273.15, 300.0]),
@@ -82,6 +83,7 @@ def test_a_variable_is_converted_to_its_templates_units_only_when_they_measure_t
         ("mm", "mm/d"),  # an amount per step declared as a rate
         ("m", "mm/d"),
         ("kg m-2 s-1", "mm/d"),  # a flux, which labelling would scale by 1/86400
+        ("", "degC"),  # dimensionless
     ],
 )
 def test_a_variable_in_units_of_another_quantity_is_refused(source: str, template: str) -> None:
