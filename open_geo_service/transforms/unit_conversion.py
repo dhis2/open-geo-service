@@ -1,30 +1,29 @@
-"""Unit conversion transforms: named functions for common unit conversions."""
+"""Unit conversion and unit labelling for ingested variables."""
 
 import logging
-from typing import Any
 
 import xarray as xr
+
+from open_geo_service.shared.import_lock import IMPORT_LOCK
+from open_geo_service.shared.units import convert_to
 
 logger = logging.getLogger(__name__)
 
 
-def _apply(ds: xr.Dataset, dataset: dict[str, Any], *, scale: float, offset: float, units: str) -> xr.Dataset:
-    varname = dataset["variable"]
-    da = ds[varname]
-    converted = da * scale + offset if scale != 1.0 else da + offset
-    return ds.assign({varname: converted.assign_attrs({**da.attrs, "units": units})})
+def convert_variable_units(ds: xr.Dataset, variable: str, units: str) -> xr.Dataset:
+    """Convert ``variable`` to ``units`` (a CF/udunits string) with `shared.units.convert_to`.
 
-
-def kelvin_to_celsius(ds: xr.Dataset, dataset: dict[str, Any]) -> xr.Dataset:
-    """Convert the dataset variable from Kelvin to degrees Celsius."""
-    logger.info("Converting '%s' from K to °C", dataset["variable"])
-    return _apply(ds, dataset, scale=1.0, offset=-273.15, units="degC")
-
-
-def metres_to_mm(ds: xr.Dataset, dataset: dict[str, Any]) -> xr.Dataset:
-    """Convert the dataset variable from metres to millimetres."""
-    logger.info("Converting '%s' from m to mm", dataset["variable"])
-    return _apply(ds, dataset, scale=1000.0, offset=0.0, units="mm")
+    The same conversion as the ``convert_units`` process. Raises ValueError when the variable
+    declares no units, or units that cannot be converted to ``units``.
+    """
+    da = ds[variable]
+    if not da.attrs.get("units"):
+        raise ValueError(f"{variable!r} declares no units, so it cannot be converted to {units!r}")
+    try:
+        converted = convert_to(da, units)
+    except ValueError as exc:
+        raise ValueError(f"{variable!r}: {exc}") from None
+    return ds.assign({variable: converted})
 
 
 def is_accumulated(da: xr.DataArray) -> bool:
@@ -45,8 +44,9 @@ def amount_as_rate(ds: xr.Dataset, variable: str, per: str) -> xr.Dataset:
     are missing, unparseable (``m of water equivalent``) or already a rate (``kg m-2 s-1``) are
     returned unchanged, since appending ``per`` to them would not describe the values.
     """
-    from xclim.core.units import units as registry
-    from xclim.core.units import units2pint
+    with IMPORT_LOCK:
+        from xclim.core.units import units as registry
+        from xclim.core.units import units2pint
 
     da = ds[variable]
     units = da.attrs.get("units")

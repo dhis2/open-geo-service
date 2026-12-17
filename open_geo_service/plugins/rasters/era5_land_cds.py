@@ -23,9 +23,8 @@ from open_geo_service.shared.zarr import DEFAULT_MAX_CACHE_BYTES, CachedTimeSeri
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
 from open_geo_service.transforms.unit_conversion import (
     amount_as_rate,
+    convert_variable_units,
     is_accumulated,
-    kelvin_to_celsius,
-    metres_to_mm,
 )
 
 _CDS_ZARR_GROUPS = {
@@ -59,14 +58,14 @@ _CDS_ZARR_STORES = {
     for variable, group in _CDS_ZARR_VARIABLE_GROUPS.items()
 }
 _CDS_TIME_DIM = "time"
-_UNIT_TRANSFORMS = {
-    "kelvin_to_celsius": kelvin_to_celsius,
-    "metres_to_mm": metres_to_mm,
-}
 
 
 class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
-    """Read one variable from a CDS geo-chunked ERA5-Land ARCO Zarr store."""
+    """Read one variable from a CDS geo-chunked ERA5-Land ARCO Zarr store.
+
+    ``units`` (a CF/udunits string, e.g. ``degC``) converts the variable from the units the store
+    declares; without it the values keep the store's units.
+    """
 
     max_concurrency = 1
     commit_batch_size = 24
@@ -75,7 +74,7 @@ class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
         self,
         variable: str,
         zarr_url: str | None = None,
-        unit_transform: str | None = None,
+        units: str | None = None,
         max_cache_bytes: int = DEFAULT_MAX_CACHE_BYTES,
         **kwargs: Any,
     ) -> None:
@@ -86,12 +85,8 @@ class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
                 "specify its CDS geo-chunked Zarr URL with 'zarr_url'"
             )
 
-        if unit_transform:
-            if unit_transform not in _UNIT_TRANSFORMS.keys():
-                raise ValueError(f"Unknown unit_transform {unit_transform!r}; expected one of {list(_UNIT_TRANSFORMS)}")
-
         self.variable = variable
-        self.unit_transform = unit_transform
+        self.units = units
 
         self._zarr = CachedTimeSeriesZarr(
             source_url,
@@ -136,10 +131,9 @@ class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
         ds = ds.rio.write_crs("EPSG:4326")
         ds = normalize_period(ds, variable=self.variable, bbox=list(bbox), time_dim=_CDS_TIME_DIM)
         ds = normalize_y_direction(ds)
-        if not self.unit_transform or self.unit_transform == "none":
+        if self.units is None:
             return ds
-        transform = _UNIT_TRANSFORMS[self.unit_transform]
-        return transform(ds, {"variable": self.variable})
+        return convert_variable_units(ds, self.variable, self.units)
 
     def _fetch_cutoff(self) -> datetime:
         if self._cached_cutoff is None:
