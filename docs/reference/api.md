@@ -571,8 +571,8 @@ curl -s -X POST http://127.0.0.1:9000/tables -H 'Content-Type: application/json'
 ```
 
 A dataset with no time axis gives one row per feature, in the `static_aggregation` schema. For a
-dataset with periods, `start` and `end` (period names, such as `2026-01`) give the interval the
-workflow's temporal-interval parameter receives, and the rows have the `aggregation` schema; a
+dataset with periods, `start` and `end` (period names, such as `2026-01`, or dates; a timestamp is
+refused with 422) give the interval the workflow's temporal-interval parameter receives, and the rows have the `aggregation` schema; a
 workflow that needs an interval and is given none is refused with 400. Saved again, the result
 replaces what it covers: a save without an interval replaces the whole table, and one with an
 interval replaces the rows of the periods wholly inside it and keeps the others, so a later
