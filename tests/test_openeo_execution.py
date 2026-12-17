@@ -55,16 +55,16 @@ _RASTER_ARTIFACT = SimpleNamespace(format=ArtifactFormat.ICECHUNK)
 # ---------------------------------------------------------------------------
 
 
-def testbbox_to_dict_none_returns_none() -> None:
+def test_bbox_to_dict_none_returns_none() -> None:
     assert bbox_to_dict(None) is None
 
 
-def testbbox_to_dict_plain_dict_lowercases_keys() -> None:
+def test_bbox_to_dict_plain_dict_lowercases_keys() -> None:
     result = bbox_to_dict({"West": 1.0, "East": 2.0, "South": 3.0, "North": 4.0})
     assert result == {"west": 1.0, "east": 2.0, "south": 3.0, "north": 4.0}
 
 
-def testbbox_to_dict_pydantic_object() -> None:
+def test_bbox_to_dict_pydantic_object() -> None:
     bbox = MagicMock()
     bbox.west, bbox.south, bbox.east, bbox.north = 1.0, 2.0, 3.0, 4.0
     result = bbox_to_dict(bbox)
