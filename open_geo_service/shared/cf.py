@@ -144,19 +144,27 @@ def apply_cf_metadata(
     return obj
 
 
-def convert_to_template_units(ds: "xr.Dataset", attrs: dict[str, Any], *, variable: str | None) -> "xr.Dataset":
-    """Convert the variables `apply_cf_metadata` stamps to the template's units, before they are stamped.
+def convert_to_template_units(ds: "xr.Dataset", template: dict[str, Any] | None) -> "xr.Dataset":
+    """Convert the variables `apply_cf_metadata` stamps to the dataset *template*'s units, before they are stamped.
 
-    A variable whose units measure the same quantity as the template's is converted to them; any
-    other is left for the stamping to label (`shared.units.convert_to_declared`). A categorical
-    dataset (one with ``flag_values``) is never converted: its values are class codes.
+    A variable whose units measure the same quantity as the template's is converted to them, and one
+    without known units is left for the stamping to label. A variable in units of another quantity
+    is refused with a ValueError (`shared.units.convert_to_declared`). A categorical dataset (one
+    with ``flag_values``) is never converted: its values are class codes.
     """
+    attrs = cf_attrs_from_template(template)
     units = attrs.get("units")
-    if not isinstance(units, str) or "flag_values" in attrs:
+    if template is None or not isinstance(units, str) or "flag_values" in attrs:
         return ds
     from open_geo_service.shared.units import convert_to_declared
 
-    return ds.assign({name: convert_to_declared(ds[name], units) for name in _targets(ds, variable)})
+    template_id = str(template.get("id", ""))
+    return ds.assign(
+        {
+            name: convert_to_declared(ds[name], units, template=template_id)
+            for name in _targets(ds, template.get("variable"))
+        }
+    )
 
 
 def _targets(ds: "xr.Dataset", variable: str | None) -> list[Any]:

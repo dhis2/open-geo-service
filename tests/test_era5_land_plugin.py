@@ -8,10 +8,9 @@ import numpy as np
 import pytest
 import xarray as xr
 import yaml
-from xclim.core.units import units2pint
 
 from open_geo_service import storage
-from open_geo_service.plugins.rasters import era5_land_cds, era5_land_edh
+from open_geo_service.plugins.rasters import era5_heat, era5_land_cds, era5_land_edh
 from open_geo_service.plugins.rasters.era5_land_cds import (
     ERA5LandCDSDailyFromHourlyPlugin,
     ERA5LandCDSDailyRelHumPlugin,
@@ -29,6 +28,7 @@ _SOURCE_ATTRS = {
     "t2m": {"units": "K", "GRIB_stepType": "instant"},
     "d2m": {"units": "K", "GRIB_stepType": "instant"},
     "tp": {"units": "m", "GRIB_stepType": "accum"},
+    "utci": {"units": "K"},
 }
 
 
@@ -59,7 +59,7 @@ def _edh_store(variable: str, end: str, daily_values: np.ndarray | None = None) 
 def _era5_templates() -> list[dict[str, Any]]:
     rasters = pathlib.Path(era5_land_cds.__file__).parent
     templates: list[dict[str, Any]] = []
-    for name in ("era5_land_cds.yaml", "era5_land_edh.yaml"):
+    for name in ("era5_land_cds.yaml", "era5_land_edh.yaml", "era5_heat.yaml"):
         templates += yaml.safe_load((rasters / name).read_text(encoding="utf-8"))
     # A static template is produced by a workflow, not ingested by a plugin.
     return [template for template in templates if "ingestion" in template]
@@ -92,23 +92,26 @@ def _ingest(template: dict[str, Any], period: str, bbox: list[float], tmp_path: 
 
 
 @pytest.mark.parametrize("template", _era5_templates(), ids=lambda t: t["id"])
-def test_plugin_output_units_convert_to_the_template(monkeypatch: pytest.MonkeyPatch, template: dict[str, Any]) -> None:
-    """Units of another quantity would be relabelled rather than converted on ingest."""
-    if template["ingestion"]["plugin"].rsplit(".", 1)[0].endswith("era5_land_cds"):
+def test_plugin_output_units_convert_to_the_template(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, template: dict[str, Any]
+) -> None:
+    """The ingest refuses units of another quantity, so each template must declare what its plugin can convert to."""
+    module = template["ingestion"]["plugin"].rsplit(".", 2)[1]
+    if module == "era5_land_cds":
         # One store holding every variable, as a plugin may read more than one (relative humidity).
-        store = xr.merge([_cds_store(variable, np.ones(49)) for variable in _SOURCE_ATTRS])
+        store = xr.merge([_cds_store(variable, np.ones(49)) for variable in ("t2m", "d2m", "tp")])
         monkeypatch.setattr(era5_land_cds, "_open_cds_zarr", lambda _url: store)
+        period, bbox = "2020-01-01", _CDS_BBOX
+    elif module == "era5_heat":
+        store = _cds_store("utci", np.full(48, 300.0))
+        monkeypatch.setattr(era5_heat, "_open_cds_zarr", lambda _url: store)
         period, bbox = "2020-01-01", _CDS_BBOX
     else:
         store = _edh_store(template["ingestion"]["params"]["variable"], "2020-01-31")
         monkeypatch.setattr(era5_land_edh, "_open_edh_zarr", lambda _url: store)
         period, bbox = "2020-01", _EDH_BBOX
 
-    produced = _plugin(template).fetch_period(period, bbox)[template["variable"]].attrs["units"]
-
-    assert units2pint(produced).dimensionality == units2pint(template["units"]).dimensionality, (
-        f"{produced!r} vs {template['units']!r}"
-    )
+    assert _ingest(template, period, bbox, tmp_path).attrs["units"] == template["units"]
 
 
 # --- CDS: hourly to daily ----------------------------------------------------------------
@@ -145,6 +148,11 @@ def test_cds_daily_precipitation_sums_the_hours_in_mm(monkeypatch: pytest.Monkey
     assert float(day.sel(y=-2.0, x=28.5)) == 0.0
     assert float(day.sel(y=-2.0, x=29.0)) == pytest.approx(24.0)
     assert day.attrs["units"] == "mm"
+
+    # Declared as a rate, the day's total in metres would be relabelled 1000 times too small.
+    as_rate = {**_template("era5land_precipitation_daily"), "units": "mm/d"}
+    with pytest.raises(ValueError, match="tp is in 'm', .* from the 'mm/d' dataset template"):
+        _ingest(as_rate, "2020-01-01", _CDS_BBOX, tmp_path / "as_rate")
 
 
 def test_cds_daily_precipitation_runs_from_0100_through_the_next_midnight(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,6 +199,16 @@ def test_cds_rejects_a_variable_without_a_known_store() -> None:
 def test_cds_rejects_an_unknown_aggregation() -> None:
     with pytest.raises(ValueError, match="temporal_aggregation"):
         ERA5LandCDSDailyFromHourlyPlugin(variable="t2m", temporal_aggregation="median")
+
+
+@pytest.mark.parametrize("template", _era5_templates(), ids=lambda t: t["id"])
+def test_a_left_over_unit_transform_is_refused(template: dict[str, Any]) -> None:
+    """Instance templates copied from an older core still carry it; the template's units replace it."""
+    template = {**template, "ingestion": {**template["ingestion"]}}
+    template["ingestion"]["params"] = {**template["ingestion"]["params"], "unit_transform": "kelvin_to_celsius"}
+
+    with pytest.raises(ValueError, match="unit_transform is no longer a plugin parameter"):
+        _plugin(template)
 
 
 def _cds_humidity_store(temperature: np.ndarray, dewpoint: np.ndarray) -> xr.Dataset:

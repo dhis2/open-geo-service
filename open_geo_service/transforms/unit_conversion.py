@@ -1,6 +1,7 @@
 """Unit labelling for ingested variables: accumulated amounts and the rates they become."""
 
 import logging
+from typing import Any
 
 import xarray as xr
 
@@ -47,3 +48,12 @@ def amount_as_rate(ds: xr.Dataset, variable: str, per: str) -> xr.Dataset:
         if dimensionality == power or set(dimensionality) == {"[time]"}:
             return ds
     return ds.assign({variable: da.assign_attrs(units=f"{units} {per}-1")})
+
+
+def reject_unit_transform(params: dict[str, Any]) -> None:
+    """Refuse the ``unit_transform`` parameter ERA5 dataset templates once took, rather than ignore it."""
+    if "unit_transform" in params:
+        raise ValueError(
+            "unit_transform is no longer a plugin parameter: the ingest converts to the dataset template's "
+            "units, so declaring them in 'units' is enough"
+        )
