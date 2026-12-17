@@ -7,6 +7,8 @@ templates the catalogue is already built from, so they never say anything the ST
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from open_geo_service.data_registry.services import datasets as registry_datasets
@@ -275,9 +277,11 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
     route = f"/features/{path_segment(dataset_id)}/data.parquet"
     data = _data_file(where, dataset_id, artifact, route)
     url_literal = _data_url(where, dataset_id, artifact, route).replace("'", "''")
-    # The collection's own extent, in the stored CRS as the covering column is.
+    # The collection's own extent, in the stored CRS as the covering column is, rounded outward
+    # and compared inclusively, so a point on its edge is still read.
     extent = artifact.coverage.spatial
-    west, south, east, north = (_sql_number(v) for v in (extent.xmin, extent.ymin, extent.xmax, extent.ymax))
+    west, south = _sql_bound(extent.xmin, math.floor), _sql_bound(extent.ymin, math.floor)
+    east, north = _sql_bound(extent.xmax, math.ceil), _sql_bound(extent.ymax, math.ceil)
     return "\n".join(
         [
             f"# Reading {artifact.dataset_name}",
@@ -293,7 +297,7 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
             "```sql",
             "INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs;",
             f"SELECT {_sql_identifier(id_property)}, ST_AsText({_sql_identifier(geometry)}) FROM '{url_literal}'",
-            f"WHERE bbox.xmin < {east} AND bbox.xmax > {west} AND bbox.ymin < {north} AND bbox.ymax > {south};",
+            f"WHERE bbox.xmin <= {east} AND bbox.xmax >= {west} AND bbox.ymin <= {north} AND bbox.ymax >= {south};",
             "```",
             "",
             f"With GeoPandas: `geopandas.read_parquet(path, bbox=(west, south, east, north))` on a downloaded "
@@ -461,9 +465,10 @@ def _published_collection(kind: layout.Kind, dataset_id: str) -> tuple[ArtifactR
     return artifact, registry_datasets.get_dataset(artifact.dataset_id) or {}
 
 
-def _sql_number(value: float) -> str:
-    """A bound as SQL reads it: a plain decimal, never scientific notation."""
-    return f"{value:.10f}".rstrip("0").rstrip(".")
+def _sql_bound(value: float, rounding: Callable[[float], int]) -> str:
+    """A bound as SQL reads it: a plain decimal of at most 7 places, rounded by *rounding*."""
+    scale = 10**7
+    return f"{rounding(value * scale) / scale:.7f}".rstrip("0").rstrip(".")
 
 
 def _sql_identifier(name: str) -> str:
