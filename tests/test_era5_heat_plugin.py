@@ -90,7 +90,7 @@ def test_prepared_zarr_normalizes_y_once_for_reused_cached_source(monkeypatch: p
     times = np.arange("2020-01-01", "2020-01-03", dtype="datetime64[h]").astype("datetime64[ns]")
     values = np.arange(48 * 2 * 2, dtype=float).reshape(48, 2, 2) + 273.15
     ds = xr.Dataset(
-        {"utci": (("time", "y", "x"), values)},
+        {"utci": (("time", "y", "x"), values, {"units": "K"})},
         coords={"time": times, "y": [-2.5, -2.0], "x": [28.5, 29.0]},
     )
     plugin._zarr = CachedTimeSeriesZarr("unused", "utci", time_dim="time", opener=lambda _: ds)
@@ -117,6 +117,7 @@ def test_prepared_zarr_normalizes_y_once_for_reused_cached_source(monkeypatch: p
     assert second_day.y.values.tolist() == [-2.0, -2.5]
     np.testing.assert_allclose(first_day.utci.values, values[:24, ::-1, :] - 273.15)
     np.testing.assert_allclose(second_day.utci.values, values[24:, ::-1, :] - 273.15)
+    assert first_day.utci.attrs["units"] == "degC"
 
 
 def test_daily_fetch_reuses_bounded_cache_while_progressing_forward(monkeypatch: pytest.MonkeyPatch):

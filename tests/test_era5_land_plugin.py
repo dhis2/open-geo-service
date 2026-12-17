@@ -88,9 +88,7 @@ def test_plugin_output_units_match_the_template(monkeypatch: pytest.MonkeyPatch,
 def test_cds_daily_temperature_is_the_mean_of_the_utc_day_in_celsius(monkeypatch: pytest.MonkeyPatch) -> None:
     store = _cds_store("t2m", np.arange(48, dtype=float) + 273.15)
     monkeypatch.setattr(era5_land_cds, "_open_cds_zarr", lambda _url: store)
-    plugin = ERA5LandCDSDailyFromHourlyPlugin(
-        variable="t2m", temporal_aggregation="mean", unit_transform="kelvin_to_celsius"
-    )
+    plugin = ERA5LandCDSDailyFromHourlyPlugin(variable="t2m", temporal_aggregation="mean", units="degC")
 
     day = plugin.fetch_period("2020-01-02", _CDS_BBOX)
 
@@ -109,7 +107,7 @@ def test_cds_daily_precipitation_sums_the_hours_in_mm(monkeypatch: pytest.Monkey
     tp[1:13, 0, 1] = np.nan  # (-2.5, 29.0): the first 12 hours of the day missing
     tp[:, 1, 0] = 0.0  # (-2.0, 28.5): dry
     monkeypatch.setattr(era5_land_cds, "_open_cds_zarr", lambda _url: store)
-    plugin = ERA5LandCDSDailyFromHourlyPlugin(variable="tp", temporal_aggregation="sum", unit_transform="metres_to_mm")
+    plugin = ERA5LandCDSDailyFromHourlyPlugin(variable="tp", temporal_aggregation="sum", units="mm")
 
     day = plugin.fetch_period("2020-01-01", _CDS_BBOX).tp.isel(t=0)
 
@@ -117,6 +115,7 @@ def test_cds_daily_precipitation_sums_the_hours_in_mm(monkeypatch: pytest.Monkey
     assert float(day.sel(y=-2.5, x=29.0)) == pytest.approx(12.0)
     assert float(day.sel(y=-2.0, x=28.5)) == 0.0
     assert float(day.sel(y=-2.0, x=29.0)) == pytest.approx(24.0)
+    assert day.attrs["units"] == "mm"
 
 
 def test_cds_daily_precipitation_runs_from_0100_through_the_next_midnight(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,7 +126,7 @@ def test_cds_daily_precipitation_runs_from_0100_through_the_next_midnight(monkey
     hourly[24] = 0.004  # 2020-01-02 00:00: the last hour of 2020-01-01
     store = _cds_store("tp", hourly)
     monkeypatch.setattr(era5_land_cds, "_open_cds_zarr", lambda _url: store)
-    plugin = ERA5LandCDSDailyFromHourlyPlugin(variable="tp", temporal_aggregation="sum", unit_transform="metres_to_mm")
+    plugin = ERA5LandCDSDailyFromHourlyPlugin(variable="tp", temporal_aggregation="sum", units="mm")
 
     day = plugin.fetch_period("2020-01-01", _CDS_BBOX)
 
@@ -165,9 +164,12 @@ def test_cds_rejects_an_unknown_aggregation() -> None:
         ERA5LandCDSDailyFromHourlyPlugin(variable="t2m", temporal_aggregation="median")
 
 
-def test_cds_rejects_an_unknown_unit_transform() -> None:
-    with pytest.raises(ValueError, match="unit_transform"):
-        ERA5LandCDSDailyFromHourlyPlugin(variable="t2m", temporal_aggregation="mean", unit_transform="fahrenheit")
+def test_cds_refuses_units_the_variable_cannot_be_converted_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(era5_land_cds, "_open_cds_zarr", lambda _url: _cds_store("t2m", np.ones(48)))
+    plugin = ERA5LandCDSDailyFromHourlyPlugin(variable="t2m", temporal_aggregation="mean", units="mm")
+
+    with pytest.raises(ValueError, match="'t2m': cannot convert 'K' to 'mm'"):
+        plugin.fetch_period("2020-01-01", _CDS_BBOX)
 
 
 def _cds_humidity_store(temperature: np.ndarray, dewpoint: np.ndarray) -> xr.Dataset:
@@ -227,9 +229,7 @@ def test_cds_daily_relative_humidity_rejects_a_sum() -> None:
 def test_edh_monthly_temperature_is_the_mean_of_daily_means(monkeypatch: pytest.MonkeyPatch) -> None:
     store = _edh_store("t2m", "2020-02-29", np.arange(60, dtype=float) + 273.15)
     monkeypatch.setattr(era5_land_edh, "_open_edh_zarr", lambda _url: store)
-    plugin = ERA5LandEDHMonthlyFromDailyPlugin(
-        variable="t2m", temporal_aggregation="mean", unit_transform="kelvin_to_celsius"
-    )
+    plugin = ERA5LandEDHMonthlyFromDailyPlugin(variable="t2m", temporal_aggregation="mean", units="degC")
 
     january = plugin.fetch_period("2020-01", _EDH_BBOX)
     february = plugin.fetch_period("2020-02", _EDH_BBOX)
@@ -249,7 +249,7 @@ def test_edh_monthly_precipitation_is_the_months_total(monkeypatch: pytest.Monke
     tp[:10, 0, 3] = np.nan  # (10.0, -0.5): the first 10 days of January missing
     tp[:, 1, 0] = 0.0  # (9.5, 0.0): dry
     monkeypatch.setattr(era5_land_edh, "_open_edh_zarr", lambda _url: store)
-    plugin = ERA5LandEDHMonthlyFromDailyPlugin(variable="tp", temporal_aggregation="sum", unit_transform="metres_to_mm")
+    plugin = ERA5LandEDHMonthlyFromDailyPlugin(variable="tp", temporal_aggregation="sum", units="mm")
 
     january = plugin.fetch_period("2020-01", _EDH_BBOX).tp.isel(t=0)
     february = plugin.fetch_period("2020-02", _EDH_BBOX).tp.isel(t=0)

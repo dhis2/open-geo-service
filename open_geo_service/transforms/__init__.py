@@ -1,9 +1,5 @@
-"""Built-in dataset transform functions.
+"""Built-in transforms applied to fetched data before it is stored."""
 
-Each function has the signature:
-    (ds: xr.Dataset, dataset: dict[str, Any]) -> xr.Dataset
-"""
+from .unit_conversion import convert_variable_units
 
-from .unit_conversion import kelvin_to_celsius, metres_to_mm
-
-__all__ = ["kelvin_to_celsius", "metres_to_mm"]
+__all__ = ["convert_variable_units"]
