@@ -536,6 +536,7 @@ class _NetcdfPlugin(_RollingPlugin):
         ds = ds.rio.write_crs(32633, grid_mapping_name="UTM_Zone_33")
         ds["precip"].attrs["_ChunkSizes"] = [1, 1550, 1195]
         ds.attrs["DODS_EXTRA.Unlimited_Dimension"] = "time"
+        ds.attrs["description"] = "Daily precipitation"  # the source's product, not this store's
         return ds
 
 
@@ -579,7 +580,7 @@ def test_a_streamed_store_names_its_grid_mapping_spatial_ref_and_is_not_rewritte
     assert "spatial_ref" in root and "UTM_Zone_33" not in root
     assert root["precip"].attrs["grid_mapping"] == "spatial_ref"
     assert "_ChunkSizes" not in root["precip"].attrs
-    assert not [key for key in root.attrs if key.startswith("DODS")]
+    assert not [key for key in root.attrs if key.startswith("DODS") or key == "description"]
     with open_icechunk_dataset(store_path, branch=WRITE_BRANCH) as stored:
         assert stored.rio.crs.to_epsg() == 32633
 

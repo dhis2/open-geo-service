@@ -151,15 +151,18 @@ def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> No
 
     Source datasets frequently carry CF encoding hints that are useful for
     one-off writes but unstable across repeated append sessions. The streaming
-    path strips them to keep later commits shape-compatible, and with them what a
-    netCDF file read over OPeNDAP leaves behind: its chunk sizes on each variable and
-    its ``DODS_EXTRA`` attributes on the dataset.
+    path strips them to keep later commits shape-compatible, and with them the
+    chunk sizes a netCDF file read over OPeNDAP leaves on each variable.
+
+    The source's dataset attributes are dropped too: they describe the source's product,
+    such as dynamical.org's daily CHIRPS3 description on a monthly sum. The store's own
+    attributes are written from the grid spec.
     """
     cf_keys = frozenset({"scale_factor", "add_offset", "missing_value", "_FillValue", "coordinates", "_ChunkSizes"})
     for name in list(ds.data_vars) + list(ds.coords):
         ds[name].encoding.clear()
         ds[name].attrs = {key: value for key, value in ds[name].attrs.items() if key not in cf_keys}
-    ds.attrs = {key: value for key, value in ds.attrs.items() if not str(key).startswith("DODS")}
+    ds.attrs = {}
     # Only force datetime CF encoding for an actual datetime axis. An ordinal step
     # dimension (e.g. an integer day-of-year climatology) is left as-is.
     if time_dim in ds.coords and ds[time_dim].dtype.kind == "M":
