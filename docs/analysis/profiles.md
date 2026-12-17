@@ -6,9 +6,10 @@ against the long-term mean, and more, side by side. Each card of a profile shows
 dataset for the place. The profile computes nothing: the values come from table datasets that
 workflows and pipelines keep current, so a profile shows what is already stored.
 
-GeoService provides a profile as data; clients decide how to show it. The JSON for one feature
-holds each card's latest value, its comparison and their difference, and the series behind its
-chart; a client turns them into a page, a chart or a sentence.
+GeoService provides a profile as data; clients decide how to show it. It comes in two forms: one
+Parquet file with every feature of a collection, and the JSON for one feature, which holds each
+card's latest value, its comparison and their difference, and the series behind its chart. A
+client turns them into a page, a chart or a sentence.
 
 ## Defining a profile
 
@@ -120,6 +121,12 @@ serves the files the writer built, from the folder its own definitions name, so 
 profile definitions as its writer. A profile whose data keys differ on the reader is not served there.
 
 ## Reading a profile
+
+Read the Parquet file when a client shows many features, such as a table or a map of every
+district, or moves between them: one request gives all of them. Read the JSON when a client
+shows one feature at a time without a Parquet reader, such as a popup in another system, a
+script or an AI assistant: the server picks the feature's rows out of the file and adds the
+labels and latest values.
 
 | Route | Returns |
 |---|---|
