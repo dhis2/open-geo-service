@@ -21,11 +21,7 @@ from open_geo_service.shared.time import (
 )
 from open_geo_service.shared.zarr import DEFAULT_MAX_CACHE_BYTES, CachedTimeSeriesZarr
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
-from open_geo_service.transforms.unit_conversion import (
-    amount_as_rate,
-    convert_variable_units,
-    is_accumulated,
-)
+from open_geo_service.transforms.unit_conversion import amount_as_rate, is_accumulated
 
 _CDS_ZARR_GROUPS = {
     "sfc-soil-water": "005",
@@ -63,8 +59,7 @@ _CDS_TIME_DIM = "time"
 class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
     """Read one variable from a CDS geo-chunked ERA5-Land ARCO Zarr store.
 
-    ``units`` (a CF/udunits string, e.g. ``degC``) converts the variable from the units the store
-    declares; without it the values keep the store's units.
+    Values keep the store's units; the ingest converts them to the template's.
     """
 
     max_concurrency = 1
@@ -74,7 +69,6 @@ class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
         self,
         variable: str,
         zarr_url: str | None = None,
-        units: str | None = None,
         max_cache_bytes: int = DEFAULT_MAX_CACHE_BYTES,
         **kwargs: Any,
     ) -> None:
@@ -86,7 +80,6 @@ class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
             )
 
         self.variable = variable
-        self.units = units
 
         self._zarr = CachedTimeSeriesZarr(
             source_url,
@@ -130,10 +123,7 @@ class ERA5LandCDSHourlyPlugin(BaseDatasetPlugin):
     def _prepare_zarr_dataset(self, ds: xr.Dataset, bbox: list[float]) -> xr.Dataset:
         ds = ds.rio.write_crs("EPSG:4326")
         ds = normalize_period(ds, variable=self.variable, bbox=list(bbox), time_dim=_CDS_TIME_DIM)
-        ds = normalize_y_direction(ds)
-        if self.units is None:
-            return ds
-        return convert_variable_units(ds, self.variable, self.units)
+        return normalize_y_direction(ds)
 
     def _fetch_cutoff(self) -> datetime:
         if self._cached_cutoff is None:

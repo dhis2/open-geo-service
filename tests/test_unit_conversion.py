@@ -1,11 +1,12 @@
 import logging
-from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import pytest
 import xarray as xr
 
-from open_geo_service.transforms.unit_conversion import amount_as_rate, convert_variable_units, is_accumulated
+from open_geo_service.shared.cf import cf_attrs_from_template, convert_to_template_units
+from open_geo_service.transforms.unit_conversion import amount_as_rate, is_accumulated
 
 
 @pytest.mark.parametrize(("step_type", "expected"), [("accum", True), ("instant", False)])
@@ -50,26 +51,27 @@ def test_amount_as_rate_leaves_a_variable_without_units() -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "target", "old_factor"),
+    ("source", "template", "expected"),
     [
-        ("K", "degC", lambda v: v - 273.15),
-        ("m", "mm", lambda v: v * 1000.0),
+        ({"units": "K"}, {"units": "degC"}, [-273.15, 0.0, 26.85]),  # the same quantity: converted
+        ({"units": "m"}, {"units": "mm"}, [0.0, 273150.0, 300000.0]),
+        ({"units": "mm"}, {"units": "mm/d"}, [0.0, 273.15, 300.0]),  # an amount per step: labelled
+        ({"units": "mm/day"}, {"units": "mm/d"}, [0.0, 273.15, 300.0]),  # another spelling of the same unit
+        ({}, {"units": "degC"}, [0.0, 273.15, 300.0]),  # no units
+        ({"units": "m of water equivalent"}, {"units": "mm"}, [0.0, 273.15, 300.0]),  # unknown units
+        ({"units": "K"}, {"units": "people"}, [0.0, 273.15, 300.0]),
+        # Class codes: never converted, whatever the units say.
+        ({"units": "%"}, {"units": "1", "classes": [{"value": 10, "label": "Cropland"}]}, [0.0, 273.15, 300.0]),
     ],
 )
-def test_convert_variable_units_matches_the_factors_it_replaced(
-    source: str, target: str, old_factor: Callable[[np.ndarray], np.ndarray]
+def test_a_variable_is_converted_to_its_templates_units_only_when_they_measure_the_same_quantity(
+    source: dict[str, str], template: dict[str, Any], expected: list[float]
 ) -> None:
-    values = np.array([0.0, 0.0123, 273.15, 310.5], dtype="float32")
-    ds = xr.Dataset({"v": ("x", values, {"units": source, "GRIB_stepType": "instant"})})
+    values = np.array([0.0, 273.15, 300.0], dtype="float32")
+    ds = xr.Dataset({"v": ("x", values, {**source, "GRIB_stepType": "instant"})})
 
-    out = convert_variable_units(ds, "v", target)["v"]
+    out = convert_to_template_units(ds, cf_attrs_from_template({"variable": "v", **template}), variable="v")["v"]
 
-    np.testing.assert_array_equal(out.values, old_factor(values))
+    np.testing.assert_allclose(out.values, expected, rtol=1e-6)
     assert out.dtype == np.float32
-    assert out.attrs["units"] == target
     assert out.attrs["GRIB_stepType"] == "instant"
-
-
-def test_convert_variable_units_refuses_a_variable_without_units() -> None:
-    with pytest.raises(ValueError, match="declares no units"):
-        convert_variable_units(xr.Dataset({"v": ((), 1.0)}), "v", "degC")

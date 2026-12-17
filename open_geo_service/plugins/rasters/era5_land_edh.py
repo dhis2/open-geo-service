@@ -16,11 +16,7 @@ from open_geo_service.shared.raster_contract import normalize_y_direction
 from open_geo_service.shared.time import daily_period_ids, monthly_period_ids
 from open_geo_service.shared.zarr import DEFAULT_MAX_CACHE_BYTES, CachedTimeSeriesZarr
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
-from open_geo_service.transforms.unit_conversion import (
-    amount_as_rate,
-    convert_variable_units,
-    is_accumulated,
-)
+from open_geo_service.transforms.unit_conversion import amount_as_rate, is_accumulated
 
 _EDH_DAILY_URL = "https://data.earthdatahub.destine.eu/era5/era5-land-daily-utc-v1.zarr"
 _EDH_TIME_DIM = "valid_time"
@@ -29,8 +25,7 @@ _EDH_TIME_DIM = "valid_time"
 class ERA5LandEDHDailyPlugin(BaseDatasetPlugin):
     """Read one variable from the Earth Data Hub daily ERA5-Land Zarr store.
 
-    ``units`` (a CF/udunits string, e.g. ``degC``) converts the variable from the units the store
-    declares; without it the values keep the store's units.
+    Values keep the store's units; the ingest converts them to the template's.
     """
 
     max_concurrency = 1
@@ -40,13 +35,11 @@ class ERA5LandEDHDailyPlugin(BaseDatasetPlugin):
         self,
         variable: str,
         zarr_url: str = _EDH_DAILY_URL,
-        units: str | None = None,
         max_cache_bytes: int = DEFAULT_MAX_CACHE_BYTES,
         chunks_per_read: int = 5,
         **kwargs: Any,
     ) -> None:
         self.variable = variable
-        self.units = units
 
         self._zarr = CachedTimeSeriesZarr(
             zarr_url,
@@ -85,10 +78,7 @@ class ERA5LandEDHDailyPlugin(BaseDatasetPlugin):
         ds = ds.assign_coords(longitude=((ds.longitude + 180) % 360) - 180).sortby("longitude")
         ds = ds.rio.write_crs("EPSG:4326")
         ds = normalize_period(ds, variable=self.variable, bbox=list(bbox), time_dim=_EDH_TIME_DIM)
-        ds = normalize_y_direction(ds)
-        if self.units is None:
-            return ds
-        return convert_variable_units(ds, self.variable, self.units)
+        return normalize_y_direction(ds)
 
     def _fetch_cutoff(self) -> date:
         if self._cached_cutoff is None:

@@ -1,29 +1,12 @@
-"""Unit conversion and unit labelling for ingested variables."""
+"""Unit labelling for ingested variables: accumulated amounts and the rates they become."""
 
 import logging
 
 import xarray as xr
 
 from open_geo_service.shared.import_lock import IMPORT_LOCK
-from open_geo_service.shared.units import convert_to
 
 logger = logging.getLogger(__name__)
-
-
-def convert_variable_units(ds: xr.Dataset, variable: str, units: str) -> xr.Dataset:
-    """Convert ``variable`` to ``units`` (a CF/udunits string) with `shared.units.convert_to`.
-
-    The same conversion as the ``convert_units`` process. Raises ValueError when the variable
-    declares no units, or units that cannot be converted to ``units``.
-    """
-    da = ds[variable]
-    if not da.attrs.get("units"):
-        raise ValueError(f"{variable!r} declares no units, so it cannot be converted to {units!r}")
-    try:
-        converted = convert_to(da, units)
-    except ValueError as exc:
-        raise ValueError(f"{variable!r}: {exc}") from None
-    return ds.assign({variable: converted})
 
 
 def is_accumulated(da: xr.DataArray) -> bool:

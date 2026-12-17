@@ -19,7 +19,6 @@ from open_geo_service.shared.time import (
 )
 from open_geo_service.shared.zarr import DEFAULT_MAX_CACHE_BYTES, CachedTimeSeriesZarr
 from open_geo_service.streaming import BaseDatasetPlugin, normalize_period
-from open_geo_service.transforms.unit_conversion import convert_variable_units
 
 logger = logging.getLogger(__name__)
 
@@ -93,8 +92,7 @@ class ERA5HeatZarrHourlyPlugin(BaseDatasetPlugin):
     def _prepare_zarr_dataset(self, ds: xr.Dataset, bbox: list[float]) -> xr.Dataset:
         ds = ds.rio.write_crs("EPSG:4326")
         ds = normalize_period(ds, variable=self._zarr.variable, bbox=list(bbox), time_dim=_CDS_TIME_DIM)
-        ds = normalize_y_direction(ds)
-        return convert_variable_units(ds, self._zarr.variable, "degC")
+        return normalize_y_direction(ds)
 
     def _fetch_cutoff(self) -> datetime:
         if self._cached_cutoff is None:
