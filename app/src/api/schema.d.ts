@@ -1553,14 +1553,16 @@ export interface paths {
          *     For values wanted once, or with no period, such as elevation at a set of stations; a
          *     pipeline keeps a table up to date instead. The table dataset is created on the first save
          *     and follows the `aggregation` schema, or `static_aggregation` for a result with no time
-         *     axis. A later save replaces the whole table, or with *start* and *end* the stored rows of
-         *     the interval's periods. Answers with the dataset, as `GET /datasets/{id}`.
+         *     axis. A later save replaces the whole table, or with an interval, *start* and *end* or one
+         *     bound in the workflow's arguments, the stored rows of the interval's periods. Answers with
+         *     the dataset, as `GET /datasets/{id}`.
          *
          *     Pass ``Prefer: respond-async`` to queue it as a background job and get 202 with
          *     ``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``.
          *     Refused with 409 for a table another writer keeps (a pipeline or a data source) or an id
-         *     another kind of dataset holds, before anything runs, and for a run that read a restricted
-         *     dataset; with 400 for a request the workflow cannot run or the table cannot take.
+         *     another kind of dataset holds, before anything runs, for a run that read a restricted
+         *     dataset, and for a save of periods a later computation has written since its run started;
+         *     with 400 for a request the workflow cannot run or the table cannot take.
          */
         post: operations["save_to_table_tables_post"];
         delete?: never;
@@ -4046,7 +4048,7 @@ export interface components {
             name?: string | null;
             /**
              * Start
-             * @description First period of the interval the workflow's temporal-interval parameter receives, named as the source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a source with no periods, or to run the workflow over everything it reads.
+             * @description First period of the interval the workflow's temporal-interval parameter receives, named as the source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a source with no periods, to run the workflow over everything it reads, or when the workflow's arguments bind its interval, which is then the save's.
              */
             start?: string | null;
             /** @description The workflow and its arguments, as a pipeline binds them. A feature collection is bound as `{"from_features": "<collection id>"}`. */
