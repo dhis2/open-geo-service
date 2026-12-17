@@ -4046,7 +4046,7 @@ export interface components {
             name?: string | null;
             /**
              * Start
-             * @description First period of the interval the workflow's temporal-interval parameter receives, named as the source names its periods (`2025-01`) or as a date, not a timestamp. Leave start and end out for a source with no periods, or to run the workflow over everything it reads.
+             * @description First period of the interval the workflow's temporal-interval parameter receives, named as the source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a source with no periods, or to run the workflow over everything it reads.
              */
             start?: string | null;
             /** @description The workflow and its arguments, as a pipeline binds them. A feature collection is bound as `{"from_features": "<collection id>"}`. */
