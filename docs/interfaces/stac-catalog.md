@@ -14,6 +14,9 @@ licence, and opens the data from the links.
   time range, its licence, a link to the source it was fetched from, a thumbnail, and links to
   the data itself: the Icechunk store of a raster, the GeoParquet and PMTiles files of a vector
   dataset with a map style, the Parquet file of a table.
+- **A collection per profile**, in a `profiles` sub-catalog: its title and description, the
+  tables and feature collections it is built from, their licences, and its Parquet file for each
+  feature collection (see [Profiles per area](../analysis/profiles.md)).
 - **A `README.md` and an `AGENTS.md`** beside each document, describing it for people and for
   AI agents.
 

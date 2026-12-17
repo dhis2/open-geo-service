@@ -93,6 +93,10 @@ class Profile:
         """Every table dataset the profile reads, its cards' and their comparisons'."""
         return {table for card in self.cards for table in (card.table, card.compare_to) if table is not None}
 
+    def datasets(self) -> set[str]:
+        """Every dataset the profile reads: its tables and feature collections."""
+        return self.tables() | set(self.features)
+
     def data_digest(self) -> str:
         """A hex digest of the data keys of every card, which names the folder of the files built from them."""
         keys = json.dumps([card.data_keys() for card in self.cards], sort_keys=True)

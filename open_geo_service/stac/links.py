@@ -204,7 +204,7 @@ class CatalogLinks:
         return (
             len(folder) == 3
             and PurePosixPath(here).parts[:2] != folder[:2]
-            and not bucket_reads.readable_by_anyone(folder[1])
+            and not bucket_reads.folder_readable_by_anyone(folder[0], folder[1])
         )
 
 

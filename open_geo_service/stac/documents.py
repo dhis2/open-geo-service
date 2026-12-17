@@ -17,7 +17,14 @@ from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import path_segment
-from open_geo_service.stac import feature_collection, provenance, raster_collection, services, table_collection
+from open_geo_service.stac import (
+    feature_collection,
+    profile_collection,
+    provenance,
+    raster_collection,
+    services,
+    table_collection,
+)
 from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 
@@ -41,6 +48,13 @@ def catalog_readme(where: stac_links.Links) -> str:
         title, _description = services.SUBCATALOGS[kind]
         lines += [f"## [{title}]({where.document(stac_links.subcatalog(kind))})", ""]
         lines += _collection_list(kind, artifacts, where)
+        lines.append("")
+    if profiles := profile_collection.described():
+        lines += [f"## [{profile_collection.TITLE}]({where.document(profile_collection.SUBCATALOG)})", ""]
+        lines += [
+            f"- [{profile.title}]({where.document(profile_collection.collection(profile.id))})"
+            for profile, _ in profiles
+        ]
         lines.append("")
     return "\n".join(lines)
 
@@ -90,6 +104,7 @@ def catalog_agents(where: stac_links.Links) -> str:
             "its `child` links is one collection.",
             "",
             *(f"- {text}" for text in _READING.values()),
+            f"- {profile_collection.reading()}",
             "",
             _RANGE_REQUESTS,
             "",

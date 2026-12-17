@@ -32,7 +32,10 @@ from tests.test_authentication import (
     _bearer,  # pyright: ignore[reportPrivateUsage]
     _turn_on,  # pyright: ignore[reportPrivateUsage]
 )
-from tests.test_catalog_files import public_bucket  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from tests.test_catalog_files import (
+    _rashid,  # pyright: ignore[reportPrivateUsage]
+    public_bucket,  # noqa: F401  # pyright: ignore[reportUnusedImport]
+)
 from tests.test_table_datasets import _box, _register_districts  # pyright: ignore[reportPrivateUsage]
 
 ALICE, BOB, OPERATOR = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET), _bearer(OPERATOR_SECRET)
@@ -153,7 +156,7 @@ def _updated(*dataset_ids: str) -> None:
 
 
 def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
-    client: TestClient, instance: Path, restart_writer: Any
+    client: TestClient, instance: Path, restart_writer: Any, storage_backend: str
 ) -> None:
     _rain("01", 100.0, 80.0)
     _rain("02", 120.0, 90.0)
@@ -224,6 +227,25 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         ("rain", 100.0, 110.0),
         ("rain", 120.0, 110.0),
     ]
+    # The catalog describes it, with the file as its collection's asset, read as any dataset's.
+    collection = client.get("/stac/profiles/overview/collection.json").json()
+    digest = _overview().data_digest()[:12]
+    assert (collection["id"], collection["title"]) == ("profiles/overview", "Place overview")
+    assert collection["assets"]["districts"]["href"] == f"./{digest}/districts.parquet"
+    assert {link["href"] for link in collection["links"] if link["rel"] == "derived_from"} == {
+        "../../tables/rain/collection.json",
+        "../../tables/rain_mean/collection.json",
+        "../../tables/elevation/collection.json",
+        "../../tables/land/collection.json",
+        "../../vectors/districts/collection.json",
+    }
+    assert client.get(f"/stac/profiles/overview/{digest}/districts.parquet").content == response.content
+    if storage_backend == "local":
+        # rashid finds nothing in it that it does not find in the tables it reads, which in this
+        # test have neither a template nor an instance address.
+        findings = [f for f in _rashid(instance.parent / "catalog") if f["severity"] == "error"]
+        ours = {f["rule_id"] for f in findings if f["path"].startswith("profiles/")}
+        assert ours and ours <= {f["rule_id"] for f in findings if f["path"].startswith("tables/")}
 
     # A new month reaches the profile with the update that wrote it; another table's update rebuilds nothing.
     _rain("03", 60.0, 50.0)
@@ -268,9 +290,12 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     definition.write_text(PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}"))
     reset_profile_caches()
     assert not build.is_current(_overview(), "districts")
-    # Not served until rebuilt into the new definition's folder; the next start removes the earlier
-    # definition's file and those of a collection or profile no longer defined.
+    # Not served until rebuilt into the new definition's folder, nor described, nor is the earlier
+    # definition's file served; the next start removes it, and those of a collection or profile no
+    # longer defined.
     assert client.get(url, headers=ALICE).status_code == 404
+    assert client.get("/stac/profiles/overview/collection.json", headers=ALICE).status_code == 404
+    assert client.get(f"/stac/profiles/overview/{digest}/districts.parquet", headers=ALICE).status_code == 404
     digest = _overview().data_digest()
     strays = [
         built,
@@ -284,9 +309,15 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         storage.write_file(stray, staged)
     assert all(storage.exists(stray) for stray in strays)
     restart_writer()
+    writer_lease.release_all()  # each start as a new process
     assert not any(storage.exists(stray) for stray in strays)
     assert build.is_current(_overview(), "districts")
     assert client.get(url, headers=ALICE).json()["sections"][0]["cards"][0]["latest"]["value"] == pytest.approx(2.0)
+    collection = client.get("/stac/profiles/overview/collection.json", headers=ALICE).json()
+    assert collection["assets"]["districts"]["href"] == f"./{digest[:12]}/districts.parquet"
+    # Restricted as the datasets it reads are.
+    assert client.get("/stac/profiles/overview/collection.json", headers=BOB).status_code == 403
+    assert "auth:refs" in collection["assets"]["districts"]
 
 
 def _anonymous_status(url: str, status: int) -> int:
@@ -316,15 +347,25 @@ def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
     _updated("rain")
     write_catalog()
     earlier = build.file_path(_overview(), "districts")
+    collection_url = f"{settings.public_url}/profiles/overview/collection.json"
 
     def public_url(path: Path) -> str:
         return f"{settings.public_url}/{storage.key(path).removeprefix(f'{layout.CATALOG}/')}"
 
-    assert _anonymous_status(public_url(earlier), 200) == 200
+    def asset_url() -> str:
+        """The collection's asset, read anonymously from the bucket and resolved against it."""
+        assert _anonymous_status(collection_url, 200) == 200
+        href = httpx.get(collection_url).json()["assets"]["districts"]["href"]
+        return str(httpx.URL(collection_url).join(href))
 
-    # A changed definition is built into a folder of its own, and only that folder is opened: the
-    # earlier definition's file, which may hold a table the definition no longer reads, stays
-    # closed while it is left, here by a cleanup that fails.
+    # The catalog in the bucket describes the profile, and its asset is the file, read anonymously.
+    assert asset_url() == public_url(earlier)
+    assert _anonymous_status(asset_url(), 200) == 200
+    assert httpx.get(asset_url()).content == storage.read(earlier)
+
+    # A changed definition is built into a folder of its own, and only that folder is described
+    # and opened: the earlier definition's file, which may hold a table the definition no longer
+    # reads, stays closed while it is left, here by a cleanup that fails.
     (instance / "profiles" / "overview.yaml").write_text(
         PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}")
     )
@@ -337,14 +378,18 @@ def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
         failing.setattr(build, "remove_outdated", unreachable)
         restart_writer()
     writer_lease.release_all()  # each start as a new process
+    write_catalog()  # as the rebuild does after the start; turned off for tests (conftest)
     current = build.file_path(_overview(), "districts")
     assert storage.exists(earlier) and storage.exists(current)
     assert _anonymous_status(public_url(earlier), 403) == 403
-    assert _anonymous_status(public_url(current), 200) == 200
+    assert asset_url() == public_url(current)
+    assert httpx.get(asset_url()).content == storage.read(current)
 
+    # Restricted as a dataset it reads is: neither its collection nor its file is open.
     restricted = {"mode": "restricted", "readers": ["token:notebook"]}
     assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
     write_catalog()  # as the writer does after a restriction; turned off for tests (conftest)
+    assert _anonymous_status(collection_url, 403) == 403
     assert _anonymous_status(public_url(current), 403) == 403
 
 

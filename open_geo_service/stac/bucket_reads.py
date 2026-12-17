@@ -29,6 +29,19 @@ def readable_by_anyone(dataset_id: str) -> bool:
     return not auth_required_for_read() and access.refusal(dataset_id, ANONYMOUS) is None
 
 
+def folder_readable_by_anyone(kind: str, name: str) -> bool:
+    """Whether a caller who has not signed in may read the folder `<kind>/<name>` of the catalog.
+
+    A dataset's, or a profile's, which anyone may read while anyone may read every dataset it reads.
+    """
+    if kind == layout.PROFILES:
+        from open_geo_service.profiles.definitions import get_profile
+
+        profile = get_profile(name)
+        return profile is not None and all(readable_by_anyone(read) for read in profile.datasets())
+    return readable_by_anyone(name)
+
+
 def record_open(dataset_ids: Iterable[str], styled: Iterable[str]) -> None:
     """Note the datasets the bucket lets anyone read, and those with a style, once their documents are written there."""
     global _open, _styled

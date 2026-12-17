@@ -598,7 +598,8 @@ curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/collecti
 ```
 
 The root catalog links one sub-catalog per kind, `rasters`, `vectors` and `tables`, and each links
-its collections. A collection's id is its path in the catalog, `{kind}/{dataset_id}`
+its collections; a `profiles` sub-catalog links a collection per profile, whose assets are its
+files. A collection's id is its path in the catalog, `{kind}/{dataset_id}`
 (`rasters/chirps3_precipitation_daily`); in openEO `/collections` it is the dataset id alone. Only
 published datasets are in the catalog. Its links are relative and resolve against the document's
 own URL: a collection's `data` asset is the file beside its `collection.json`, served under `/stac`

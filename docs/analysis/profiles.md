@@ -113,6 +113,7 @@ A rebuild reads each table once, so it costs one read per card, whatever the num
 | `GET /profiles/{profile_id}` | One definition, and whether its file is built for each collection. |
 | `GET /profiles/{profile_id}/{collection_id}/features/{feature_id}` | One feature's profile as JSON. |
 | `GET /profiles/{profile_id}/{collection_id}/data.parquet` | The collection's file. |
+| `GET /stac/profiles/{profile_id}/collection.json` | The profile in the STAC catalog, with each collection's file as an asset. |
 
 ```bash
 curl -s http://127.0.0.1:9000/profiles/overview/districts/features/D1 | jq
@@ -128,10 +129,17 @@ a client reads each feature's name by id from `GET /features/{collection_id}/nam
 The Parquet file holds every card's rows for every feature in long format: `card`, `feature_id`,
 `period_start`, `part`, `value`, `comparison` and `unit`. It is sorted by feature in row groups of a few
 features each, so a client reading ranges of it reads one feature's rows without the rest. The
-file is stored in the catalog folder, on disk or in a bucket; no STAC collection describes it.
-A bucket open to public reads lets anyone read the files of a profile's current definition while
-anyone may read every table and feature collection it reads. Files of an earlier definition, in
-their own folder, are never opened, even while they are left.
+file is stored in the catalog folder, on disk or in a bucket.
+
+Each profile with a built file is in the [STAC catalog](../interfaces/stac-catalog.md), in its
+`profiles` sub-catalog, as datasets are: its title and description, the tables and feature
+collections it is built from as `derived_from` links, their licences and providers, and one
+Parquet asset per feature collection: the file of its current definition. To read a file
+directly from storage, follow the asset's `href`, relative to the collection, as for a dataset's
+data. A bucket open to public reads lets anyone read a profile's collection and the files of its
+current definition while anyone may read every table and feature collection it reads; a profile
+reading a restricted one is marked as needing sign-in, as a restricted dataset is. Files of an
+earlier definition, in their own folder, are never described or opened, even while they are left.
 
 Only readers of every table a profile reads, and of its feature collection, may read it (see
 [Restricting data access](../security/restricting-data-access.md)).

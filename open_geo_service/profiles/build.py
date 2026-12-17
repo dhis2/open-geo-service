@@ -1,14 +1,15 @@
 """A profile's file: every card's rows for every feature of one collection, built from table datasets.
 
 The file is in a folder named by the digest of the profile's data keys (`Profile.data_digest`),
-so the routes and a public bucket's grant, which name the current digest's folder, only ever meet
-files built from the current definition. In that folder, the file is rebuilt when it no longer
-matches the file of each table it reads or the collection's version. `consume` checks the
-profiles that read a table or collection after each `dataset.updated` event of it, so a pipeline
-run or an ingest rebuilds a profile once, not once per period or per feature; `reconcile` checks
-every profile at startup, which also builds a changed definition's files. `remove_outdated`
-removes the files no current definition names, as housekeeping. A rebuild reads each table once,
-so it costs one read per card, whatever the number of features.
+so the routes, the catalog's collection of the profile and a public bucket's grant, which name
+the current digest's folder, only ever meet files built from the current definition. In that
+folder, the file is rebuilt when it no longer matches the file of each table it reads or the
+collection's version. `consume` checks the profiles that read a table or collection after each
+`dataset.updated` event of it, so a pipeline run or an ingest rebuilds a profile once, not once
+per period or per feature; `reconcile` checks every profile at startup, which also builds a
+changed definition's files. A rebuild rewrites the catalog. `remove_outdated` removes the files
+no current definition names, as housekeeping. A rebuild reads each table once, so it costs one
+read per card, whatever the number of features.
 
 Rows are in long format (card, feature, period, part, value, comparison, unit), sorted by feature, in
 row groups of a few features each, so a reader of one feature reads a small part of the file.
@@ -149,7 +150,10 @@ def remove_outdated() -> list[str]:
         for collection_id in profile.features
     }
     objects, prefix = storage.locate(layout.profiles_dir())
-    removed = [listed.key for listed in objects.scan(prefix) if listed.key not in current]
+    # The data files only: the catalog writer keeps the profiles' documents beside them.
+    removed = [
+        listed.key for listed in objects.scan(prefix) if listed.key.endswith(".parquet") and listed.key not in current
+    ]
     for key in removed:
         objects.delete(key)
     if removed:
@@ -161,7 +165,8 @@ def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
     """Rebuild every profile file that is not current, or only those of profiles reading *tables*.
 
     Returns the (profile, collection) pairs rebuilt. One that fails is logged and does not keep
-    the others from being rebuilt.
+    the others from being rebuilt. The catalog is rewritten after any rebuild, so it describes
+    the new files.
     """
     changed = set(tables) if tables is not None else None
     rebuilt: list[tuple[str, str]] = []
@@ -175,6 +180,10 @@ def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
                     rebuilt.append((profile.id, collection_id))
             except Exception:
                 logger.exception("Profile '%s' for collection '%s' could not be built", profile.id, collection_id)
+    if rebuilt:
+        from open_geo_service.ingestions.services import rewrite_catalog
+
+        rewrite_catalog()
     return rebuilt
 
 
