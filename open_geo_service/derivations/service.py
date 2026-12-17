@@ -8,9 +8,9 @@ the derived dataset's store and keeps the others (``merge_publication``). That p
 the derived dataset's own update, listing those periods, so a pipeline or recipe on the derived
 dataset reruns only them. A range computed on its own is right for a workflow whose output
 periods depend only on input inside them, as every shipped recipe's do; CLIM-2052 is for
-workflows that need more. A merge leaves out the empty periods at the end of its result, so a
-range that starts after the period following the stored ones starts there instead, as a sync
-does, and asks for those periods again.
+workflows that need more. A merge leaves out the empty periods at the end of its result that
+come after the stored ones, so a range that starts after the period following the stored ones
+starts there instead, as a sync does, and asks for those periods again.
 
 The whole history is computed again instead, replacing the store, when the recipe or the
 workflow it runs changed since the last refresh, or for the update after a refresh that failed

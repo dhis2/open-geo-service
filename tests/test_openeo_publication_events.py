@@ -314,15 +314,16 @@ def test_a_merge_writes_its_periods_into_the_dataset_and_its_update_lists_only_t
     service: Any, received: list[JobEvent], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Monthly, so the periods an update names differ from the dates of its time steps. Each
-    # result ends in periods with no values, which are left out as an ingest holds them back.
+    # result ends in periods with no values after the stored ones, which are left out as an
+    # ingest holds them back.
     _job("job-1", 5.0, monkeypatch, periods=4, empty_tail=1, freq="MS")
     service._execute("job-1")
     _job("job-2", 7.0, monkeypatch, start="2026-03-01", periods=4, empty_tail=2, merge=True, freq="MS")
     service._execute("job-2")
-    assert "WARNING Left out of 'derived_precip' the period(s) at its end with no values: 2026-04-01" in (
+    assert "WARNING Left out of 'derived_precip' the period(s) at its end with no values: 2026-04" in (
         _record("job-1").logs or ""
     )
-    assert "no values: 2026-05-01 to 2026-06-01" in (_record("job-2").logs or "")
+    assert "no values: 2026-05 to 2026-06" in (_record("job-2").logs or "")
 
     [artifact] = _artifacts()
     assert (artifact.coverage.temporal.start, artifact.coverage.temporal.end) == ("2026-01", "2026-04")
@@ -346,20 +347,29 @@ def test_a_merge_writes_its_periods_into_the_dataset_and_its_update_lists_only_t
         assert stored["t"].values[2] == np.datetime64("2026-03-01")
     [replaced] = _record("job-3").events
     assert replaced.data["changes"] == [{"start": "2026-03", "end": "2026-03"}]
+    # An empty period the store already holds is written as computed, not left with its old values.
+    _job("job-4", 6.0, monkeypatch, start="2026-02-01", periods=2, empty_tail=1, merge=True, freq="MS")
+    service._execute("job-4")
+    with xr.open_zarr(_store_session(), zarr_format=3) as stored:
+        assert stored["precip"].mean(dim=("x", "y")).values.tolist()[:2] == [5.0, 6.0]
+        assert np.isnan(stored["precip"].values[2]).all() and float(stored["precip"].values[3].mean()) == 7.0
+    [in_place] = _record("job-4").events
+    assert in_place.data["changes"] == [{"start": "2026-02", "end": "2026-03"}]
 
     head = _head()
-    _job("job-4", 9.0, monkeypatch, start="2026-06-01", periods=1, merge=True, freq="MS")
-    service._execute("job-4")
-    assert _record("job-4").status == OpenEOJobStatus.ERROR
-    assert "the store would have no 2026-05" in (_record("job-4").error_message or "")
-    # A merge with no values at all writes nothing and succeeds, as an ingest with nothing new.
-    _job("job-5", 9.0, monkeypatch, start="2026-05-01", periods=2, empty_tail=2, merge=True, freq="MS")
+    _job("job-5", 9.0, monkeypatch, start="2026-06-01", periods=1, merge=True, freq="MS")
     service._execute("job-5")
-    assert _record("job-5").status == OpenEOJobStatus.FINISHED and _record("job-5").events == []
+    assert _record("job-5").status == OpenEOJobStatus.ERROR
+    assert "the store would have no 2026-05" in (_record("job-5").error_message or "")
+    # A merge with no values after the stored periods writes nothing and succeeds, as an ingest
+    # with nothing new.
+    _job("job-6", 9.0, monkeypatch, start="2026-05-01", periods=2, empty_tail=2, merge=True, freq="MS")
+    service._execute("job-6")
+    assert _record("job-6").status == OpenEOJobStatus.FINISHED and _record("job-6").events == []
     assert "WARNING Nothing merged into 'derived_precip': no period of the result has values" in (
-        _record("job-5").logs or ""
+        _record("job-6").logs or ""
     )
-    assert _head() == head and received == [_record("job-1").events[0], event, replaced]
+    assert _head() == head and received == [_record("job-1").events[0], event, replaced, in_place]
 
 
 def test_an_empty_latest_period_is_left_out_of_a_result_in_any_order(
@@ -383,11 +393,21 @@ def test_an_empty_latest_period_is_left_out_of_a_result_in_any_order(
         assert stored["tmax"].mean(dim=("x", "y")).values.tolist() == [6.0, 6.0]
         assert np.isnan(stored["precip"].values[1]).all()
 
-    # A rewrite with no values at all is refused rather than published empty.
-    _job("job-3", 7.0, monkeypatch, periods=2, empty_tail=2, freq="MS")
+    # A rewrite writes an empty period the dataset already holds as computed, so it does not
+    # shorten the published dataset.
+    _job("job-3", 7.0, monkeypatch, periods=2, empty_tail=1, freq="MS")
     service._execute("job-3")
-    assert _record("job-3").status == OpenEOJobStatus.ERROR
-    assert "Every period of the result for 'derived_precip' is missing" in (_record("job-3").error_message or "")
+    assert _record("job-3").status == OpenEOJobStatus.FINISHED, _record("job-3").error_message
+    [artifact] = _artifacts()
+    assert (artifact.coverage.temporal.start, artifact.coverage.temporal.end) == ("2026-01", "2026-02")
+    with xr.open_zarr(_store_session(), zarr_format=3) as stored:
+        assert float(stored["precip"].values[0].mean()) == 7.0 and np.isnan(stored["precip"].values[1]).all()
+
+    # A rewrite with no values at all is refused rather than published empty.
+    _job("job-4", 7.0, monkeypatch, periods=2, empty_tail=2, freq="MS")
+    service._execute("job-4")
+    assert _record("job-4").status == OpenEOJobStatus.ERROR
+    assert "Every period of the result for 'derived_precip' is missing" in (_record("job-4").error_message or "")
 
 
 def _store_session() -> Any:

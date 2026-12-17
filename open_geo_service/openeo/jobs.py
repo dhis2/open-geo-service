@@ -1666,23 +1666,52 @@ def _merges(job_id: str | None, store_path: Path) -> bool:
     )
 
 
-def _without_empty_tail(ds: Any, t_dim: str, dataset_id: str, job_id: str | None, store_path: Path) -> Any | None:
-    """``ds`` without the periods at its end where every variable is missing, as an ingest holds them back.
+def _stored_end(dataset_id: str, store_path: Path) -> tuple[str, str] | None:
+    """The last period the dataset's existing store holds, with its period type.
 
-    The job's log names the periods left out. A result with no values at all is None for a
-    merge, which then writes nothing, as an ingest with nothing new; a dataset's first write or
-    a rewrite of it has nothing to publish, and is refused.
+    None when there is no store yet, or its record names no last period of a period type.
+    """
+    from open_geo_service.ingestions.services import dataset_artifacts
+
+    artifacts = dataset_artifacts(dataset_id) if storage.repository_exists(store_path) else []
+    if not artifacts:
+        return None
+    latest = max(artifacts, key=lambda artifact: artifact.created_at)
+    end, period_type = latest.coverage.temporal.end, latest.period_type
+    if end is None or period_type is None or period_type == "climatology":
+        return None
+    return end, period_type
+
+
+def _without_empty_tail(
+    ds: Any, t_dim: str, dataset_id: str, job_id: str | None, store_path: Path, period_type: str | None
+) -> Any | None:
+    """``ds`` without the empty periods at its end that come after the store's last period.
+
+    These are the periods an ingest holds back as not yet new; empty periods the store already
+    holds are written as computed. The job's log names the periods left out. A result with no
+    values at all is refused unless it merges into an existing store; a merge left with nothing
+    is None, and writes nothing, as an ingest with nothing new.
     """
     from open_geo_service.shared.missing import empty_tail_length
+    from open_geo_service.shared.time import numpy_datetime_to_period_string, parse_period_string_to_datetime
 
     empty = empty_tail_length(ds, t_dim)
+    if empty == ds.sizes[t_dim] and not _merges(job_id, store_path):
+        raise ValueError(f"Every period of the result for '{dataset_id}' is missing; there is nothing to publish")
+    if empty and (stored := _stored_end(dataset_id, store_path)) is not None:
+        end = parse_period_string_to_datetime(stored[0])
+        tail = numpy_datetime_to_period_string(ds[t_dim].values[-empty:], stored[1])
+        empty = sum(parse_period_string_to_datetime(str(period)) > end for period in tail)
     if empty == 0:
         return ds
-    nothing = empty == ds.sizes[t_dim]
-    if nothing and not _merges(job_id, store_path):
-        raise ValueError(f"Every period of the result for '{dataset_id}' is missing; there is nothing to publish")
-    dropped = [_period_label(value) for value in ds[t_dim].values[-empty:]]
+    values = ds[t_dim].values[-empty:]
+    if period_type in ("hourly", "daily", "dekadal", "weekly", "monthly", "yearly"):
+        dropped = [str(label) for label in numpy_datetime_to_period_string(values, period_type)]
+    else:
+        dropped = [_period_label(value) for value in values]
     span = dropped[0] if len(dropped) == 1 else f"{dropped[0]} to {dropped[-1]}"
+    nothing = empty == ds.sizes[t_dim]
     if nothing:
         message = f"Nothing merged into '{dataset_id}': no period of the result has values ({span})"
     else:
@@ -1771,7 +1800,7 @@ def _write_managed_zarr(
         # The cadence of the whole result, since the trimmed result may hold a single period.
         if not options.get("period_type") and (cadence := _infer_period_type(ds, t_dim)):
             options = {**options, "period_type": cadence}
-        trimmed = _without_empty_tail(ds, t_dim, dataset_id, job_id, store_path)
+        trimmed = _without_empty_tail(ds, t_dim, dataset_id, job_id, store_path, options.get("period_type"))
         if trimmed is None:
             return  # nothing to merge: no commit, no update
         ds = trimmed
