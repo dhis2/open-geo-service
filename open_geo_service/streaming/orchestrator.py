@@ -31,7 +31,7 @@ import xarray as xr
 
 from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
-from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
+from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template, store_attrs_from_template
 from open_geo_service.shared.crs import write_spatial_ref
 from open_geo_service.shared.missing import all_values_missing, nodata_of
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
@@ -155,9 +155,9 @@ def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> No
     path strips them to keep later commits shape-compatible, and with them the
     chunk sizes a netCDF file read over OPeNDAP leaves on each variable.
 
-    The source's dataset attributes are dropped too: they describe the source's product,
-    such as dynamical.org's daily CHIRPS3 description on a monthly sum. The store's own
-    attributes are written from the grid spec.
+    The source's dataset attributes are dropped too: they describe the source's product, such
+    as dynamical.org's daily, global CHIRPS3 on a monthly sum over one country. The store's own
+    are written from the grid spec, with the template's licence and attribution.
     """
     cf_keys = frozenset({"scale_factor", "add_offset", "missing_value", "_FillValue", "coordinates", "_ChunkSizes"})
     for name in list(ds.data_vars) + list(ds.coords):
@@ -171,12 +171,15 @@ def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> No
         ds[time_dim].encoding.update({"units": units, "dtype": "int32"})
 
 
-def _grid_spec_from_dataset(ds: xr.Dataset, *, time_dim: str, x_dim: str, y_dim: str, crs: str) -> GridSpec:
+def _grid_spec_from_dataset(
+    ds: xr.Dataset, *, time_dim: str, x_dim: str, y_dim: str, crs: str, dataset: dict[str, Any] | None = None
+) -> GridSpec:
     """Infer the store `GridSpec` from the first fetched period.
 
     Reads dtype/nodata before CF encoding is stripped, so the no-data sentinel survives into the
     store's fill value. ``crs`` comes from :func:`prepare_for_publication`, which is the single
-    place a dataset's CRS is decided — a second inference here would be a second answer.
+    place a dataset's CRS is decided — a second inference here would be a second answer. The
+    root attributes are the template's ``license`` and ``attribution``.
     """
     try:
         primary = next(iter(ds.data_vars))
@@ -199,6 +202,7 @@ def _grid_spec_from_dataset(ds: xr.Dataset, *, time_dim: str, x_dim: str, y_dim:
         time_dim=time_dim,
         x_dim=x_dim,
         y_dim=y_dim,
+        attrs=store_attrs_from_template(dataset),
     )
 
 
@@ -438,7 +442,9 @@ async def run_streaming_ingest(
                 # Infer the grid from the first fetched period, before _strip_cf_encoding
                 # so the nodata sentinel survives into the spec.
                 if spec is None:
-                    spec = _grid_spec_from_dataset(ds, time_dim=time_dim, x_dim=x_dim, y_dim=y_dim, crs=prepared.crs)
+                    spec = _grid_spec_from_dataset(
+                        ds, time_dim=time_dim, x_dim=x_dim, y_dim=y_dim, crs=prepared.crs, dataset=dataset
+                    )
 
                 # Before _strip_cf_encoding, which removes the _FillValue the check needs.
                 # to_zarr reads a variable without dask chunks whole anyway, so loading it first
@@ -708,7 +714,9 @@ def run_static_ingest_sync(
                 )
             prepared = prepare_for_publication(ds, fallback_crs=fallback_crs, time_dim=None, x_dim=x_dim, y_dim=y_dim)
             ds = prepared.dataset
-            spec = _grid_spec_from_dataset(ds, time_dim="t", x_dim=x_dim, y_dim=y_dim, crs=prepared.crs)
+            spec = _grid_spec_from_dataset(
+                ds, time_dim="t", x_dim=x_dim, y_dim=y_dim, crs=prepared.crs, dataset=dataset
+            )
             # Written once and never appended to, so each variable keeps its fill value: an integer
             # raster's no-data sentinel (255, say) would otherwise be stored as an ordinary value.
             fills = {

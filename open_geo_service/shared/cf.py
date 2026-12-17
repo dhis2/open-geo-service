@@ -56,6 +56,30 @@ def cf_attrs_from_template(template: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def store_attrs_from_template(template: dict[str, Any] | None) -> dict[str, str]:
+    """Return the store-level attributes declared on a dataset template: ``license`` and ``attribution``.
+
+    A store's root carries these instead of its source's dataset attributes, which describe the
+    source's product. ``license`` is the SPDX identifier, or the licence's name and URL.
+    """
+    if not template:
+        return {}
+    from open_geo_service.shared.licences import UNDECLARED, parse_licence
+
+    out: dict[str, str] = {}
+    licence = parse_licence(template.get("license"))
+    if licence != UNDECLARED:
+        text = licence.identifier or licence.name or ""
+        if not licence.identifier and licence.url:
+            text = f"{text} ({licence.url})" if text else licence.url
+        if text:
+            out["license"] = text
+    attribution = template.get("attribution")
+    if isinstance(attribution, str) and attribution.strip():
+        out["attribution"] = " ".join(attribution.split())
+    return out
+
+
 @overload
 def apply_cf_metadata(
     obj: "xr.Dataset", attrs: dict[str, Any], *, variable: str | None = ..., overwrite: bool = ...
