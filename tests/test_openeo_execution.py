@@ -274,12 +274,22 @@ def test_a_spatial_extent_selects_the_same_area_whatever_its_crs(
     inside = (xs >= extent["west"]) & (xs <= extent["east"]) & (ys >= extent["south"]) & (ys <= extent["north"])
     assert (loaded.isel(t=0).notnull().values == inside).all()
     assert loaded.dtype == np.float32
+    # filter_bbox cuts the whole cube to the same cells.
+    filter_arguments: dict[str, Any] = {"data": {"from_node": "load"}, "extent": extent}
+    filtered = {
+        "load": {"process_id": "load_collection", "arguments": {"id": "tg"}},
+        "filter": {"process_id": "filter_bbox", "arguments": filter_arguments, "result": True},
+    }
+    xr.testing.assert_equal(run_process_graph({"process_graph": filtered}), loaded)
 
     # An extent beside the data is refused, with the dataset's extent in the request's CRS.
     beside = {"west": 20.0, "south": 60.5, "east": 20.5, "north": 60.7}
     arguments["spatial_extent"] = beside
     with pytest.raises(Exception, match=r"selects no cells of dataset 'tg'. Its extent in lon/lat \(EPSG:4326\)"):
         run_process_graph({"process_graph": graph})
+    filter_arguments["extent"] = beside
+    with pytest.raises(Exception, match="filter_bbox: extent selects no cells of the data cube"):
+        run_process_graph({"process_graph": filtered})
     # So is an extent with a bound left out, rather than read as the whole dataset.
     arguments["spatial_extent"] = {"west": 8.0, "south": 60.5, "east": 8.4}
     with pytest.raises(Exception, match="spatial_extent has no north"):

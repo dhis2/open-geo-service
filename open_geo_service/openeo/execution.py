@@ -25,7 +25,7 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.openeo.reducers import no_data_sum
-from open_geo_service.openeo.spatial_extent import select_spatial_extent, spatial_extent_with_crs
+from open_geo_service.openeo.spatial_extent import grid_dims, select_spatial_extent, spatial_extent_with_crs
 from open_geo_service.shared.cancellation import ExecutionCancelled, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
@@ -216,6 +216,22 @@ def _make_feature_aware_aggregate_spatial(original_fn: Any) -> Any:
         return vector_result(result, raster, frame.index, target_dimension or GEOMETRY_FIELD)
 
     return _aggregate_spatial
+
+
+def _make_raster_filter_bbox(original_fn: Any) -> Any:
+    """Wrap filter_bbox so a raster cube is cut to the box as `load_collection` cuts it.
+
+    The upstream implementation moves only the box's corners into the cube's CRS and keeps the
+    cells centred outside the box, so on a projected store it selected other cells than the same
+    `spatial_extent`. A cube without a grid (a vector cube) still goes to it.
+    """
+
+    def _filter_bbox(data: Any, extent: Any, **kwargs: Any) -> Any:
+        if grid_dims(data) is not None:
+            return select_spatial_extent(data, extent, None, "filter_bbox: extent")
+        return original_fn(data, extent, **kwargs)
+
+    return _filter_bbox
 
 
 def _make_named_merge_cubes(original_fn: Any) -> Any:
@@ -491,6 +507,10 @@ def _new_process_registry() -> Any:
     registry["aggregate_spatial"] = Process(
         spec=getattr(specs_module, "aggregate_spatial", {}),
         implementation=_make_feature_aware_aggregate_spatial(impls_module.aggregate_spatial),
+    )
+    registry["filter_bbox"] = Process(
+        spec=getattr(specs_module, "filter_bbox", {}),
+        implementation=_make_raster_filter_bbox(impls_module.filter_bbox),
     )
     registry["merge_cubes"] = Process(
         spec=getattr(specs_module, "merge_cubes", {}),
