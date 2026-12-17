@@ -212,6 +212,16 @@ class S3Objects:
         except obstore.exceptions.BaseError as exc:
             raise OSError(f"could not remove '{key}': {exc}") from exc
 
+    def delete_many(self, keys: list[str]) -> None:
+        """Remove every one of *keys*, many to a request; one already gone is not an error."""
+        if not keys:
+            return
+        try:
+            with writer_lease.bucket_write():
+                obstore.delete(self.store, keys)
+        except obstore.exceptions.BaseError as exc:
+            raise OSError(f"could not remove {len(keys)} objects under '{keys[0]}': {exc}") from exc
+
     def scan(self, prefix: str) -> Iterator[Listed]:
         """Every object under *prefix*, at any depth."""
         for batch in obstore.list(self.store, prefix=prefix):

@@ -1958,7 +1958,9 @@ def _derive_period_type(
 def _derive_managed_dataset_template(
     ds: Any, options: dict[str, Any], source_template: dict[str, Any] | None, t_dim: str | None
 ) -> dict[str, Any]:
-    """Synthesize a static dataset template for a managed openEO publish output."""
+    """Synthesize a static dataset template for a managed openEO publish output, marked as generated."""
+    from open_geo_service.data_registry.services import datasets as _reg
+
     dataset_id = str(options["dataset_id"])
     variable = _derive_variable(ds, options)
     output_kind = _derived_output_kind(dataset_id, variable)
@@ -1974,6 +1976,7 @@ def _derive_managed_dataset_template(
         "variable": variable,
         "sync": {"kind": "static"},
         "display": display,
+        _reg.GENERATED: True,
     }
     if period_type is not None:
         template["period_type"] = period_type
