@@ -89,8 +89,7 @@ function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
             <h4 className={styles.wayHead}>Save once to a table</h4>
             <p className={styles.note}>
                 Runs the workflow again with these inputs and saves its values to a table dataset, created on the first
-                save. Saved again, the values replace those of the same periods, or the whole table for a dataset with
-                no time axis.
+                save. {replaces(run)}
             </p>
             <Controller
                 control={control}
@@ -154,4 +153,11 @@ function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
             )}
         </form>
     )
+}
+
+/** What a save with the run's dates replaces in a table saved before, as `POST /tables` does. */
+function replaces({ start, end }: Run): string {
+    return start || end
+        ? `Saved again, it replaces the rows of the periods wholly inside ${start || '…'} to ${end || '…'} and keeps the others.`
+        : 'Saved again, it replaces the whole table, as no dates were given.'
 }
