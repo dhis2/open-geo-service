@@ -83,6 +83,9 @@ derived dataset needs nothing special.
 - **Empty periods at its end are left out.** Periods at the end of the result with no values
   are not stored, and the job's log names them (see [Empty periods at the end of a run are not
   stored](../reference/architecture.md#empty-periods-at-the-end-of-a-run-are-not-stored)).
+  A recipe's next refresh starts at the period after the last one stored, whatever range its
+  update lists, so those periods are computed again once the input has values for them. A
+  refresh whose result has no values at all writes nothing and emits no event.
 - **A publication never shortens a published dataset.** A rewrite that would start later or end
   earlier than the published coverage is refused before anything is committed; it may cover
   more. A merge that would leave a gap after the store's last period is refused too.

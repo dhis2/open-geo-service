@@ -352,11 +352,13 @@ def test_a_merge_writes_its_periods_into_the_dataset_and_its_update_lists_only_t
     service._execute("job-4")
     assert _record("job-4").status == OpenEOJobStatus.ERROR
     assert "the store would have no 2026-05" in (_record("job-4").error_message or "")
-    # A result with no values at all is refused rather than published empty.
+    # A merge with no values at all writes nothing and succeeds, as an ingest with nothing new.
     _job("job-5", 9.0, monkeypatch, start="2026-05-01", periods=2, empty_tail=2, merge=True, freq="MS")
     service._execute("job-5")
-    assert _record("job-5").status == OpenEOJobStatus.ERROR
-    assert "Every period of the result for 'derived_precip' is missing" in (_record("job-5").error_message or "")
+    assert _record("job-5").status == OpenEOJobStatus.FINISHED and _record("job-5").events == []
+    assert "WARNING Nothing merged into 'derived_precip': no period of the result has values" in (
+        _record("job-5").logs or ""
+    )
     assert _head() == head and received == [_record("job-1").events[0], event, replaced]
 
 
@@ -380,6 +382,12 @@ def test_an_empty_latest_period_is_left_out_of_a_result_in_any_order(
     with xr.open_zarr(_store_session(), zarr_format=3) as stored:
         assert stored["tmax"].mean(dim=("x", "y")).values.tolist() == [6.0, 6.0]
         assert np.isnan(stored["precip"].values[1]).all()
+
+    # A rewrite with no values at all is refused rather than published empty.
+    _job("job-3", 7.0, monkeypatch, periods=2, empty_tail=2, freq="MS")
+    service._execute("job-3")
+    assert _record("job-3").status == OpenEOJobStatus.ERROR
+    assert "Every period of the result for 'derived_precip' is missing" in (_record("job-3").error_message or "")
 
 
 def _store_session() -> Any:
