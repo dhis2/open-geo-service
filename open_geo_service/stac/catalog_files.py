@@ -287,7 +287,7 @@ def _catalog_documents(
     bucket_is_public = settings is not None and settings.public_reads and not auth_required_for_read()
 
     def bucket(dataset_id: str) -> str | None:
-        """Where readers read the dataset's style from the bucket, as anyone may read it there."""
+        """Where readers read the dataset's files from the bucket, as anyone may read it there."""
         return bucket_reads.catalog_url(dataset_id) if in_bucket is None or dataset_id in in_bucket else None
 
     # A style can name its tiles only by absolute URL: in the bucket, or on the configured address.
@@ -296,7 +296,9 @@ def _catalog_documents(
         for dataset_id, artifact in published.items()
         if artifact.format == ArtifactFormat.GEOPARQUET and (base or bucket(dataset_id))
     }
-    written_catalog = stac_links.WrittenCatalog(base=base, bucket_is_public=bucket_is_public, styled=styled)
+    written_catalog = stac_links.WrittenCatalog(
+        base=base, bucket_is_public=bucket_is_public, styled=styled, bucket=bucket
+    )
     built: dict[str, portolan.Document] = {}
     failed: set[str] = set()
     for dataset_id, artifact in published.items():
@@ -319,11 +321,11 @@ def _catalog_documents(
             if isinstance(assets, dict) and "style" in assets and artifact.path:
                 # Written as built: a MapLibre style, not STAC.
                 tiles_key = stac_links.dataset_file(kind, dataset_id, tiles.archive_path(Path(artifact.path)))
-                bucket_url = bucket(dataset_id)
-                tiles_url = f"{bucket_url}/{tiles_key}" if bucket_url else f"{base}/stac/{tiles_key}"
-                built[stac_links.style(kind, dataset_id)] = features_services.published_collection_style_or_404(
-                    dataset_id, tiles_url
-                )
+                tiles_url = written_catalog.published(tiles_key) if tiles_key else None
+                if tiles_url is not None:  # always, for a collection in `styled`
+                    built[stac_links.style(kind, dataset_id)] = features_services.published_collection_style_or_404(
+                        dataset_id, tiles_url
+                    )
         except Exception:
             logger.exception("Could not describe '%s' for the catalog; leaving it out", folder)
             failed.add(dataset_id)

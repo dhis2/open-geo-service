@@ -468,6 +468,9 @@ def test_the_catalog_and_a_feature_collection_link_a_readme_and_agents_guide(
     agents = client.get("/stac/vectors/districts/AGENTS.md").text
     # The file beside it, which a copy of the folder still has.
     assert f"./{Path(str(districts.path)).name}" in agents and "`orgUnitCode`" in agents
+    # The query runs as written, within the collection's own extent.
+    extent = districts.coverage.spatial
+    assert f"WHERE bbox.xmin < {extent.xmax:g} AND bbox.xmax > {extent.xmin:g}" in agents
     catalog = client.get("/stac/README.md").text
     assert "## [Vector datasets](./vectors/catalog.json)" in catalog
     assert "- [District boundaries](./vectors/districts/collection.json)" in catalog

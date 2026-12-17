@@ -232,8 +232,10 @@ writes none of it, so after an upgrade the writer starts first.
   written only when `GEOSERVICE_BASE_URL` is set. So is a feature collection's MapLibre style, a file in its
   `styles/` folder that its `style` asset links: MapLibre resolves the tiles URL in a style
   against the page rather than the style, so the style names its PMTiles file by absolute URL.
-  Portolan asks for the host's address and for a style beside PMTiles, so a catalog meant to be
-  published needs the setting.
+  The code examples in each `AGENTS.md` and `README.md` read the published URL too, so they
+  run as written from anywhere; without the setting they read the file beside them, and run in
+  a copy of the folder. Portolan asks for the host's address and for a style beside PMTiles, so
+  a catalog meant to be published needs the setting.
 
 `catalog/` is the instance's live working tree, not a published copy. Beside the published
 datasets it holds those written but not yet published, such as an openEO result saved with

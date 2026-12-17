@@ -201,6 +201,17 @@ def _data_file(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecor
     return where.shown(route)
 
 
+def _data_url(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord, route: str | None) -> str:
+    """The data file or store as a code example reads it: its absolute URL where one can be named.
+
+    Prose names the file relative to the document, so a copied folder stays complete; an example
+    run anywhere else needs the published URL.
+    """
+    key = stac_links.data_key(dataset_id, artifact)
+    url = where.published(key) if key is not None else None
+    return url or _data_file(where, dataset_id, artifact, route)
+
+
 def _collection_document(where: stac_links.Links, artifact: ArtifactRecord) -> str:
     return where.document(stac_links.collection(layout.kind_of(artifact.format), artifact.dataset_id))
 
@@ -213,6 +224,16 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.
     # The same group the STAC `icechunk` asset names in its `xarray:open_kwargs`.
     data_group = raster_collection.data_group(artifact)
     icechunk_href = _data_file(where, dataset_id, artifact, None)
+    url = _data_url(where, dataset_id, artifact, None)
+    if url != icechunk_href:
+        how = "With the Icechunk library and xarray, over HTTP:"
+        storage = f'icechunk.http_storage("{url}")'
+    else:
+        how = (
+            "With the Icechunk library and xarray, from a copy of this folder; over HTTP, use "
+            "`icechunk.http_storage` with the store's URL instead:"
+        )
+        storage = f'icechunk.local_filesystem_storage("{icechunk_href}")'
     lines = [
         f"# Reading {artifact.dataset_name}",
         "",
@@ -222,13 +243,12 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.
         "",
         f"The data is an Icechunk repository of a Zarr v3 store with GeoZarr metadata: {icechunk_href}",
         "",
-        "With the Icechunk library and xarray, from a copy of this folder; over HTTP, use "
-        "`icechunk.http_storage` with the store's URL instead:",
+        how,
         "",
         "```python",
         "import icechunk",
         "import xarray as xr",
-        f'repo = icechunk.Repository.open(icechunk.local_filesystem_storage("{icechunk_href}"))',
+        f"repo = icechunk.Repository.open({storage})",
         'session = repo.readonly_session("main")',
         "ds = xr.open_zarr(session.store, consolidated=False"
         + "".join(f", {name}={value!r}" for name, value in data_group.items())
@@ -252,8 +272,12 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
     crs = detail.crs if detail is not None else "EPSG:4326"
     # The covering bbox is in the stored CRS, which a collection can set to a projected one.
     units = "longitude and latitude" if crs == "EPSG:4326" else f"{crs} coordinates"
-    data = _data_file(where, dataset_id, artifact, f"/features/{path_segment(dataset_id)}/data.parquet")
-    url_literal = data.replace("'", "''")
+    route = f"/features/{path_segment(dataset_id)}/data.parquet"
+    data = _data_file(where, dataset_id, artifact, route)
+    url_literal = _data_url(where, dataset_id, artifact, route).replace("'", "''")
+    # The collection's own extent, in the stored CRS as the covering column is.
+    extent = artifact.coverage.spatial
+    west, south, east, north = (_sql_number(v) for v in (extent.xmin, extent.ymin, extent.xmax, extent.ymax))
     return "\n".join(
         [
             f"# Reading {artifact.dataset_name}",
@@ -263,12 +287,13 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
             f"- One row per feature, identified by `{id_property}`; the geometry is in `{geometry}`.",
             "- A `bbox` covering column holds each feature's bounds, for filtering by area.",
             "",
-            f"With DuckDB, reading only one area (replace the four bounds, in {units}):",
+            f"With DuckDB, reading only the features within bounds in {units}; these are the collection's "
+            "extent, so narrow them to read one area:",
             "",
             "```sql",
             "INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs;",
             f"SELECT {_sql_identifier(id_property)}, ST_AsText({_sql_identifier(geometry)}) FROM '{url_literal}'",
-            "WHERE bbox.xmin < <east> AND bbox.xmax > <west> AND bbox.ymin < <north> AND bbox.ymax > <south>;",
+            f"WHERE bbox.xmin < {east} AND bbox.xmax > {west} AND bbox.ymin < {north} AND bbox.ymax > {south};",
             "```",
             "",
             f"With GeoPandas: `geopandas.read_parquet(path, bbox=(west, south, east, north))` on a downloaded "
@@ -310,7 +335,8 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         lines.append(f"- Source: {source_url}")
     lines.append(f"- Last updated: {artifact.created_at.isoformat()}")
 
-    data = _data_file(where, dataset_id, artifact, f"/tables/{path_segment(dataset_id)}/data.parquet")
+    route = f"/tables/{path_segment(dataset_id)}/data.parquet"
+    data = _data_file(where, dataset_id, artifact, route)
     lines += ["", "## Data", "", f"One Parquet file, {data}, of {declared.holds(artifact.period_type)}."]
     lines.append("")
     if summary.first_period is not None and summary.last_period is not None:
@@ -323,7 +349,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         cells = (str(column["type"]), str(column.get("unit", "")), str(column.get("description", "")))
         lines.append(f"| `{column['name']}` | {' | '.join(cells)} |")
 
-    join = _join_example(data, summary.collection_ids, declared, where)
+    join = _join_example(_data_url(where, dataset_id, artifact, route), summary.collection_ids, declared, where)
     if join:
         collection, feature = declared.represented_by("collection_id"), declared.represented_by("feature_id")
         lines += [
@@ -366,7 +392,7 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, w
         record = ingestion_services.stac_eligible_artifact(collection_id)
         if record is None or record.features is None:
             continue
-        features = _data_file(where, collection_id, record, f"/features/{path_segment(collection_id)}/data.parquet")
+        features = _data_url(where, collection_id, record, f"/features/{path_segment(collection_id)}/data.parquet")
         id_column = _sql_identifier(record.features.id_property)
         geometry = _sql_identifier(record.features.primary_geometry)
         return [
@@ -386,7 +412,8 @@ def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.L
     from open_geo_service.tables.store import schema_of
 
     declared = schema_of(artifact)
-    data = _data_file(where, dataset_id, artifact, f"/tables/{path_segment(dataset_id)}/data.parquet")
+    route = f"/tables/{path_segment(dataset_id)}/data.parquet"
+    data = _data_file(where, dataset_id, artifact, route)
     rows = where.shown(f"/tables/{path_segment(dataset_id)}/rows")
     key = ", ".join(f"`{name}`" for name in declared.key)
     about = [f"- The rows are {declared.holds(artifact.period_type)}, one per key: {key}."]
@@ -409,7 +436,7 @@ def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.L
             "",
             "```python",
             "import pandas as pd",
-            f'rows = pd.read_parquet("{data}")',
+            f'rows = pd.read_parquet("{_data_url(where, dataset_id, artifact, route)}")',
             "```",
             "",
             f"Or as JSON or CSV, filtered by feature, collection or period: {rows}?feature=<feature_id>"
@@ -432,6 +459,11 @@ def _published_collection(kind: layout.Kind, dataset_id: str) -> tuple[ArtifactR
 
         return artifact, table_sources(artifact).template()
     return artifact, registry_datasets.get_dataset(artifact.dataset_id) or {}
+
+
+def _sql_number(value: float) -> str:
+    """A bound as SQL reads it: a plain decimal, never scientific notation."""
+    return f"{value:.10f}".rstrip("0").rstrip(".")
 
 
 def _sql_identifier(name: str) -> str:
