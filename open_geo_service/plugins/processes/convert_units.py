@@ -8,7 +8,7 @@ gives kelvin), so a workflow converts its result here before saving it.
 from __future__ import annotations
 
 import xarray as xr
-from xclim.core.units import convert_units_to
+from xclim.core.units import convert_units_to, ensure_delta
 
 from open_geo_service.process import process
 
@@ -25,6 +25,8 @@ def convert_units(data: xr.DataArray, units: str) -> xr.DataArray:
 
     Uses xclim's `convert_units_to`, which applies a temperature's offset and, for precipitation
     with a CF `standard_name`, converts between a flux in kg m-2 s-1 and a depth per time.
+    A temperature difference (`units_metadata: "temperature: difference"`, as on xclim's diurnal
+    temperature range) converts without the offset, so 5 K becomes 5 degC, and keeps that metadata.
     The result's `units` attribute is *units* as given. Data without units, unknown units and
     units of another quantity are refused.
     """
@@ -33,8 +35,10 @@ def convert_units(data: xr.DataArray, units: str) -> xr.DataArray:
     current = data.attrs.get("units")
     if not isinstance(current, str):  # an empty string declares the data dimensionless
         raise ValueError(f"convert_units: the data has no units to convert to '{units}' from")
+    difference = data.attrs.get("units_metadata") == "temperature: difference"
     try:
-        converted: xr.DataArray = convert_units_to(data, units)
+        target = ensure_delta(units) if difference else units
+        converted: xr.DataArray = convert_units_to(data, target)
     except UndefinedUnitError as exc:
         raise ValueError(f"convert_units: unknown units in '{current}' to '{units}': {exc}") from None
     except DimensionalityError:

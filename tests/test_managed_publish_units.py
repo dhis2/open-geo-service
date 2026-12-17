@@ -383,6 +383,13 @@ def test_an_xclim_index_is_converted_into_its_templates_units(
     assert ds["tas"].attrs["units"] == "degC"
     assert ds["tas"].values.ravel().tolist() == pytest.approx([10.0] * 8)
 
+    # A temperature difference, such as xclim's diurnal temperature range, converts without the offset.
+    difference = xr.full_like(daily, 5.0)
+    difference.attrs = {"units": "K", "units_metadata": "temperature: difference"}
+    in_celsius = convert_units(difference, "degC")
+    assert in_celsius.values.ravel().tolist() == pytest.approx([5.0] * difference.size)
+    assert in_celsius.attrs == {"units": "degC", "units_metadata": "temperature: difference"}
+
     # Empty units declare a dimensionless result, such as SPI, which converts to another ratio.
     assert convert_units(daily.assign_attrs(units=""), "%").attrs["units"] == "%"
     # Units of another quantity, unknown units and data without units are refused, naming them.
