@@ -246,8 +246,14 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
     by_period = {(row["period"], row["reducer"]) for row in _rows(client, table)}
     assert by_period == {("2026-01", "max"), ("2026-02", "max"), ("2026-03", "mean")}
 
-    # A save job that stopped after its rows committed still owes their event when run again,
-    # though the second run changes nothing.
+    # An interval that covers a period in part loads only the steps inside it, so the save keeps
+    # that period's rows: January, whose step falls before the 15th, is not removed.
+    partial = _body(prefix, "rain", "rain_table", method="max", start="2026-01-15", end="2026-02-15")
+    assert client.post("/tables", json=partial).status_code == 200
+    assert {(row["period"], row["reducer"]) for row in _rows(client, table)} == by_period
+
+    # A save job that stopped after its rows committed runs nothing when run again: it returns the
+    # event it owes and leaves a later save's rows in place.
     cursor: dict[str, Any] = {}
     stops = iter([RuntimeError("stopped after the commit")])
     detail = ingestion_services.get_dataset_or_404
@@ -265,13 +271,16 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
     }
     with pytest.raises(RuntimeError):
         saves.execute_save(**job)
+    later = _body(prefix, "rain", "rain_table", method="max", start="2026-03", end="2026-03")
+    assert client.post("/tables", json=later).status_code == 200
     events = saves.execute_save(**job).events
     assert len(events) == 1 and "2026-03" in events[0].model_dump_json()
+    assert {row["reducer"] for row in _rows(client, table) if row["period"] == "2026-03"} == {"max"}
 
     # A save job cancelled while it runs writes nothing and ends cancelled.
     before = _rows(client, table)
     with pytest.raises(JobCancelledError):
-        saves.execute_save(**{**job, "method": "max", "is_cancel_requested": lambda: True})
+        saves.execute_save(**{**job, "load_cursor": lambda: None, "is_cancel_requested": lambda: True})
     assert _rows(client, table) == before
 
 
