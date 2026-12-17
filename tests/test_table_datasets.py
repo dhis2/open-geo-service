@@ -467,15 +467,17 @@ def test_a_table_dataset_is_listed_and_described_as_one(client: TestClient) -> N
 
 
 def _cube(values: list[float], reducer: str | None = "mean") -> Any:
+    """D1's and D2's values for each day from 2026-01-01, two values a day."""
     import numpy as np
     import xarray as xr
 
     from open_geo_service.shared.vectors import SPATIAL_REDUCER_ATTR
 
+    days = np.arange(np.datetime64("2026-01-01"), np.datetime64("2026-01-01") + np.timedelta64(len(values) // 2, "D"))
     cube = xr.DataArray(
-        np.array(values, dtype="float64").reshape(1, 2),
+        np.array(values, dtype="float64").reshape(-1, 2),
         dims=("t", "geometry"),
-        coords={"t": np.array(["2026-01-01"], dtype="datetime64[ns]"), "feature_id": ("geometry", ["D1", "D2"])},
+        coords={"t": days.astype("datetime64[ns]"), "feature_id": ("geometry", ["D1", "D2"])},
         name="tp",
     )
     if reducer:
@@ -575,6 +577,22 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     assert plugin.send(revised.content, "tables", context=delivering()).outcome == "success"
     cursor = (job_store.get_job_record(job.job_id) or job).cursor or {}
     assert cursor["delivery_checkpoints"]["table_update_owed"] == {"periods": ["2026-01-01"]}
+
+    # A later job keeps the first day and has no values for the second; an earlier job's delivery,
+    # sent again after it, brings back neither the first day's values nor the second's (CLIM-2307).
+    def started(at: str) -> JobDeliveryContext:
+        return JobDeliveryContext(source_job_id="job-1", source_provenance={"started_at": at})
+
+    newer = plugin.render(_cube([8.0, 9.0, math.nan, math.nan]), plugin.validate_mapping(dict(_MAPPING)))
+    older = plugin.render(_cube([4.0, 5.0, 6.0, 7.0]), plugin.validate_mapping(dict(_MAPPING)))
+    assert plugin.send(newer.content, "tables", context=started("2026-03-01T00:00:00+00:00")).outcome == "success"
+    assert plugin.send(older.content, "tables", context=started("2026-02-01T00:00:00+00:00")).outcome == "success"
+    latest = store.latest_record("precip_districts")
+    assert latest is not None
+    assert [(row["period_start"], row["feature_id"], row["value"]) for row in store.read_rows(latest).to_pylist()] == [
+        (date(2026, 1, 1), "D1", 8.0),
+        (date(2026, 1, 1), "D2", 9.0),
+    ]
 
 
 def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_report(

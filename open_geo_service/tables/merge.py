@@ -7,8 +7,8 @@ of rows takes seconds: its cost is a join on the key and a few vectorised compar
 from __future__ import annotations
 
 import importlib
-from collections.abc import Collection
-from datetime import date
+from collections.abc import Collection, Mapping
+from datetime import date, datetime
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -28,6 +28,8 @@ class Merge(NamedTuple):
     changed: list[date] | None
     """The first days of the periods whose values the write adds, revises or removes; none for a
     table without a period column, and None when no value changes."""
+    cleared: dict[date, datetime]
+    """The first days of the complete periods a computation left without rows, with when it started."""
 
 
 def row_order(declared: TableSchema) -> list[tuple[str, str]]:
@@ -50,6 +52,7 @@ def merge_rows(
     declared: TableSchema,
     collection_id: str | None,
     complete_starts: Collection[date] = (),
+    cleared: Mapping[date, datetime] | None = None,
 ) -> Merge:
     """The dataset's rows, *existing*, with *new* merged in: one row per key, the written one where they meet.
 
@@ -65,7 +68,10 @@ def merge_rows(
     that *new* lacks is dropped, unless a later computation wrote it; and where a later
     computation wrote a complete period, *new* adds no key that computation left out. So a write
     that leaves out a missing value removes the stored one, and a result delivered late does
-    neither undo.
+    neither undo. *cleared*, the periods earlier computations left without rows, keeps a period a
+    later computation emptied empty: *new* adds no row to it. The merge returns it updated: a
+    complete period *new* leaves without rows is added, with the written `computed_at`, and a
+    period that now has rows leaves it.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
@@ -121,6 +127,15 @@ def merge_rows(
         left_out = pc.and_(pc.is_null(matched), pc.is_in(new.column(period_column), newer_periods))
         taken = pc.and_(taken, pc.invert(left_out)).combine_chunks()
 
+    # Every written row shares one `computed_at`; a period a later computation emptied takes none of them.
+    computed: datetime | None = new.column(COMPUTED_AT)[0].as_py() if new.num_rows else None
+    emptied_at = dict(cleared or {})
+    if period_column and computed is not None:
+        emptied = [start for start, when in emptied_at.items() if when > computed]
+        if emptied:
+            in_emptied = pc.is_in(new.column(period_column), pa.array(emptied, pa.date32()))
+            taken = pc.and_(taken, pc.invert(in_emptied)).combine_chunks()
+
     # Stored rows that go: replaced by a written row, or of a complete period the write lacks.
     replaced = np.zeros(stored.num_rows, dtype=bool)
     replaced[indices[(indices >= 0) & taken.to_numpy(zero_copy_only=False)]] = True
@@ -143,7 +158,14 @@ def merge_rows(
         changed = []
     else:
         changed = sorted(pc.unique(changed_rows.column(period_column)).to_pylist())
-    return Merge(merged, changed)
+    if period_column:
+        with_rows = set(pc.unique(merged.column(period_column)).to_pylist())
+        emptied_at = {start: when for start, when in emptied_at.items() if start not in with_rows}
+        if computed is not None:
+            for start in set(complete_starts) - with_rows:
+                if start not in emptied_at or emptied_at[start] < computed:
+                    emptied_at[start] = computed
+    return Merge(merged, changed, emptied_at)
 
 
 def _matches(stored: pa.Table, new: pa.Table, declared: TableSchema) -> pa.Array:
