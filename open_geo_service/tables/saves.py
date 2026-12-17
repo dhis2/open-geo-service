@@ -9,18 +9,18 @@ A table has one writer (`tables.store.require_writer`): a table saved once recor
 provenance as a `workflow_run`, so no pipeline takes it over, and a table a pipeline writes
 refuses a save. What a save replaces is set by its interval: without one, the run computed the
 whole table, and every stored row it lacks is removed; with one, the stored rows of the periods
-wholly inside the interval are. A period the interval covers in part keeps the rows the run
-lacks, since the workflow loaded only the steps inside the interval, which may not be that
-period's.
+wholly inside the interval are, which the store finds by comparing instants. A period the
+interval covers in part keeps the rows the run lacks, since the workflow loaded only the steps
+inside the interval, which may not be that period's.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, timedelta
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from open_geo_service.pipelines.schemas import WorkflowReference
 from open_geo_service.shared.cancellation import ExecutionCancelled, cancellation_scope, enter_publication
@@ -54,20 +54,11 @@ class TableSave(BaseModel):
         default=None,
         description=(
             "First period of the interval the workflow's temporal-interval parameter receives, named as the "
-            "source names its periods (`2025-01`) or as a date, not a timestamp. Leave start and end out for a "
+            "source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a "
             "source with no periods, or to run the workflow over everything it reads."
         ),
     )
     end: str | None = Field(default=None, description="Last period of the interval, with start.")
-
-    @field_validator("start", "end")
-    @classmethod
-    def _no_time_of_day(cls, value: str | None) -> str | None:
-        # The periods a save replaces are whole days (`_interval_periods`), so a time of day
-        # would count a period the run loaded only in part as covered and drop its rows.
-        if value is not None and ("T" in value.upper() or ":" in value):
-            raise ValueError(f"'{value}' has a time of day; give a period or a date")
-        return value
 
     @model_validator(mode="after")
     def _start_with_end(self) -> TableSave:
@@ -114,6 +105,7 @@ def save(
     check_writer(request.dataset_id)
     bound = workflow_binding.bind(request.workflow, once=True)
     _check_interval(request, bound)
+    replaces = _replaced(request)
 
     settings = {"dataset_id": request.dataset_id, **({"name": request.name} if request.name else {})}
     definition = table_plugin.export_definition(settings, bound_context(_EXPORT_ID, bound))
@@ -141,8 +133,7 @@ def save(
             process=recorded_process(process),
             ogs_version=__version__,
         ),
-        complete=request.start is None,
-        complete_periods=_interval_periods(request, rendered.content),
+        replaces=replaces,
         note=(lambda periods: save_cursor({_CHANGED: periods})) if save_cursor is not None else None,
     )
     return get_dataset_or_404(request.dataset_id), events
@@ -214,25 +205,32 @@ def _check_interval(request: TableSave, bound: Any) -> None:
             )
 
 
-def _interval_periods(request: TableSave, payload: bytes) -> list[str]:
-    """The labels of the table's periods wholly inside the interval, which the save holds in full."""
-    import io
+def _replaced(request: TableSave) -> Literal["table"] | tuple[datetime, datetime]:
+    """What the save holds in full: the whole table, or its interval as UTC instants, the end exclusive.
 
-    import pyarrow.parquet as pq
-
+    A date as the end includes its day; a timestamp is its own instant. An instant without an
+    offset is UTC.
+    """
     from open_geo_service.shared.time import period_days
-    from open_geo_service.tables.store import PERIOD_TYPE_KEY, end_of_period, period_label, start_of_period
 
     if request.start is None or request.end is None:
-        return []
-    stored = pq.read_schema(io.BytesIO(payload)).metadata or {}
-    period_type = stored[PERIOD_TYPE_KEY].decode() if PERIOD_TYPE_KEY in stored else None
-    first, last = (date.fromisoformat(day[:10]) for day in period_days(request.start, request.end))
-    labels: set[str] = set()
-    day = first
-    while day <= last:
-        start = start_of_period(day, period_type)
-        if start >= first and (end_of_period(start, period_type) or start) <= last:
-            labels.add(period_label(start, period_type))
-        day += timedelta(days=1)
-    return sorted(labels)
+        return "table"
+    first, last = period_days(request.start, request.end)
+    end = _instant(last)
+    return _instant(first), end + timedelta(days=1) if _is_date(last) else end
+
+
+def _instant(value: str) -> datetime:
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"'{value}' is not a period, a date or a timestamp") from None
+    return instant.replace(tzinfo=UTC) if instant.tzinfo is None else instant.astimezone(UTC)
+
+
+def _is_date(value: str) -> bool:
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
