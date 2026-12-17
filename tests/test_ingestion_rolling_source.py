@@ -547,6 +547,7 @@ def test_a_streamed_store_names_its_grid_mapping_spatial_ref_and_is_not_rewritte
     store to add it (CLIM-2285). A store written without it is rewritten, with `fetched_at` chunked
     as `t`, since every sync reads all of it (CLIM-2286)."""
     _, dataset, store_path = rolling_store
+    dataset = {**dataset, "license": "CC-BY-4.0", "attribution": "Precipitation from the example source."}
     monkeypatch.setattr(services, "_load_streaming_plugin", lambda *args, **kwargs: _NetcdfPlugin())
 
     def ingest(overwrite: bool) -> zarr.Group:
@@ -581,6 +582,8 @@ def test_a_streamed_store_names_its_grid_mapping_spatial_ref_and_is_not_rewritte
     assert root["precip"].attrs["grid_mapping"] == "spatial_ref"
     assert "_ChunkSizes" not in root["precip"].attrs
     assert not [key for key in root.attrs if key.startswith("DODS") or key == "description"]
+    assert root.attrs["license"] == "CC-BY-4.0"
+    assert root.attrs["attribution"] == "Precipitation from the example source."
     with open_icechunk_dataset(store_path, branch=WRITE_BRANCH) as stored:
         assert stored.rio.crs.to_epsg() == 32633
 

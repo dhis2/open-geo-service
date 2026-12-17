@@ -83,6 +83,8 @@ _TEMPLATES = """
     spatial:
       bbox: [-180, -90, 180, 90]
   source_url: https://example.org/source
+  license: CC-BY-4.0
+  attribution: Elevation from the example source.
   ingestion:
     plugin: tests.test_static_datasets.ElevationPlugin
   units: m
@@ -155,6 +157,8 @@ def test_a_static_dataset_is_ingested_without_a_time_axis(client: TestClient, st
     store = _store(dataset_id)
     assert set(store["elevation"].dims) == {"y", "x"} and "t" not in store.coords
     assert "title" not in store.attrs
+    assert store.attrs["license"] == "CC-BY-4.0"
+    assert store.attrs["attribution"] == "Elevation from the example source."
     listed = client.get(f"/datasets/{dataset_id}").json()
     assert listed["extent"]["temporal"] == {"start": None, "end": None}
     assert listed.get("period_type") is None
