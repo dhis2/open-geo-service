@@ -81,11 +81,14 @@ derived dataset needs nothing special.
   `action` is `merge` and its one change is the periods it wrote, so a pipeline on the dataset
   reruns only those.
 - **Empty periods at its end are left out.** Periods at the end of the result with no values
-  are not stored, and the job's log names them (see [Empty periods at the end of a run are not
+  that come after the dataset's last stored period are not stored, and the job's log names them
+  (see [Empty periods at the end of a run are not
   stored](../reference/architecture.md#empty-periods-at-the-end-of-a-run-are-not-stored)).
-  A recipe's next refresh starts at the period after the last one stored, whatever range its
-  update lists, so those periods are computed again once the input has values for them. A
-  refresh whose result has no values at all writes nothing and emits no event.
+  Periods the dataset already holds are written as computed. When the range an update lists
+  starts later than the period after the last one stored, a recipe's next refresh starts there
+  instead, so the periods left out are computed again once the input has values for them; a
+  range that starts earlier keeps its own start. A refresh with no values after the stored
+  periods writes nothing and emits no event.
 - **A publication never shortens a published dataset.** A rewrite that would start later or end
   earlier than the published coverage is refused before anything is committed; it may cover
   more. A merge that would leave a gap after the store's last period is refused too.
