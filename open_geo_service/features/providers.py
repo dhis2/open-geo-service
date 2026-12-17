@@ -34,9 +34,13 @@ ProviderResult = Mapping[str, Any] | tuple[Mapping[str, Any], str | None]
 F = TypeVar("F", bound=Callable[..., ProviderResult])
 
 _OGS_FEATURE_PROVIDER_ATTR = "__ogs_feature_provider__"
+_OGS_FEATURE_COLUMNS_ATTR = "__ogs_feature_columns__"
+
+ColumnDescriber = Callable[[Mapping[str, Any]], Mapping[str, str]]
+"""Given a template's `params`, the description of each feature property the provider writes."""
 
 
-def feature_provider(name: object) -> Callable[[F], F]:
+def feature_provider(name: object, *, columns: ColumnDescriber | None = None) -> Callable[[F], F]:
     """Register a function as a named feature provider.
 
     `name` is the stable registry key a template's `provider:` field references, and the
@@ -59,6 +63,11 @@ def feature_provider(name: object) -> Callable[[F], F]:
         return collection  # nothing meaningful to report
         return collection, "2026-09-23.0"  # an upstream release id
 
+    `columns` describes the feature properties the provider writes, for the published
+    collection's `table:columns`. It takes the template's `params`, because what a property
+    means can depend on them (Overture's `subtype` is a division's level in one theme and a
+    building's use in another). A property it leaves out is published without a description.
+
     The second form exists because a provider is the only thing that knows which release it
     actually read. A template may declare `sync.version` instead, but that sits beside the
     parameter selecting the release and drifts as soon as one is edited, so a reported version
@@ -79,9 +88,20 @@ def feature_provider(name: object) -> Callable[[F], F]:
 
     def decorator(fn: F) -> F:
         setattr(fn, _OGS_FEATURE_PROVIDER_ATTR, name)
+        setattr(fn, _OGS_FEATURE_COLUMNS_ATTR, columns)
         return fn
 
     return decorator
+
+
+def column_descriptions(provider: str | None, params: Mapping[str, Any]) -> Mapping[str, str]:
+    """The description of each feature property the named provider writes with these `params`.
+
+    Empty when the provider is not registered or describes nothing.
+    """
+    found = get_feature_provider(provider) if provider else None
+    describe: ColumnDescriber | None = getattr(found, _OGS_FEATURE_COLUMNS_ATTR, None)
+    return describe(params) if describe is not None else {}
 
 
 def get_feature_provider_name(obj: Any) -> str | None:

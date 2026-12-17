@@ -41,6 +41,23 @@ when you rename the function. A provider that knows which upstream release it re
 `(collection, version)` instead, for example `return collection, "2026-09-23.0"`, and that
 release becomes the collection's version.
 
+Describe the properties the provider writes, so the published collection says what each column
+means. `columns` takes the template's `params` and returns a description per property; a
+property it leaves out is published without one:
+
+```python
+@feature_provider(
+    "moh_facilities",
+    columns=lambda params: {
+        "id": "Facility identifier in the ministry's registry.",
+        "type": "Kind of facility: hospital, health centre or health post.",
+    },
+)
+```
+
+Explain coded values in the description, or say that the source does not define them. The
+descriptions appear in the collection's `table:columns`.
+
 Each feature must carry the identifier the template's `id_property` names, once per collection.
 The service checks this on the way to disk and refuses a collection with a missing or duplicated
 id, since values aggregated to the wrong feature would otherwise go unnoticed.

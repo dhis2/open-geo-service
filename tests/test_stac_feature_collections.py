@@ -88,6 +88,30 @@ def districts(monkeypatch: pytest.MonkeyPatch) -> ArtifactRecord:
     return record
 
 
+@pytest.fixture
+def provided_districts(monkeypatch: pytest.MonkeyPatch) -> ArtifactRecord:
+    """The same collection written by a provider run, whose provider describes `level` in the words of
+    the template's `params`, and `orgUnitCode` not at all."""
+    from open_geo_service.features import providers as feature_providers
+    from open_geo_service.features import services as feature_services
+
+    provider = feature_providers.feature_provider(
+        "boundaries", columns=lambda params: {"level": f"Level in the {params['hierarchy']} hierarchy."}
+    )(lambda **_: _collection_payload())
+    template = {
+        "id": "districts",
+        "name": "District boundaries",
+        "id_property": "orgUnitCode",
+        "provider": "boundaries",
+        "params": {"hierarchy": "health"},
+    }
+    monkeypatch.setattr(feature_providers, "load_feature_providers", lambda: {"boundaries": provider})
+    monkeypatch.setattr(feature_services.feature_templates, "get_feature_template", lambda _: template)
+    record = feature_services.refresh_feature_collection_from_provider("districts")
+    monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
+    return record
+
+
 def _raster(dataset_id: str = "chirps3_precipitation_daily") -> ArtifactRecord:
     path = f"/tmp/{dataset_id}.icechunk"
     return ArtifactRecord(
@@ -134,7 +158,7 @@ def test_a_published_feature_collection_appears_in_the_stac_catalogue(
 
 
 def test_the_collection_declares_the_table_extension_from_the_stored_data(
-    client: TestClient, districts: ArtifactRecord
+    client: TestClient, provided_districts: ArtifactRecord
 ) -> None:
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
@@ -148,6 +172,10 @@ def test_the_collection_declares_the_table_extension_from_the_stored_data(
     marked = [column for column in doc["table:columns"] if "ogs:represents" in column or "ogs:key" in column]
     assert marked == [{"name": "orgUnitCode", "type": "string", "ogs:represents": "feature_id", "ogs:key": True}]
     assert by_name["level"] == "int64"
+    # Described by the provider that wrote the file; a column it does not describe gets no description.
+    descriptions = {column["name"]: column.get("description") for column in doc["table:columns"]}
+    assert descriptions["level"] == "Level in the health hierarchy."
+    assert descriptions["orgUnitCode"] is None
     assert "geometry" in by_name
 
 

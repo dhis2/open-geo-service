@@ -645,6 +645,8 @@ Worth knowing about a feature collection's document:
   polygons together, as an organisation unit hierarchy does.
 - **Its identifier column is marked** in `table:columns` with `ogs:represents: feature_id` and
   `ogs:key: true`, so a table's feature column joins to it without knowing its name.
+- **Each column has the description its provider gives**, with coded values explained. The
+  built-in Overture and DHIS2 providers describe the properties they write.
 - **It declares no temporal extent** (`[[null, null]]`): static geometry has no time axis.
 - **Its last provider is this instance**, with the `processor` and `host` roles: it clipped the
   source to its extent and serves the copy. The template's providers come first.

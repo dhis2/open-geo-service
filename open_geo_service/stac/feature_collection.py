@@ -14,8 +14,8 @@ from fastapi import HTTPException
 from pystac.extensions.table import TableExtension
 
 from open_geo_service import storage
+from open_geo_service.features import providers, tiles
 from open_geo_service.features import templates as feature_templates
-from open_geo_service.features import tiles
 from open_geo_service.ingestions.schemas import ArtifactRecord, FeatureDetail
 from open_geo_service.shared import geoparquet
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
@@ -80,7 +80,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     # it was last synced from it.
     collection.extra_fields["updated"] = document_parts._stac_datetime(artifact.created_at)
 
-    _apply_table_extension(collection, artifact, detail)
+    _apply_table_extension(collection, artifact, detail, source_dataset)
     _add_feature_collection_links(
         collection,
         dataset_id=dataset_id,
@@ -176,7 +176,9 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     return payload
 
 
-def _apply_table_extension(collection: pystac.Collection, artifact: ArtifactRecord, detail: "FeatureDetail") -> None:
+def _apply_table_extension(
+    collection: pystac.Collection, artifact: ArtifactRecord, detail: "FeatureDetail", source_dataset: dict[str, Any]
+) -> None:
     """Declare the table extension and fill it from the record and the stored file.
 
     Through pystac's own extension class rather than by writing `table:` keys directly, so the
@@ -185,7 +187,8 @@ def _apply_table_extension(collection: pystac.Collection, artifact: ArtifactReco
     `row_count` and `primary_geometry` are record facts — counted when the collection was
     written, so they need no file read. `columns` is a footer read, because the record
     deliberately does not duplicate the file's schema: `FeatureDetail` holds what a collection
-    must *remember*, and the columns are something the file already states.
+    must *remember*, and the columns are something the file already states. Their descriptions
+    come from the provider that wrote the file, which knows what each property means.
     """
     table = TableExtension.ext(collection, add_if_missing=True)
     table.row_count = detail.feature_count
@@ -193,6 +196,11 @@ def _apply_table_extension(collection: pystac.Collection, artifact: ArtifactReco
     # this says where the geometry is and `geometry_types` in the file says what is in it.
     table.primary_geometry = detail.primary_geometry
     columns = _stored_table_columns(artifact, detail)
+    descriptions = providers.column_descriptions(detail.provider, source_dataset.get("params") or {})
+    for column in columns:
+        description = descriptions.get(str(column["name"]))
+        if description:
+            column["description"] = description
     if columns:
         collection.extra_fields["table:columns"] = columns
 
