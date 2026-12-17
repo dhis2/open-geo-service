@@ -94,7 +94,7 @@ class Profile:
         return {table for card in self.cards for table in (card.table, card.compare_to) if table is not None}
 
     def data_digest(self) -> str:
-        """A digest of the data keys of every card: a file built for another digest is rebuilt."""
+        """A hex digest of the data keys of every card, which names the folder of the files built from them."""
         keys = json.dumps([card.data_keys() for card in self.cards], sort_keys=True)
         return hashlib.sha256(keys.encode()).hexdigest()
 

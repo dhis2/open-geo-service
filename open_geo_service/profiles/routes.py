@@ -19,7 +19,6 @@ from open_geo_service.profiles import build
 from open_geo_service.profiles.definitions import Card, Profile, list_profiles
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
 from open_geo_service.shared.urls import absolute_url
-from open_geo_service.storage import layout
 from open_geo_service.tables.store import period_label
 
 router = APIRouter()
@@ -58,8 +57,8 @@ def download_profile(profile_id: str, collection_id: str) -> Response:
     one feature's rows without the rest.
     """
     profile = _readable_profile(profile_id, collection_id)
-    path = layout.profile_file(profile.id, collection_id)
     _built(profile, collection_id)
+    path = build.file_path(profile, collection_id)
     return storage.file_response(path, media_type=PARQUET_MEDIA_TYPE, filename=f"{profile_id}-{collection_id}.parquet")
 
 
@@ -75,7 +74,7 @@ def get_feature_profile(profile_id: str, collection_id: str, feature_id: str, re
     """
     profile = _readable_profile(profile_id, collection_id)
     metadata = _built(profile, collection_id)
-    rows = build.read_feature(profile.id, collection_id, feature_id).to_pylist()
+    rows = build.read_feature(profile, collection_id, feature_id).to_pylist()
     if not rows:
         detail = f"Feature '{feature_id}' has no values in profile '{profile_id}' for '{collection_id}'"
         raise HTTPException(status_code=404, detail=detail)
@@ -213,7 +212,7 @@ def _profile_or_404(profile_id: str) -> Profile:
 
 
 def _built(profile: Profile, collection_id: str) -> dict[str, Any]:
-    """What the collection's file was built from; 404 until it is built from the current definition."""
+    """What the collection's file was built from; 404 until the current definition built one."""
     metadata = build.built_metadata(profile, collection_id)
     if metadata is None:
         raise HTTPException(status_code=404, detail=f"Profile '{profile.id}' is not built yet for '{collection_id}'")

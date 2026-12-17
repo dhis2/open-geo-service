@@ -1,14 +1,14 @@
 """A profile's file: every card's rows for every feature of one collection, built from table datasets.
 
-The file is rebuilt when it no longer matches what it was built from: the data keys of the
-profile's cards (`Profile.data_digest`), the file of each table it reads and the collection's
-version. `consume` checks the profiles that read a table or collection after each
-`dataset.updated` event of it, so a pipeline run or an ingest rebuilds a profile once, not once
-per period or per feature; `reconcile` checks every profile at startup, which also picks up a
-changed definition. Before that, `remove_outdated` removes the files a changed definition no
-longer serves; while one is left, a public bucket keeps its profile's folder closed
-(`serves_only_current`). A rebuild reads each table once, so it costs one read per card,
-whatever the number of features.
+The file is in a folder named by the digest of the profile's data keys (`Profile.data_digest`),
+so the routes and a public bucket's grant, which name the current digest's folder, only ever meet
+files built from the current definition. In that folder, the file is rebuilt when it no longer
+matches the file of each table it reads or the collection's version. `consume` checks the
+profiles that read a table or collection after each `dataset.updated` event of it, so a pipeline
+run or an ingest rebuilds a profile once, not once per period or per feature; `reconcile` checks
+every profile at startup, which also builds a changed definition's files. `remove_outdated`
+removes the files no current definition names, as housekeeping. A rebuild reads each table once,
+so it costs one read per card, whatever the number of features.
 
 Rows are in long format (card, feature, period, part, value, comparison, unit), sorted by feature, in
 row groups of a few features each, so a reader of one feature reads a small part of the file.
@@ -86,7 +86,6 @@ def build(profile: Profile, collection_id: str) -> Path:
         metadata = {
             "profile": profile.id,
             "collection": collection_id,
-            "data_digest": profile.data_digest(),
             "inputs": inputs,
             "collection_version": _collection_version(collection_id),
             "cards": {
@@ -101,7 +100,7 @@ def build(profile: Profile, collection_id: str) -> Path:
             },
         }
         table = table.replace_schema_metadata({METADATA_KEY: json.dumps(metadata).encode()})
-        path = layout.profile_file(profile.id, collection_id)
+        path = file_path(profile, collection_id)
         staging = layout.staging_dir() / f"{path.name}.{uuid4().hex}.writing"
         try:
             pq.write_table(table, staging, compression="zstd", row_group_size=_row_group_size(table))
@@ -112,60 +111,50 @@ def build(profile: Profile, collection_id: str) -> Path:
         return path
 
 
+def file_path(profile: Profile, collection_id: str) -> Path:
+    """Where the profile's file for *collection_id* is, as its current definition builds it."""
+    return layout.profile_file(profile.id, collection_id, profile.data_digest())
+
+
 def is_current(profile: Profile, collection_id: str) -> bool:
-    """Whether the profile's file for *collection_id* was built from its current cards and tables."""
-    metadata = file_metadata(profile.id, collection_id)
+    """Whether the profile's file for *collection_id* is built from its current cards and tables."""
+    metadata = built_metadata(profile, collection_id)
     return (
         metadata is not None
-        and metadata.get("data_digest") == profile.data_digest()
         and metadata.get("inputs") == _inputs(profile)
         and metadata.get("collection_version") == _collection_version(collection_id)
     )
 
 
 def built_metadata(profile: Profile, collection_id: str) -> dict[str, Any] | None:
-    """What the file for *collection_id* was built from, or None when it is not built from the current definition.
+    """What the file for *collection_id* was built from, or None until its current definition built one."""
+    import pyarrow.parquet as pq
 
-    A file built from an earlier definition may hold a card's table that the current one no
-    longer reads, and so no longer checks access to; it is not served until it is rebuilt.
+    path = file_path(profile, collection_id)
+    if not storage.exists(path):
+        return None
+    metadata = pq.ParquetFile(storage.key(path), filesystem=storage.parquet_filesystem()).schema_arrow.metadata or {}
+    return json.loads(metadata[METADATA_KEY]) if METADATA_KEY in metadata else None
+
+
+def remove_outdated() -> list[str]:
+    """Remove every file under the profiles' folder that no current definition names, and return their keys.
+
+    Files of a profile or collection no longer defined, and of earlier definitions. Housekeeping
+    only: nothing reads or opens them, so a failure leaves them for the next start.
     """
-    metadata = file_metadata(profile.id, collection_id)
-    return metadata if metadata is not None and metadata.get("data_digest") == profile.data_digest() else None
-
-
-def remove_outdated() -> list[Path]:
-    """Remove every profile file that no current definition would serve, and return them.
-
-    A file of a profile or collection no longer defined, or built from an earlier definition of
-    its cards. Run by the writer at startup before the catalog is written, so a bucket open to
-    public reads opens every profile folder that `serves_only_current` allows.
-    """
-    profiles = {profile.id: profile for profile in list_profiles()}
-    removed: list[Path] = []
-    for folder in storage.folders(layout.profiles_dir()):
-        profile = profiles.get(folder.name)
-        for path in storage.files(folder, ".parquet"):
-            if _outdated(profile, path):
-                storage.remove(path)
-                removed.append(path)
+    current = {
+        storage.key(file_path(profile, collection_id))
+        for profile in list_profiles()
+        for collection_id in profile.features
+    }
+    objects, prefix = storage.locate(layout.profiles_dir())
+    removed = [listed.key for listed in objects.scan(prefix) if listed.key not in current]
+    for key in removed:
+        objects.delete(key)
     if removed:
-        logger.info("Removed profile files no current definition serves: %s", [str(path) for path in removed])
+        logger.info("Removed profile files no current definition names: %s", removed)
     return removed
-
-
-def serves_only_current(profile: Profile) -> bool:
-    """Whether every file in the profile's folder is one its current definition serves.
-
-    The bucket policy opens a profile's folder by the tables its current definition reads. A file
-    left from an earlier definition, when `remove_outdated` failed, may hold a table no longer
-    read, so its folder stays closed until the file is removed.
-    """
-    return not any(_outdated(profile, path) for path in storage.files(layout.profiles_dir() / profile.id, ".parquet"))
-
-
-def _outdated(profile: Profile | None, path: Path) -> bool:
-    """Whether the profile file at *path* is one no current definition serves; *profile* None when undefined."""
-    return profile is None or path.stem not in profile.features or built_metadata(profile, path.stem) is None
 
 
 def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
@@ -204,23 +193,12 @@ def reconcile() -> None:
         rebuild_stale()
 
 
-def file_metadata(profile_id: str, collection_id: str) -> dict[str, Any] | None:
-    """What the profile's file for *collection_id* was built from, or None when it is not built."""
-    import pyarrow.parquet as pq
-
-    path = layout.profile_file(profile_id, collection_id)
-    if not storage.exists(path):
-        return None
-    metadata = pq.ParquetFile(storage.key(path), filesystem=storage.parquet_filesystem()).schema_arrow.metadata or {}
-    return json.loads(metadata[METADATA_KEY]) if METADATA_KEY in metadata else None
-
-
-def read_feature(profile_id: str, collection_id: str, feature_id: str) -> pa.Table:
+def read_feature(profile: Profile, collection_id: str, feature_id: str) -> pa.Table:
     """One feature's rows of the profile's file, read through the row groups that hold it."""
     import pyarrow.parquet as pq
 
     return pq.read_table(
-        storage.key(layout.profile_file(profile_id, collection_id)),
+        storage.key(file_path(profile, collection_id)),
         filesystem=storage.parquet_filesystem(),
         filters=[("feature_id", "=", feature_id)],
         schema=SCHEMA,

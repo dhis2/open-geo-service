@@ -60,8 +60,8 @@ A card's keys are of two kinds:
 | `part_labels` | display | A label for each part of a card split `by` a column, in the order the parts are shown; a part left out keeps its value as label and comes after. |
 
 Definitions are read at startup, as dataset templates are, so a change shows after a restart.
-Changing a data key rebuilds the profile's file then; until it is rebuilt, the profile is not
-served. A display key is read from the definition, so changing it needs no rebuild.
+Changing a data key builds the profile's files anew then; until they are built, the profile is
+not served. A display key is read from the definition, so changing it needs no rebuild.
 
 A definition that is wrong, with an unknown key, a card without a table or two cards with one id,
 stops the instance from starting, naming the file and line. A card whose table is not published
@@ -97,8 +97,11 @@ Each profile has one Parquet file per feature collection, rebuilt from its table
   of a table data source: once per update, not once per period or feature;
 - after a new version of its feature collection, whose rows of earlier versions it leaves out,
   as they were computed for other boundaries;
-- at startup, for a changed definition or an update a stopped instance missed. A file of a
-  profile or collection no longer defined is removed.
+- at startup, for a changed definition or an update a stopped instance missed.
+
+The files of each definition are kept in a folder of their own, named by the definition's data
+keys, and a profile is only ever served from the current definition's folder. At startup, files
+of an earlier definition and of a profile or collection no longer defined are removed.
 
 A rebuild reads each table once, so it costs one read per card, whatever the number of features.
 
@@ -126,10 +129,9 @@ The Parquet file holds every card's rows for every feature in long format: `card
 `period_start`, `part`, `value`, `comparison` and `unit`. It is sorted by feature in row groups of a few
 features each, so a client reading ranges of it reads one feature's rows without the rest. The
 file is stored in the catalog folder, on disk or in a bucket; no STAC collection describes it.
-A bucket open to public reads lets anyone read a profile's files while anyone may read every
-table and feature collection the profile reads, and while its folder holds only files built from
-its current definition: a file left from an earlier one, which startup could not remove, keeps the
-folder closed until it is removed.
+A bucket open to public reads lets anyone read the files of a profile's current definition while
+anyone may read every table and feature collection it reads. Files of an earlier definition, in
+their own folder, are never opened, even while they are left.
 
 Only readers of every table a profile reads, and of its feature collection, may read it (see
 [Restricting data access](../security/restricting-data-access.md)).

@@ -259,15 +259,15 @@ async def _services() -> AsyncGenerator[None]:
             collect_pending_garbage_everywhere()
         except Exception:
             logger.exception("Could not run pending store collections; continuing startup")
+        try:
+            profiles.remove_outdated()
+        except Exception:
+            logger.exception("Could not remove outdated profile files; continuing startup")
         # Every document again: an upgrade, a changed template or public address changes them
         # without changing a record. Logged rather than raised, as a record write does, except
         # when the bucket may still let anyone read what it should not: the server does not start.
         from open_geo_service.stac.catalog_files import require_public_reads_closed, write_catalog_after_change
 
-        try:
-            profiles.remove_outdated()
-        except Exception:
-            logger.exception("Could not remove outdated profile files; continuing startup")
         write_catalog_after_change()
         require_public_reads_closed()
         maintenance = asyncio.create_task(_collect_pending_garbage_periodically())

@@ -208,10 +208,11 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     other = client.get("/profiles/overview/districts/features/D2").json()
     assert {"card": "elevation", "table": "elevation", "reason": "no values for this feature"} in other["left_out"]
 
-    # The collection's file is in the catalog, on disk or in the bucket, and holds the same rows,
-    # sorted by feature, for a client reading ranges.
-    assert storage.key(layout.profile_file("overview", "districts")) == "catalog/profiles/overview/districts.parquet"
-    assert storage.exists(layout.profile_file("overview", "districts"))
+    # The collection's file is in the catalog, on disk or in the bucket, in the folder of the
+    # definition it is built from, and holds the same rows, sorted by feature, for a client reading ranges.
+    built = build.file_path(_overview(), "districts")
+    assert storage.key(built) == f"catalog/profiles/overview/{_overview().data_digest()[:12]}/districts.parquet"
+    assert storage.exists(built)
     response = client.get("/profiles/overview/districts/data.parquet")
     assert response.status_code == 200
     rows = pq.read_table(io.BytesIO(response.content)).to_pylist()
@@ -267,15 +268,21 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     definition.write_text(PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}"))
     reset_profile_caches()
     assert not build.is_current(_overview(), "districts")
-    # Not served until rebuilt, nor are files of a collection or profile no longer defined kept.
+    # Not served until rebuilt into the new definition's folder; the next start removes the earlier
+    # definition's file and those of a collection or profile no longer defined.
     assert client.get(url, headers=ALICE).status_code == 404
-    built = layout.profile_file("overview", "districts")
-    strays = [layout.profile_file("overview", "regions"), layout.profile_file("removed", "districts")]
-    for stray in strays:
+    digest = _overview().data_digest()
+    strays = [
+        built,
+        layout.profile_file("overview", "regions", digest),
+        layout.profile_file("removed", "districts", digest),
+    ]
+    for stray in strays[1:]:
         staged = layout.staging_dir() / f"{stray.name}.writing"
         staged.parent.mkdir(parents=True, exist_ok=True)
         staged.write_bytes(storage.read(built))
         storage.write_file(stray, staged)
+    assert all(storage.exists(stray) for stray in strays)
     restart_writer()
     assert not any(storage.exists(stray) for stray in strays)
     assert build.is_current(_overview(), "districts")
@@ -299,6 +306,7 @@ def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
     client: TestClient,
     restart_writer: Any,
     monkeypatch: pytest.MonkeyPatch,
+    instance: Path,
 ) -> None:
     if storage_backend == "local":
         pytest.skip("a bucket policy needs a bucket")
@@ -307,34 +315,37 @@ def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
     _per_feature("elevation", "Elevation", 1500.0, 900.0)
     _updated("rain")
     write_catalog()
-    url = f"{settings.public_url}/profiles/overview/districts.parquet"
-    assert _anonymous_status(url, 200) == 200
+    earlier = build.file_path(_overview(), "districts")
 
-    # A file no current definition serves, such as one of a collection no longer named, may hold
-    # a table the definition no longer reads: while a failed cleanup leaves it, the folder is closed.
-    stray = layout.profile_file("overview", "regions")
-    staged = layout.staging_dir() / f"{stray.name}.writing"
-    staged.parent.mkdir(parents=True, exist_ok=True)
-    staged.write_bytes(storage.read(layout.profile_file("overview", "districts")))
-    storage.write_file(stray, staged)
+    def public_url(path: Path) -> str:
+        return f"{settings.public_url}/{storage.key(path).removeprefix(f'{layout.CATALOG}/')}"
 
-    def unreachable() -> list[Path]:
+    assert _anonymous_status(public_url(earlier), 200) == 200
+
+    # A changed definition is built into a folder of its own, and only that folder is opened: the
+    # earlier definition's file, which may hold a table the definition no longer reads, stays
+    # closed while it is left, here by a cleanup that fails.
+    (instance / "profiles" / "overview.yaml").write_text(
+        PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}")
+    )
+    reset_profile_caches()
+
+    def unreachable() -> list[str]:
         raise OSError("the bucket is unreachable")
 
     with monkeypatch.context() as failing:
         failing.setattr(build, "remove_outdated", unreachable)
         restart_writer()
-    assert _anonymous_status(url, 403) == 403
     writer_lease.release_all()  # each start as a new process
-    restart_writer()
-    writer_lease.release_all()
-    assert not storage.exists(stray)
-    assert _anonymous_status(url, 200) == 200
+    current = build.file_path(_overview(), "districts")
+    assert storage.exists(earlier) and storage.exists(current)
+    assert _anonymous_status(public_url(earlier), 403) == 403
+    assert _anonymous_status(public_url(current), 200) == 200
 
     restricted = {"mode": "restricted", "readers": ["token:notebook"]}
     assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
     write_catalog()  # as the writer does after a restriction; turned off for tests (conftest)
-    assert _anonymous_status(url, 403) == 403
+    assert _anonymous_status(public_url(current), 403) == 403
 
 
 @pytest.mark.parametrize(

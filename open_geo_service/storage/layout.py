@@ -102,14 +102,23 @@ def profiles_dir() -> Path:
     return local(PROFILES)
 
 
-def profile_file(profile_id: str, collection_id: str) -> Path:
-    """The Parquet file holding a profile's values for every feature of *collection_id*.
+def profile_folder(profile_id: str, digest: str) -> Path:
+    """The folder of the files built from one definition of a profile, named by its *digest* (hex).
+
+    A changed definition writes to a folder of its own, so a reader or a bucket grant naming
+    the current digest's folder never meets a file built from an earlier one.
+    """
+    return local(f"{PROFILES}/{profile_id}/{digest[:12]}")
+
+
+def profile_file(profile_id: str, collection_id: str, digest: str) -> Path:
+    """The Parquet file holding a profile's values for every feature of *collection_id*, as *digest* defines them.
 
     In `catalog/`, so it is stored where the catalog is, on disk or in a bucket. A profile is a
     view rebuilt from table datasets, not a dataset: no STAC collection describes it, and the
     catalog writer leaves the file alone.
     """
-    return local(f"{PROFILES}/{profile_id}/{collection_id}.parquet")
+    return profile_folder(profile_id, digest) / f"{collection_id}.parquet"
 
 
 def staging_dir() -> Path:
