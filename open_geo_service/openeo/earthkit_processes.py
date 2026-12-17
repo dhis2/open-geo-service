@@ -10,7 +10,8 @@ What they *do* need is unit enforcement. Every function assumes ECMWF's native u
 CF-stamped in whatever the dataset template declares — ERA5-Land temperature, for instance,
 is converted to degC on ingest. Feeding degC to a function expecting K produces a plausible
 number that is silently wrong. Each function documents the unit it wants per parameter, so
-this module reads those declarations and converts (or refuses) on the way in.
+this module reads those declarations and converts (or refuses) on the way in, through
+xclim's unit registry, as `convert_units` does.
 
 Only ``earthkit.meteo`` is auto-registered. earthkit-transforms deliberately is not: its
 public functions are decorator-wrapped down to ``(*_args, **_kwargs)``, so there is no
@@ -25,10 +26,10 @@ from __future__ import annotations
 import inspect
 import logging
 import re
-from collections.abc import Callable
 from typing import Any
 
 from open_geo_service.process import _GEOSERVICE_PROCESS_ATTR
+from open_geo_service.shared.units import convert_to
 
 logger = logging.getLogger(__name__)
 
@@ -55,65 +56,6 @@ _PROCESS_IDS: dict[str, str] = {
 # read as unit declarations — other trailing parentheticals are prose (`method`, `eps`).
 _KNOWN_UNITS: frozenset[str] = frozenset({"K", "Pa", "%", "kg/kg", "Pa/K"})
 
-# Exact conversions into each expected unit, keyed by the normalised CF `units` attribute.
-# An identity entry means "already correct"; anything absent is refused rather than guessed.
-_CONVERSIONS: dict[str, dict[str, Callable[[Any], Any]]] = {
-    "K": {
-        "k": lambda a: a,
-        "kelvin": lambda a: a,
-        "degree_kelvin": lambda a: a,
-        "degrees_kelvin": lambda a: a,
-        "degc": lambda a: a + 273.15,
-        "°c": lambda a: a + 273.15,
-        "c": lambda a: a + 273.15,
-        "celsius": lambda a: a + 273.15,
-        "degree_celsius": lambda a: a + 273.15,
-        "degrees_celsius": lambda a: a + 273.15,
-    },
-    "Pa": {
-        "pa": lambda a: a,
-        "pascal": lambda a: a,
-        "hpa": lambda a: a * 100.0,
-        "hectopascal": lambda a: a * 100.0,
-        "mbar": lambda a: a * 100.0,
-        "millibar": lambda a: a * 100.0,
-    },
-    "%": {
-        "%": lambda a: a,
-        "percent": lambda a: a,
-        # CF dimensionless: relative humidity as a 0..1 fraction.
-        "1": lambda a: a * 100.0,
-    },
-    # d(saturation vapour pressure)/dT — the `es_slope` pre-compute on the *_slope functions.
-    "Pa/K": {
-        "pa/k": lambda a: a,
-        "pa k-1": lambda a: a,
-        "pa k**-1": lambda a: a,
-        "pa/k**1": lambda a: a,
-        "hpa/k": lambda a: a * 100.0,
-        "hpa k-1": lambda a: a * 100.0,
-    },
-    "kg/kg": {
-        "kg/kg": lambda a: a,
-        "kg kg-1": lambda a: a,
-        "kg kg**-1": lambda a: a,
-        "kg/kg**1": lambda a: a,
-        # Dimensionless mass ratio — numerically identical to kg/kg.
-        "1": lambda a: a,
-    },
-    "m/s": {
-        "m/s": lambda a: a,
-        "m s-1": lambda a: a,
-        "m s**-1": lambda a: a,
-        "m.s-1": lambda a: a,
-        "km/h": lambda a: a / 3.6,
-        "km h-1": lambda a: a / 3.6,
-        "knot": lambda a: a * (1852.0 / 3600.0),
-        "knots": lambda a: a * (1852.0 / 3600.0),
-        "kt": lambda a: a * (1852.0 / 3600.0),
-    },
-}
-
 _PARAM_LINE = re.compile(r"^(\w+)\s*:")
 _TRAILING_PAREN = re.compile(r"\(([^()]*)\)\s*$")
 # Parameter *types* that take a cube rather than a scalar. Used to catch a physical input
@@ -137,15 +79,6 @@ _UNIT_OVERRIDES: dict[str, dict[str, str]] = {
     "speed": {"u": "m/s", "v": "m/s"},
     "direction": {"u": "m/s", "v": "m/s"},
 }
-
-
-def _normalise_unit(units: str) -> str:
-    """Normalise a CF ``units`` string for lookup in ``_CONVERSIONS``.
-
-    Collapses case and repeated whitespace only. Deliberately not a full unit parser:
-    anything not spelled the way ``_CONVERSIONS`` lists it is refused rather than guessed.
-    """
-    return " ".join(units.strip().lower().split())
 
 
 def _documented_units(func: Any) -> dict[str, str]:
@@ -207,18 +140,10 @@ def _coerce_units(process_id: str, name: str, value: Any, expected: str) -> Any:
             "assumes ECMWF native units and cannot detect a mismatch. Declare 'units' on "
             "the variable in its dataset template so it is stamped at ingest."
         )
-    converters = _CONVERSIONS[expected]
-    convert = converters.get(_normalise_unit(units))
-    if convert is None:
-        raise ValueError(
-            f"{process_id}: parameter {name!r} is in {units!r}, which cannot be converted to "
-            f"the expected {expected}. Supported: {sorted(converters)}."
-        )
-    converted = convert(value)
-    # Conversion produces a new object; restore the metadata and record the true unit.
-    if hasattr(converted, "attrs"):
-        converted.attrs = {**attrs, "units": expected}
-    return converted
+    try:
+        return convert_to(value, expected)
+    except ValueError as exc:
+        raise ValueError(f"{process_id}: parameter {name!r}: {exc}") from None
 
 
 def scan() -> list[Any]:
@@ -265,7 +190,7 @@ def _collect() -> list[Any]:
                 logger.warning(
                     "Skipping earthkit.meteo.%s.%s: cube parameter(s) %s have no unit this "
                     "version can enforce, so a mis-united input could not be detected. Add an "
-                    "entry to _UNIT_OVERRIDES (or _CONVERSIONS) to register it.",
+                    "entry to _UNIT_OVERRIDES to register it.",
                     module_name,
                     name,
                     ", ".join(unitless_cubes),

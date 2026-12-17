@@ -8,9 +8,9 @@ gives kelvin), so a workflow converts its result here before saving it.
 from __future__ import annotations
 
 import xarray as xr
-from xclim.core.units import convert_units_to, ensure_delta
 
 from open_geo_service.process import process
+from open_geo_service.shared.units import convert_to
 
 
 @process(
@@ -30,20 +30,9 @@ def convert_units(data: xr.DataArray, units: str) -> xr.DataArray:
     The result's `units` attribute is *units* as given. Data without units, unknown units and
     units of another quantity are refused.
     """
-    from pint.errors import DimensionalityError, UndefinedUnitError
-
-    current = data.attrs.get("units")
-    if not isinstance(current, str):  # an empty string declares the data dimensionless
+    if not isinstance(data.attrs.get("units"), str):  # an empty string declares the data dimensionless
         raise ValueError(f"convert_units: the data has no units to convert to '{units}' from")
-    difference = data.attrs.get("units_metadata") == "temperature: difference"
     try:
-        target = ensure_delta(units) if difference else units
-        converted: xr.DataArray = convert_units_to(data, target)
-    except UndefinedUnitError as exc:
-        raise ValueError(f"convert_units: unknown units in '{current}' to '{units}': {exc}") from None
-    except DimensionalityError:
-        raise ValueError(
-            f"convert_units: cannot convert '{current}' to '{units}', which measures a different quantity"
-        ) from None
-    converted.attrs["units"] = units
-    return converted
+        return convert_to(data, units)
+    except ValueError as exc:
+        raise ValueError(f"convert_units: {exc}") from None
