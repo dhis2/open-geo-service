@@ -171,27 +171,21 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
         renamed.dataset_name == "Rain" and store.read_rows(renamed).to_pylist() == store.read_rows(record).to_pylist()
     )
 
-    # An earlier computation replacing the whole table, as a save does, is refused whole, though
-    # its rows have other keys (another reducer) than the later rows it would remove.
-    with pytest.raises(ValueError, match="later computation"):
-        store.write_rows(
-            dataset_id="precip_districts",
-            collection_id="districts",
-            rows=[_row("D1", 1.0, reducer="max")],
-            computed_at=FIRST,
-            replaces="table",
-        )
-    # So is one holding every later row's key: its other rows may be ones the later write removed.
-    with pytest.raises(ValueError, match="later computation"):
-        store.write_rows(
-            dataset_id="precip_districts",
-            collection_id="districts",
-            rows=[*same, _row("D1", 1.0, reducer="max")],
-            computed_at=FIRST,
-            replaces="table",
-        )
+    # An earlier computation replacing the whole table, as a save does, leaves the period a later
+    # one last computed as it was, though its rows have other keys (another reducer) than the
+    # later rows it would remove; with the policy a save passes, it is refused and writes nothing.
+    earlier: dict[str, Any] = {
+        "dataset_id": "precip_districts",
+        "collection_id": "districts",
+        "rows": [_row("D1", 1.0, reducer="max")],
+        "computed_at": FIRST,
+        "replaces": "table",
+    }
+    assert store.write_rows(**earlier).artifact_id == renamed.artifact_id
+    with pytest.raises(store.StaleWrite, match="later computation wrote 2026-01"):
+        store.write_rows(**earlier, on_stale="refuse")
     latest = store.latest_record("precip_districts")
-    assert latest is not None and store.read_rows(latest).to_pylist() == store.read_rows(renamed).to_pylist()
+    assert latest is not None and latest.artifact_id == renamed.artifact_id
 
 
 def test_a_new_collection_version_replaces_the_collections_rows_and_refuses_rows_for_the_old_one() -> None:
@@ -579,7 +573,9 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
             save_cursor=save,
         )
 
-    revised = plugin.render(_cube([2.5, 3.0]), plugin.validate_mapping(dict(_MAPPING)))
+    # A pipeline whose destination drops its name keeps the table's.
+    unnamed = {key: value for key, value in _MAPPING.items() if key != "name"}
+    revised = plugin.render(_cube([2.5, 3.0]), plugin.validate_mapping(unnamed))
     with pytest.raises(OSError, match="the disk is full"):
         plugin.send(revised.content, "tables", context=delivering(fail=True))
     latest = store.latest_record("precip_districts")
@@ -588,6 +584,8 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     assert plugin.send(revised.content, "tables", context=delivering()).outcome == "success"
     cursor = (job_store.get_job_record(job.job_id) or job).cursor or {}
     assert cursor["delivery_checkpoints"]["table_update_owed"] == {"periods": ["2026-01-01"]}
+    named = store.latest_record("precip_districts")
+    assert named is not None and named.dataset_name == "Precipitation"
 
 
 def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_report(
@@ -929,6 +927,9 @@ def test_a_result_without_a_cadence_takes_the_period_of_its_axis() -> None:
     # One period has no spacing to read: refused, rather than a dataset with no period type.
     with pytest.raises(ValueError, match="cannot tell the period of its result"):
         render_resolved_export(_cube([1.0, 2.0]), resolved)
+    # No time axis at all: a pipeline follows periods, so values with none are saved once instead.
+    with pytest.raises(ValueError, match="no time axis.*POST /tables"):
+        render_resolved_export(_cube([1.0, 2.0]).isel(t=0, drop=True), resolved)
 
 
 @pytest.mark.parametrize(

@@ -124,6 +124,7 @@ def write_rows(
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
     once: bool = False,
+    on_stale: Literal["skip", "refuse"] = "skip",
     on_stored: Callable[[list[date] | None], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
@@ -135,9 +136,12 @@ def write_rows(
     row of one of them that *rows* lack is removed. *replaces* says what else *rows* hold in full:
     `"table"`, the whole table, so every stored row they lack is removed; or an interval of
     timezone-aware instants, its end exclusive, so a stored row they lack is removed when its
-    period lies wholly inside the interval, and a period it covers in part keeps its rows. A
-    write that would store exactly what is stored, under the same name and schema, writes nothing
-    and returns the current record.
+    period lies wholly inside the interval, and a period it covers in part keeps its rows. A table
+    without a period column is held in full by any *replaces*. A period held in full that a later
+    computation last computed is stale (`merge_rows`): with *on_stale* `"skip"` the write leaves
+    it as it was, and with `"refuse"` raises StaleWrite, so nothing is written. A write that would
+    store exactly what is stored, under the same name and schema, writes nothing and returns the
+    current record.
     *pipeline_id* is the pipeline writing the rows, and *once* marks a workflow run saved once
     (`tables.saves`); neither, a table template's ingest (`require_writer`).
 
@@ -172,14 +176,21 @@ def write_rows(
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
+        periodic = declared.represented_by("period_start") is not None
         merge = merge_rows(
             stored,
             table,
             declared,
             collection_id,
             _replaced_starts(stored, declared, period_type, complete_periods, replaces),
-            complete=replaces == "table",
+            complete=replaces == "table" or (replaces is not None and not periodic),
         )
+        if merge.stale is not None and on_stale == "refuse":
+            raise StaleWrite(
+                "a later computation wrote "
+                + (", ".join(period_label(start, period_type) for start in merge.stale) if periodic else "the table")
+                + "; this write is not saved"
+            )
         merged = merge.table.replace_schema_metadata(_metadata(declared, period_type))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
         same_rows = existing is not None and stored is not None and merged.equals(stored)
@@ -245,6 +256,10 @@ def write_rows(
             raise
         versions.remove_unneeded(storage.files(_dataset_root(dataset_id), ".parquet"), registered)
     return registered
+
+
+class StaleWrite(ValueError):
+    """A write refused because a later computation last computed what it holds in full."""
 
 
 def require_writer(

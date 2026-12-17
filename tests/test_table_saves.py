@@ -7,6 +7,7 @@ Real stores throughout: an elevation raster with no time axis and a monthly one,
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -198,12 +199,20 @@ def test_a_static_raster_is_saved_as_one_row_per_feature_and_a_save_again_replac
     assert _stations_input(client, table, prefix)["changed"] is False
 
     # A save with another method replaces the whole table, not only the rows with its keys. An
-    # interval given as null, as its schema allows, is the interval left out.
+    # interval given as null, as its schema allows, is the interval left out. A save without a
+    # name keeps the table's.
     again = _body(prefix, "elevation", "heights", method="max")
     again["workflow"]["arguments"]["temporal_extent"] = None
+    again["name"] = None
     response = client.post("/tables", json=again)
     assert response.status_code == 200, response.text
     assert {(row["feature_id"], row["reducer"]) for row in _rows(client, table)} == {("S1", "max"), ("S2", "max")}
+    assert response.json()["dataset_name"] == "Station values"
+
+    # A table without periods is held in full by any save, one with an interval too.
+    response = client.post("/tables", json=_body(prefix, "elevation", "heights", start="2026-01", end="2026-01"))
+    assert response.status_code == 200, response.text
+    assert {(row["feature_id"], row["reducer"]) for row in _rows(client, table)} == {("S1", "mean"), ("S2", "mean")}
 
 
 def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
@@ -211,6 +220,14 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
 ) -> None:
     prefix, table = sources, f"{sources}_rain_table"
 
+    # A queued save is checked as an inline one before it is queued: an end that names no period
+    # is refused at once, not as a failed job.
+    unparseable = client.post(
+        "/tables",
+        json=_body(prefix, "rain", "rain_table", start="2026-01", end="soon"),
+        headers={"Prefer": "respond-async"},
+    )
+    assert unparseable.status_code == 400, unparseable.text
     queued = client.post(
         "/tables",
         json=_body(prefix, "rain", "rain_table", start="2026-01", end="2026-02"),
@@ -259,6 +276,16 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
     by_period = {("2026-01", "max"), ("2026-02", "min"), ("2026-03", "mean")}
     assert {(row["period"], row["reducer"]) for row in _rows(client, table)} == by_period
 
+    # An interval bound in the workflow's arguments is the save's: March alone is replaced. Given
+    # with start and end as well, it is refused.
+    bound = _body(prefix, "rain", "rain_table", method="max")
+    bound["workflow"]["arguments"]["temporal_extent"] = ["2026-03-01", "2026-03-31"]
+    response = client.post("/tables", json=bound)
+    assert response.status_code == 200, response.text
+    by_period = {("2026-01", "max"), ("2026-02", "min"), ("2026-03", "max")}
+    assert {(row["period"], row["reducer"]) for row in _rows(client, table)} == by_period
+    assert client.post("/tables", json={**bound, "start": "2026-03", "end": "2026-03"}).status_code == 400
+
     # A save job that stopped after its rows committed runs nothing when run again: it returns the
     # event it owes and leaves a later save's rows in place.
     cursor: dict[str, Any] = {}
@@ -289,6 +316,23 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
     with pytest.raises(JobCancelledError):
         saves.execute_save(**{**job, "load_cursor": lambda: None, "is_cancel_requested": lambda: True})
     assert _rows(client, table) == before
+
+    # A save of a period a later computation wrote since its run started is refused, and writes
+    # nothing; one of other periods is saved.
+    store.write_rows(
+        dataset_id=table,
+        collection_id=f"{prefix}_stations",
+        rows=[{"feature_id": "S1", "period_start": "2026-03-01", "value": 1.0, "reducer": "max"}],
+        computed_at=datetime(2100, 1, 1, tzinfo=UTC),
+        once=True,
+    )
+    before = _rows(client, table)
+    stale = client.post("/tables", json=_body(prefix, "rain", "rain_table", start="2026-02", end="2026-03"))
+    assert stale.status_code == 409, stale.text
+    assert "2026-03" in stale.json()["detail"]
+    assert _rows(client, table) == before
+    other = client.post("/tables", json=_body(prefix, "rain", "rain_table", start="2026-02", end="2026-02"))
+    assert other.status_code == 200, other.text
 
 
 def test_a_table_keeps_one_writer_and_a_run_of_restricted_data_is_not_saved(

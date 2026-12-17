@@ -4845,7 +4845,7 @@
         "type": "null"
        }
       ],
-      "description": "First period of the interval the workflow's temporal-interval parameter receives, named as the source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a source with no periods, or to run the workflow over everything it reads.",
+      "description": "First period of the interval the workflow's temporal-interval parameter receives, named as the source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a source with no periods, to run the workflow over everything it reads, or when the workflow's arguments bind its interval, which is then the save's.",
       "title": "Start"
      },
      "workflow": {
@@ -9399,7 +9399,7 @@
   },
   "/tables": {
    "post": {
-    "description": "Run a workflow once and save its values per feature to a table dataset, with no pipeline.\n\nFor values wanted once, or with no period, such as elevation at a set of stations; a\npipeline keeps a table up to date instead. The table dataset is created on the first save\nand follows the `aggregation` schema, or `static_aggregation` for a result with no time\naxis. A later save replaces the whole table, or with *start* and *end* the stored rows of\nthe interval's periods. Answers with the dataset, as `GET /datasets/{id}`.\n\nPass ``Prefer: respond-async`` to queue it as a background job and get 202 with\n``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``.\nRefused with 409 for a table another writer keeps (a pipeline or a data source) or an id\nanother kind of dataset holds, before anything runs, and for a run that read a restricted\ndataset; with 400 for a request the workflow cannot run or the table cannot take.",
+    "description": "Run a workflow once and save its values per feature to a table dataset, with no pipeline.\n\nFor values wanted once, or with no period, such as elevation at a set of stations; a\npipeline keeps a table up to date instead. The table dataset is created on the first save\nand follows the `aggregation` schema, or `static_aggregation` for a result with no time\naxis. A later save replaces the whole table, or with an interval, *start* and *end* or one\nbound in the workflow's arguments, the stored rows of the interval's periods. Answers with\nthe dataset, as `GET /datasets/{id}`.\n\nPass ``Prefer: respond-async`` to queue it as a background job and get 202 with\n``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``.\nRefused with 409 for a table another writer keeps (a pipeline or a data source) or an id\nanother kind of dataset holds, before anything runs, for a run that read a restricted\ndataset, and for a save of periods a later computation has written since its run started;\nwith 400 for a request the workflow cannot run or the table cannot take.",
     "operationId": "save_to_table_tables_post",
     "parameters": [
      {
