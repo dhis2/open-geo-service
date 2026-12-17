@@ -62,14 +62,15 @@ def convert_to_declared(data: xr.DataArray, units: str, *, template: str) -> xr.
     """Return *data* converted to the *units* its dataset template declares.
 
     Converts with `convert_to` when the `units` attribute measures the same quantity on another
-    scale (`K` to `degC`, `m` to `mm`). A source without units, or with units the registry does not
-    know, is returned unchanged for the caller to label with *units*.
+    scale (`K` to `degC`, `m` to `mm`, dimensionless `""` to `%`). A source without a `units`
+    attribute, or with units the registry does not know, is returned unchanged for the caller to
+    label with *units*.
 
     Raises ValueError naming the variable, both units and *template* when the units measure
     different quantities (`mm` declared as `mm/d`): labelling would change what the values mean.
     """
     current = data.attrs.get("units")
-    if not isinstance(current, str) or not current.strip():
+    if not isinstance(current, str):
         logger.debug("%s declares no units, so it is labelled %r without conversion", data.name, units)
         return data
     relation = compare_units(current, units)
