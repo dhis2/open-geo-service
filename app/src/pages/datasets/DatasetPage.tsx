@@ -200,8 +200,8 @@ function Updates({ dataset, template }: { dataset: Dataset; template: Template |
         ) : dataset.provenance?.producer_kind === 'workflow_run' ? (
             <p className={styles.note}>
                 Saved once from a workflow run, so nothing updates it on its own: run and save it to this table again
-                from the workflow&apos;s page. A save replaces the values of the periods it covers, or the whole table
-                where the table has no period.
+                from the workflow&apos;s page. A save with dates replaces the periods wholly inside them and updates
+                those it covers in part; a save without dates, or to a table with no period, replaces the whole table.
             </p>
         ) : (
             <p className={styles.note}>

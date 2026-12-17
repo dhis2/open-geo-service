@@ -1,12 +1,14 @@
 """Table datasets as a pipeline destination: a workflow's value per feature and period, kept in OGS (CLIM-1554).
 
 The `table` destination renders a workflow's vector cube to the rows of a table dataset, in the
-built-in aggregation schema (`tables.schemas`), or for a result with no time axis the
-static_aggregation schema, and delivers them through the one writer, `tables.store.write_rows`.
+built-in aggregation schema (`tables.schemas`), and delivers them through the one writer,
+`tables.store.write_rows`. A pipeline follows periods, so it refuses a result with no time axis.
 The payload is those rows as a Parquet file, checked against the store when rendered, so a dry
 run reports what the writer would accept and a delivery merges exactly what was rendered into
 the table's current-value file. A workflow run saved once to a table (`tables.saves`) renders
-through the same code and writes the payload with `tables.payload`.
+through the same code, marked `once` in its mapping, and writes the payload with
+`tables.payload`; its result may have no time axis, and its rows then follow the
+static_aggregation schema.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ _PERIOD_FIELD = "t"
 # The class dimension of a per-class result, as aggregate_spatial_classes names it, and its labels.
 _CLASS_FIELD = "class"
 _CLASS_LABEL_FIELD = "class_label"
-_MAPPING_FIELDS = ("dataset_id", "collection_id", "name", "period_type", "unit")
+_MAPPING_FIELDS = ("dataset_id", "collection_id", "name", "period_type", "unit", "once")
 SCHEMA = "aggregation"
 """The table schema the destination writes: values aggregated per feature and period (`tables.schemas`)."""
 STATIC_SCHEMA = "static_aggregation"
@@ -171,7 +173,7 @@ class TableExportPlugin(BaseExportPlugin):
         limit: int = 5,
     ) -> list[dict[str, Any]]:
         """The first rows by period, then feature, each feature shown by name when it has one."""
-        from open_geo_service.tables.store import period_label
+        from open_geo_service.tables.periods import period_label
 
         try:
             table, _name, period_type, _schema = read_payload(content)
@@ -202,13 +204,16 @@ class TableExportPlugin(BaseExportPlugin):
         for field in ("name", "period_type", "unit"):
             if field in mapping and not isinstance(mapping[field], str):
                 raise ValueError(f"table mapping {field} must be a string")
+        if "once" in mapping and not isinstance(mapping["once"], bool):
+            raise ValueError("table mapping once must be true or false")
         return dict(mapping)
 
     def render(self, data: Any, mapping: dict[str, Any]) -> RenderedExport:
         """The result's rows, checked by the table store's writer, as a Parquet file.
 
-        A result with no time axis, from a source such as elevation, has no period: its rows
-        follow the static_aggregation schema.
+        A result with no time axis, from a source such as elevation, has no period: saved once
+        (the mapping's `once`), its rows follow the static_aggregation schema; a pipeline, which
+        follows periods, refuses it.
         """
         import pyarrow as pa
         import pyarrow.parquet as pq
@@ -218,8 +223,14 @@ class TableExportPlugin(BaseExportPlugin):
         from open_geo_service.plugins.processes.aggregate_spatial_classes import REDUCERS as CLASS_REDUCERS
         from open_geo_service.shared.time import cadence_of
         from open_geo_service.tables import store
+        from open_geo_service.tables.periods import period_label
 
         periodic = has_period_axis(data, _PERIOD_FIELD)
+        if not periodic and not mapping.get("once"):
+            raise ValueError(
+                "the workflow's result has no time axis, and a pipeline follows periods; "
+                "save values with no period once with POST /tables"
+            )
         # The result's own cadence: a graph that aggregates in time makes it coarser than its source.
         period_type = (cadence_of(data) or mapping.get("period_type")) if periodic else None
         frame, reducer = _frame(data)
@@ -251,8 +262,10 @@ class TableExportPlugin(BaseExportPlugin):
             # The delivery names the pipeline, and `send` checks it is the table's writer.
             check_writer=False,
         )
-        # The store's metadata carries the period type; the payload adds the dataset name.
-        metadata = {**(table.schema.metadata or {}), NAME_KEY: mapping.get("name", mapping["dataset_id"]).encode()}
+        # The store's metadata carries the period type; the payload adds the dataset name, when
+        # given, so a write without one keeps the table's name.
+        name = mapping.get("name")
+        metadata = {**(table.schema.metadata or {}), **({NAME_KEY: name.encode()} if name else {})}
         sink = pa.BufferOutputStream()
         pq.write_table(table.replace_schema_metadata(metadata), sink, compression=PARQUET_COMPRESSION)
         # The period type the store settled on, which may be the dataset's own.
@@ -262,7 +275,7 @@ class TableExportPlugin(BaseExportPlugin):
             content=sink.getvalue().to_pybytes(),
             record_count=table.num_rows,
             periods=tuple(
-                store.period_label(start, period_type)
+                period_label(start, period_type)
                 for start in sorted(set(table.column("period_start").to_pylist() if periodic else []))
             ),
         )
@@ -380,11 +393,12 @@ class _Update:
         Periods are one set, so the ranges never overlap.
         """
         from open_geo_service.tables import store
+        from open_geo_service.tables.periods import period_ranges
 
         current = store.latest_record(self.dataset_id)
         if self.periods and current is not None:
             starts = [date.fromisoformat(day) for day in self.periods]
-            ranges = store.period_ranges(starts, current.period_type)
+            ranges = period_ranges(starts, current.period_type)
             self.context.record_event(update_event(current, ranges, self.context.source_job_id))
 
 

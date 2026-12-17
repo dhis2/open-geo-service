@@ -116,9 +116,11 @@ as geometry. Running takes a signed-in user where authentication is on. Under a 
 values** offers an operator two ways to keep them. **Keep it up to date** opens the pipeline form with the run's inputs bound and the `table` destination. **Run and
 save to table** saves the values once instead, for values wanted once or with no period
 (`POST /tables`): it asks for the table's id and name, runs the workflow again on the server with
-the run's inputs, as a job whose progress it shows, and links to the table when it is done. Saved
-again, the values replace those of the same periods, or the whole table for a dataset with no time
-axis; a table a pipeline keeps refuses the save, with the reason shown.
+the run's inputs, as a job whose progress it shows, and links to the table when it is done. Leaving
+Name blank keeps the name of a table saved before. Saved again with From and To, the values replace
+the periods wholly inside them, and a period they cover in part keeps only the rows the run lacks;
+saved without them, or to a table with no period, they replace the whole table. A table a pipeline
+keeps refuses the save, and so does a period a later run has written since, with the reason shown.
 Other workflows cannot yet be started from the page.
 
 ### The process page (`/app/processes/{process_id}`)

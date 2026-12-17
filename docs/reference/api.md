@@ -570,19 +570,30 @@ curl -s -X POST http://127.0.0.1:9000/tables -H 'Content-Type: application/json'
 }'
 ```
 
-A dataset with no time axis gives one row per feature, in the `static_aggregation` schema. For a
-dataset with periods, `start` and `end` (period names, such as `2026-01`, dates or timestamps)
-give the interval the workflow's temporal-interval parameter receives, and the rows have the
-`aggregation` schema; a workflow that needs an interval and is given none is refused with 400. Saved again, the result
-replaces what it covers: a save without an interval replaces the whole table, and one with an
-interval replaces the rows of the periods wholly inside it and keeps the others, so a later
-interval adds its periods. A period the interval covers in part, as `2026-01-15` to `2026-02-15`
-covers January and February, or `2026-01-01T12:00:00` to `2026-02-28` covers January, keeps its
-rows: the save updates those it has values for. A save is refused, rather than replace later values, when any row in what it covers was
-written by a run that started after its own. The run is in-process, so `Prefer: respond-async` returns
-202 with a job under `/ingestions/jobs/` for a long one; cancelling that job before it writes leaves
-the table as it was. A run that read a restricted dataset is refused with 409, as
-`POST /result` is, and nothing is written. The request requires the operator role.
+A dataset with no time axis gives one row per feature, in the `static_aggregation` schema; only
+`POST /tables` writes it, since a pipeline follows periods and refuses a result with no time axis.
+For a dataset with periods, `start` and `end` (period names, such as `2026-01`, dates or
+timestamps) give the interval the workflow's temporal-interval parameter receives, and the rows
+have the `aggregation` schema. An interval bound in the workflow's arguments, such as
+`"temporal_extent": ["2026-03-01", "2026-03-31"]`, is the save's interval in the same way; a
+request that gives both is refused with 400, and so is a workflow that needs an interval and is
+given none.
+
+Saved again, the result replaces what it covers: a save without an interval replaces the whole
+table, and one with an interval replaces the rows of the periods wholly inside it and keeps the
+others, so a later interval adds its periods. A period the interval covers in part, as
+`2026-01-15` to `2026-02-15` covers January and February, or `2026-01-01T12:00:00` to
+`2026-02-28` covers January, keeps its rows: the save updates those it has values for. A date as
+the end includes only its own day, so to replace whole dekads of a dekadal source the interval
+ends on the last day of its last dekad (`2026-01-31`, not `2026-01-21`). A table without periods
+is replaced whole by any save. A save is refused with 409, and nothing is written, when a run
+that started after its own last wrote a period it replaces.
+
+The run is in-process, so `Prefer: respond-async` returns 202 with a job under
+`/ingestions/jobs/` for a long one, after the same checks of the request, so one that cannot be
+saved is refused at once; cancelling that job before it writes leaves the table as it was. A run
+that read a restricted dataset is refused with 409, as `POST /result` is, and nothing is written.
+A save without a `name` keeps the table's name. The request requires the operator role.
 
 A table has one writer: the pipeline that first delivered to it, `POST /tables`, or the table
 template of the same id. A pipeline whose destination names a table dataset another pipeline, a

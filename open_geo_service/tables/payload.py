@@ -73,9 +73,10 @@ def write_saved(
     """Write a rendered payload as a workflow run saved once (`tables.saves`), with no pipeline.
 
     *execution* is the run's execution evidence, which says what it read. *replaces* says which
-    stored rows the payload replaces in full (`tables.store.write_rows`). Returns the table's
-    record and the `dataset.updated` event the write owes, as a delivery's, for the periods it
-    changed: none for a table with no period.
+    stored rows the payload replaces in full (`tables.store.write_rows`); when a later computation
+    last computed any of them, it raises `tables.store.StaleWrite` and writes nothing. Returns
+    the table's record and the `dataset.updated` event the write owes, as a delivery's, for the
+    periods it changed: none for a table with no period.
 
     *note* is called with the changed periods (first days, ISO; none when no value changed) in
     the transaction that stores the rows, so a save job run again knows they committed and what
@@ -95,6 +96,7 @@ def write_saved(
         provenance=provenance,
         once=True,
         replaces=replaces,
+        on_stale="refuse",
         on_stored=stored,
     )
     return record, _saved_events(record, changed)
@@ -131,12 +133,12 @@ def update_event(record: ArtifactRecord, changes: list[tuple[str, str]], produce
 
 
 def _saved_events(record: ArtifactRecord, changed: Collection[str]) -> list[JobEventDraft]:
-    from open_geo_service.tables import store
+    from open_geo_service.tables.periods import period_ranges
 
     if not changed:
         return []
     starts = sorted(date.fromisoformat(day) for day in changed)
-    return [update_event(record, store.period_ranges(starts, record.period_type), None)]
+    return [update_event(record, period_ranges(starts, record.period_type), None)]
 
 
 def _computed_at(execution: dict[str, Any] | None) -> datetime | None:

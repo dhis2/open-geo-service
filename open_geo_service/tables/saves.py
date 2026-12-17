@@ -8,11 +8,12 @@ are the same.
 
 A table has one writer (`tables.store.require_writer`): a table saved once records its
 provenance as a `workflow_run`, so no pipeline takes it over, and a table a pipeline writes
-refuses a save. What a save replaces is set by its interval: without one, the run computed the
-whole table, and every stored row it lacks is removed; with one, the stored rows of the periods
-wholly inside the interval are, which the store finds by comparing instants. A period the
-interval covers in part keeps the rows the run lacks, since the workflow loaded only the steps
-inside the interval, which may not be that period's.
+refuses a save. What a save replaces is set by the interval the workflow ran with, given as
+start and end or bound in its arguments: without one, the run computed the whole table, and every
+stored row it lacks is removed; with one, the stored rows of the periods wholly inside the
+interval are, which the store finds by comparing instants. A period the interval covers in part
+keeps the rows the run lacks, since the workflow loaded only the steps inside the interval, which
+may not be that period's. A table without periods is held in full by any save.
 """
 
 from __future__ import annotations
@@ -56,7 +57,8 @@ class TableSave(BaseModel):
         description=(
             "First period of the interval the workflow's temporal-interval parameter receives, named as the "
             "source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a "
-            "source with no periods, or to run the workflow over everything it reads."
+            "source with no periods, to run the workflow over everything it reads, or when the workflow's "
+            "arguments bind its interval, which is then the save's."
         ),
     )
     end: str | None = Field(default=None, description="Last period of the interval, with start.")
@@ -81,11 +83,13 @@ def save(
     """Run the workflow once and save its values to the table dataset.
 
     Returns the dataset's detail and the `dataset.updated` events the save owes, for the periods
-    it changed. Raises TableTaken when the table is another writer's, ValueError for a request
-    that cannot be saved, before anything is written, and `AccessRefused` when the run read a
-    restricted dataset. A job passes its cursor, saved in the transaction that commits the rows:
-    a save job run again after its rows committed runs nothing and writes nothing, so it cannot
-    replace a later save's rows with its own, and returns the event it still owes.
+    it changed. Raises what `check` raises, before anything runs, `AccessRefused` when the run
+    read a restricted dataset, and `tables.store.StaleWrite` when a later computation last
+    computed a period the save holds in full; nothing is written then.
+
+    A job passes its cursor, saved in the transaction that commits the rows: a save job run
+    again after its rows committed runs nothing and writes nothing, so it cannot replace a later
+    save's rows with its own, and returns the event it still owes.
     """
     from open_geo_service import __version__
     from open_geo_service.exports.service import render_resolved_export, resolve_export_definition
@@ -102,14 +106,10 @@ def save(
     committed = load_cursor() if load_cursor is not None else None
     if committed is not None:
         return get_dataset_or_404(request.dataset_id), saved_events(request.dataset_id, committed.get(_CHANGED, []))
-    # The table's writer first, so a save refused for that runs nothing.
-    check_writer(request.dataset_id)
-    bound = workflow_binding.bind(request.workflow, once=True)
-    _check_interval(request, bound)
-    replaces = _replaced(request)
+    bound, replaces = check(request)
 
     settings = {"dataset_id": request.dataset_id, **({"name": request.name} if request.name else {})}
-    definition = table_plugin.export_definition(settings, bound_context(_EXPORT_ID, bound))
+    definition = {**table_plugin.export_definition(settings, bound_context(_EXPORT_ID, bound)), "once": True}
     resolved = resolve_export_definition({**definition, "id": _EXPORT_ID, "plugin": table_plugin.id})
     process, _ = workflow_binding.build_process(
         request.workflow, bound, start=request.start, end=request.end, save_format=table_plugin.format, export_id=None
@@ -162,6 +162,22 @@ def execute_save(**kwargs: Any) -> Any:
     return JobExecutionResult(result=detail.model_dump(mode="json"), events=events)
 
 
+def check(request: TableSave) -> tuple[Any, Literal["table"] | tuple[datetime, datetime]]:
+    """Refuse a request that cannot be saved, before anything runs; a save job's request is checked before it is queued.
+
+    Raises TableTaken when the table is another writer's, and ValueError for a request the
+    workflow cannot run. Returns the bound workflow and what the save holds in full: the whole
+    table, or its interval as UTC instants, the end exclusive.
+    """
+    from open_geo_service.pipelines import workflow as workflow_binding
+
+    # The table's writer first, so a save refused for that binds nothing.
+    check_writer(request.dataset_id)
+    bound = workflow_binding.bind(request.workflow, once=True)
+    interval = _interval(request, bound)
+    return bound, _replaced(*interval) if interval is not None else "table"
+
+
 def check_writer(dataset_id: str) -> None:
     """Raise TableTaken when the table dataset is another writer's, or its id another kind of dataset's."""
     from open_geo_service.exports.table import require_no_other_pipeline
@@ -189,36 +205,54 @@ def save_inline(request: TableSave) -> Any:
     return detail
 
 
-def _check_interval(request: TableSave, bound: Any) -> None:
-    """Refuse an interval the workflow cannot take, or a missing one it needs."""
+def _interval(request: TableSave, bound: Any) -> tuple[str, str] | None:
+    """The interval the workflow runs with: start and end, or one bound in its arguments; None for none.
+
+    Refuses an interval the workflow cannot take, a missing one it needs, and one given twice.
+    """
     from open_geo_service.pipelines import workflow as workflow_binding
 
     workflow_id = request.workflow.id
-    if request.start is not None and not bound.interval_parameter:
-        raise ValueError(
-            f"workflow '{workflow_id}' has no temporal-interval parameter left to receive start and end; leave them out"
-        )
-    if request.start is None and bound.interval_parameter:
+    arguments = request.workflow.arguments
+    bound_intervals = [
+        name for name in workflow_binding.interval_parameters(bound.record) if arguments.get(name) is not None
+    ]
+    if request.start is not None and request.end is not None:
+        if bound_intervals:
+            raise ValueError(
+                f"the arguments bind '{bound_intervals[0]}', the save's interval; leave start and end out, "
+                f"or leave '{bound_intervals[0]}' unbound"
+            )
+        if not bound.interval_parameter:
+            raise ValueError(f"workflow '{workflow_id}' has no temporal-interval parameter to receive start and end")
+        return request.start, request.end
+    if len(bound_intervals) > 1:
+        raise ValueError(f"the arguments bind {', '.join(bound_intervals)}, so the save cannot tell its interval")
+    if bound_intervals:
+        value = arguments[bound_intervals[0]]
+        if not (isinstance(value, list) and len(value) == 2 and all(isinstance(end, str) for end in value)):
+            raise ValueError(f"give '{bound_intervals[0]}' a start and an end, or leave it unbound")
+        return value[0], value[1]
+    if bound.interval_parameter:
         declared = {str(p["name"]): p for p in workflow_binding.parameters(bound.record)}
         if workflow_binding.is_required(declared[bound.interval_parameter]):
             raise ValueError(
                 f"workflow '{workflow_id}' needs an interval for '{bound.interval_parameter}': give start and end"
             )
+    return None
 
 
-def _replaced(request: TableSave) -> Literal["table"] | tuple[datetime, datetime]:
-    """What the save holds in full: the whole table, or its interval as UTC instants, the end exclusive.
+def _replaced(start: str, end: str) -> tuple[datetime, datetime]:
+    """The interval from period *start* to *end* as UTC instants, the end exclusive.
 
     A date as the end includes its day; a timestamp is its own instant. An instant without an
     offset is UTC.
     """
     from open_geo_service.shared.time import period_days
 
-    if request.start is None or request.end is None:
-        return "table"
-    first, last = period_days(request.start, request.end)
-    end = _instant(last)
-    return _instant(first), end + timedelta(days=1) if _is_date(last) else end
+    first, last = period_days(start, end)
+    end_instant = _instant(last)
+    return _instant(first), end_instant + timedelta(days=1) if _is_date(last) else end_instant
 
 
 def _instant(value: str) -> datetime:
