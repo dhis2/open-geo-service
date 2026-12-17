@@ -74,10 +74,18 @@ def store_attrs_from_template(template: dict[str, Any] | None) -> dict[str, str]
             text = f"{text} ({licence.url})" if text else licence.url
         if text:
             out["license"] = text
-    attribution = template.get("attribution")
-    if isinstance(attribution, str) and attribution.strip():
-        out["attribution"] = " ".join(attribution.split())
+    attribution = template_attribution(template)
+    if attribution:
+        out["attribution"] = attribution
     return out
+
+
+def template_attribution(template: dict[str, Any] | None) -> str | None:
+    """Return the template's ``attribution``, the credit or citation its licence asks for, on one line."""
+    attribution = (template or {}).get("attribution")
+    if isinstance(attribution, str) and attribution.strip():
+        return " ".join(attribution.split())
+    return None
 
 
 @overload

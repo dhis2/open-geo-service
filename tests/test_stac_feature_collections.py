@@ -309,6 +309,7 @@ def test_a_declared_licence_and_attribution_reach_the_collection(
         monkeypatch,
         {
             "license": "CC-BY-4.0",
+            "attribution": "District boundaries courtesy of the Ministry of Health.",
             "description": "District boundaries from the national hierarchy.",
             "providers": [
                 {"name": "Ministry of Health", "roles": ["producer", "licensor"], "url": "https://moh.example"}
@@ -319,6 +320,8 @@ def test_a_declared_licence_and_attribution_reach_the_collection(
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
     assert doc["license"] == "CC-BY-4.0"
+    assert doc["sci:citation"] == "District boundaries courtesy of the Ministry of Health."
+    assert document_parts.SCIENTIFIC_EXTENSION in doc["stac_extensions"]
     assert doc["description"] == "District boundaries from the national hierarchy."
     assert doc["providers"] == [
         {"name": "Ministry of Health", "url": "https://moh.example", "roles": ["producer", "licensor"]},
