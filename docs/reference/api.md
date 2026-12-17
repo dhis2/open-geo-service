@@ -610,9 +610,9 @@ Table schemas and table templates, for data that arrives already aggregated, are
 ## Profiles
 
 A profile shows values from several table datasets side by side for each feature of a
-collection. `GET /profiles` lists the profiles, `GET /profiles/{profile_id}/{collection_id}/features/{feature_id}`
-gives one feature's profile as JSON, and `GET /profiles/{profile_id}/{collection_id}/data.parquet`
-the collection's file. Defining one, and what the JSON holds, is described in
+collection. Its values are a table dataset with the profile's id, read as any table under
+`/tables`. `GET /profiles` lists the profiles, and `GET /profiles/{profile_id}` gives one
+definition with what its last build found for each card. Defining one is described in
 [Profiles per area](../analysis/profiles.md).
 
 ## STAC
@@ -627,8 +627,7 @@ curl -s "http://127.0.0.1:9000/stac/rasters/chirps3_precipitation_daily/collecti
 ```
 
 The root catalog links one sub-catalog per kind, `rasters`, `vectors` and `tables`, and each links
-its collections; a `profiles` sub-catalog links a collection per profile, whose assets are its
-files. A collection's id is its path in the catalog, `{kind}/{dataset_id}`
+its collections. A collection's id is its path in the catalog, `{kind}/{dataset_id}`
 (`rasters/chirps3_precipitation_daily`); in openEO `/collections` it is the dataset id alone. Only
 published datasets are in the catalog. Its links are relative and resolve against the document's
 own URL: a collection's `data` asset is the file beside its `collection.json`, served under `/stac`

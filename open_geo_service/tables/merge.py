@@ -50,6 +50,7 @@ def merge_rows(
     declared: TableSchema,
     collection_id: str | None,
     complete_starts: Collection[date] = (),
+    replace_collection: bool = False,
 ) -> Merge:
     """The dataset's rows, *existing*, with *new* merged in: one row per key, the written one where they meet.
 
@@ -62,7 +63,8 @@ def merge_rows(
     With a column representing `collection_version`, when every written row names one version of
     the collection, the collection's rows of any other version are dropped, so values for two
     boundary versions never mix. A stored row of a period starting on one of *complete_starts*
-    that *new* lacks is dropped.
+    that *new* lacks is dropped, and with *replace_collection* so is every stored row of
+    *collection_id* that *new* lacks.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
@@ -108,7 +110,11 @@ def merge_rows(
     gone = np.zeros(stored.num_rows, dtype=bool)
     if complete_starts and period_column:
         in_complete = pc.is_in(stored.column(period_column), pa.array(list(complete_starts), pa.date32()))
-        gone = in_complete.to_numpy(zero_copy_only=False) & ~is_matched
+        gone |= in_complete.to_numpy(zero_copy_only=False) & ~is_matched
+    if replace_collection and collection_column and collection_id is not None:
+        in_collection = pc.equal(stored.column(collection_column), collection_id)
+        gone |= in_collection.to_numpy(zero_copy_only=False) & ~is_matched
+    if gone.any():
         removed.append(stored.filter(pa.array(gone)))
     kept = ~(replaced | gone)
 

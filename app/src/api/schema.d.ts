@@ -1334,58 +1334,13 @@ export interface paths {
         };
         /**
          * Get Profile Definition
-         * @description A profile's definition, and for each of its feature collections whether its file is built.
+         * @description A profile's definition, its table dataset, and for each feature collection what its build found.
+         *
+         *     `cards` is null until the current definition is built for the collection. Each card has the
+         *     name of the table it reads, its period type and unit, why it was `left_out` when it was, and
+         *     `notes` on its comparison.
          */
         get: operations["get_profile_definition_profiles__profile_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/profiles/{profile_id}/{collection_id}/data.parquet": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Profile
-         * @description Serve the Parquet file holding the profile's values for every feature of the collection.
-         *
-         *     Sorted by feature in row groups of a few features each, so a client reading ranges reads
-         *     one feature's rows without the rest.
-         */
-        get: operations["download_profile_profiles__profile_id___collection_id__data_parquet_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/profiles/{profile_id}/{collection_id}/features/{feature_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Feature Profile
-         * @description One feature's profile: per card the latest value, its comparison and their difference, and its series.
-         *
-         *     A card split `by` a column gives, for each period, its `parts`: one value, comparison and
-         *     difference per value of that column, with its label.
-         *
-         *     A card whose table is not published, cannot be read as values per feature, or has no value
-         *     for this feature is listed under `left_out` with the reason, not in its section.
-         */
-        get: operations["get_feature_profile_profiles__profile_id___collection_id__features__feature_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2219,12 +2174,19 @@ export interface components {
              * Producer Job Href
              * @description Relative API path of the producing job.
              */
-            producer_job_href: string;
+            producer_job_href?: string | null;
             /**
              * Producer Job Id
-             * @description Id of the openEO job whose save_result produced the dataset.
+             * @description Id of the openEO job whose save_result produced the dataset; None for a profile.
              */
-            producer_job_id: string;
+            producer_job_id?: string | null;
+            /**
+             * Producer Kind
+             * @description What produced it: an openEO job, or a profile's builder.
+             * @default openeo_job
+             * @enum {string}
+             */
+            producer_kind: "openeo_job" | "profile";
         };
         /**
          * DatasetProvider
@@ -6796,71 +6758,6 @@ export interface operations {
             header?: never;
             path: {
                 profile_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_profile_profiles__profile_id___collection_id__data_parquet_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                profile_id: string;
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_feature_profile_profiles__profile_id___collection_id__features__feature_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                profile_id: string;
-                collection_id: string;
-                feature_id: string;
             };
             cookie?: never;
         };

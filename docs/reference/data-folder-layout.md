@@ -29,14 +29,6 @@ data/
       <id>/
         collection.json  README.md  AGENTS.md
         <stamp>-<uuid>.parquet   the current Parquet file; a replaced one stays a minute
-    profiles/
-      catalog.json  README.md  AGENTS.md
-      <id>/
-        collection.json  README.md  AGENTS.md
-                                 the profile, with its current definition's files as assets
-        <digest>/                its files built from one definition, named by its digest
-          <collection>.parquet   its values for every feature of a collection, rebuilt from
-                                 table datasets
   state.sqlite3                  the state database: the dataset records, which name each
                                  dataset's current files, the restricted datasets' readers,
                                  jobs, schedules, pipelines and the rest of GeoService's state
@@ -225,9 +217,8 @@ way leaves the previous state. The design is in
 ## The catalog
 
 The writer keeps a STAC catalog of the published datasets in `catalog/`, in the shape of a
-Portolan catalog: the root `catalog.json`, a sub-catalog per kind of dataset and one of profiles,
-and a `collection.json` beside each dataset's or profile's data, each with a `README.md` and an
-`AGENTS.md`. It
+Portolan catalog: the root `catalog.json`, a sub-catalog per kind of dataset, and a
+`collection.json` beside each dataset's data, each with a `README.md` and an `AGENTS.md`. It
 rewrites them whenever a record changes, before the write returns, and all of them when it
 starts, which picks up an upgrade, a changed template or a changed public address. A reader
 writes none of it, so after an upgrade the writer starts first.

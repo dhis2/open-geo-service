@@ -98,7 +98,7 @@ class Profile:
         return self.tables() | set(self.features)
 
     def data_digest(self) -> str:
-        """A hex digest of the data keys of every card, which names the folder of the files built from them."""
+        """A hex digest of the data keys of every card, which its table's record keeps, so a changed one is rebuilt."""
         keys = json.dumps([card.data_keys() for card in self.cards], sort_keys=True)
         return hashlib.sha256(keys.encode()).hexdigest()
 

@@ -114,6 +114,7 @@ def write_rows(
     provenance: ArtifactProvenance | None = None,
     publish: bool = True,
     complete_periods: Collection[str] = (),
+    replace_collection: bool = False,
     collection_version: str | None = None,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
@@ -125,7 +126,9 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed. A write that would store exactly what is
+    row of one of them that *rows* lack is removed. With *replace_collection*, *rows* hold every
+    row of *collection_id*: a stored one they lack is removed, and the rows of other collections,
+    which the same writer rewrites, may come from other sources. A write that would store exactly what is
     stored, under the same name and schema, writes nothing and returns the current record.
     *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
     (`require_writer`).
@@ -155,13 +158,19 @@ def write_rows(
             collection_version=collection_version,
             computed_at=computed_at,
             pipeline_id=pipeline_id,
+            replace_collection=replace_collection,
         )
         existing = latest_record(dataset_id)
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
         merge = merge_rows(
-            stored, table, declared, collection_id, _starts_of(stored, declared, period_type, complete_periods)
+            stored,
+            table,
+            declared,
+            collection_id,
+            _starts_of(stored, declared, period_type, complete_periods),
+            replace_collection=replace_collection,
         )
         merged = merge.table.replace_schema_metadata(_metadata(declared, period_type))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
@@ -290,6 +299,7 @@ def check_rows(
     check_writer: bool = True,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
+    replace_collection: bool = False,
 ) -> pa.Table:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
@@ -317,10 +327,11 @@ def check_rows(
       data has no value, and 0 would be exported as a measurement.
 
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
-    refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
-    (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
-    *check_writer* is False for rows whose writer is not known yet. A dataset whose newest record
-    does not name its newest file takes no rows until it does (`_require_stored_file`).
+    refused (`_require_same_sources`), unless they *replace_collection* as `write_rows` says,
+    and so are rows from another writer than the dataset's own (`require_writer`): *pipeline_id*
+    names the writing pipeline, None a table template's ingest. *check_writer* is False for rows
+    whose writer is not known yet. A dataset whose newest record does not name its newest file
+    takes no rows until it does (`_require_stored_file`).
     """
     require_segment_safe_id(dataset_id, "table dataset id")
     require_table_id(dataset_id)
@@ -329,7 +340,8 @@ def check_rows(
     declared = _dataset_schema(dataset_id, existing, schema)
     if check_writer:
         require_writer(dataset_id, pipeline_id, existing)
-    _require_same_sources(dataset_id, existing, provenance)
+    if not replace_collection:
+        _require_same_sources(dataset_id, existing, provenance)
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):
         fixed[dataset_column] = dataset_id

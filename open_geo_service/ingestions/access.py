@@ -124,11 +124,14 @@ def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
             connection.execute("DELETE FROM dataset_access WHERE dataset_id = ?", (dataset_id,))
         db.bump_version(connection, VERSION_KEY)
     from open_geo_service.ingestions import services
+    from open_geo_service.profiles import build as profile_build
     from open_geo_service.stac import catalog_files
     from open_geo_service.tables.display import redraw_table_thumbnails
 
     # Before the catalog is written, so it describes the thumbnails a table's readers may see.
     redraw_table_thumbnails(dataset_id)
+    # A profile publishes no values of a restricted table: those reading it are rebuilt.
+    profile_build.datasets_changed({dataset_id})
     services.rewrite_catalog()
     catalog_files.require_public_reads_closed()
     return policy(dataset_id)

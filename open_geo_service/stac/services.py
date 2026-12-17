@@ -79,17 +79,6 @@ def build_catalog(where: stac_links.Links) -> dict[str, object]:
                 "type": "application/json",
             }
         )
-    from open_geo_service.stac import profile_collection
-
-    if profile_collection.described():
-        links.append(
-            {
-                "rel": "child",
-                "href": where.document(profile_collection.SUBCATALOG),
-                "title": profile_collection.TITLE,
-                "type": "application/json",
-            }
-        )
     catalog: dict[str, Any] = {
         "stac_version": document_parts.STAC_VERSION,
         "stac_extensions": [document_parts.PORTOLAN_SCHEMA],

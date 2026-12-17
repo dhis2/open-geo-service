@@ -21,7 +21,6 @@ import time
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
@@ -37,9 +36,6 @@ from open_geo_service.stac import bucket_reads, documents, portolan
 from open_geo_service.stac import links as stac_links
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import bucket_policy, headers, layout, writer_lease
-
-if TYPE_CHECKING:
-    from open_geo_service.profiles.definitions import Profile
 
 logger = logging.getLogger(__name__)
 
@@ -72,12 +68,7 @@ def _write() -> None:
             writer_lease.ensure_held()
             written, left_out = catalog_documents()
             keys = _public_keys(written)
-            # The datasets opened: a profile's folder is opened too, but names no dataset.
-            opened = {
-                parts[2]
-                for parts in (PurePosixPath(key).parts for key in keys if key.endswith("/"))
-                if parts[1] != layout.PROFILES
-            }
+            opened = {PurePosixPath(key).parts[2] for key in keys if key.endswith("/")}
             # Until its documents are in the bucket, the API sends clients there only for what stays open.
             bucket_reads.narrow_open(opened, _styled(written))
             # First, so a dataset restricted since is closed even if a document then fails to write.
@@ -110,15 +101,11 @@ def _styled(written: dict[str, portolan.Document]) -> set[str]:
 
 
 def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
-    """The catalog's own documents and the folder of every dataset and profile anyone may read, as data folder keys.
+    """The catalog's own documents and the folder of every dataset anyone may read, as data folder keys.
 
     A dataset's folder is public while the catalog has its `collection.json`, from its publication,
-    and `access` lets an anonymous caller read it. A profile's documents and the folder of its
-    current definition's files are while anyone may read every dataset it reads; the folders of
-    its earlier definitions never are. Nothing is while every read needs sign-in.
+    and `access` lets an anonymous caller read it; nothing is while every read needs sign-in.
     """
-    from open_geo_service.profiles.definitions import get_profile
-
     if auth_required_for_read():
         return []
     keys: list[str] = []
@@ -126,13 +113,7 @@ def _public_keys(written: dict[str, portolan.Document]) -> list[str]:
         parts = PurePosixPath(key).parts
         if len(parts) <= 2:
             keys.append(f"{layout.CATALOG}/{key}")
-        elif not bucket_reads.folder_readable_by_anyone(parts[0], parts[1]):
-            continue
-        elif parts[0] == layout.PROFILES and (profile := get_profile(parts[1])) is not None:
-            keys.append(f"{layout.CATALOG}/{key}")
-            if parts[2:] == ("collection.json",):
-                keys.append(f"{storage.key(layout.profile_folder(profile.id, profile.data_digest()))}/")
-        elif parts[2:] == ("collection.json",):
+        elif parts[2:] == ("collection.json",) and bucket_reads.readable_by_anyone(parts[1]):
             keys.append(f"{layout.CATALOG}/{parts[0]}/{parts[1]}/")
     return keys
 
@@ -348,7 +329,6 @@ def _catalog_documents(
             failed.add(dataset_id)
     if failed:
         return {}, failed
-    built |= _profile_documents(written_catalog)
     # Only kinds with a published collection, so no sub-catalog is empty.
     for kind in stac_services.published_kinds(published):
         here = kind.value
@@ -365,45 +345,6 @@ def _catalog_documents(
         "AGENTS.md": documents.catalog_agents(written_catalog.at("AGENTS.md")),
     }
     return {key: _noting_relative_paths(text) if isinstance(text, str) else text for key, text in built.items()}, set()
-
-
-def _profile_documents(written_catalog: stac_links.WrittenCatalog) -> dict[str, portolan.Document]:
-    """The documents of every profile with a current file, and their sub-catalog; none without one.
-
-    A profile that cannot be described is left out and logged, and described again with the next
-    rewrite, which its next build makes.
-    """
-    from open_geo_service.stac import profile_collection
-
-    built: dict[str, portolan.Document] = {}
-    described: list[tuple[Profile, list[str]]] = []
-    for profile, collections in profile_collection.described():
-        key = profile_collection.collection(profile.id)
-        folder = PurePosixPath(key).parent.as_posix()
-        try:
-            built |= {
-                key: profile_collection.build_collection(profile, collections, written_catalog.at(key)),
-                f"{folder}/README.md": profile_collection.readme(
-                    profile, collections, written_catalog.at(f"{folder}/README.md")
-                ),
-                f"{folder}/AGENTS.md": profile_collection.agents(
-                    profile, collections, written_catalog.at(f"{folder}/AGENTS.md")
-                ),
-            }
-            described.append((profile, collections))
-        except Exception:
-            logger.exception("Could not describe '%s' for the catalog; leaving it out", folder)
-            built = {name: document for name, document in built.items() if not name.startswith(f"{folder}/")}
-    if not described:
-        return {}
-    here = layout.PROFILES
-    return built | {
-        profile_collection.SUBCATALOG: profile_collection.build_subcatalog(
-            described, written_catalog.at(profile_collection.SUBCATALOG)
-        ),
-        f"{here}/README.md": profile_collection.subcatalog_readme(described, written_catalog.at(f"{here}/README.md")),
-        f"{here}/AGENTS.md": profile_collection.subcatalog_agents(written_catalog.at(f"{here}/AGENTS.md")),
-    }
 
 
 def _noting_relative_paths(text: str) -> str:
@@ -440,9 +381,7 @@ def served_file(path: str) -> tuple[Path, str]:
     missing = HTTPException(status_code=404, detail=f"No file '{path}' in the catalog")
     if path.startswith("/") or "\\" in path or ".." in parts:
         raise missing
-    if parts[:1] == (layout.PROFILES,) and len(parts) > 2:
-        _require_profile_file(parts, missing)
-    elif len(parts) > 2:
+    if len(parts) > 2:
         # A restricted dataset's folder is served to its readers only (`access.py`).
         access.require_readable(parts[1])
         if not storage.exists(layout.catalog_root().joinpath(*parts[:2], "collection.json")):
@@ -457,22 +396,6 @@ def served_file(path: str) -> tuple[Path, str]:
     if not storage.exists(target):
         raise missing
     return target, headers.media_type(path)
-
-
-def _require_profile_file(parts: tuple[str, ...], missing: HTTPException) -> None:
-    """Refuse a file of a profile's folder to a reader who may not read every dataset it reads, or 404.
-
-    Only the files of its current definition are served: an earlier one may have read a table
-    the current one no longer does, and so no longer checks access to.
-    """
-    from open_geo_service.profiles.definitions import get_profile
-
-    profile = get_profile(parts[1])
-    if profile is None:
-        raise missing
-    access.require_readable_inputs(profile.datasets())
-    if len(parts) > 3 and parts[2] != layout.profile_folder(profile.id, profile.data_digest()).name:
-        raise missing
 
 
 def _published(kind: str, dataset_id: str) -> bool:

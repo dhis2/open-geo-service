@@ -20,8 +20,6 @@ CATALOG = "catalog"
 """The catalog root, a folder of the data folder."""
 STAGING = "tmp"
 """The folder files are written in before they are moved into place (`staging_dir`)."""
-PROFILES = "profiles"
-"""The folder of the profiles' files in `catalog/` (`profile_file`)."""
 RASTER_STORE = "data.icechunk"
 """The name of a raster's Icechunk repository in its dataset folder, which names the dataset."""
 
@@ -95,30 +93,6 @@ def find_thumbnail(stored_as: str, dataset_id: str) -> Path | None:
 
     path = thumbnail(kind_of(stored_as), dataset_id)
     return path if storage.exists(path) else None
-
-
-def profiles_dir() -> Path:
-    """The folder holding a folder of files for each profile (`profile_file`)."""
-    return local(PROFILES)
-
-
-def profile_folder(profile_id: str, digest: str) -> Path:
-    """The folder of the files built from one definition of a profile, named by its *digest* (hex).
-
-    A changed definition writes to a folder of its own, so a reader or a bucket grant naming
-    the current digest's folder never meets a file built from an earlier one.
-    """
-    return local(f"{PROFILES}/{profile_id}/{digest[:12]}")
-
-
-def profile_file(profile_id: str, collection_id: str, digest: str) -> Path:
-    """The Parquet file holding a profile's values for every feature of *collection_id*, as *digest* defines them.
-
-    In `catalog/`, so it is stored where the catalog is, on disk or in a bucket. A profile is a
-    view rebuilt from table datasets, not a dataset: the profiles build it, and the catalog
-    writer describes it as an asset of the profile's collection without writing it.
-    """
-    return profile_folder(profile_id, digest) / f"{collection_id}.parquet"
 
 
 def staging_dir() -> Path:

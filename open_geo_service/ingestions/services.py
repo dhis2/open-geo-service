@@ -3053,8 +3053,9 @@ def dataset_provenance(record: ArtifactRecord) -> DatasetProvenance | None:
         )
     process_sha256 = execution.get("process_sha256")
     return DatasetProvenance(
+        producer_kind=provenance.producer_kind,
         producer_job_id=provenance.producer_job_id,
-        producer_job_href=f"/jobs/{_segment(provenance.producer_job_id)}",
+        producer_job_href=f"/jobs/{_segment(provenance.producer_job_id)}" if provenance.producer_job_id else None,
         process_sha256=process_sha256 if isinstance(process_sha256, str) else None,
         ogs_version=provenance.ogs_version,
         output_snapshot_id=provenance.output_snapshot_id,

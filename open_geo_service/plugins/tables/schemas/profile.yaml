@@ -1,0 +1,49 @@
+# The built-in profile schema: each card's values per feature, as a profile's builder writes them
+# from the table datasets the profile reads. See docs/analysis/profiles.md.
+- id: profile
+  name: Profile values per feature
+  description: Each card's values per feature, period and part, with what each is compared with.
+  columns:
+    - name: collection_id
+      type: string
+      nullable: false
+      description: Id of the feature collection the value is reported on; joins to its GeoParquet.
+    - name: collection_version
+      type: string
+      description: Version of the feature collection the value was computed for.
+    - name: feature_id
+      type: string
+      required: true
+      nullable: false
+      description: Id of the feature, its collection's identifier property; joins to the feature collection.
+    - name: card
+      type: string
+      required: true
+      nullable: false
+      description: Id of the card the row belongs to, as the profile's definition names it.
+    # Not the table's period: each card has the period type of the table it reads, and a card
+    # without one has no period.
+    - name: period
+      type: date
+      description: First day of the period the value is for, in its card's period type; empty for a value without one.
+    - name: part
+      type: string
+      description: The part of the card the value is for, such as one land cover class, when the card is split; else empty.
+    - name: value
+      type: double
+      description: The card's value for the feature, period and part.
+    - name: comparison
+      type: double
+      represents: value
+      description: The value it is compared with, such as the long-term mean for the same period; empty when the card compares with nothing.
+    # Not the table's unit: each card has the unit of the table it reads.
+    - name: card_unit
+      type: string
+      description: Unit of the value and its comparison, which is its card's.
+  key:
+    - collection_id
+    - collection_version
+    - feature_id
+    - card
+    - period
+    - part

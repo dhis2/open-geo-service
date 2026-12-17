@@ -1,29 +1,24 @@
-"""Profiles per feature, built from table datasets into one Parquet file per collection (CLIM-1764)."""
+"""Profiles per feature: table datasets built from the table datasets they read (CLIM-1764)."""
 
 from __future__ import annotations
 
 import io
-import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import current_thread
 from typing import Any
 
-import httpx
 import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
-from open_geo_service import storage
 from open_geo_service.jobs import dispatch
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.profiles import build
 from open_geo_service.profiles.definitions import get_profile, list_profiles, reset_profile_caches
-from open_geo_service.stac.catalog_files import write_catalog
-from open_geo_service.storage import layout, writer_lease
-from open_geo_service.storage.s3 import S3Settings
+from open_geo_service.storage import writer_lease
 from open_geo_service.tables import store
 from open_geo_service.tables.schemas import reset_schema_caches
 from tests.test_authentication import (
@@ -34,7 +29,6 @@ from tests.test_authentication import (
     _turn_on,  # pyright: ignore[reportPrivateUsage]
 )
 from tests.test_catalog_files import (
-    _rashid,  # pyright: ignore[reportPrivateUsage]
     public_bucket,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
 from tests.test_table_datasets import _box, _register_districts  # pyright: ignore[reportPrivateUsage]
@@ -162,8 +156,26 @@ def _updated(*dataset_ids: str, wait: bool = True) -> None:
         build.run_pending()
 
 
-def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
-    client: TestClient, instance: Path, restart_writer: Any, storage_backend: str, monkeypatch: pytest.MonkeyPatch
+def _card(client: TestClient, card: str, feature: str = "D1", **headers: str) -> list[tuple[Any, ...]]:
+    """The profile's rows of *card* for *feature*, read as a table's: (period, part, value, comparison, unit)."""
+    response = client.get("/tables/overview/rows", params={"feature": feature}, headers=headers)
+    assert response.status_code == 200, response.text
+    rows = [
+        (row["period"], row["part"], row["value"], row["comparison"], row["card_unit"])
+        for row in response.json()["items"]
+        if row["card"] == card
+    ]
+    return sorted(rows, key=lambda row: (row[0] or "", row[1] or ""))
+
+
+def _facts(client: TestClient) -> dict[str, Any]:
+    """What the profile's last build for the districts found, per card; None before one."""
+    [districts] = client.get("/profiles/overview").json()["collections"]
+    return districts["cards"]
+
+
+def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
+    client: TestClient, instance: Path, restart_writer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _rain("01", 100.0, 80.0)
     _rain("02", 120.0, 90.0)
@@ -171,8 +183,8 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     _per_feature("elevation", "Elevation", 1500.0, None)  # D/2 has no value, as a district outside a band
     _land({"10": (0.6, 0.3), "50": (0.4, 0.7)})
 
-    url = "/profiles/overview/districts/features/D1"
-    assert client.get(url).status_code == 404  # not built before an update or a start
+    assert client.get("/tables/overview/rows").status_code == 404  # not built before an update or a start
+    assert _facts(client) is None
     assert [profile["id"] for profile in client.get("/profiles").json()] == ["overview"]
 
     # A burst of updates is rebuilt once, after it, off the thread of the jobs that announced them.
@@ -180,7 +192,7 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         builders: list[str] = []
         unwrapped = build.build
 
-        def counted(*args: Any) -> Path:
+        def counted(*args: Any) -> Any:
             builders.append(current_thread().name)
             return unwrapped(*args)
 
@@ -188,104 +200,60 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         counting.setattr(build, "QUIET_SECONDS", 60.0)
         _updated("rain", wait=False)
         _updated("elevation", wait=False)
-        assert client.get(url).status_code == 404
+        assert _facts(client) is None
         build.run_pending()
         assert builders == ["profile-builder"]
-    profile = client.get(url).json()
-    rainfall, land = profile["sections"]
-    [rain] = rainfall["cards"]
-    assert (rain["label"], rain["unit"], rain["chart"], rain["period_type"]) == ("Rainfall", "mm", "series", "monthly")
     # The sum rows, each against the district's long-term mean, matched on the feature alone.
-    assert rain["latest"] == {
-        "period": "2026-02",
-        "period_start": "2026-02-01",
-        "value": 120.0,
-        "comparison": 110.0,
-        "difference": 10.0,
-    }
-    assert [(point["period"], point["value"]) for point in rain["series"]] == [("2026-01", 100.0), ("2026-02", 120.0)]
-    assert rain["links"][0] == {"rel": "source", "href": "http://testserver/datasets/rain"}
-    [elevation, land_cover] = land["cards"]
-    # Split by class: every class of the latest period together, each matched to the comparison's same class.
-    assert land_cover["by"] == "class"
-    assert land_cover["latest"] == {
-        "period": "2026-01",
-        "period_start": "2026-01-01",
-        "parts": [
-            # In the order `part_labels` lists them, then the others.
-            {"part": "50", "label": "Tree cover", "value": 0.4, "comparison": 0.4, "difference": 0.0},
-            {"part": "10", "label": "10", "value": 0.6, "comparison": 0.6, "difference": 0.0},
-        ],
-    }
-    assert (elevation["label"], elevation["unit"], elevation["chart"]) == ("Elevation", "m", "none")
-    assert elevation["latest"]["period"] is None and elevation["latest"]["value"] == 1500.0
-    assert profile["left_out"] == [
-        {
-            "card": "rain_all",
-            "table": "rain",
-            "reason": (
-                "table dataset 'rain' has more than one row per feature and period; "
-                "select one with 'where', or split by a column with 'by'"
-            ),
-        },
-        {"card": "ndvi", "table": "ndvi", "reason": "table dataset 'ndvi' is not published"},
+    assert _card(client, "rain") == [
+        ("2026-01-01", None, 100.0, 110.0, "mm"),
+        ("2026-02-01", None, 120.0, 110.0, "mm"),
     ]
+    # Split by class: each class matched to the comparison's same class.
+    assert _card(client, "land_cover") == [
+        ("2026-01-01", "10", 0.6, 0.6, None),
+        ("2026-01-01", "50", 0.4, 0.4, None),
+    ]
+    assert _card(client, "elevation") == [(None, None, 1500.0, None, "m")]
     # A feature id may hold a slash, as an OpenStreetMap id (`node/123`) does.
-    other = client.get("/profiles/overview/districts/features/D/2").json()
-    assert {"card": "elevation", "table": "elevation", "reason": "no values for this feature"} in other["left_out"]
+    assert _card(client, "elevation", "D/2") == [(None, None, None, None, "m")]
+    facts = _facts(client)
+    assert facts["rain"] == {
+        "table_name": "Rainfall by district",
+        "period_type": "monthly",
+        "unit": "mm",
+        "left_out": None,
+        "notes": [],
+    }
+    assert facts["elevation"]["period_type"] is None
+    assert facts["rain_all"]["left_out"] == (
+        "table dataset 'rain' has more than one row per feature and period; "
+        "select one with 'where', or split by a column with 'by'"
+    )
+    assert facts["ndvi"]["left_out"] == "table dataset 'ndvi' is not published"
 
-    # The collection's file is in the catalog, on disk or in the bucket, in the folder of the
-    # definition it is built from, and holds the same rows, sorted by feature, for a client reading ranges.
-    built = build.file_path(_overview(), "districts")
-    assert storage.key(built) == f"catalog/profiles/overview/{_overview().data_digest()[:12]}/districts.parquet"
-    assert storage.exists(built)
-    response = client.get("/profiles/overview/districts/data.parquet")
-    assert response.status_code == 200
-    rows = pq.read_table(io.BytesIO(response.content)).to_pylist()
-    assert [row["feature_id"] for row in rows] == ["D/2"] * 5 + ["D1"] * 5
-    assert [(row["card"], row["value"], row["comparison"]) for row in rows if row["feature_id"] == "D1"] == [
-        ("elevation", 1500.0, None),
-        ("land_cover", 0.6, 0.6),
-        ("land_cover", 0.4, 0.4),
-        ("rain", 100.0, 110.0),
-        ("rain", 120.0, 110.0),
-    ]
-    # The catalog describes it, with the file as its collection's asset, read as any dataset's.
-    collection = client.get("/stac/profiles/overview/collection.json").json()
-    digest = _overview().data_digest()[:12]
-    assert (collection["id"], collection["title"]) == ("profiles/overview", "Place overview")
-    assert collection["assets"]["districts"]["href"] == f"./{digest}/districts.parquet"
+    # The profile is a table dataset under its own id, read and described as any table, with
+    # each feature's rows together.
+    assert client.get("/datasets/overview").json()["dataset_name"] == "Place overview"
+    response = client.get("/tables/overview/data.parquet")
+    features = [row["feature_id"] for row in pq.read_table(io.BytesIO(response.content)).to_pylist()]
+    assert features == ["D/2"] * 5 + ["D1"] * 5
+    collection = client.get("/stac/tables/overview/collection.json").json()
     assert {link["href"] for link in collection["links"] if link["rel"] == "derived_from"} == {
-        "../../tables/rain/collection.json",
-        "../../tables/rain_mean/collection.json",
-        "../../tables/elevation/collection.json",
-        "../../tables/land/collection.json",
+        "../rain/collection.json",
+        "../rain_mean/collection.json",
+        "../elevation/collection.json",
+        "../land/collection.json",
         "../../vectors/districts/collection.json",
     }
-    assert client.get(f"/stac/profiles/overview/{digest}/districts.parquet").content == response.content
-    # Its columns described, its time range that of the cards with periods (land is for 2026-01 only).
-    assert [column["name"] for column in collection["table:columns"]][:2] == ["card", "feature_id"]
-    assert all(column["description"] for column in collection["table:columns"])
-    assert collection["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"]]
-    readme = client.get("/stac/profiles/overview/README.md").text
-    assert "## Licence" in readme and "## Provenance" in readme
-    assert "- Computed from: [rain](../../tables/rain/collection.json)" in readme
-    # Its example names a feature in the file, so it runs as written.
-    assert "WHERE feature_id = 'D/2';" in client.get("/stac/profiles/overview/AGENTS.md").text
-    if storage_backend == "local":
-        # rashid finds nothing in it that it does not find in the tables it reads, which in this
-        # test have neither a template nor an instance address.
-        findings = _rashid(instance.parent / "catalog")
-        errors = [f for f in findings if f["severity"] == "error"]
-        ours = {f["rule_id"] for f in errors if f["path"].startswith("profiles/")}
-        assert ours and ours <= {f["rule_id"] for f in errors if f["path"].startswith("tables/")}
-        # And no tabular warning: its columns and time range are described.
-        assert not [f for f in findings if f["path"].startswith("profiles/") and f["rule_id"] == "PTL-DAT-015"]
+    assert client.get("/profiles/overview").json()["links"][1] == {
+        "rel": "data",
+        "href": "http://testserver/tables/overview/data.parquet",
+    }
 
     # A new month reaches the profile with the update that wrote it; another table's update rebuilds nothing.
     _rain("03", 60.0, 50.0)
     _updated("rain", "unrelated")
-    assert client.get(url).json()["sections"][0]["cards"][0]["latest"]["difference"] == -50.0
+    assert _card(client, "rain")[-1] == ("2026-03-01", None, 60.0, 110.0, "mm")
     assert build.rebuild_stale(["unrelated"]) == []
     # A comparison in another unit is not compared.
     definition = instance / "profiles" / "overview.yaml"
@@ -293,11 +261,12 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     reset_profile_caches()
     _per_feature("rain_mean_m", "Mean rainfall", 0.11, 0.095, unit="m")
     _updated("rain_mean_m")
-    rain = client.get(url).json()["sections"][0]["cards"][0]
-    assert (rain["latest"]["comparison"], rain["latest"]["difference"]) == (None, None)
-    assert rain["notes"] == ["comparison table dataset 'rain_mean_m' is in m, not mm; it is not compared"]
+    assert _card(client, "rain")[-1] == ("2026-03-01", None, 60.0, None, "mm")
+    assert _facts(client)["rain"]["notes"] == [
+        "comparison table dataset 'rain_mean_m' is in m, not mm; it is not compared"
+    ]
     # `where` on a number column, in the card and its comparison; a value the column cannot hold
-    # leaves that card out, and the others are shown.
+    # leaves that card out, and the others are built.
     definition.write_text(
         PROFILE
         + "  - title: Forecast\n    cards:\n"
@@ -316,153 +285,56 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
         period_type="monthly",
     )
     _updated("forecast")
-    profile = client.get(url).json()
-    forecast = profile["sections"][2]["cards"][0]
-    assert (forecast["latest"]["value"], forecast["latest"]["comparison"]) == (70.0, 70.0)
-    assert {
-        "card": "forecast_typo",
-        "table": "forecast",
-        "reason": "table dataset 'forecast' cannot be selected with 'where': column 'member' holds int32 values, "
-        "not 'zero'",
-    } in profile["left_out"]
-    # Deleting a table it reads rebuilds it without that table's cards.
+    assert _card(client, "forecast") == [("2026-04-01", None, 70.0, 70.0, "mm")]
+    assert _facts(client)["forecast_typo"]["left_out"] == (
+        "table dataset 'forecast' cannot be selected with 'where': column 'member' holds int32 values, not 'zero'"
+    )
+    # Deleting a table it reads rebuilds it without that table's rows.
     assert client.delete("/datasets/forecast", headers=OPERATOR).status_code == 204
     build.run_pending()
-    profile = client.get(url).json()
-    assert profile["sections"][2]["cards"] == []
-    assert {"card": "forecast", "table": "forecast", "reason": "table dataset 'forecast' is not published"} in profile[
-        "left_out"
-    ]
+    assert _card(client, "forecast") == []
+    assert _facts(client)["forecast"]["left_out"] == "table dataset 'forecast' is not published"
     definition.write_text(PROFILE)
     reset_profile_caches()
     _updated("rain")
 
-    # Only readers of every table the profile reads may read it.
+    # A restricted table's values are not published in a profile: restricting one rebuilds it without them.
     restricted = {"mode": "restricted", "readers": ["token:notebook"]}
     assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
-    assert client.get(url).status_code == 401
-    assert client.get(url, headers=BOB).status_code == 403
-    assert client.get("/profiles/overview/districts/data.parquet", headers=BOB).status_code == 403
+    build.run_pending()
+    assert _card(client, "elevation") == []
+    assert _facts(client)["elevation"]["left_out"] == (
+        "table dataset 'elevation' is restricted, so a profile does not publish its values"
+    )
+    assert client.put("/datasets/elevation/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
+    build.run_pending()
+    assert _card(client, "elevation") == [(None, None, 1500.0, None, "m")]
+    # The profile's own table is restricted as any dataset is.
+    assert client.put("/datasets/overview/access", json=restricted, headers=OPERATOR).status_code == 200
+    assert client.get("/tables/overview/rows").status_code == 401
+    assert client.get("/tables/overview/rows", headers=BOB).status_code == 403
 
     # A new version of the collection leaves out rows computed for the earlier boundaries.
     _register_districts(_box("D1", 30, -2), _box("D/2", 31, -1))
     _updated("districts")
-    profile = client.get(url, headers=ALICE).json()
-    assert {"card": "rain", "table": "rain", "reason": "no values for this feature"} in profile["left_out"]
-    assert profile["sections"][1]["cards"][0]["id"] == "elevation"  # its schema has no version column
+    assert _card(client, "rain", **ALICE) == []
+    assert _card(client, "elevation", **ALICE) == [(None, None, 1500.0, None, "m")]  # its schema has no version column
     _rain("03", 60.0, 50.0)  # for the new version
     _updated("rain")
 
     # Definitions are read at startup (`reset_profile_caches` stands in for it): a display key
-    # shows without a rebuild, a data key rebuilds.
+    # changes nothing, a data key rebuilds.
     definition.write_text(PROFILE.replace("label: Rainfall", "label: Rain").replace("chart: none", "chart: series"))
     reset_profile_caches()
-    assert client.get(url, headers=ALICE).json()["sections"][0]["cards"][0]["label"] == "Rain"
     assert build.is_current(_overview(), "districts")
     definition.write_text(PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}"))
     reset_profile_caches()
     assert not build.is_current(_overview(), "districts")
-    # Not served until rebuilt into the new definition's folder, nor described, nor is the earlier
-    # definition's file served; the next start removes it, and those of a collection or profile no
-    # longer defined.
-    assert client.get(url, headers=ALICE).status_code == 404
-    assert client.get("/stac/profiles/overview/collection.json", headers=ALICE).status_code == 404
-    assert client.get(f"/stac/profiles/overview/{digest}/districts.parquet", headers=ALICE).status_code == 404
-    digest = _overview().data_digest()
-    strays = [
-        built,
-        layout.profile_file("overview", "regions", digest),
-        layout.profile_file("removed", "districts", digest),
-    ]
-    for stray in strays[1:]:
-        staged = layout.staging_dir() / f"{stray.name}.writing"
-        staged.parent.mkdir(parents=True, exist_ok=True)
-        staged.write_bytes(storage.read(built))
-        storage.write_file(stray, staged)
-    assert all(storage.exists(stray) for stray in strays)
+    assert _facts(client) is None  # until the start rebuilds it
     restart_writer()
     writer_lease.release_all()  # each start as a new process
-    assert not any(storage.exists(stray) for stray in strays)
     assert build.is_current(_overview(), "districts")
-    assert client.get(url, headers=ALICE).json()["sections"][0]["cards"][0]["latest"]["value"] == pytest.approx(2.0)
-    collection = client.get("/stac/profiles/overview/collection.json", headers=ALICE).json()
-    assert collection["assets"]["districts"]["href"] == f"./{digest[:12]}/districts.parquet"
-    # Restricted as the datasets it reads are.
-    assert client.get("/stac/profiles/overview/collection.json", headers=BOB).status_code == 403
-    assert "auth:refs" in collection["assets"]["districts"]
-
-
-def _anonymous_status(url: str, status: int) -> int:
-    """The status of a read of *url* without credentials, read again for up to 30 s until it is *status*.
-
-    RustFS applies a bucket policy at once; AWS takes minutes (`test_catalog_files`).
-    """
-    deadline = time.monotonic() + 30
-    while (answer := httpx.get(url).status_code) != status and time.monotonic() < deadline:
-        time.sleep(0.5)
-    return answer
-
-
-def test_a_public_bucket_opens_a_profile_while_anyone_may_read_what_it_reads(
-    request: pytest.FixtureRequest,
-    storage_backend: str,
-    client: TestClient,
-    restart_writer: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    instance: Path,
-) -> None:
-    if storage_backend == "local":
-        pytest.skip("a bucket policy needs a bucket")
-    settings: S3Settings = request.getfixturevalue("public_bucket")
-    _rain("01", 100.0, 80.0)
-    _per_feature("elevation", "Elevation", 1500.0, 900.0)
-    _updated("rain")
-    write_catalog()
-    earlier = build.file_path(_overview(), "districts")
-    collection_url = f"{settings.public_url}/profiles/overview/collection.json"
-
-    def public_url(path: Path) -> str:
-        return f"{settings.public_url}/{storage.key(path).removeprefix(f'{layout.CATALOG}/')}"
-
-    def asset_url() -> str:
-        """The collection's asset, read anonymously from the bucket and resolved against it."""
-        assert _anonymous_status(collection_url, 200) == 200
-        href = httpx.get(collection_url).json()["assets"]["districts"]["href"]
-        return str(httpx.URL(collection_url).join(href))
-
-    # The catalog in the bucket describes the profile, and its asset is the file, read anonymously.
-    assert asset_url() == public_url(earlier)
-    assert _anonymous_status(asset_url(), 200) == 200
-    assert httpx.get(asset_url()).content == storage.read(earlier)
-
-    # A changed definition is built into a folder of its own, and only that folder is described
-    # and opened: the earlier definition's file, which may hold a table the definition no longer
-    # reads, stays closed while it is left, here by a cleanup that fails.
-    (instance / "profiles" / "overview.yaml").write_text(
-        PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}")
-    )
-    reset_profile_caches()
-
-    def unreachable() -> list[str]:
-        raise OSError("the bucket is unreachable")
-
-    with monkeypatch.context() as failing:
-        failing.setattr(build, "remove_outdated", unreachable)
-        restart_writer()
-    writer_lease.release_all()  # each start as a new process
-    write_catalog()  # as the rebuild does after the start; turned off for tests (conftest)
-    current = build.file_path(_overview(), "districts")
-    assert storage.exists(earlier) and storage.exists(current)
-    assert _anonymous_status(public_url(earlier), 403) == 403
-    assert asset_url() == public_url(current)
-    assert httpx.get(asset_url()).content == storage.read(current)
-
-    # Restricted as a dataset it reads is: neither its collection nor its file is open.
-    restricted = {"mode": "restricted", "readers": ["token:notebook"]}
-    assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
-    write_catalog()  # as the writer does after a restriction; turned off for tests (conftest)
-    assert _anonymous_status(collection_url, 403) == 403
-    assert _anonymous_status(public_url(current), 403) == 403
+    assert _card(client, "rain", **ALICE) == [("2026-03-01", None, pytest.approx(2.0), 110.0, "mm")]
 
 
 @pytest.mark.parametrize(

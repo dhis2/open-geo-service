@@ -95,7 +95,7 @@ which stored row a write replaces, and, where it matters, what a column represen
 `plugins_dir`; a later schema with the same id replaces an earlier one. The built-in
 `aggregation` schema, in `open_geo_service/plugins/tables/schemas/aggregation.yaml`, holds a value per
 feature and period, as described in [Table datasets](../reference/api.md#table-datasets). The `table` pipeline destination writes it, and a table dataset that names no
-schema gets it. A dataset keeps the schema of its first write: its record and its Parquet file's
+schema gets it. The built-in `profile` schema is what a [profile](../analysis/profiles.md) is built into. A dataset keeps the schema of its first write: its record and its Parquet file's
 metadata (`ogs:table_schema`) hold the schema's declaration, and its rows are read by that, so an
 edited schema file does not change how stored rows read. A later write takes up a new name or
 description, but is refused when the schema has changed its columns or key; give a changed

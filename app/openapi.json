@@ -893,20 +893,40 @@
       "title": "Process Sha256"
      },
      "producer_job_href": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
       "description": "Relative API path of the producing job.",
-      "title": "Producer Job Href",
-      "type": "string"
+      "title": "Producer Job Href"
      },
      "producer_job_id": {
-      "description": "Id of the openEO job whose save_result produced the dataset.",
-      "title": "Producer Job Id",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Id of the openEO job whose save_result produced the dataset; None for a profile.",
+      "title": "Producer Job Id"
+     },
+     "producer_kind": {
+      "default": "openeo_job",
+      "description": "What produced it: an openEO job, or a profile's builder.",
+      "enum": [
+       "openeo_job",
+       "profile"
+      ],
+      "title": "Producer Kind",
       "type": "string"
      }
     },
-    "required": [
-     "producer_job_id",
-     "producer_job_href"
-    ],
     "title": "DatasetProvenance",
     "type": "object"
    },
@@ -8568,7 +8588,7 @@
   },
   "/profiles/{profile_id}": {
    "get": {
-    "description": "A profile's definition, and for each of its feature collections whether its file is built.",
+    "description": "A profile's definition, its table dataset, and for each feature collection what its build found.\n\n`cards` is null until the current definition is built for the collection. Each card has the\nname of the table it reads, its period type and unit, why it was `left_out` when it was, and\n`notes` on its comparison.",
     "operationId": "get_profile_definition_profiles__profile_id__get",
     "parameters": [
      {
@@ -8606,114 +8626,6 @@
      }
     },
     "summary": "Get Profile Definition",
-    "tags": [
-     "Profiles"
-    ]
-   }
-  },
-  "/profiles/{profile_id}/{collection_id}/data.parquet": {
-   "get": {
-    "description": "Serve the Parquet file holding the profile's values for every feature of the collection.\n\nSorted by feature in row groups of a few features each, so a client reading ranges reads\none feature's rows without the rest.",
-    "operationId": "download_profile_profiles__profile_id___collection_id__data_parquet_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "profile_id",
-      "required": true,
-      "schema": {
-       "title": "Profile Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "collection_id",
-      "required": true,
-      "schema": {
-       "title": "Collection Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Download Profile",
-    "tags": [
-     "Profiles"
-    ]
-   }
-  },
-  "/profiles/{profile_id}/{collection_id}/features/{feature_id}": {
-   "get": {
-    "description": "One feature's profile: per card the latest value, its comparison and their difference, and its series.\n\nA card split `by` a column gives, for each period, its `parts`: one value, comparison and\ndifference per value of that column, with its label.\n\nA card whose table is not published, cannot be read as values per feature, or has no value\nfor this feature is listed under `left_out` with the reason, not in its section.",
-    "operationId": "get_feature_profile_profiles__profile_id___collection_id__features__feature_id__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "profile_id",
-      "required": true,
-      "schema": {
-       "title": "Profile Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "collection_id",
-      "required": true,
-      "schema": {
-       "title": "Collection Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "feature_id",
-      "required": true,
-      "schema": {
-       "title": "Feature Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "additionalProperties": true,
-         "title": "Response Get Feature Profile Profiles  Profile Id   Collection Id  Features  Feature Id  Get",
-         "type": "object"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Feature Profile",
     "tags": [
      "Profiles"
     ]

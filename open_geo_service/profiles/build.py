@@ -1,26 +1,23 @@
-"""A profile's file: every card's rows for every feature of one collection, built from table datasets.
+"""A profile's table dataset: every card's rows for every feature, built from the table datasets it reads.
 
-The file is in a folder named by the digest of the profile's data keys (`Profile.data_digest`),
-so the routes, the catalog's collection of the profile and a public bucket's grant, which name
-the current digest's folder, only ever meet files built from the current definition. In that
-folder, the file is rebuilt when it no longer matches the file of each table it reads or the
-collection's version. `consume` records the tables and collections that `dataset.updated` events
-name, and one background thread checks the profiles reading them once the updates stop for a few
-seconds, so a burst of pipeline runs or ingests rebuilds a profile once, not once per update,
-period or feature, and no job waits for it; `reconcile` has it check every profile at startup,
-which also builds a changed definition's files. A rebuild rewrites the catalog. `remove_outdated` removes the files
-no current definition names, as housekeeping. A rebuild reads each table once, so it costs one
-read per card, whatever the number of features.
+A profile is a table dataset of the built-in `profile` schema, with the profile's id. Its
+record's provenance names the tables and feature collections it was built from, which gives it
+their licences and providers, and keeps what each build found: the definition's digest
+(`Profile.data_digest`), each table's record and each collection's version it read, and per
+card its period type and unit, or why it was left out. A collection's rows are rebuilt when
+one of those no longer matches. `consume` records the tables and collections that
+`dataset.updated` events name, and one background thread checks the profiles reading them once
+the updates stop for a few seconds, so a burst of pipeline runs or ingests rebuilds a profile
+once, not once per update, period or feature, and no job waits for it; `reconcile` has it check
+every profile at startup, which also builds a changed definition's rows. A rebuild reads each
+table once, so it costs one read per card, whatever the number of features.
 
-Rows are in long format (card, feature, period, part, value, comparison, unit), sorted by feature, in
-row groups of a few features each, so a reader of one feature reads a small part of the file. The
-file is written one row group at a time from each card's sorted rows, so a build holds about one
-copy of the rows.
 The profile computes no values: aggregation and weighting are done by the workflow that fills
 each table. A card split by a column (`by`) has one row per part, each value of that column,
 such as a class. A comparison row is matched on the feature, on the period when the comparison
 table has one, and on the part when it has the card's `by` column; one in another unit than the
-value is left out.
+value is left out. A restricted table is never read into a profile, which is published like
+any dataset: its cards are left out, and it is not compared with.
 
 See docs/analysis/profiles.md.
 """
@@ -28,58 +25,41 @@ See docs/analysis/profiles.md.
 from __future__ import annotations
 
 import importlib
-import json
 import logging
 import threading
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
-from typing import Any
-from uuid import uuid4
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
 from open_geo_service import config as api_config
-from open_geo_service import storage
 from open_geo_service.profiles.definitions import Card, Profile, list_profiles
-from open_geo_service.storage import layout
+
+if TYPE_CHECKING:
+    from open_geo_service.ingestions.schemas import ArtifactRecord
 
 logger = logging.getLogger(__name__)
 pc: Any = importlib.import_module("pyarrow.compute")
 """pyarrow's compute functions, which it creates at import, so a type checker knows none of them."""
 
-METADATA_KEY = b"geoservice:profile"
-FEATURES_PER_ROW_GROUP = 8
+SCHEMA_ID = "profile"
+"""The built-in table schema a profile's table dataset has."""
 QUIET_SECONDS = 5.0
 """How long the builder waits with no new update before it rebuilds, so a burst of updates rebuilds once."""
-SCHEMA = pa.schema(
+_ROWS = pa.schema(
     [
         pa.field("card", pa.string(), nullable=False),
         pa.field("feature_id", pa.string(), nullable=False),
-        pa.field("period_start", pa.date32()),
+        pa.field("period", pa.date32()),
         pa.field("part", pa.string()),
         pa.field("value", pa.float64()),
         pa.field("comparison", pa.float64()),
-        pa.field("unit", pa.string()),
+        pa.field("card_unit", pa.string()),
     ]
 )
-COLUMN_DESCRIPTIONS = {
-    "card": "Id of the card the row belongs to, as the profile's definition names it.",
-    "feature_id": (
-        "Identifier of the feature, as the feature collection's identifier property holds it: "
-        "joins each row to its feature."
-    ),
-    "period_start": "First day of the period the value is for; empty for a value without a period.",
-    "part": "The part of the card the value is for, such as one land cover class, when the card is split; else empty.",
-    "value": "The card's value for the feature, period and part.",
-    "comparison": (
-        "The value it is compared with, such as the long-term mean for the same period; empty when "
-        "the card compares with nothing."
-    ),
-    "unit": "Unit of `value` and `comparison`.",
-}
-"""What each column of a profile file holds, for its STAC collection's `table:columns`."""
 _build_lock = threading.Lock()
 
 
@@ -88,7 +68,7 @@ class CardRows:
 
     def __init__(self, card: Card) -> None:
         self.card = card
-        self.rows: pa.Table = SCHEMA.empty_table()
+        self.rows: pa.Table = _ROWS.empty_table()
         self.left_out: str | None = None
         self.notes: list[str] = []
         self.period_type: str | None = None
@@ -96,16 +76,27 @@ class CardRows:
         self.unit: str | None = None
 
 
-def build(profile: Profile, collection_id: str) -> Path:
-    """Write the profile's file for *collection_id* from the tables' current rows, and return it."""
-    import pyarrow.parquet as pq
+def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
+    """Write the profile's rows for *collection_id* from the tables' current rows; None when there are none.
+
+    The rows replace every stored row of the collection. A restricted collection is not built.
+    """
+    from open_geo_service import __version__
+    from open_geo_service.ingestions import access
+    from open_geo_service.ingestions.schemas import ArtifactProvenance
+    from open_geo_service.tables import store
 
     with _build_lock:
+        if collection_id in access.restricted_datasets():
+            logger.warning("Profile '%s' is not built for restricted collection '%s'", profile.id, collection_id)
+            return None
         inputs = _inputs(profile)
         cards = [_readable_card_rows(card, collection_id) for card in profile.cards]
-        metadata = {
-            "profile": profile.id,
-            "collection": collection_id,
+        rows = pa.concat_tables([card.rows for card in cards])
+        if not len(rows):
+            logger.warning("Profile '%s' has no values for collection '%s'", profile.id, collection_id)
+            return None
+        built = {
             "inputs": inputs,
             "collection_version": _collection_version(collection_id),
             "cards": {
@@ -119,99 +110,65 @@ def build(profile: Profile, collection_id: str) -> Path:
                 for card in cards
             },
         }
-        schema = SCHEMA.with_metadata({METADATA_KEY: json.dumps(metadata).encode()})
-        path = file_path(profile, collection_id)
-        staging = layout.staging_dir() / f"{path.name}.{uuid4().hex}.writing"
-        rows = 0
-        try:
-            with pq.ParquetWriter(staging, schema, compression="zstd") as writer:
-                for group in _row_groups(sorted(cards, key=lambda card: card.card.id)):
-                    writer.write_table(group, row_group_size=len(group))
-                    rows += len(group)
-            storage.write_file(path, staging)
-        finally:
-            staging.unlink(missing_ok=True)
-        logger.info("Built profile '%s' for collection '%s': %d rows", profile.id, collection_id, rows)
-        return path
+        earlier = _built(profile, store.latest_record(profile.id)) or {}
+        read = [table for table, file in inputs.items() if file is not None]
+        sources = [
+            {"collection_id": dataset_id, "artifact_id": None, "source_dataset_id": None, "snapshot_id": None}
+            for dataset_id in sorted({*read, *profile.features})
+        ]
+        provenance = ArtifactProvenance(
+            producer_kind="profile",
+            ogs_version=__version__,
+            execution={
+                "sources": sources,
+                "profile": {"digest": profile.data_digest(), "collections": earlier | {collection_id: built}},
+            },
+        )
+        record = store.write_rows(
+            dataset_id=profile.id,
+            collection_id=collection_id,
+            rows=rows.to_pylist(),
+            schema=SCHEMA_ID,
+            dataset_name=profile.title,
+            provenance=provenance,
+            replace_collection=True,
+        )
+        logger.info("Built profile '%s' for collection '%s': %d rows", profile.id, collection_id, len(rows))
+        return record
 
 
-def _row_groups(cards: list[CardRows]) -> Iterator[pa.Table]:
-    """The cards' rows in the file's order, one table per row group of `FEATURES_PER_ROW_GROUP` features.
+def built_cards(profile: Profile, collection_id: str) -> dict[str, Any] | None:
+    """What the profile's rows of *collection_id* were built from, or None until its current definition built them."""
+    from open_geo_service.tables import store
 
-    Each card's rows are sorted by feature, period and part, and *cards* by id, so a feature's
-    rows of each card are one slice of it, taken in turn: no copy of every card's rows together.
-    """
-    ranges: list[dict[str, tuple[int, int]]] = []
-    for card in cards:
-        runs = pc.run_end_encode(card.rows.column("feature_id").combine_chunks())
-        ends: list[int] = runs.run_ends.to_pylist()
-        ranges.append(dict(zip(runs.values.to_pylist(), zip([0, *ends][:-1], ends, strict=True), strict=True)))
-    features = sorted(set[str]().union(*ranges))
-    for first in range(0, len(features), FEATURES_PER_ROW_GROUP):
-        slices: list[pa.Table] = []
-        for feature in features[first : first + FEATURES_PER_ROW_GROUP]:
-            for card, found in zip(cards, ranges, strict=True):
-                if feature in found:
-                    start, end = found[feature]
-                    slices.append(card.rows.slice(start, end - start))
-        yield pa.concat_tables(slices)
+    return (_built(profile, store.latest_record(profile.id)) or {}).get(collection_id)
 
 
-def file_path(profile: Profile, collection_id: str) -> Path:
-    """Where the profile's file for *collection_id* is, as its current definition builds it."""
-    return layout.profile_file(profile.id, collection_id, profile.data_digest())
+def _built(profile: Profile, record: ArtifactRecord | None) -> dict[str, Any] | None:
+    """Per collection, what *record*'s builds of *profile*'s current definition found; None for another definition."""
+    execution = record.provenance.execution if record is not None and record.provenance is not None else None
+    found = execution.get("profile") if isinstance(execution, dict) else None
+    if not isinstance(found, dict) or found.get("digest") != profile.data_digest():
+        return None
+    collections = found.get("collections")
+    return collections if isinstance(collections, dict) else None
 
 
 def is_current(profile: Profile, collection_id: str) -> bool:
-    """Whether the profile's file for *collection_id* is built from its current cards and tables."""
-    metadata = built_metadata(profile, collection_id)
+    """Whether the profile's rows of *collection_id* are built from its current cards, tables and collection."""
+    built = built_cards(profile, collection_id)
     return (
-        metadata is not None
-        and metadata.get("inputs") == _inputs(profile)
-        and metadata.get("collection_version") == _collection_version(collection_id)
+        built is not None
+        and built.get("inputs") == _inputs(profile)
+        and built.get("collection_version") == _collection_version(collection_id)
     )
-
-
-def built_metadata(profile: Profile, collection_id: str) -> dict[str, Any] | None:
-    """What the file for *collection_id* was built from, or None until its current definition built one."""
-    import pyarrow.parquet as pq
-
-    path = file_path(profile, collection_id)
-    if not storage.exists(path):
-        return None
-    metadata = pq.ParquetFile(storage.key(path), filesystem=storage.parquet_filesystem()).schema_arrow.metadata or {}
-    return json.loads(metadata[METADATA_KEY]) if METADATA_KEY in metadata else None
-
-
-def remove_outdated() -> list[str]:
-    """Remove every file under the profiles' folder that no current definition names, and return their keys.
-
-    Files of a profile or collection no longer defined, and of earlier definitions. Housekeeping
-    only: nothing reads or opens them, so a failure leaves them for the next start.
-    """
-    current = {
-        storage.key(file_path(profile, collection_id))
-        for profile in list_profiles()
-        for collection_id in profile.features
-    }
-    objects, prefix = storage.locate(layout.profiles_dir())
-    # The data files only: the catalog writer keeps the profiles' documents beside them.
-    removed = [
-        listed.key for listed in objects.scan(prefix) if listed.key.endswith(".parquet") and listed.key not in current
-    ]
-    for key in removed:
-        objects.delete(key)
-    if removed:
-        logger.info("Removed profile files no current definition names: %s", removed)
-    return removed
 
 
 def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
     """Rebuild every profile file that is not current, or only those of profiles reading *tables*.
 
     Returns the (profile, collection) pairs rebuilt. One that fails is logged and does not keep
-    the others from being rebuilt. The catalog is rewritten after any rebuild, so it describes
-    the new files.
+    the others from being rebuilt.
     """
     changed = set(tables) if tables is not None else None
     rebuilt: list[tuple[str, str]] = []
@@ -220,15 +177,10 @@ def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
             continue
         for collection_id in profile.features:
             try:
-                if not is_current(profile, collection_id):
-                    build(profile, collection_id)
+                if not is_current(profile, collection_id) and build(profile, collection_id) is not None:
                     rebuilt.append((profile.id, collection_id))
             except Exception:
                 logger.exception("Profile '%s' for collection '%s' could not be built", profile.id, collection_id)
-    if rebuilt:
-        from open_geo_service.ingestions.services import rewrite_catalog
-
-        rewrite_catalog()
     return rebuilt
 
 
@@ -240,7 +192,7 @@ def consume(events: list[Any]) -> None:
 
 
 def datasets_changed(dataset_ids: set[str]) -> None:
-    """Have the builder rebuild the profiles reading any of these tables or collections, updated or deleted."""
+    """Have the builder rebuild the profiles reading any of these tables or collections, changed in any way."""
     if dataset_ids and not api_config.is_reader() and list_profiles():
         _builder.add(dataset_ids)
 
@@ -339,29 +291,19 @@ class _Builder:
 _builder = _Builder()
 
 
-def read_feature(profile: Profile, collection_id: str, feature_id: str) -> pa.Table:
-    """One feature's rows of the profile's file, read through the row groups that hold it."""
-    import pyarrow.parquet as pq
-
-    return pq.read_table(
-        storage.key(file_path(profile, collection_id)),
-        filesystem=storage.parquet_filesystem(),
-        filters=[("feature_id", "=", feature_id)],
-        schema=SCHEMA,
-    )
-
-
 def _inputs(profile: Profile) -> dict[str, str | None]:
-    """The file each table the profile reads is at, or None for one not published.
+    """The file each table the profile reads is at, or None for one not published or restricted.
 
     The file, not the record's id: a table's record keeps its id across writes, and each write
-    that changes its rows writes a new file.
+    that changes its rows writes a new file. One restricted since is left out of the next build.
     """
+    from open_geo_service.ingestions import access
     from open_geo_service.ingestions import services as ingestion_services
 
+    restricted = access.restricted_datasets()
     published = {table: ingestion_services.published_table_artifact(table) for table in sorted(profile.tables())}
     return {
-        table: Path(record.asset_paths[0]).name if record and record.asset_paths else None
+        table: Path(record.asset_paths[0]).name if record and record.asset_paths and table not in restricted else None
         for table, record in published.items()
     }
 
@@ -381,9 +323,13 @@ def _readable_card_rows(card: Card, collection_id: str) -> CardRows:
 
 
 def _card_rows(card: Card, collection_id: str) -> CardRows:
+    from open_geo_service.ingestions import access
     from open_geo_service.ingestions import services as ingestion_services
 
     result = CardRows(card)
+    if card.table in access.restricted_datasets():
+        result.left_out = f"table dataset '{card.table}' is restricted, so a profile does not publish its values"
+        return result
     record = ingestion_services.published_table_artifact(card.table)
     if record is None:
         result.left_out = f"table dataset '{card.table}' is not published"
@@ -409,14 +355,14 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
         {
             "card": pa.array([card.id] * len(joined), pa.string()),
             "feature_id": joined.column("feature_id"),
-            "period_start": joined.column("period_start"),
+            "period": joined.column("period_start"),
             "part": joined.column("part"),
             "value": joined.column("value"),
             "comparison": joined.column("comparison"),
-            "unit": joined.column("unit"),
+            "card_unit": joined.column("unit"),
         },
-        schema=SCHEMA,
-    ).sort_by([("feature_id", "ascending"), ("period_start", "ascending"), ("part", "ascending")])
+        schema=_ROWS,
+    ).sort_by([("feature_id", "ascending"), ("period", "ascending"), ("part", "ascending")])
     return result
 
 
@@ -426,10 +372,14 @@ def _comparison(card: Card, collection_id: str, result: CardRows) -> tuple[pa.Ta
     Always the feature; the period when the comparison table has one; the part when it has the
     card's `by` column.
     """
+    from open_geo_service.ingestions import access
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.tables import store
 
     if card.compare_to is None:
+        return None
+    if card.compare_to in access.restricted_datasets():
+        result.notes.append(f"comparison table dataset '{card.compare_to}' is restricted; it is not compared")
         return None
     record = ingestion_services.published_table_artifact(card.compare_to)
     if record is None:

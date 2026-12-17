@@ -462,7 +462,7 @@ class FeatureDetail(BaseModel):
 
 
 class ArtifactProvenance(BaseModel):
-    """How an artifact was produced, for one produced by an openEO job.
+    """How an artifact was produced: by an openEO job, or by a profile's builder from the tables it reads.
 
     Three identities stay distinct: ``producer_job_id`` names the job that produced the data,
     the record's ``artifact_id`` names the logical artifact, and ``output_snapshot_id`` names
@@ -470,8 +470,10 @@ class ArtifactProvenance(BaseModel):
     artifact's ``version`` stays None unless OGS deliberately releases it.
     """
 
-    producer_kind: Literal["openeo_job"] = "openeo_job"
-    producer_job_id: str = Field(description="Id of the openEO job whose save_result produced the artifact.")
+    producer_kind: Literal["openeo_job", "profile"] = "openeo_job"
+    producer_job_id: str | None = Field(
+        default=None, description="Id of the openEO job whose save_result produced the artifact; None for a profile."
+    )
     output_snapshot_id: str | None = Field(
         default=None, description="Id of the Icechunk snapshot the producing job committed."
     )
@@ -875,8 +877,13 @@ class DatasetInput(BaseModel):
 class DatasetProvenance(BaseModel):
     """How a workflow-produced dataset was made. The production time is the dataset's `last_updated`."""
 
-    producer_job_id: str = Field(description="Id of the openEO job whose save_result produced the dataset.")
-    producer_job_href: str = Field(description="Relative API path of the producing job.")
+    producer_kind: Literal["openeo_job", "profile"] = Field(
+        default="openeo_job", description="What produced it: an openEO job, or a profile's builder."
+    )
+    producer_job_id: str | None = Field(
+        default=None, description="Id of the openEO job whose save_result produced the dataset; None for a profile."
+    )
+    producer_job_href: str | None = Field(default=None, description="Relative API path of the producing job.")
     process_sha256: str | None = Field(default=None, description="Digest of the process graph the job ran.")
     ogs_version: str | None = Field(default=None, description="Version of Open Geo Service that ran the job.")
     output_snapshot_id: str | None = Field(default=None, description="Icechunk snapshot the job committed.")

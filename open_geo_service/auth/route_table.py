@@ -72,8 +72,6 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /tables/{dataset_id}/rows",
             "GET /profiles",
             "GET /profiles/{profile_id}",
-            "GET /profiles/{profile_id}/{collection_id}/data.parquet",
-            "GET /profiles/{profile_id}/{collection_id}/features/{feature_id:path}",
             "GET /processes",
             "GET /processes/{process_id}",
             "GET /process_graphs",
