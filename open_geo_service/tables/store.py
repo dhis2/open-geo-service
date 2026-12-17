@@ -30,7 +30,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 from uuid import uuid4
 
 import pyarrow as pa
@@ -113,7 +113,7 @@ def write_rows(
     provenance: ArtifactProvenance | None = None,
     publish: bool = True,
     complete_periods: Collection[str] = (),
-    complete: bool = False,
+    replaces: Literal["table"] | tuple[datetime, datetime] | None = None,
     collection_version: str | None = None,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
@@ -126,9 +126,12 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed. With *complete*, *rows* are the whole table,
-    and every stored row they lack is removed. A write that would store exactly what is stored,
-    under the same name and schema, writes nothing and returns the current record.
+    row of one of them that *rows* lack is removed. *replaces* says what else *rows* hold in full:
+    `"table"`, the whole table, so every stored row they lack is removed; or an interval of
+    timezone-aware instants, its end exclusive, so a stored row they lack is removed when its
+    period lies wholly inside the interval, and a period it covers in part keeps its rows. A
+    write that would store exactly what is stored, under the same name and schema, writes nothing
+    and returns the current record.
     *pipeline_id* is the pipeline writing the rows, and *once* marks a workflow run saved once
     (`tables.saves`); neither, a table template's ingest (`require_writer`).
 
@@ -168,8 +171,11 @@ def write_rows(
             table,
             declared,
             collection_id,
-            _starts_of(stored, declared, period_type, complete_periods),
-            complete=complete,
+            [
+                *_starts_of(stored, declared, period_type, complete_periods),
+                *(_starts_inside(stored, declared, period_type, replaces) if isinstance(replaces, tuple) else []),
+            ],
+            complete=replaces == "table",
         )
         merged = merge.table.replace_schema_metadata(_metadata(declared, period_type))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
@@ -507,6 +513,26 @@ def _starts_of(
         return []
     starts = stored.column(period_column).unique().to_pylist()
     return [start for start in starts if period_label(start, period_type) in periods]
+
+
+def _starts_inside(
+    stored: pa.Table | None, declared: TableSchema, period_type: str | None, interval: tuple[datetime, datetime]
+) -> list[date]:
+    """The first days of the stored periods wholly inside *interval*, from its first instant to its end, exclusive."""
+    period_column = declared.represented_by("period_start")
+    if stored is None or period_column is None:
+        return []
+    first, end = (_utc(instant, "an interval's instant") for instant in interval)
+    inside: list[date] = []
+    for start in stored.column(period_column).unique().to_pylist():
+        after = (end_of_period(start, period_type) or start) + timedelta(days=1)
+        if _midnight(start) >= first and _midnight(after) <= end:
+            inside.append(start)
+    return inside
+
+
+def _midnight(day: date) -> datetime:
+    return datetime.combine(day, datetime.min.time(), UTC)
 
 
 def _read_file(record: ArtifactRecord | None, declared: TableSchema) -> pa.Table | None:
