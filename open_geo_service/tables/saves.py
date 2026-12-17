@@ -8,8 +8,10 @@ code (`exports.table`), so the rows and checks are the same.
 A table has one writer (`tables.store.require_writer`): a table saved once records its
 provenance as a `workflow_run`, so no pipeline takes it over, and a table a pipeline writes
 refuses a save. What a save replaces is set by its interval: without one, the run computed the
-whole table, and every stored row it lacks is removed; with one, the stored rows of the
-interval's periods are.
+whole table, and every stored row it lacks is removed; with one, the stored rows of the periods
+wholly inside the interval are. A period the interval covers in part keeps the rows the run
+lacks, since the workflow loaded only the steps inside the interval, which may not be that
+period's.
 """
 
 from __future__ import annotations
@@ -26,9 +28,9 @@ from open_geo_service.shared.urls import SEGMENT_SAFE_ID_PATTERN
 
 _EXPORT_ID = "table-save"
 """The id the run's export definition is resolved under; it names no saved export."""
-SAVE_LABEL = "table save"
 _CHANGED = "changed_periods"
-"""The job cursor's key for the periods a save changed, kept with the rows it committed."""
+"""The job cursor's key for the periods a save changed, saved in the transaction that commits its rows."""
+SAVE_LABEL = "table save"
 """The process name a save's job, or the completed job recording an inline save, is listed under."""
 
 
@@ -80,13 +82,14 @@ def save(
     Returns the dataset's detail and the `dataset.updated` events the save owes, for the periods
     it changed. Raises TableTaken when the table is another writer's, ValueError for a request
     that cannot be saved, before anything is written, and `AccessRefused` when the run read a
-    restricted dataset. A job passes its cursor, which keeps the changed periods with the rows,
-    so a save run again after a crash still owes their event.
+    restricted dataset. A job passes its cursor, saved in the transaction that commits the rows:
+    a save job run again after its rows committed runs nothing and writes nothing, so it cannot
+    replace a later save's rows with its own, and returns the event it still owes.
     """
     from open_geo_service import __version__
     from open_geo_service.exports.service import render_resolved_export, resolve_export_definition
     from open_geo_service.exports.table import plugin as table_plugin
-    from open_geo_service.exports.table import write_saved
+    from open_geo_service.exports.table import saved_events, write_saved
     from open_geo_service.ingestions import access
     from open_geo_service.ingestions.schemas import ArtifactProvenance
     from open_geo_service.ingestions.services import get_dataset_or_404
@@ -95,6 +98,9 @@ def save(
     from open_geo_service.pipelines import workflow as workflow_binding
     from open_geo_service.pipelines.service import bound_context
 
+    committed = load_cursor() if load_cursor is not None else None
+    if committed is not None:
+        return get_dataset_or_404(request.dataset_id), saved_events(request.dataset_id, committed.get(_CHANGED, []))
     # The table's writer first, so a save refused for that runs nothing.
     check_writer(request.dataset_id)
     bound = workflow_binding.bind(request.workflow, once=True)
@@ -128,7 +134,6 @@ def save(
         ),
         complete=request.start is None,
         complete_periods=_interval_periods(request, rendered.content),
-        noted=(load_cursor() or {}).get(_CHANGED, []) if load_cursor is not None else [],
         note=(lambda periods: save_cursor({_CHANGED: periods})) if save_cursor is not None else None,
     )
     return get_dataset_or_404(request.dataset_id), events
@@ -201,13 +206,13 @@ def _check_interval(request: TableSave, bound: Any) -> None:
 
 
 def _interval_periods(request: TableSave, payload: bytes) -> list[str]:
-    """The labels of the table's periods the interval covers, which the save holds in full."""
+    """The labels of the table's periods wholly inside the interval, which the save holds in full."""
     import io
 
     import pyarrow.parquet as pq
 
     from open_geo_service.shared.time import period_days
-    from open_geo_service.tables.store import PERIOD_TYPE_KEY, period_label, start_of_period
+    from open_geo_service.tables.store import PERIOD_TYPE_KEY, end_of_period, period_label, start_of_period
 
     if request.start is None or request.end is None:
         return []
@@ -217,6 +222,8 @@ def _interval_periods(request: TableSave, payload: bytes) -> list[str]:
     labels: set[str] = set()
     day = first
     while day <= last:
-        labels.add(period_label(start_of_period(day, period_type), period_type))
+        start = start_of_period(day, period_type)
+        if start >= first and (end_of_period(start, period_type) or start) <= last:
+            labels.add(period_label(start, period_type))
         day += timedelta(days=1)
     return sorted(labels)
