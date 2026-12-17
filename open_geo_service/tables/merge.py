@@ -64,14 +64,13 @@ def merge_rows(
 
     With a column representing `collection_version`, when every written row names one version of
     the collection, the collection's rows of any other version are dropped, so values for two
-    boundary versions never mix. A stored row of a period starting on one of *complete_starts*
-    that *new* lacks is dropped, unless a later computation wrote it; and where a later
-    computation wrote a complete period, *new* adds no key that computation left out. So a write
-    that leaves out a missing value removes the stored one, and a result delivered late does
-    neither undo. *cleared*, the periods earlier computations left without rows, keeps a period a
-    later computation emptied empty: *new* adds no row to it. The merge returns it updated: a
-    complete period *new* leaves without rows is added, with the written `computed_at`, and a
-    period that now has rows leaves it.
+    boundary versions never mix.
+
+    A period starting on one of *complete_starts* is one *new* holds in full, so it is taken
+    whole: it replaces the stored period, removing the rows *new* lacks, unless a later
+    computation last computed the period, in which case *new* changes nothing in it. When a
+    period was last computed is its latest row's `computed_at`, or, for a period without rows,
+    when a computation left it empty: *cleared*. The merge returns *cleared* updated.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
@@ -113,28 +112,20 @@ def merge_rows(
     is_matched[indices[indices >= 0]] = True
     period_column = declared.represented_by("period_start")
     gone = np.zeros(stored.num_rows, dtype=bool)
-    if complete_starts and period_column and new.num_rows:
-        in_complete = pc.is_in(stored.column(period_column), pa.array(list(complete_starts), pa.date32())).to_numpy(
-            zero_copy_only=False
-        )
-        # Every written row shares one `computed_at`; a stored row a later computation wrote stays.
-        newer = pc.fill_null(pc.greater(stored.column(COMPUTED_AT), new.column(COMPUTED_AT)[0]), False)
-        newer = newer.to_numpy(zero_copy_only=False)
-        gone = in_complete & ~is_matched & ~newer
-        removed.append(stored.filter(pa.array(gone)))
-        # A key a later computation of the period left out stays out.
-        newer_periods = pc.unique(stored.filter(pa.array(in_complete & newer)).column(period_column))
-        left_out = pc.and_(pc.is_null(matched), pc.is_in(new.column(period_column), newer_periods))
-        taken = pc.and_(taken, pc.invert(left_out)).combine_chunks()
-
-    # Every written row shares one `computed_at`; a period a later computation emptied takes none of them.
-    computed: datetime | None = new.column(COMPUTED_AT)[0].as_py() if new.num_rows else None
     emptied_at = dict(cleared or {})
-    if period_column and computed is not None:
-        emptied = [start for start, when in emptied_at.items() if when > computed]
-        if emptied:
-            in_emptied = pc.is_in(new.column(period_column), pa.array(emptied, pa.date32()))
-            taken = pc.and_(taken, pc.invert(in_emptied)).combine_chunks()
+    # Every written row shares one `computed_at`.
+    computed: datetime | None = new.column(COMPUTED_AT)[0].as_py() if new.num_rows else None
+    replacing: list[date] = []
+    if complete_starts and period_column and new.num_rows:
+        last = _last_computed(stored, period_column, complete_starts, emptied_at)
+        stale = [start for start, when in last.items() if computed is not None and when > computed]
+        replacing = [start for start in complete_starts if start not in stale]
+        if stale:
+            in_stale = pc.is_in(new.column(period_column), pa.array(stale, pa.date32()))
+            taken = pc.and_(taken, pc.invert(in_stale)).combine_chunks()
+        in_replacing = pc.is_in(stored.column(period_column), pa.array(replacing, pa.date32()))
+        gone = in_replacing.to_numpy(zero_copy_only=False) & ~is_matched
+        removed.append(stored.filter(pa.array(gone)))
 
     # Stored rows that go: replaced by a written row, or of a complete period the write lacks.
     replaced = np.zeros(stored.num_rows, dtype=bool)
@@ -162,10 +153,27 @@ def merge_rows(
         with_rows = set(pc.unique(merged.column(period_column)).to_pylist())
         emptied_at = {start: when for start, when in emptied_at.items() if start not in with_rows}
         if computed is not None:
-            for start in set(complete_starts) - with_rows:
-                if start not in emptied_at or emptied_at[start] < computed:
-                    emptied_at[start] = computed
+            emptied_at |= {start: computed for start in set(replacing) - with_rows}
     return Merge(merged, changed, emptied_at)
+
+
+def _last_computed(
+    stored: pa.Table, period_column: str, starts: Collection[date], emptied_at: Mapping[date, datetime]
+) -> dict[date, datetime]:
+    """When each period of *starts* was last computed: its latest row's `computed_at`, else when it was emptied.
+
+    A period with neither, never computed or written without a `computed_at`, is left out.
+    """
+    held = stored.filter(pc.is_in(stored.column(period_column), pa.array(list(starts), pa.date32())))
+    latest = held.group_by(period_column).aggregate([(COMPUTED_AT, "max")])
+    by_rows = {
+        start: when
+        for start, when in zip(
+            latest.column(period_column).to_pylist(), latest.column(f"{COMPUTED_AT}_max").to_pylist(), strict=True
+        )
+        if when is not None
+    }
+    return {**{start: emptied_at[start] for start in starts if start in emptied_at}, **by_rows}
 
 
 def _matches(stored: pa.Table, new: pa.Table, declared: TableSchema) -> pa.Array:
