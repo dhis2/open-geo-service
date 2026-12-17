@@ -245,7 +245,7 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
     }
     expect(
         screen.getByText(
-            /replaces the rows of the periods wholly inside 2025-01-01 to 2025-01-31 and keeps the others/,
+            /replace the periods wholly inside 2025-01-01 to 2025-01-31; a period the dates cover in part gets its values and keeps only the rows the run lacks/,
         ),
     ).toBeTruthy()
     await saveTo('Rain table')

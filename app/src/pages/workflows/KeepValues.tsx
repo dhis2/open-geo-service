@@ -155,9 +155,12 @@ function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
     )
 }
 
-/** What a save with the run's dates replaces in a table saved before, as `POST /tables` does. */
+/**
+ * What a save with the run's dates replaces in a table saved before, as `POST /tables` does. The
+ * run form gives From and To together or neither.
+ */
 function replaces({ start, end }: Run): string {
-    return start || end
-        ? `Saved again, it replaces the rows of the periods wholly inside ${start || '…'} to ${end || '…'} and keeps the others.`
+    return start
+        ? `Saved again, its values replace the periods wholly inside ${start} to ${end}; a period the dates cover in part gets its values and keeps only the rows the run lacks.`
         : 'Saved again, it replaces the whole table, as no dates were given.'
 }

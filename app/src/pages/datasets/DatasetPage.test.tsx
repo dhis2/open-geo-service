@@ -367,6 +367,9 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
         },
     })
     expect(await screen.findByText(/Saved once from a workflow run/)).toBeTruthy()
+    expect(
+        screen.getByText(/a save without dates, or to a table with no period, replaces the whole table/),
+    ).toBeTruthy()
     expect(screen.queryByText(/The pipeline that computes this table/)).toBeNull()
     expect(screen.queryByText('Send to DHIS2')).toBeNull()
 })
