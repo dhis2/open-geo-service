@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -436,9 +437,13 @@ def test_the_catalog_and_a_feature_collection_link_a_readme_and_agents_guide(
     agents = client.get("/stac/vectors/districts/AGENTS.md").text
     # The file beside it, which a copy of the folder still has.
     assert f"./{Path(str(districts.path)).name}" in agents and "`orgUnitCode`" in agents
-    # The query runs as written, within the collection's own extent.
+    # The query runs as written, within bounds that hold the whole extent, its edges included.
     extent = districts.coverage.spatial
-    assert f"WHERE bbox.xmin < {extent.xmax:g} AND bbox.xmax > {extent.xmin:g}" in agents
+    bounds = r"WHERE bbox.xmin <= (\S+) AND bbox.xmax >= (\S+) AND bbox.ymin <= (\S+) AND bbox.ymax >= (\S+);"
+    where = re.search(bounds, agents)
+    assert where is not None, agents
+    east, west, north, south = (float(bound) for bound in where.groups())
+    assert west <= extent.xmin and south <= extent.ymin and east >= extent.xmax and north >= extent.ymax
     catalog = client.get("/stac/README.md").text
     assert "## [Vector datasets](./vectors/catalog.json)" in catalog
     assert "- [District boundaries](./vectors/districts/collection.json)" in catalog
