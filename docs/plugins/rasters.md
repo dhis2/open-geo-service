@@ -463,7 +463,9 @@ without per-process glue. These fields take effect when the store is written, so
 them requires re-ingesting the dataset. The template's `name` and `description` are stamped
 too, as the variable's `long_name` and `description`, replacing what a source or a process
 such as an xclim indicator left there. Any other variable in the store, such as a quality flag,
-keeps its own attributes:
+keeps its own attributes. The source's dataset-level attributes are not kept, as they describe
+the source's product rather than the stored one: put what a store should say on its variable,
+or in the template:
 
 | Field           | Required | Description                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
