@@ -23,7 +23,7 @@ from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.shared import versions
 from open_geo_service.storage import layout
 from open_geo_service.storage import local as storage_local
-from open_geo_service.tables import store
+from open_geo_service.tables import periods, store
 
 from .conftest import store_records
 
@@ -551,7 +551,7 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     from open_geo_service.jobs.service import get_job_service
     from open_geo_service.state import db
 
-    period = store.period_label(date(2026, 1, 1), again.period_type)
+    period = periods.period_label(date(2026, 1, 1), again.period_type)
     for saved, owed in (({"periods": ["2026-01-01"]}, [[{"start": period, "end": period}]]), (None, [])):
         cursor = {"delivery_checkpoints": {"table_update_owed": saved}} if saved else {}
         recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda cursor=cursor: cursor)
@@ -806,7 +806,7 @@ def test_a_destination_payload_for_another_period_type_is_rejected(stores: Path)
     ],
 )
 def test_a_period_is_stored_as_its_start(period_type: str | None, day: date, start: date) -> None:
-    assert store.start_of_period(day, period_type) == start
+    assert periods.start_of_period(day, period_type) == start
 
 
 def test_a_month_labelled_by_its_last_day_is_the_same_value_as_its_first() -> None:
@@ -946,7 +946,7 @@ def test_a_result_without_a_cadence_takes_the_period_of_its_axis() -> None:
 def test_a_period_is_labelled_the_way_raster_datasets_name_theirs(
     period_type: str | None, start: date, label: str
 ) -> None:
-    assert store.period_label(start, period_type) == label
+    assert periods.period_label(start, period_type) == label
 
 
 def test_an_empty_csv_still_names_every_column(client: TestClient) -> None:
@@ -977,12 +977,12 @@ def test_a_filter_that_matches_nothing_returns_no_rows(client: TestClient) -> No
     ],
 )
 def test_a_period_ends_on_its_last_day(period_type: str | None, start: date, end: date | None) -> None:
-    assert store.end_of_period(start, period_type) == end
+    assert periods.end_of_period(start, period_type) == end
     # So an update event lists a period and the one after it as one range, quarters included.
     if end is not None:
         following = end + timedelta(days=1)
-        labels = (store.period_label(start, period_type), store.period_label(following, period_type))
-        assert store.period_ranges([following, start], period_type) == [labels]
+        labels = (periods.period_label(start, period_type), periods.period_label(following, period_type))
+        assert periods.period_ranges([following, start], period_type) == [labels]
 
 
 @pytest.mark.parametrize(

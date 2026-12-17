@@ -18,6 +18,7 @@ from open_geo_service.ingestions.schemas import ArtifactRecord, DatasetDetailRec
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
 from open_geo_service.shared.urls import mount_prefix
 from open_geo_service.tables import saves, store
+from open_geo_service.tables.periods import end_of_period, period_label
 
 router = APIRouter()
 
@@ -139,9 +140,9 @@ def _labelled(rows: list[dict[str, Any]], period_column: str | None, period_type
         item: dict[str, Any] = {}
         for name, value in row.items():
             if name == period_column and value is not None:
-                item["period"] = store.period_label(value, period_type)
+                item["period"] = period_label(value, period_type)
                 item[name] = value
-                item["period_end"] = store.end_of_period(value, period_type)
+                item["period_end"] = end_of_period(value, period_type)
             else:
                 item[name] = value
         labelled.append(item)

@@ -28,7 +28,7 @@ import logging
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 from uuid import uuid4
@@ -52,6 +52,12 @@ from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION
 from open_geo_service.shared.urls import require_segment_safe_id
 from open_geo_service.storage import layout, writer_lease
 from open_geo_service.tables.merge import merge_rows, row_order
+from open_geo_service.tables.periods import (
+    period_label,
+    start_of_period,
+    starts_inside,
+    starts_labelled,
+)
 from open_geo_service.tables.schemas import (
     COMPUTED_AT,
     DEFAULT_SCHEMA,
@@ -171,10 +177,7 @@ def write_rows(
             table,
             declared,
             collection_id,
-            [
-                *_starts_of(stored, declared, period_type, complete_periods),
-                *(_starts_inside(stored, declared, period_type, replaces) if isinstance(replaces, tuple) else []),
-            ],
+            _replaced_starts(stored, declared, period_type, complete_periods, replaces),
             complete=replaces == "table",
         )
         merged = merge.table.replace_schema_metadata(_metadata(declared, period_type))
@@ -504,35 +507,23 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
 
 
-def _starts_of(
-    stored: pa.Table | None, declared: TableSchema, period_type: str | None, periods: Collection[str]
+def _replaced_starts(
+    stored: pa.Table | None,
+    declared: TableSchema,
+    period_type: str | None,
+    labels: Collection[str],
+    replaces: Literal["table"] | tuple[datetime, datetime] | None,
 ) -> list[date]:
-    """The first days of the stored periods labelled one of *periods*, such as `2026-01`."""
-    period_column = declared.represented_by("period_start")
-    if stored is None or not periods or period_column is None:
-        return []
-    starts = stored.column(period_column).unique().to_pylist()
-    return [start for start in starts if period_label(start, period_type) in periods]
-
-
-def _starts_inside(
-    stored: pa.Table | None, declared: TableSchema, period_type: str | None, interval: tuple[datetime, datetime]
-) -> list[date]:
-    """The first days of the stored periods wholly inside *interval*, from its first instant to its end, exclusive."""
+    """The first days of the stored periods a write replaces: those labelled one of *labels*, or inside *replaces*."""
     period_column = declared.represented_by("period_start")
     if stored is None or period_column is None:
         return []
-    first, end = (_utc(instant, "an interval's instant") for instant in interval)
-    inside: list[date] = []
-    for start in stored.column(period_column).unique().to_pylist():
-        after = (end_of_period(start, period_type) or start) + timedelta(days=1)
-        if _midnight(start) >= first and _midnight(after) <= end:
-            inside.append(start)
-    return inside
-
-
-def _midnight(day: date) -> datetime:
-    return datetime.combine(day, datetime.min.time(), UTC)
+    starts = stored.column(period_column).unique().to_pylist()
+    replaced = starts_labelled(starts, period_type, labels)
+    if isinstance(replaces, tuple):
+        first, end = (_utc(instant, "an interval's instant") for instant in replaces)
+        replaced += starts_inside(starts, period_type, first, end)
+    return replaced
 
 
 def _read_file(record: ArtifactRecord | None, declared: TableSchema) -> pa.Table | None:
@@ -546,22 +537,6 @@ def _dataset(record: ArtifactRecord, declared: TableSchema) -> pds.Dataset:
     """The files the record names, read by key."""
     keys = [storage.key(path) for path in record.asset_paths]
     return pds.dataset(keys, schema=declared.arrow, format="parquet", filesystem=storage.parquet_filesystem())
-
-
-def period_ranges(starts: Iterable[date], period_type: str | None) -> list[tuple[str, str]]:
-    """The periods starting on *starts* as ranges of labels: each run of consecutive periods as one, first and last.
-
-    An update event's ``changes`` (docs/automation/dataset-updates.md). Built from the periods' first days,
-    so every period type a table can have, quarters and dekads included, is stepped the same way.
-    """
-    ranges: list[tuple[date, date]] = []
-    for start in sorted(set(starts)):
-        last = end_of_period(ranges[-1][1], period_type) if ranges else None
-        if last is not None and last + timedelta(days=1) == start:
-            ranges[-1] = (ranges[-1][0], start)
-        else:
-            ranges.append((start, start))
-    return [(period_label(first, period_type), period_label(final, period_type)) for first, final in ranges]
 
 
 def _write_file(folder: Path, table: pa.Table) -> Path:
@@ -758,63 +733,6 @@ def _typed(value: object, name: str, kind: str, *, index: int) -> Any:
         return _utc(value, f"row {index}: {name}")
     article = "an" if kind[0] in "aeiou" else "a"
     raise ValueError(f"row {index}: {name} must be {article} {kind}, got {value!r}")
-
-
-def start_of_period(day: date, period_type: str | None) -> date:
-    """The first day of the *period_type* period that contains *day*; *day* itself for any other.
-
-    Producers label a period by different days: pandas resampling dates a month by its last day
-    and a week by its Sunday, while OGS stores date them by their first. Storing the start keeps
-    one key per period, so a revision replaces a value rather than standing beside it.
-    """
-    from open_geo_service.shared.time import dekad_start
-
-    if period_type == "weekly":
-        return day - timedelta(days=day.weekday())
-    if period_type == "dekadal":
-        return dekad_start(day)
-    if period_type == "monthly":
-        return day.replace(day=1)
-    if period_type == "quarterly":
-        return day.replace(month=3 * ((day.month - 1) // 3) + 1, day=1)
-    if period_type == "yearly":
-        return day.replace(month=1, day=1)
-    return day
-
-
-def end_of_period(start: date, period_type: str | None) -> date | None:
-    """The last day, inclusive, of the *period_type* period starting on *start*; None for a type without one."""
-    import calendar
-
-    from open_geo_service.shared.time import dekad_bounds
-
-    if period_type == "daily":
-        return start
-    if period_type == "weekly":
-        return start + timedelta(days=6)
-    if period_type == "dekadal":
-        return dekad_bounds(start)[1]
-    if period_type in ("monthly", "quarterly"):
-        month = start.month + (2 if period_type == "quarterly" else 0)
-        return start.replace(month=month, day=calendar.monthrange(start.year, month)[1])
-    if period_type == "yearly":
-        return start.replace(month=12, day=31)
-    return None
-
-
-def period_label(day: date, period_type: str | None) -> str:
-    """How OGS names the period starting on *day*, as raster datasets name theirs: `2026-01`, `2026-W01`, `2026`.
-
-    For reading only: storage, filters and the key use the date. A dekad is named by its first
-    day, as in raster datasets; a period type OGS has no name for keeps the ISO date.
-    """
-    from open_geo_service.shared.time import datetime_to_period_string
-
-    if period_type == "quarterly":
-        return f"{day.year:04d}-Q{(day.month - 1) // 3 + 1}"
-    if period_type in ("daily", "dekadal", "weekly", "monthly", "yearly"):
-        return datetime_to_period_string(datetime(day.year, day.month, day.day), period_type)
-    return day.isoformat()
 
 
 def _date(value: object, name: str, *, index: int) -> date:

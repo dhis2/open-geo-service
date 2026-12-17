@@ -171,7 +171,7 @@ class TableExportPlugin(BaseExportPlugin):
         limit: int = 5,
     ) -> list[dict[str, Any]]:
         """The first rows by period, then feature, each feature shown by name when it has one."""
-        from open_geo_service.tables.store import period_label
+        from open_geo_service.tables.periods import period_label
 
         try:
             table, _name, period_type, _schema = read_payload(content)
@@ -218,6 +218,7 @@ class TableExportPlugin(BaseExportPlugin):
         from open_geo_service.plugins.processes.aggregate_spatial_classes import REDUCERS as CLASS_REDUCERS
         from open_geo_service.shared.time import cadence_of
         from open_geo_service.tables import store
+        from open_geo_service.tables.periods import period_label
 
         periodic = has_period_axis(data, _PERIOD_FIELD)
         # The result's own cadence: a graph that aggregates in time makes it coarser than its source.
@@ -262,7 +263,7 @@ class TableExportPlugin(BaseExportPlugin):
             content=sink.getvalue().to_pybytes(),
             record_count=table.num_rows,
             periods=tuple(
-                store.period_label(start, period_type)
+                period_label(start, period_type)
                 for start in sorted(set(table.column("period_start").to_pylist() if periodic else []))
             ),
         )
@@ -380,11 +381,12 @@ class _Update:
         Periods are one set, so the ranges never overlap.
         """
         from open_geo_service.tables import store
+        from open_geo_service.tables.periods import period_ranges
 
         current = store.latest_record(self.dataset_id)
         if self.periods and current is not None:
             starts = [date.fromisoformat(day) for day in self.periods]
-            ranges = store.period_ranges(starts, current.period_type)
+            ranges = period_ranges(starts, current.period_type)
             self.context.record_event(update_event(current, ranges, self.context.source_job_id))
 
 

@@ -131,12 +131,12 @@ def update_event(record: ArtifactRecord, changes: list[tuple[str, str]], produce
 
 
 def _saved_events(record: ArtifactRecord, changed: Collection[str]) -> list[JobEventDraft]:
-    from open_geo_service.tables import store
+    from open_geo_service.tables.periods import period_ranges
 
     if not changed:
         return []
     starts = sorted(date.fromisoformat(day) for day in changed)
-    return [update_event(record, store.period_ranges(starts, record.period_type), None)]
+    return [update_event(record, period_ranges(starts, record.period_type), None)]
 
 
 def _computed_at(execution: dict[str, Any] | None) -> datetime | None:
