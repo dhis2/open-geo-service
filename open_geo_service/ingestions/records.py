@@ -55,7 +55,11 @@ class DatasetIdTaken(ValueError):
     """A dataset id refused: a dataset of another kind holds it, and one id is one dataset."""
 
 
-_KIND_NAMES = {layout.Kind.RASTER: "raster", layout.Kind.VECTOR: "feature collection", layout.Kind.TABLE: "table"}
+_KIND_NAMES = {
+    layout.Kind.RASTER: "raster dataset",
+    layout.Kind.VECTOR: "feature collection",
+    layout.Kind.TABLE: "table dataset",
+}
 
 
 def require_free_id(dataset_id: str, kind: layout.Kind) -> None:
@@ -71,9 +75,7 @@ def _require_free_id(connection: sqlite3.Connection, dataset_id: str, kind: layo
     query = "SELECT DISTINCT json_extract(record, '$.format') FROM records WHERE dataset_id = ?"
     held = {layout.kind_of(str(stored_as)) for (stored_as,) in connection.execute(query, (dataset_id,))} - {kind}
     if held:
-        raise DatasetIdTaken(
-            f"dataset id '{dataset_id}' is held by a {_KIND_NAMES[held.pop()]} dataset; choose another id"
-        )
+        raise DatasetIdTaken(f"dataset id '{dataset_id}' is held by a {_KIND_NAMES[held.pop()]}; choose another id")
 
 
 def load_records() -> list[ArtifactRecord]:

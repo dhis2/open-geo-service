@@ -15,10 +15,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
+from open_geo_service import storage
 from open_geo_service.features import providers as feature_providers
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import services as ingestion_services
-from tests.conftest import MountedClientFactory
+from open_geo_service.storage import layout
+from tests.conftest import MountedClientFactory, store_records
+from tests.test_openeo_vector_collections import _raster_record  # pyright: ignore[reportPrivateUsage]
 
 TEMPLATES = """
 - id: demo_regions
@@ -93,9 +96,17 @@ def test_a_feature_template_is_fetchable_by_id_and_reports_whether_it_was_fetche
     assert client.get("/data-sources/demo_regions").json()["has_data"] is True
 
 
-def test_a_reader_refuses_fetching(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_config, "is_reader", lambda: True)
+def test_fetching_is_refused_on_a_reader_and_under_an_id_a_raster_holds(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store_records([_raster_record("demo_regions")])
+    for prefer in ({}, {"Prefer": "respond-async"}):
+        response = client.post("/features/demo_regions/refresh", headers=prefer)
+        assert response.status_code == 409, response.text
+        assert "held by a raster dataset" in response.json()["detail"]
+    assert storage.scan(layout.dataset_dir(layout.Kind.VECTOR, "demo_regions")) == []
 
+    monkeypatch.setattr(api_config, "is_reader", lambda: True)
     assert client.post("/features/demo_regions/refresh").status_code == 503
 
 

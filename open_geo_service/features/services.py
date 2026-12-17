@@ -24,7 +24,7 @@ from open_geo_service.features import store, tiles
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.ingestions.records import require_free_id
+from open_geo_service.ingestions.records import DatasetIdTaken, require_free_id
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord, ArtifactVersion
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared import versions
@@ -371,8 +371,9 @@ def usable_feature_templates() -> list[dict[str, Any]]:
 def refreshable_feature_template_or_error(collection_id: str) -> dict[str, Any]:
     """The template for *collection_id* if its provider can fetch it, else an HTTPException.
 
-    Checked before a refresh is accepted, so an HTTP caller gets a 404 or 400 rather than a
-    job that fails: a missing template, or one naming no provider this instance has.
+    Checked before a refresh is accepted, so an HTTP caller gets a 404, 400 or 409 rather than a
+    job that fails: a missing template, one naming no provider this instance has, or an id a
+    dataset of another kind holds.
     """
     template = feature_templates.get_feature_template(collection_id)
     if template is None:
@@ -382,6 +383,10 @@ def refreshable_feature_template_or_error(collection_id: str) -> dict[str, Any]:
             status_code=409,
             detail=f"'{collection_id}' is declared as both a raster and a vector data source; rename one of them",
         )
+    try:
+        require_free_id(collection_id, layout.Kind.VECTOR)
+    except DatasetIdTaken as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not is_refreshable(template):
         raise HTTPException(
             status_code=400,

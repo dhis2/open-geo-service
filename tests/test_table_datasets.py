@@ -703,8 +703,7 @@ def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() ->
     context = DestinationContext(export_id="p", datasets=(), feature_collections=("regions",))
     checks = {check.id: check for check in plugin.check_destination({"dataset_id": "districts"}, context)}
     assert (
-        checks["table_dataset"].status == "fail"
-        and "held by a feature collection dataset" in checks["table_dataset"].message
+        checks["table_dataset"].status == "fail" and "held by a feature collection;" in checks["table_dataset"].message
     )
     assert checks["feature_collection"].status == "fail" and "'regions'" in checks["feature_collection"].message
 
