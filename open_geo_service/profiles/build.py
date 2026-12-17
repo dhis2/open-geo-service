@@ -80,7 +80,7 @@ def build(profile: Profile, collection_id: str) -> Path:
 
     with _build_lock:
         inputs = _inputs(profile)
-        cards = [_card_rows(card, collection_id) for card in profile.cards]
+        cards = [_readable_card_rows(card, collection_id) for card in profile.cards]
         table = pa.concat_tables([card.rows for card in cards]).sort_by(
             [("feature_id", "ascending"), ("card", "ascending"), ("period_start", "ascending"), ("part", "ascending")]
         )
@@ -227,6 +227,20 @@ def _inputs(profile: Profile) -> dict[str, str | None]:
         table: Path(record.asset_paths[0]).name if record and record.asset_paths else None
         for table, record in published.items()
     }
+
+
+def _readable_card_rows(card: Card, collection_id: str) -> CardRows:
+    """The card's rows, or the card left out with the error that kept them from being read.
+
+    A card that cannot be read is left out while the profile's other cards are shown.
+    """
+    try:
+        return _card_rows(card, collection_id)
+    except Exception as exc:
+        logger.exception("Card '%s' of a profile for collection '%s' could not be read", card.id, collection_id)
+        result = CardRows(card)
+        result.left_out = f"table dataset '{card.table}' could not be read: {exc}"
+        return result
 
 
 def _card_rows(card: Card, collection_id: str) -> CardRows:

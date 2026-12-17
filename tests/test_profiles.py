@@ -261,6 +261,35 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     rain = client.get(url).json()["sections"][0]["cards"][0]
     assert (rain["latest"]["comparison"], rain["latest"]["difference"]) == (None, None)
     assert rain["notes"] == ["comparison table dataset 'rain_mean_m' is in m, not mm; it is not compared"]
+    # `where` on a number column, in the card and its comparison; a value the column cannot hold
+    # leaves that card out, and the others are shown.
+    definition.write_text(
+        PROFILE
+        + "  - title: Forecast\n    cards:\n"
+        + "      - {table: forecast, where: {member: 0}, compare_to: forecast}\n"
+        + "      - {id: forecast_typo, table: forecast, where: {member: zero}}\n"
+    )
+    reset_profile_caches()
+    store.write_rows(
+        dataset_id="forecast",
+        collection_id="districts",
+        rows=[
+            {"feature_id": feature, "period_start": "2026-04-01", "member": member, "value": value, "unit": "mm"}
+            for feature in ("D1", "D2")
+            for member, value in ((0, 70.0), (1, 75.0))
+        ],
+        period_type="monthly",
+    )
+    _updated("forecast")
+    profile = client.get(url).json()
+    forecast = profile["sections"][2]["cards"][0]
+    assert (forecast["latest"]["value"], forecast["latest"]["comparison"]) == (70.0, 70.0)
+    assert {
+        "card": "forecast_typo",
+        "table": "forecast",
+        "reason": "table dataset 'forecast' cannot be selected with 'where': column 'member' holds int32 values, "
+        "not 'zero'",
+    } in profile["left_out"]
     definition.write_text(PROFILE)
     reset_profile_caches()
     _updated("rain")

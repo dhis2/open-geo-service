@@ -55,6 +55,7 @@ from open_geo_service.tables.merge import merge_rows, row_order
 from open_geo_service.tables.schemas import (
     COMPUTED_AT,
     DEFAULT_SCHEMA,
+    TYPES,
     WRITTEN_AT,
     TableSchema,
     declared_schema,
@@ -405,7 +406,8 @@ def read_rows(
 
     *collection_id*, *feature_id*, *start* and *end* filter on the columns representing them;
     *start* and *end* bound the period, inclusive. *equals* keeps rows whose named columns hold
-    the given values. A filter on a column the table's schema lacks raises ValueError.
+    the given values, as text such as `0` for a number column. A filter on a column the table's
+    schema lacks, or with a value its column's type cannot hold, raises ValueError.
 
     *current_version* leaves out the rows computed for another version of their feature
     collection than its current one, for a reader that puts the values on its geometries. A
@@ -423,9 +425,7 @@ def read_rows(
     if end is not None:
         conditions.append(pc.field(_column_representing(declared, "period_start")) <= end)
     for name, value in (equals or {}).items():
-        if declared.column(name) is None:
-            raise ValueError(f"table schema '{declared.id}' has no column '{name}'")
-        conditions.append(pc.field(name) == value)
+        conditions.append(pc.field(name) == _as_column_type(declared, name, value))
     if not record.asset_paths:
         return declared.arrow.empty_table()
     flt = None
@@ -435,6 +435,17 @@ def read_rows(
     if current_version is not False:
         rows = _of_current_versions(rows, declared, {} if current_version is True else current_version)
     return rows.sort_by(row_order(declared))
+
+
+def _as_column_type(declared: TableSchema, name: str, value: str) -> pa.Scalar[Any]:
+    """*value* as a scalar of column *name*'s type, so a filter compares like with like."""
+    column = declared.column(name)
+    if column is None:
+        raise ValueError(f"table schema '{declared.id}' has no column '{name}'")
+    try:
+        return pa.scalar(value).cast(TYPES[column.type])
+    except (pa.ArrowInvalid, pa.ArrowNotImplementedError):
+        raise ValueError(f"column '{name}' holds {column.type} values, not {value!r}") from None
 
 
 def _of_current_versions(rows: pa.Table, declared: TableSchema, pinned: Mapping[str, str | datetime]) -> pa.Table:
