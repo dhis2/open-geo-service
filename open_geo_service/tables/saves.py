@@ -20,7 +20,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from open_geo_service.pipelines.schemas import WorkflowReference
 from open_geo_service.shared.cancellation import ExecutionCancelled, cancellation_scope, enter_publication
@@ -54,11 +54,20 @@ class TableSave(BaseModel):
         default=None,
         description=(
             "First period of the interval the workflow's temporal-interval parameter receives, named as the "
-            "source names its periods (`2025-01`) or as a date. Leave start and end out for a source with no "
-            "periods, or to run the workflow over everything it reads."
+            "source names its periods (`2025-01`) or as a date, not a timestamp. Leave start and end out for a "
+            "source with no periods, or to run the workflow over everything it reads."
         ),
     )
     end: str | None = Field(default=None, description="Last period of the interval, with start.")
+
+    @field_validator("start", "end")
+    @classmethod
+    def _no_time_of_day(cls, value: str | None) -> str | None:
+        # The periods a save replaces are whole days (`_interval_periods`), so a time of day
+        # would count a period the run loaded only in part as covered and drop its rows.
+        if value is not None and ("T" in value.upper() or ":" in value):
+            raise ValueError(f"'{value}' has a time of day; give a period or a date")
+        return value
 
     @model_validator(mode="after")
     def _start_with_end(self) -> TableSave:

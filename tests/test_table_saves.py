@@ -251,6 +251,10 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
     partial = _body(prefix, "rain", "rain_table", method="max", start="2026-01-15", end="2026-02-15")
     assert client.post("/tables", json=partial).status_code == 200
     assert {(row["period"], row["reducer"]) for row in _rows(client, table)} == by_period
+    # A timestamp is refused: its time of day would count January as covered and drop its rows.
+    timed = _body(prefix, "rain", "rain_table", method="min", start="2026-01-01T12:00:00", end="2026-02-28")
+    assert client.post("/tables", json=timed).status_code == 422
+    assert {(row["period"], row["reducer"]) for row in _rows(client, table)} == by_period
 
     # A save job that stopped after its rows committed runs nothing when run again: it returns the
     # event it owes and leaves a later save's rows in place.
