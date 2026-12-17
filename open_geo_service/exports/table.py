@@ -6,15 +6,14 @@ static_aggregation schema, and delivers them through the one writer, `tables.sto
 The payload is those rows as a Parquet file, checked against the store when rendered, so a dry
 run reports what the writer would accept and a delivery merges exactly what was rendered into
 the table's current-value file. A workflow run saved once to a table (`tables.saves`) renders
-and writes through the same code.
+through the same code and writes the payload with `tables.payload`.
 """
 
 from __future__ import annotations
 
-import io
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -28,19 +27,17 @@ from open_geo_service.exports.base import (
     SettingsFormField,
 )
 from open_geo_service.exports.report import ExportOutcome, ExportReport
-from open_geo_service.ingestions.schemas import ArtifactProvenance, ArtifactRecord
-from open_geo_service.jobs.models import JobEventDraft
+from open_geo_service.ingestions.schemas import ArtifactProvenance
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
 from open_geo_service.shared.urls import ID_RULE, SEGMENT_SAFE_ID_PATTERN, require_segment_safe_id
 from open_geo_service.shared.vectors import COVERAGE_COORD, GEOMETRY_FIELD, SPATIAL_REDUCER_ATTR
+from open_geo_service.tables.payload import NAME_KEY, read_payload, update_event, write_arguments
 
 _PERIOD_FIELD = "t"
 # The class dimension of a per-class result, as aggregate_spatial_classes names it, and its labels.
 _CLASS_FIELD = "class"
 _CLASS_LABEL_FIELD = "class_label"
 _MAPPING_FIELDS = ("dataset_id", "collection_id", "name", "period_type", "unit")
-# Dataset-level facts travel in the Parquet footer, so `send` needs nothing but the payload.
-_NAME_KEY = b"ogs:dataset_name"
 SCHEMA = "aggregation"
 """The table schema the destination writes: values aggregated per feature and period (`tables.schemas`)."""
 STATIC_SCHEMA = "static_aggregation"
@@ -177,7 +174,7 @@ class TableExportPlugin(BaseExportPlugin):
         from open_geo_service.tables.store import period_label
 
         try:
-            table, _name, period_type, _schema = _read_payload(content)
+            table, _name, period_type, _schema = read_payload(content)
         except Exception:
             return []
         rows = table.to_pylist()
@@ -255,7 +252,7 @@ class TableExportPlugin(BaseExportPlugin):
             check_writer=False,
         )
         # The store's metadata carries the period type; the payload adds the dataset name.
-        metadata = {**(table.schema.metadata or {}), _NAME_KEY: mapping.get("name", mapping["dataset_id"]).encode()}
+        metadata = {**(table.schema.metadata or {}), NAME_KEY: mapping.get("name", mapping["dataset_id"]).encode()}
         sink = pa.BufferOutputStream()
         pq.write_table(table.replace_schema_metadata(metadata), sink, compression=PARQUET_COMPRESSION)
         # The period type the store settled on, which may be the dataset's own.
@@ -284,7 +281,7 @@ class TableExportPlugin(BaseExportPlugin):
         from open_geo_service.tables import store
 
         created_at = datetime.now(UTC).isoformat()
-        rendered = _read_payload(payload)
+        rendered = read_payload(payload)
         submitted = rendered[0].num_rows
         outcome = ExportOutcome.DRY_RUN if dry_run else ExportOutcome.SUCCESS
         message: str | None = None
@@ -292,7 +289,7 @@ class TableExportPlugin(BaseExportPlugin):
         update = None if dry_run or context is None else _Update(context, str(dataset_id))
         execution = context.source_provenance if context is not None else None
         try:
-            arguments = _write_arguments(*rendered, execution=execution)
+            arguments = write_arguments(*rendered, execution=execution)
             if dry_run:
                 arguments.pop("dataset_name")
                 store.check_rows(
@@ -322,84 +319,6 @@ class TableExportPlugin(BaseExportPlugin):
             created_at=created_at,
             finished_at=datetime.now(UTC).isoformat(),
         )
-
-
-def write_saved(
-    payload: bytes,
-    *,
-    execution: dict[str, Any],
-    provenance: ArtifactProvenance,
-    replaces: Literal["table"] | tuple[datetime, datetime],
-    note: Callable[[list[str]], None] | None = None,
-) -> tuple[ArtifactRecord, list[JobEventDraft]]:
-    """Write a rendered payload as a workflow run saved once (`tables.saves`), with no pipeline.
-
-    *execution* is the run's execution evidence, which says what it read. *replaces* says which
-    stored rows the payload replaces in full (`tables.store.write_rows`). Returns the table's
-    record and the `dataset.updated` event the write owes, as a delivery's, for the periods it
-    changed: none for a table with no period.
-
-    *note* is called with the changed periods (first days, ISO; none when no value changed) in
-    the transaction that stores the rows, so a save job run again knows they committed and what
-    it owes (`saved_events`). A write that stores nothing does not call it.
-    """
-    from open_geo_service.tables import store
-
-    changed: list[str] = []
-
-    def stored(periods: list[date] | None) -> None:
-        changed.extend(day.isoformat() for day in periods or [])
-        if note is not None:
-            note(sorted(changed))
-
-    record = store.write_rows(
-        **_write_arguments(*_read_payload(payload), execution=execution),
-        provenance=provenance,
-        once=True,
-        replaces=replaces,
-        on_stored=stored,
-    )
-    return record, _saved_events(record, changed)
-
-
-def saved_events(dataset_id: str, changed: Collection[str]) -> list[JobEventDraft]:
-    """The `dataset.updated` event a save owes for its committed *changed* periods (first days, ISO)."""
-    from open_geo_service.tables import store
-
-    record = store.latest_record(dataset_id)
-    return _saved_events(record, changed) if record is not None else []
-
-
-def _saved_events(record: ArtifactRecord, changed: Collection[str]) -> list[JobEventDraft]:
-    from open_geo_service.tables import store
-
-    if not changed:
-        return []
-    starts = sorted(date.fromisoformat(day) for day in changed)
-    return [_update_event(record, store.period_ranges(starts, record.period_type), None)]
-
-
-def _write_arguments(
-    table: Any, name: str | None, period_type: str | None, schema: str | None, *, execution: dict[str, Any] | None
-) -> dict[str, Any]:
-    """What the table store's writer takes for a rendered payload's rows, with the version the run read.
-
-    The store fills in the current collection version, refusing rows computed for another: the
-    one the run read, else the one current when the payload was rendered.
-    """
-    collection_id = table.column("collection_id")[0].as_py()
-    rendered_for = table.column("collection_version")[0].as_py()
-    return {
-        "dataset_id": table.column("dataset_id")[0].as_py(),
-        "collection_id": collection_id,
-        "rows": table.drop_columns(["written_at", "computed_at", "collection_version"]).to_pylist(),
-        "schema": schema,
-        "written_at": table.column("written_at")[0].as_py(),
-        "dataset_name": name,
-        "period_type": period_type,
-        "collection_version": _version_read(execution, collection_id) or rendered_for,
-        "computed_at": _computed_at(execution),
-    }
 
 
 def _provenance(context: DeliveryContext | None) -> ArtifactProvenance | None:
@@ -466,49 +385,7 @@ class _Update:
         if self.periods and current is not None:
             starts = [date.fromisoformat(day) for day in self.periods]
             ranges = store.period_ranges(starts, current.period_type)
-            self.context.record_event(_update_event(current, ranges, self.context.source_job_id))
-
-
-def _update_event(record: ArtifactRecord, changes: list[tuple[str, str]], producer_job_id: str | None) -> JobEventDraft:
-    """The `dataset.updated` event for a delivery that changed the rows of *changes*.
-
-    See docs/automation/dataset-updates.md.
-
-    *producer_job_id* is the job whose result the delivery wrote. The record's own producer is the
-    latest write's, which, for a recovered delivery, may be a later one's.
-    """
-    from open_geo_service.ingestions.processes import MERGE_EVENT_ACTION, dataset_update_event
-
-    temporal = record.coverage.temporal
-    return dataset_update_event(
-        dataset_id=record.dataset_id,
-        artifact_id=record.artifact_id,
-        action=MERGE_EVENT_ACTION,
-        changes=changes,
-        coverage_start=temporal.start,
-        coverage_end=temporal.end,
-        producer_job_id=producer_job_id or (record.provenance.producer_job_id if record.provenance else None),
-    )
-
-
-def _computed_at(execution: dict[str, Any] | None) -> datetime | None:
-    """When the run's attempt started, from its execution evidence; None when unknown."""
-    started = (execution or {}).get("started_at")
-    return datetime.fromisoformat(started) if isinstance(started, str) else None
-
-
-def _version_read(execution: dict[str, Any] | None, collection_id: str) -> str | None:
-    """The version of *collection_id* the run read, from its execution evidence; None when unknown."""
-    sources = (execution or {}).get("sources", [])
-    read = {
-        source.get("created_at")
-        for source in sources
-        if isinstance(source, dict) and source.get("collection_id") == collection_id
-    }
-    read.discard(None)
-    if len(read) > 1:
-        raise ValueError(f"the job read {len(read)} versions of feature collection '{collection_id}'")
-    return next(iter(read), None)
+            self.context.record_event(update_event(current, ranges, self.context.source_job_id))
 
 
 def _parse_settings(settings: dict[str, Any]) -> TableDestinationSettings:
@@ -518,25 +395,6 @@ def _parse_settings(settings: dict[str, Any]) -> TableDestinationSettings:
         error = exc.errors()[0]
         location = ".".join(str(part) for part in error["loc"])
         raise ValueError(f"{location + ': ' if location else ''}{error['msg']}") from None
-
-
-def _read_payload(payload: bytes) -> tuple[Any, str | None, str | None, str | None]:
-    """The rows of a rendered payload, with the dataset name, period type and schema id from its footer."""
-    import json
-
-    import pyarrow.parquet as pq
-
-    from open_geo_service.tables.store import PERIOD_TYPE_KEY, SCHEMA_KEY
-
-    table = pq.read_table(io.BytesIO(payload))
-    metadata = table.schema.metadata or {}
-    name, period_type, schema = metadata.get(_NAME_KEY), metadata.get(PERIOD_TYPE_KEY), metadata.get(SCHEMA_KEY)
-    return (
-        table.replace_schema_metadata(None),
-        name.decode() if name else None,
-        period_type.decode() if period_type else None,
-        str(json.loads(schema)["id"]) if schema else None,
-    )
 
 
 def _frame(data: Any) -> tuple[Any, str | None]:

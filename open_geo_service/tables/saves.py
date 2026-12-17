@@ -2,8 +2,9 @@
 
 A pipeline keeps a table up to date with new periods. Values wanted once, or with no period at
 all (elevation at a set of stations, say), are saved here instead: the workflow runs once in
-this process, and its result is rendered and written by the pipeline table destination's own
-code (`exports.table`), so the rows and checks are the same.
+this process, and its result is rendered by the pipeline table destination's own code
+(`exports.table`) and written as its rendered payload (`tables.payload`), so the rows and checks
+are the same.
 
 A table has one writer (`tables.store.require_writer`): a table saved once records its
 provenance as a `workflow_run`, so no pipeline takes it over, and a table a pipeline writes
@@ -89,7 +90,6 @@ def save(
     from open_geo_service import __version__
     from open_geo_service.exports.service import render_resolved_export, resolve_export_definition
     from open_geo_service.exports.table import plugin as table_plugin
-    from open_geo_service.exports.table import saved_events, write_saved
     from open_geo_service.ingestions import access
     from open_geo_service.ingestions.schemas import ArtifactProvenance
     from open_geo_service.ingestions.services import get_dataset_or_404
@@ -97,6 +97,7 @@ def save(
     from open_geo_service.openeo.provenance import recorded_process
     from open_geo_service.pipelines import workflow as workflow_binding
     from open_geo_service.pipelines.service import bound_context
+    from open_geo_service.tables.payload import saved_events, write_saved
 
     committed = load_cursor() if load_cursor is not None else None
     if committed is not None:
