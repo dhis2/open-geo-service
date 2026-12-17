@@ -230,6 +230,7 @@ async def _services() -> AsyncGenerator[None]:
     if not api_config.is_reader():
         # A reader shares its data directory with a writing one, so it leaves
         # the stores alone.
+        from open_geo_service.ingestions.deletion import finish_interrupted_deletes
         from open_geo_service.ingestions.services import (
             clean_up_interrupted_ingests,
             collect_pending_garbage_everywhere,
@@ -237,6 +238,11 @@ async def _services() -> AsyncGenerator[None]:
             remove_files_no_record_names,
         )
 
+        try:
+            # First, so nothing below finds a store the delete had begun to remove.
+            finish_interrupted_deletes()
+        except Exception:
+            logger.exception("Could not finish interrupted dataset deletes; continuing startup")
         try:
             clean_up_interrupted_ingests()
         except Exception:

@@ -271,6 +271,28 @@ def write_dataset_template(dataset: dict[str, Any], *, overwrite: bool = False) 
     return destination
 
 
+GENERATED = "generated"
+"""Template key marking one GeoService wrote for an openEO job's result, which a delete of its dataset removes."""
+
+
+def remove_generated_template(dataset_id: str) -> bool:
+    """Remove *dataset_id*'s template if GeoService generated it (`GENERATED`); True when one was removed.
+
+    One written by hand, or before generated templates were marked, stays.
+    """
+    path = get_instance_datasets_dir() / f"{dataset_id}.yaml"
+    try:
+        parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    if not (isinstance(parsed, list) and len(parsed) == 1 and isinstance(parsed[0], dict)):
+        return False
+    if parsed[0].get("id") != dataset_id or parsed[0].get(GENERATED) is not True:
+        return False
+    path.unlink(missing_ok=True)
+    return True
+
+
 def reset_template_caches() -> None:
     """Forget the parsed built-in and plugin templates, and which warnings were logged.
 

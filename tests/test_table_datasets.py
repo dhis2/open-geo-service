@@ -20,6 +20,8 @@ from open_geo_service import config as api_config
 from open_geo_service import storage
 from open_geo_service.features import store as feature_store
 from open_geo_service.ingestions import services as ingestion_services
+from open_geo_service.ingestions.records import DatasetIdTaken
+from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.shared import versions
 from open_geo_service.storage import layout
 from open_geo_service.storage import local as storage_local
@@ -705,7 +707,7 @@ def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() ->
     context = DestinationContext(export_id="p", datasets=(), feature_collections=("regions",))
     checks = {check.id: check for check in plugin.check_destination({"dataset_id": "districts"}, context)}
     assert (
-        checks["table_dataset"].status == "fail" and "held by a geoparquet dataset" in checks["table_dataset"].message
+        checks["table_dataset"].status == "fail" and "held by a feature collection;" in checks["table_dataset"].message
     )
     assert checks["feature_collection"].status == "fail" and "'regions'" in checks["feature_collection"].message
 
@@ -714,6 +716,12 @@ def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() ->
     assert {check.status for check in checks.values()} == {"pass"}
     bad = plugin.check_destination({"dataset_id": "no spaces"}, context)
     assert [check.status for check in bad] == ["fail"]
+
+    # One id is one dataset of any kind: a raster under a table's id is refused as well.
+    table = _write([_row("D1", 1.0)])
+    raster = table.model_copy(update={"artifact_id": "raster", "format": ArtifactFormat.ICECHUNK})
+    with pytest.raises(DatasetIdTaken, match="held by a table"):
+        store_records([*ingestion_services._load_records(), raster])  # pyright: ignore[reportPrivateUsage]
 
 
 def test_a_dataset_keeps_one_period_type_and_its_zstd_files_carry_it(stores: Path) -> None:

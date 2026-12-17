@@ -896,8 +896,6 @@ def _dataset_schema(dataset_id: str, existing: ArtifactRecord | None, schema: st
 
 def require_table_id(dataset_id: str) -> None:
     """Refuse a dataset id that a raster or feature collection already holds."""
-    from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.ingestions.records import require_free_id
 
-    for record in ingestion_services.dataset_artifacts(dataset_id):
-        if record.format != ArtifactFormat.PARQUET:
-            raise ValueError(f"dataset id '{dataset_id}' is held by a {record.format} dataset; choose another id")
+    require_free_id(dataset_id, layout.Kind.TABLE)

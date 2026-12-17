@@ -8,21 +8,10 @@ module-name = "open_geo_service"
 
 [tool.uv]
 override-dependencies = [
-    # openeo-pg-parser-networkx requires geojson-pydantic<2.0.0; our project uses >=2.1.0 which is compatible at runtime
+    # openeo-pg-parser-networkx 2026.3.3 requires geojson-pydantic<2.0.0; 2.x works with it
+    # at runtime. Remove once a release relaxes the bound
+    # (Open-EO/openeo-pg-parser-networkx#123, #124).
     "geojson-pydantic>=2.1.0",
-    # openeo-processes-dask pins zarr<=2.18.7 as an unconditional core dep
-    # (Open-EO/openeo-processes-dask#376). The cap is vestigial — zarr is only reached
-    # through xarray/odc — so we override it to run on a zarr v3 / icechunk backend.
-    # The remaining overrides relax other stale upstream lower bounds; safe at runtime.
-    "zarr>=3.1.6",
-    "pyarrow>=21",
-    "xarray>=2025.12.0,<2026.12",
-    "dask>=2024.1.0",
-    "dask-geopandas>=0.4",
-    "geopandas>=1.2",
-    "xvec>=0.3",
-    "rioxarray>=0.17",
-    "pystac>=1.10",
 ]
 
 [project]
@@ -117,7 +106,9 @@ server = [
     # ml (xgboost) and experimental (rqadeforestation) process groups, which we don't use.
     # If a future release adds a new core import, the registry will fail fast at startup —
     # add the dep here. See Open-EO/openeo-processes-dask CI cap on gdal<3.13.1.
-    "openeo-processes-dask>=2026.6.3",
+    # 2026.9.1 is the first release that does not require zarr 2, and the first whose
+    # aggregate_temporal_period uses frequency codes pandas 3 accepts ("ME", "h", "YS").
+    "openeo-processes-dask>=2026.9.1",
     "dask-geopandas>=0.4",
     "odc-geo>=0.4.1",
     "odc-stac>=0.3.9",
