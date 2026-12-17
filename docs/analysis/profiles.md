@@ -99,6 +99,12 @@ Each profile has one Parquet file per feature collection, rebuilt from its table
   as they were computed for other boundaries;
 - at startup, for a changed definition or an update a stopped instance missed.
 
+A rebuild runs in the background, a few seconds after the last of a burst of updates, and once
+for all of them: a job that writes a table does not wait for it, and several table updates in a
+row rebuild a profile once. At startup it runs in the background too, so a large profile does not
+delay the server; until it is rebuilt, the profile is served as last built, or not at all after a
+change of its definition. An update during a rebuild leads to another one after it.
+
 A write to a table without a period column, such as an elevation, is not announced as an
 update, so it does not rebuild the profiles that read it. They show its new values after the
 next start, or after an update of another table the profile reads.

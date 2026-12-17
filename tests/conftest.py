@@ -69,6 +69,7 @@ from open_geo_service.ingestions import records as record_store  # noqa: E402
 from open_geo_service.ingestions import services as ingestion_services  # noqa: E402
 from open_geo_service.main import service  # noqa: E402
 from open_geo_service.openeo import earthkit_processes, xclim_processes  # noqa: E402
+from open_geo_service.profiles import build as profile_build  # noqa: E402
 from open_geo_service.shared import compute, urls  # noqa: E402
 from open_geo_service.stac import catalog_files  # noqa: E402
 from open_geo_service.state import db  # noqa: E402
@@ -231,6 +232,7 @@ def _reset_config_cache() -> Generator[None, None, None]:
     # Before the lease goes and the next test's data folder is set: a job still running would
     # write into it (CLIM-2185).
     running = _stop_job_threads()
+    profile_build.stop_builder()  # the same for a profile rebuild a finished job started
     # A store write takes the instance's writer lease for the rest of the process; each test
     # starts as a process that has written nothing.
     writer_lease.release_all()
@@ -400,11 +402,12 @@ def restart_writer() -> Callable[[], None]:
     """Start the app and stop it, as a writer that restarts does, for what it does at startup.
 
     Stopping it shuts the job services down; each test ends by replacing them (`_stop_job_threads`).
+    The profiles it rebuilds in the background are rebuilt before it stops.
     """
 
     def restart() -> None:
         with TestClient(service):
-            pass
+            profile_build.run_pending()
 
     return restart
 

@@ -4,15 +4,18 @@ The file is in a folder named by the digest of the profile's data keys (`Profile
 so the routes, the catalog's collection of the profile and a public bucket's grant, which name
 the current digest's folder, only ever meet files built from the current definition. In that
 folder, the file is rebuilt when it no longer matches the file of each table it reads or the
-collection's version. `consume` checks the profiles that read a table or collection after each
-`dataset.updated` event of it, so a pipeline run or an ingest rebuilds a profile once, not once
-per period or per feature; `reconcile` checks every profile at startup, which also builds a
-changed definition's files. A rebuild rewrites the catalog. `remove_outdated` removes the files
+collection's version. `consume` records the tables and collections that `dataset.updated` events
+name, and one background thread checks the profiles reading them once the updates stop for a few
+seconds, so a burst of pipeline runs or ingests rebuilds a profile once, not once per update,
+period or feature, and no job waits for it; `reconcile` has it check every profile at startup,
+which also builds a changed definition's files. A rebuild rewrites the catalog. `remove_outdated` removes the files
 no current definition names, as housekeeping. A rebuild reads each table once, so it costs one
 read per card, whatever the number of features.
 
 Rows are in long format (card, feature, period, part, value, comparison, unit), sorted by feature, in
-row groups of a few features each, so a reader of one feature reads a small part of the file.
+row groups of a few features each, so a reader of one feature reads a small part of the file. The
+file is written one row group at a time from each card's sorted rows, so a build holds about one
+copy of the rows.
 The profile computes no values: aggregation and weighting are done by the workflow that fills
 each table. A card split by a column (`by`) has one row per part, each value of that column,
 such as a class. A comparison row is matched on the feature, on the period when the comparison
@@ -28,7 +31,8 @@ import importlib
 import json
 import logging
 import threading
-from collections.abc import Iterable
+import time
+from collections.abc import Iterable, Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -47,6 +51,8 @@ pc: Any = importlib.import_module("pyarrow.compute")
 
 METADATA_KEY = b"geoservice:profile"
 FEATURES_PER_ROW_GROUP = 8
+QUIET_SECONDS = 5.0
+"""How long the builder waits with no new update before it rebuilds, so a burst of updates rebuilds once."""
 SCHEMA = pa.schema(
     [
         pa.field("card", pa.string(), nullable=False),
@@ -81,9 +87,6 @@ def build(profile: Profile, collection_id: str) -> Path:
     with _build_lock:
         inputs = _inputs(profile)
         cards = [_readable_card_rows(card, collection_id) for card in profile.cards]
-        table = pa.concat_tables([card.rows for card in cards]).sort_by(
-            [("feature_id", "ascending"), ("card", "ascending"), ("period_start", "ascending"), ("part", "ascending")]
-        )
         metadata = {
             "profile": profile.id,
             "collection": collection_id,
@@ -100,16 +103,42 @@ def build(profile: Profile, collection_id: str) -> Path:
                 for card in cards
             },
         }
-        table = table.replace_schema_metadata({METADATA_KEY: json.dumps(metadata).encode()})
+        schema = SCHEMA.with_metadata({METADATA_KEY: json.dumps(metadata).encode()})
         path = file_path(profile, collection_id)
         staging = layout.staging_dir() / f"{path.name}.{uuid4().hex}.writing"
+        rows = 0
         try:
-            pq.write_table(table, staging, compression="zstd", row_group_size=_row_group_size(table))
+            with pq.ParquetWriter(staging, schema, compression="zstd") as writer:
+                for group in _row_groups(sorted(cards, key=lambda card: card.card.id)):
+                    writer.write_table(group, row_group_size=len(group))
+                    rows += len(group)
             storage.write_file(path, staging)
         finally:
             staging.unlink(missing_ok=True)
-        logger.info("Built profile '%s' for collection '%s': %d rows", profile.id, collection_id, table.num_rows)
+        logger.info("Built profile '%s' for collection '%s': %d rows", profile.id, collection_id, rows)
         return path
+
+
+def _row_groups(cards: list[CardRows]) -> Iterator[pa.Table]:
+    """The cards' rows in the file's order, one table per row group of `FEATURES_PER_ROW_GROUP` features.
+
+    Each card's rows are sorted by feature, period and part, and *cards* by id, so a feature's
+    rows of each card are one slice of it, taken in turn: no copy of every card's rows together.
+    """
+    ranges: list[dict[str, tuple[int, int]]] = []
+    for card in cards:
+        runs = pc.run_end_encode(card.rows.column("feature_id").combine_chunks())
+        ends: list[int] = runs.run_ends.to_pylist()
+        ranges.append(dict(zip(runs.values.to_pylist(), zip([0, *ends][:-1], ends, strict=True), strict=True)))
+    features = sorted(set[str]().union(*ranges))
+    for first in range(0, len(features), FEATURES_PER_ROW_GROUP):
+        slices: list[pa.Table] = []
+        for feature in features[first : first + FEATURES_PER_ROW_GROUP]:
+            for card, found in zip(cards, ranges, strict=True):
+                if feature in found:
+                    start, end = found[feature]
+                    slices.append(card.rows.slice(start, end - start))
+        yield pa.concat_tables(slices)
 
 
 def file_path(profile: Profile, collection_id: str) -> Path:
@@ -188,18 +217,106 @@ def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
 
 
 def consume(events: list[Any]) -> None:
-    """Rebuild the profiles reading a table or collection these `dataset.updated` events changed."""
+    """Have the builder rebuild the profiles reading a table or collection these `dataset.updated` events changed."""
     from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE
 
     tables = {event.data["dataset_id"] for event in events if event.type == DATASET_UPDATED_EVENT_TYPE}
-    if tables and not api_config.is_reader():
-        rebuild_stale(tables)
+    if tables and not api_config.is_reader() and list_profiles():
+        _builder.add(tables)
 
 
 def reconcile() -> None:
-    """At startup, rebuild every profile file a changed definition or a missed update left behind."""
-    if not api_config.is_reader():
-        rebuild_stale()
+    """At startup, have the builder rebuild every profile file a changed definition or a missed update left behind."""
+    if not api_config.is_reader() and list_profiles():
+        _builder.add(None)
+
+
+def run_pending() -> None:
+    """Rebuild what the builder holds now, without waiting for the quiet period, and return once it is idle."""
+    _builder.run_pending()
+
+
+def stop_builder() -> None:
+    """Stop the builder, after the rebuild it is running; what it holds is left for the next start's `reconcile`."""
+    _builder.stop()
+
+
+class _Builder:
+    """One background thread that rebuilds the profiles once per burst of updates.
+
+    Updates are recorded as they come; the thread waits until none has come for `QUIET_SECONDS`,
+    then rebuilds for all of them at once, off the thread of the job that announced them.
+    Updates that come during a rebuild are kept for the next one.
+    """
+
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self._tables: set[str] = set()
+        self._everything = False
+        self._last_added = 0.0
+        self._now = False
+        self._busy = False
+        self._stopping = False
+        self._thread: threading.Thread | None = None
+
+    def add(self, tables: set[str] | None) -> None:
+        """Record changed *tables*, or None to check every profile, and wake the thread."""
+        with self._condition:
+            if tables is None:
+                self._everything = True
+            else:
+                self._tables |= tables
+            self._last_added = time.monotonic()
+            if self._thread is None:
+                self._stopping = False
+                self._thread = threading.Thread(target=self._run, name="profile-builder", daemon=True)
+                self._thread.start()
+            self._condition.notify_all()
+
+    def run_pending(self) -> None:
+        with self._condition:
+            self._now = True
+            self._condition.notify_all()
+            self._condition.wait_for(lambda: self._thread is None or not (self._pending() or self._busy))
+            self._now = False
+
+    def stop(self) -> None:
+        with self._condition:
+            thread, self._stopping = self._thread, True
+            self._condition.notify_all()
+        if thread is not None:
+            thread.join()
+        with self._condition:
+            self._thread, self._tables, self._everything = None, set(), False
+            self._condition.notify_all()
+
+    def _pending(self) -> bool:
+        return self._everything or bool(self._tables)
+
+    def _run(self) -> None:
+        while True:
+            with self._condition:
+                self._condition.wait_for(lambda: self._stopping or self._pending())
+                while not (self._stopping or self._now):
+                    quiet = self._last_added + QUIET_SECONDS - time.monotonic()
+                    if quiet <= 0:
+                        break
+                    self._condition.wait(quiet)
+                if self._stopping:
+                    return
+                tables = None if self._everything else self._tables
+                self._tables, self._everything, self._busy = set(), False, True
+            try:
+                rebuild_stale(tables)
+            except Exception:
+                logger.exception("Profiles could not be rebuilt for %s", sorted(tables) if tables else "every table")
+            finally:
+                with self._condition:
+                    self._busy = False
+                    self._condition.notify_all()
+
+
+_builder = _Builder()
 
 
 def read_feature(profile: Profile, collection_id: str, feature_id: str) -> pa.Table:
@@ -279,7 +396,7 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
             "unit": joined.column("unit"),
         },
         schema=SCHEMA,
-    )
+    ).sort_by([("feature_id", "ascending"), ("period_start", "ascending"), ("part", "ascending")])
     return result
 
 
@@ -396,12 +513,3 @@ def _years_before(day: date, years: int) -> date:
         return day.replace(year=day.year - years)
     except ValueError:  # 29 February
         return day.replace(year=day.year - years, day=28)
-
-
-def _row_group_size(table: pa.Table) -> int:
-    """Rows per row group: those of a few features, so one feature is a small range read."""
-    if len(table) == 0:
-        return 1
-    counts = table.group_by("feature_id").aggregate([("feature_id", "count")]).column("feature_id_count")
-    largest: int = max(counts.to_pylist())
-    return max(1, largest * FEATURES_PER_ROW_GROUP)

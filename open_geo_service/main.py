@@ -353,6 +353,9 @@ async def _services() -> AsyncGenerator[None]:
         job_service.set_event_consumer(None)
         pipeline_runner.set_event_consumer(None)
         openeo_service.set_event_consumer(None)
+        # After the consumers, so no update starts it again; what it has not begun is rebuilt at
+        # the next start.
+        profiles.stop_builder()
         # A job finishing from here on is reconciled at the next start.
         openeo_service.set_finished_listener(None)
         scheduler_service.shutdown()

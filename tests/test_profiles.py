@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import current_thread
 from typing import Any
 
 import httpx
@@ -139,8 +140,11 @@ def _per_feature(dataset_id: str, name: str, d1: float, d2: float | None, unit: 
     )
 
 
-def _updated(*dataset_ids: str) -> None:
-    """Hand `dataset.updated` events to the consumers, as a finished ingest or pipeline delivery does."""
+def _updated(*dataset_ids: str, wait: bool = True) -> None:
+    """Hand `dataset.updated` events to the consumers, as a finished ingest or pipeline delivery does.
+
+    Then, unless told not to *wait*, have the builder rebuild now rather than after its quiet period.
+    """
     dispatch.consume(
         [
             JobEvent(
@@ -153,10 +157,12 @@ def _updated(*dataset_ids: str) -> None:
             for dataset_id in dataset_ids
         ]
     )
+    if wait:
+        build.run_pending()
 
 
 def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
-    client: TestClient, instance: Path, restart_writer: Any, storage_backend: str
+    client: TestClient, instance: Path, restart_writer: Any, storage_backend: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _rain("01", 100.0, 80.0)
     _rain("02", 120.0, 90.0)
@@ -168,7 +174,22 @@ def test_a_profile_is_rebuilt_after_its_tables_update_and_served_per_feature(
     assert client.get(url).status_code == 404  # not built before an update or a start
     assert [profile["id"] for profile in client.get("/profiles").json()] == ["overview"]
 
-    _updated("rain")
+    # A burst of updates is rebuilt once, after it, off the thread of the jobs that announced them.
+    with monkeypatch.context() as counting:
+        builders: list[str] = []
+        unwrapped = build.build
+
+        def counted(*args: Any) -> Path:
+            builders.append(current_thread().name)
+            return unwrapped(*args)
+
+        counting.setattr(build, "build", counted)
+        counting.setattr(build, "QUIET_SECONDS", 60.0)
+        _updated("rain", wait=False)
+        _updated("elevation", wait=False)
+        assert client.get(url).status_code == 404
+        build.run_pending()
+        assert builders == ["profile-builder"]
     profile = client.get(url).json()
     rainfall, land = profile["sections"]
     [rain] = rainfall["cards"]
