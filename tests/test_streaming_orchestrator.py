@@ -202,7 +202,7 @@ class _TaggedPlugin(_FakePlugin):
 
     async def fetch_period(self, period_id: str, bbox: list[float], **params: Any) -> xr.Dataset:
         ds = await super().fetch_period(period_id, bbox, **params)
-        ds.attrs["_test_tag"] = "plugin"
+        ds["precip"].attrs["_test_tag"] = "plugin"  # the dataset's own attrs are not kept
         return ds
 
 
@@ -225,7 +225,7 @@ def test_orchestrator_closes_each_fetched_dataset(monkeypatch: pytest.MonkeyPatc
     plugin_closes = {"n": 0}
 
     def counting_close(self: xr.Dataset) -> None:
-        if self.attrs.get("_test_tag") == "plugin":
+        if "precip" in self and self["precip"].attrs.get("_test_tag") == "plugin":
             plugin_closes["n"] += 1
         real_close(self)
 
