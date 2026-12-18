@@ -252,6 +252,8 @@ def test_a_spatial_extent_selects_the_same_area_whatever_its_crs(
     monkeypatch.setattr("open_geo_service.openeo.execution._get_published_artifact", lambda _id: _RASTER_ARTIFACT)
     monkeypatch.setattr("open_geo_service.openeo.execution._open_artifact", lambda _a: cube())
     monkeypatch.setattr(workflow_store, "_load_records", lambda: [])
+    # Mask the centres two rows at a time, so the strips must join up exactly.
+    monkeypatch.setattr("open_geo_service.openeo.spatial_extent._STRIP_CELLS", 150)
     arguments = {"id": "tg", "spatial_extent": extent}
     graph = {"load": {"process_id": "load_collection", "arguments": arguments, "result": True}}
 

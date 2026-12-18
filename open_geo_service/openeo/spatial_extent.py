@@ -121,14 +121,29 @@ def select_spatial_extent(
 def _centres_inside(
     ds: _Cube, x_dim: str, y_dim: str, stored: str, requested: str, bbox: dict[str, float]
 ) -> xr.DataArray:
-    """Whether each cell centre of *ds*, transformed into *requested*, lies inside *bbox*."""
+    """Whether each cell centre of *ds*, transformed into *requested*, lies inside *bbox*.
+
+    Transformed a strip of rows at a time, so only the boolean mask is held for the whole grid
+    (one byte a cell), not the four float grids of centres before and after the transform.
+    """
     import numpy as np
     from pyproj import Transformer
 
-    xs, ys = np.meshgrid(ds.coords[x_dim].values, ds.coords[y_dim].values)
-    x, y = Transformer.from_crs(stored, requested, always_xy=True).transform(xs, ys)
-    inside = (x >= bbox["west"]) & (x <= bbox["east"]) & (y >= bbox["south"]) & (y <= bbox["north"])
+    transformer = Transformer.from_crs(stored, requested, always_xy=True)
+    xs = ds.coords[x_dim].values
+    ys = ds.coords[y_dim].values
+    inside = np.empty((len(ys), len(xs)), dtype=bool)
+    rows = max(1, _STRIP_CELLS // len(xs))
+    for start in range(0, len(ys), rows):
+        x, y = transformer.transform(*np.meshgrid(xs, ys[start : start + rows]))
+        inside[start : start + rows] = (
+            (x >= bbox["west"]) & (x <= bbox["east"]) & (y >= bbox["south"]) & (y <= bbox["north"])
+        )
     return xr.DataArray(inside, coords={y_dim: ds.coords[y_dim], x_dim: ds.coords[x_dim]}, dims=(y_dim, x_dim))
+
+
+# Cell centres _centres_inside transforms at once: four float64 grids of this many cells, 32 MiB.
+_STRIP_CELLS = 1 << 20
 
 
 def _ascending_or_descending(coord: xr.DataArray, low: float, high: float) -> slice:
