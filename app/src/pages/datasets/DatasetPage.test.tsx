@@ -358,4 +358,14 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(await screen.findByText('Sign in')).toBeTruthy()
     expect(screen.queryByText('Send to DHIS2')).toBeNull()
     expect(screen.queryByText(/one value per feature and period/)).toBeNull()
+
+    // A profile's table holds several cards per feature and period: it is not offered to DHIS2.
+    cleanup()
+    const table = api['GET /datasets/precip_districts'] as { provenance: object }
+    renderApp('/datasets/precip_districts', {
+        ...api,
+        'GET /datasets/precip_districts': { ...table, provenance: { ...table.provenance, producer_kind: 'profile' } },
+    })
+    expect(await screen.findByText('1,234')).toBeTruthy()
+    expect(screen.queryByText('Send to DHIS2')).toBeNull()
 })

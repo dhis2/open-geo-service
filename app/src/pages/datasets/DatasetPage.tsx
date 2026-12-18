@@ -298,7 +298,8 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
-    const sendsToDhis2 = published && mayOperate && kind === 'table'
+    // A profile's table holds several cards per feature and period, which DHIS2 cannot take as one value.
+    const sendsToDhis2 = published && mayOperate && kind === 'table' && dataset.provenance?.producer_kind !== 'profile'
     return (
         <Section title="Access">
             <LinkButtons>
