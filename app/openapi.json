@@ -446,7 +446,7 @@
     "description": "Access link for a managed dataset.",
     "properties": {
      "href": {
-      "description": "Relative API path for this dataset access mode.",
+      "description": "API path for this dataset access mode, or an absolute URL for one elsewhere.",
       "title": "Href",
       "type": "string"
      },
