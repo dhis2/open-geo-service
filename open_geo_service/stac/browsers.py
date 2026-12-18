@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import urllib.parse
+
 from open_geo_service.shared.urls import configured_base, configured_public_root
 from open_geo_service.storage import layout
 
 PORTOLAN_BROWSER = "https://browser.portolan-sdi.org/"
+_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def portolan_browser_url(kind: layout.Kind, dataset_id: str) -> str | None:
@@ -13,7 +16,8 @@ def portolan_browser_url(kind: layout.Kind, dataset_id: str) -> str | None:
 
     Portolan Browser is a public site that reads the collection from the visitor's browser, so
     the dataset must be one anyone may read, at the bucket's public URL or at the instance's public
-    address (`GEOSERVICE_BASE_URL`); without either, the collection has no address it can reach.
+    address (`GEOSERVICE_BASE_URL`), over https unless the instance runs on the visitor's machine;
+    without such an address, the collection has none Portolan Browser can reach.
     """
     from open_geo_service.stac import bucket_reads
     from open_geo_service.stac.services import collection_path
@@ -25,6 +29,11 @@ def portolan_browser_url(kind: layout.Kind, dataset_id: str) -> str | None:
         url = configured_public_root() + collection_path(kind, dataset_id)
     if url is None:
         return None
-    # Portolan Browser reads `external/<host>/<path>` as https, and takes any other scheme first.
-    scheme, _, rest = url.partition("://")
-    return f"{PORTOLAN_BROWSER}#/external/{rest if scheme == 'https' else f'{scheme}:/{rest}'}"
+    parts = urllib.parse.urlsplit(url)
+    rest = parts.netloc + parts.path
+    if parts.scheme == "https":
+        return f"{PORTOLAN_BROWSER}#/external/{rest}"
+    # The browser blocks an https page's reads over http, except from the visitor's own machine.
+    if parts.hostname in _LOOPBACK:
+        return f"{PORTOLAN_BROWSER}#/external/{parts.scheme}:/{rest}"
+    return None
