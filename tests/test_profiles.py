@@ -35,10 +35,10 @@ from tests.test_table_datasets import _box, _register_districts  # pyright: igno
 
 ALICE, BOB, OPERATOR = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET), _bearer(OPERATOR_SECRET)
 
+# Names no feature collections: it is built for those its tables report on.
 PROFILE = """\
 id: overview
 title: Place overview
-features: [districts]
 sections:
   - title: Rainfall
     cards:
@@ -250,6 +250,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
         "../land/collection.json",
         "../../vectors/districts/collection.json",
     }
+    assert client.get("/profiles/overview").json()["features"] == ["districts"]
     assert client.get("/profiles/overview").json()["links"][1] == {
         "rel": "data",
         "href": "http://testserver/tables/overview/data.parquet",
@@ -341,10 +342,13 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
 @pytest.mark.parametrize(
     ("definition", "message"),
     [
-        (PROFILE.replace("chart: none", "colour: red"), "overview.yaml, line 14: unknown key 'colour'"),
+        (PROFILE.replace("chart: none", "colour: red"), "overview.yaml, line 13: unknown key 'colour'"),
         (PROFILE.replace("      - table: ndvi", "      - table: elevation"), "more than one card 'elevation'"),
-        (PROFILE.replace("label: Rainfall", "history: ten years"), "line 7: 'history' must be a number of years"),
-        (PROFILE.replace("features: [districts]\n", ""), "line 1: profile 'overview' must name its feature"),
+        (PROFILE.replace("label: Rainfall", "history: ten years"), "line 6: 'history' must be a number of years"),
+        (
+            PROFILE.replace("sections:", "features: districts\nsections:"),
+            "line 1: profile 'overview' names its feature",
+        ),
     ],
 )
 def test_a_definition_that_is_wrong_is_refused_naming_its_file_and_line(

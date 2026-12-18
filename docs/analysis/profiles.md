@@ -20,7 +20,7 @@ replaces it. Core ships none: the tables a profile reads are the instance's own.
 # plugins/profiles/overview.yaml
 id: overview
 title: Place overview
-features: [districts]                 # the feature collections it is built for
+features: [districts]                 # optional: the collections its tables report on when left out
 sections:
   - title: People
     cards:
@@ -42,6 +42,10 @@ sections:
         by: class
         part_labels: {"10": Cropland, "50": Tree cover, "190": Built-up}
 ```
+
+A profile is built for each feature collection its cards' tables report on, the collections in
+their collection column. `features` names them instead, to build for fewer, or for a profile
+whose tables have no collection column, such as a table of one value per feature.
 
 A card's keys are of two kinds:
 

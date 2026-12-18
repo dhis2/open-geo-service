@@ -82,6 +82,7 @@ class Profile:
     id: str
     title: str
     features: tuple[str, ...]
+    """The feature collections it is built for; when empty, those its cards' tables report on."""
     sections: tuple[Section, ...]
     description: str | None = None
 
@@ -175,13 +176,11 @@ def _profile(declared: object, *, where: str) -> Profile:
     title = declared.get("title")
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{at}: profile '{profile_id}' must have a non-empty 'title'")
-    features = declared.get("features")
-    if (
-        not isinstance(features, list)
-        or not features
-        or not all(isinstance(collection, str) and is_segment_safe_id(collection) for collection in features)
+    features = declared.get("features", [])
+    if not isinstance(features, list) or not all(
+        isinstance(collection, str) and is_segment_safe_id(collection) for collection in features
     ):
-        raise ValueError(f"{at}: profile '{profile_id}' must name its feature collections in 'features', a list of ids")
+        raise ValueError(f"{at}: profile '{profile_id}' names its feature collections in 'features', a list of ids")
     sections = declared.get("sections")
     if not isinstance(sections, list) or not sections:
         raise ValueError(f"{at}: profile '{profile_id}' must have 'sections', a list")

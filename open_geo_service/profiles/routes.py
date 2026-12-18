@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from open_geo_service.profiles import build
 from open_geo_service.profiles.definitions import Card, Profile, list_profiles
 from open_geo_service.shared.urls import absolute_url
 
@@ -43,7 +44,7 @@ def _definition(profile: Profile) -> dict[str, Any]:
         "id": profile.id,
         "title": profile.title,
         "description": profile.description,
-        "features": list(profile.features),
+        "features": build.collections(profile),
         "sections": [
             {
                 "title": section.title,

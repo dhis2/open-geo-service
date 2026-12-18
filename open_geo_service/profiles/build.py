@@ -116,7 +116,7 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
                 "snapshot_id": None,
                 "note": "; ".join(notes[dataset_id]) if dataset_id in notes else None,
             }
-            for dataset_id in sorted({*read, *profile.features})
+            for dataset_id in sorted({*read, *collections(profile)})
         ]
         provenance = ArtifactProvenance(
             producer_kind="profile",
@@ -170,15 +170,39 @@ def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
     changed = set(tables) if tables is not None else None
     rebuilt: list[tuple[str, str]] = []
     for profile in list_profiles():
-        if changed is not None and not (profile.tables() | set(profile.features)) & changed:
+        built_for = collections(profile)
+        if changed is not None and not (profile.tables() | set(built_for)) & changed:
             continue
-        for collection_id in profile.features:
+        for collection_id in built_for:
             try:
                 if not is_current(profile, collection_id) and build(profile, collection_id) is not None:
                     rebuilt.append((profile.id, collection_id))
             except Exception:
                 logger.exception("Profile '%s' for collection '%s' could not be built", profile.id, collection_id)
     return rebuilt
+
+
+def collections(profile: Profile) -> list[str]:
+    """The feature collections the profile is built for: those it names, else those its cards' tables report on.
+
+    A table reports on the collections in its collection column, so one without that column,
+    such as a table of one value per feature, names none: a profile of only such tables names
+    its collections in `features`. A collection no longer registered is left out.
+    """
+    from open_geo_service.features.services import registered_collections
+    from open_geo_service.ingestions import access
+    from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.tables import store
+
+    if profile.features:
+        return list(profile.features)
+    restricted = access.restricted_datasets()
+    found: set[str] = set()
+    for table in {card.table for card in profile.cards} - set(restricted):
+        record = ingestion_services.published_table_artifact(table)
+        if record is not None:
+            found.update(store.summarize(record).collection_ids)
+    return sorted(found & set(registered_collections()))
 
 
 def consume(events: list[Any]) -> None:
