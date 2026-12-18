@@ -213,6 +213,7 @@ from the dimension's metadata, so there's nothing extra to configure.
 | `source`     | No       | Name of the upstream data source                                               |
 | `source_url` | Yes, with an `ingestion` plugin | The upstream dataset's landing page. Published as the STAC collection's `via` link, which Portolan requires of a collection this instance hosts but did not produce. A derived template (one with `produced_by`) may leave it out: its collection links its inputs' sources |
 | `license`    | No       | The data's licence: an SPDX identifier (`CC-BY-4.0`), or `name` and `url` where none exists (`Licence to Use Copernicus Products`). Published on the STAC collection; without it the collection is published as `other`. Take it from the licence the source names, not from how its page describes the data |
+| `attribution` | No      | The credit or citation the licence asks for, as the source gives it. Published as the STAC collection's `sci:citation`, and written with the licence to the root of the dataset's store, so a reader that opens the store without the catalogue still has both |
 | `description` | No      | What the dataset holds, in a sentence or two. Published in `GET /data-sources`, `/datasets/{id}` and the STAC collection, so write it for whoever uses the data |
 | `produced_by` | No      | The workflow that produces a non-ingestable template, or its recipe. See [Derived datasets](#derived-datasets) |
 
@@ -470,6 +471,10 @@ keeps its own attributes:
 | `units`         | No       | Physical units, as a **CF/udunits** string (e.g. `mm`, `mm/d`, `degC`, `kg m-2 s-1`). Validated at registration — a non-udunits value (e.g. `people`) is logged as a warning. Use `""` for a dimensionless quantity (e.g. a standardized index). The unit must be _dimensionally_ correct for unit-aware processes: precipitation totals are `mm`, which processes such as SPI take after [`amount2rate`](../analysis/climate-indices.md#precipitation-totals-and-rates) turns them into a rate (`mm/d`). |
 | `standard_name` | No       | CF [standard name](https://cfconventions.org/Data/cf-standard-names/current/build/cf-standard-name-table.html) (e.g. `air_temperature`, `lwe_thickness_of_precipitation_amount`). Set it to `null` when the variable has none, so one a source or process left is removed: CF has no standard name for many derived quantities, and xclim, for one, labels a count of hot days `number_of_days_with_air_temperature_above_threshold` whatever it was counted from. |
 | `cell_methods`  | No       | CF cell methods describing the temporal aggregation (e.g. `time: mean`, `time: sum`).                                                                                                                                                                                                                                                                                              |
+
+The source's dataset-level attributes are not kept, as they describe the source's product rather
+than the stored one, which covers less ground and time and may be aggregated from it. The store's
+root carries the template's `license` and `attribution` instead.
 
 ### Display
 
