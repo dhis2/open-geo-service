@@ -32,6 +32,7 @@ administrative data:
 | `climatological_normal` | The multi-year average for each day or month of the year |
 | `compute_anomaly` | Observations minus a climatological normal |
 | `amount2rate`, `rate2amount` | Precipitation totals to rates and back (see [Precipitation totals and rates](climate-indices.md#precipitation-totals-and-rates)) |
+| `convert_units` | Values in other units, such as kelvin to `degC`, so a result matches the units of the dataset it is saved to (see [Units of an index](climate-indices.md#units-of-an-index)) |
 | `load_features` | A registered feature collection, such as districts, to aggregate over |
 | `load_table` | A table dataset's values per feature and period |
 
