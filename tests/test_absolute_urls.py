@@ -8,6 +8,7 @@ the deployment where it was found looked fine.
 """
 
 import urllib.parse
+from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -139,6 +140,45 @@ def test_the_self_link_uses_the_configured_scheme(https_client: TestClient) -> N
 
     assert links["self"] == f"{_CONFIGURED}/collections"
     assert links["root"] == f"{_CONFIGURED}/"
+
+
+@pytest.mark.parametrize(
+    ("trusted_hosts", "configured"),
+    [
+        pytest.param("*", None, id="trusted proxy"),
+        # uvicorn's default; the shipped compose.yml's proxy arrives over a Docker bridge instead.
+        pytest.param("127.0.0.1", "https://ogs.example.org", id="untrusted proxy, base URL set"),
+    ],
+)
+def test_links_behind_a_tls_terminating_proxy_name_the_public_origin(
+    monkeypatch: pytest.MonkeyPatch, trusted_hosts: str, configured: str | None
+) -> None:
+    """Either way of putting an instance behind a reverse proxy (docs/setup/instance-guide.md#behind-a-reverse-proxy).
+
+    uvicorn's own middleware decides whether `X-Forwarded-Proto` is believed, so the app is
+    wrapped in it rather than reached directly, where the header would be ignored in both cases.
+    """
+    from starlette.types import ASGIApp
+    from uvicorn._types import ASGI3Application
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    from open_geo_service.main import service
+
+    if configured:
+        monkeypatch.setenv(BASE_URL_ENV, configured)
+    else:
+        monkeypatch.delenv(BASE_URL_ENV, raising=False)
+    # uvicorn and Starlette type the same ASGI callables differently.
+    proxied = ProxyHeadersMiddleware(cast(ASGI3Application, service), trusted_hosts=trusted_hosts)
+    client = TestClient(cast(ASGIApp, proxied))
+    forwarded = {"Host": "ogs.example.org", "X-Forwarded-Proto": "https"}
+
+    links = client.get("/collections", headers=forwarded).json()["links"]
+    assert next(link["href"] for link in links if link["rel"] == "self") == "https://ogs.example.org/collections"
+    # Served HTML and redirects carry paths, so they follow the scheme the browser used.
+    assert "url: '/openapi.json'" in client.get("/docs", headers=forwarded).text
+    redirect = client.get("/datasets/", headers=forwarded, follow_redirects=False)
+    assert redirect.headers["location"] == "/datasets"
 
 
 def test_no_served_document_leaks_the_internal_origin(https_client: TestClient) -> None:

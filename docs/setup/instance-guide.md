@@ -340,6 +340,41 @@ For containerised deployment, the core open-geo-service repository ships a `Dock
 and a `compose.yml` that can serve as a starting point for packaging an instance. A
 dedicated instance Docker guide is planned.
 
+### Behind a reverse proxy
+
+A public instance usually sits behind a reverse proxy such as nginx or Caddy that terminates
+HTTPS and forwards plain HTTP to port 9000. Links in served pages, `/docs` and redirects are
+paths, so they follow whatever address the browser used. The absolute URLs in the STAC
+catalogue and the openEO documents, read by other programs, need the public address, and the
+server learns it in one of two ways:
+
+| Setting in `.env` | When |
+| --- | --- |
+| `GEOSERVICE_BASE_URL=https://geo.example.org` | Always works. The public origin is taken from configuration, whatever the proxy sends. |
+| `FORWARDED_ALLOW_IPS=<proxy address>` | The proxy sends `X-Forwarded-Proto` and `Host`, and the server believes them from these addresses. |
+
+By default the server believes forwarded headers only from `127.0.0.1`, so a proxy on the same
+machine talking to a server started with `make serve` needs neither. The shipped `compose.yml`
+does: the container sees the proxy arrive from the Docker bridge, not from `127.0.0.1`, and
+without a setting every absolute link comes out as `http://`. Set `GEOSERVICE_BASE_URL`, or
+`FORWARDED_ALLOW_IPS=172.16.0.0/12` to trust Docker's bridge networks.
+
+To serve the instance under a path, such as `https://example.org/geoservice/`, set
+`ROOT_PATH=/geoservice` and have the proxy strip the prefix before forwarding: the server
+answers `/stac`, not `/geoservice/stac`, and a proxy that passes the prefix through gets `404`
+for every route. With nginx, a trailing slash on both addresses strips it:
+
+```nginx
+location /geoservice/ {
+    proxy_pass http://127.0.0.1:9000/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+`GEOSERVICE_BASE_URL` then names the origin only (`https://example.org`); the server adds
+`ROOT_PATH` to it.
+
 ### Compute limits
 
 Background jobs share the machine with the web server, and usually with the rest of a
