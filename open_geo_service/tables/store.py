@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime, timedelta
@@ -69,6 +70,11 @@ whether a period column holds the start of a day, a month or a year."""
 
 SCHEMA_KEY = b"ogs:table_schema"
 """Parquet metadata key holding the declaration of the dataset's schema (`tables.schemas`), as JSON."""
+
+CLEARED_KEY = b"ogs:cleared_periods"
+"""Parquet metadata key holding the complete periods a computation left without rows, as JSON
+from each period's first day to when that computation started (`merge_rows`). In the file, so it
+is written with the rows it describes."""
 
 _INT_RANGES = {"int32": (-(2**31), 2**31 - 1), "int64": (-(2**63), 2**63 - 1)}
 
@@ -159,19 +165,21 @@ def write_rows(
         declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
+        cleared = _cleared_of(existing)
         merge = merge_rows(
-            stored, table, declared, collection_id, _starts_of(stored, declared, period_type, complete_periods)
+            stored, table, declared, collection_id, _starts_of(declared, period_type, complete_periods), cleared
         )
-        merged = merge.table.replace_schema_metadata(_metadata(declared, period_type))
+        merged = merge.table.replace_schema_metadata(_metadata(declared, period_type, merge.cleared))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
         same_rows = existing is not None and stored is not None and merged.equals(stored)
         if (
             same_rows
             and existing is not None
-            and (name, declared.declaration)
+            and (name, declared.declaration, merge.cleared)
             == (
                 existing.dataset_name,
                 existing.table_schema,
+                cleared,
             )
         ):
             # Nothing to store, not even a later `computed_at`: every row a later computation wrote
@@ -383,12 +391,30 @@ def check_rows(
     return pa.table(columns, schema=declared.arrow).replace_schema_metadata(_metadata(declared, period_type))
 
 
-def _metadata(declared: TableSchema, period_type: str | None) -> dict[bytes, bytes]:
-    """The Parquet metadata of a table's file: its schema's declaration and, when it has one, its period type."""
+def _metadata(
+    declared: TableSchema, period_type: str | None, cleared: Mapping[date, datetime] | None = None
+) -> dict[bytes, bytes]:
+    """The Parquet metadata of a table's file: its schema's declaration, period type and cleared periods."""
     metadata = {SCHEMA_KEY: json.dumps(declared.declaration).encode()}
     if period_type:
         metadata[PERIOD_TYPE_KEY] = period_type.encode()
+    if cleared:
+        metadata[CLEARED_KEY] = json.dumps(
+            {start.isoformat(): when.isoformat() for start, when in sorted(cleared.items())}
+        ).encode()
     return metadata
+
+
+def _cleared_of(record: ArtifactRecord | None) -> dict[date, datetime]:
+    """The cleared periods the dataset's file holds (`CLEARED_KEY`), read from its footer alone."""
+    import pyarrow.parquet as pq
+
+    cleared: dict[date, datetime] = {}
+    for path in record.asset_paths if record else []:
+        metadata = pq.read_metadata(storage.key(path), filesystem=storage.parquet_filesystem()).metadata or {}
+        held = json.loads(metadata.get(CLEARED_KEY, b"{}"))
+        cleared.update({date.fromisoformat(start): datetime.fromisoformat(when) for start, when in held.items()})
+    return cleared
 
 
 def read_rows(
@@ -480,15 +506,22 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
 
 
-def _starts_of(
-    stored: pa.Table | None, declared: TableSchema, period_type: str | None, periods: Collection[str]
-) -> list[date]:
-    """The first days of the stored periods labelled one of *periods*, such as `2026-01`."""
-    period_column = declared.represented_by("period_start")
-    if stored is None or not periods or period_column is None:
+def _starts_of(declared: TableSchema, period_type: str | None, periods: Collection[str]) -> list[date]:
+    """The first days of the periods labelled *periods*, as `period_label` names them: `2026-01`, `2026-Q1`."""
+    from open_geo_service.shared.time import period_days
+
+    if declared.represented_by("period_start") is None:
         return []
-    starts = stored.column(period_column).unique().to_pylist()
-    return [start for start in starts if period_label(start, period_type) in periods]
+    starts: list[date] = []
+    for label in periods:
+        quarter = re.fullmatch(r"(\d{4})-Q([1-4])", label)
+        day = (
+            date(int(quarter[1]), 3 * int(quarter[2]) - 2, 1)
+            if quarter
+            else date.fromisoformat(period_days(label, label)[0])
+        )
+        starts.append(start_of_period(day, period_type))
+    return starts
 
 
 def _read_file(record: ArtifactRecord | None, declared: TableSchema) -> pa.Table | None:
