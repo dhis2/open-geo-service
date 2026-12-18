@@ -8,7 +8,9 @@ the derived dataset's store and keeps the others (``merge_publication``). That p
 the derived dataset's own update, listing those periods, so a pipeline or recipe on the derived
 dataset reruns only them. A range computed on its own is right for a workflow whose output
 periods depend only on input inside them, as every shipped recipe's do; CLIM-2052 is for
-workflows that need more.
+workflows that need more. A merge leaves out the empty periods at the end of its result that
+come after the stored ones, so a range that starts after the period following the stored ones
+starts there instead, as a sync does, and asks for those periods again.
 
 The whole history is computed again instead, replacing the store, when the recipe or the
 workflow it runs changed since the last refresh, or for the update after a refresh that failed
@@ -42,7 +44,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -53,6 +55,9 @@ from open_geo_service.derivations.inputs import missing_inputs
 from open_geo_service.features.bindings import feature_versions, resolve_feature_references
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.openeo.schemas import OpenEOJobCreate, OpenEOJobRecord, OpenEOJobStatus, WorkflowRecord
+
+if TYPE_CHECKING:
+    from open_geo_service.ingestions.schemas import ArtifactRecord
 
 logger = logging.getLogger(__name__)
 
@@ -254,16 +259,47 @@ def _definition(recipe: Recipe) -> _Definition:
     return _Definition(snapshot, binding.definition_digest(snapshot), open_intervals[0] if open_intervals else None)
 
 
-def _exists(dataset_id: str) -> bool:
+def _latest(dataset_id: str) -> ArtifactRecord | None:
     from open_geo_service.ingestions.services import get_latest_artifact_for_dataset_or_404
 
     try:
-        get_latest_artifact_for_dataset_or_404(dataset_id)
+        return get_latest_artifact_for_dataset_or_404(dataset_id)
     except HTTPException as exc:
         if exc.status_code == 404:
-            return False
+            return None
         raise
-    return True
+
+
+def _exists(dataset_id: str) -> bool:
+    return _latest(dataset_id) is not None
+
+
+def _merge_cursor(output: str) -> str | None:
+    """The period after the derived dataset's last stored one, where its next merge must start.
+
+    None when the dataset is not stored or has no periods to follow.
+    """
+    from open_geo_service.shared.time import next_period_string
+
+    record = _latest(output)
+    if record is None or record.period_type in (None, "climatology") or record.coverage.temporal.end is None:
+        return None
+    return next_period_string(record.coverage.temporal.end, record.period_type)
+
+
+def _from_cursor(span: str, cursor: str | None) -> list[str]:
+    """A merge range as an interval, started at ``cursor`` when it starts after it.
+
+    A merge leaves out the empty periods at the end of its result, so the next range the input
+    lists may start after them; starting it at the cursor computes them again rather than leave
+    a gap, which the merge would refuse.
+    """
+    from open_geo_service.shared.time import parse_period_string_to_datetime
+
+    start, end = span.split("/")
+    if cursor is not None and parse_period_string_to_datetime(start) > parse_period_string_to_datetime(cursor):
+        return [cursor, end]
+    return [start, end]
 
 
 def _is_update(event: JobEvent) -> bool:
@@ -276,6 +312,11 @@ def _jobs(output: str) -> list[OpenEOJobRecord]:
 
     jobs = [job for job in store_list_jobs() if job.trigger_id == trigger_id(output)]
     return sorted(jobs, key=lambda job: (job.created, job.id))
+
+
+def pending_refresh_jobs(output: str) -> list[OpenEOJobRecord]:
+    """The refresh jobs of *output* that are created, queued or running."""
+    return [job for job in _jobs(output) if job.status in _PENDING]
 
 
 def _full_due(jobs: list[OpenEOJobRecord], recipe: Recipe, definition: _Definition, *, after_failure: bool) -> bool:
@@ -381,13 +422,14 @@ def _plan(
     newest: JobEvent,
     jobs: list[OpenEOJobRecord],
     named: set[str],
+    cursor: str | None,
 ) -> list[OpenEOJobRecord]:
     """Create the refresh jobs one update of the input calls for that no job names yet.
 
     ``named`` holds the spans of the jobs that name the update. None is created once a full
     refresh names it or a job names each of its ranges. A stop part way through creating them
     leaves the rest to create here, when `reconcile` handles the update again. A full refresh
-    covers the input as of ``newest``.
+    covers the input as of ``newest``; a range after ``cursor`` starts there (`_merge_cursor`).
     """
     from open_geo_service.ingestions.processes import update_intervals
 
@@ -403,7 +445,7 @@ def _plan(
             recipe,
             definition,
             _Source(update.event_id, span, recipe.digest, definition.digest),
-            span.split("/"),
+            _from_cursor(span, cursor),
             merge=True,
         )
         for span in ranges
@@ -461,11 +503,12 @@ def _refresh(recipe: Recipe, updates: list[JobEvent], *, since: datetime | None 
             if (source := _Source.of(job)) is not None:
                 named.setdefault(source.event_id, set()).add(source.span)
         created: list[OpenEOJobRecord] = []
+        cursor = _merge_cursor(recipe.output)
         for update in updates:
             if since is not None and _utc(update.time) < since:
                 continue
             mine = named.setdefault(update.event_id, set())
-            new = _plan(recipe, definition, update, updates[-1], jobs, mine)
+            new = _plan(recipe, definition, update, updates[-1], jobs, mine, cursor)
             mine.update(source.span for job in new if (source := _Source.of(job)) is not None)
             jobs.extend(new)
             created.extend(new)

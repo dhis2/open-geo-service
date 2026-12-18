@@ -9,8 +9,8 @@ are the same.
 A table has one writer (`tables.store.require_writer`): a table saved once records its
 provenance as a `workflow_run`, so no pipeline takes it over, and a table a pipeline writes
 refuses a save. What a save replaces is set by the interval the workflow ran with, given as
-start and end or bound in its arguments: without one, the run computed the whole table, and every
-stored row it lacks is removed; with one, the stored rows of the periods wholly inside the
+start and end, bound in its arguments or declared as its default: without one, the run computed
+the whole table, and every stored row it lacks is removed; with one, the stored rows of the periods wholly inside the
 interval are, which the store finds by comparing instants. A period the interval covers in part
 keeps the rows the run lacks, since the workflow loaded only the steps inside the interval, which
 may not be that period's. A table without periods is held in full by any save.
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -106,13 +106,21 @@ def save(
     committed = load_cursor() if load_cursor is not None else None
     if committed is not None:
         return get_dataset_or_404(request.dataset_id), saved_events(request.dataset_id, committed.get(_CHANGED, []))
-    bound, replaces = check(request)
+    bound, interval = _checked(request)
+    replaces = _holds(interval)
 
     settings = {"dataset_id": request.dataset_id, **({"name": request.name} if request.name else {})}
     definition = {**table_plugin.export_definition(settings, bound_context(_EXPORT_ID, bound)), "once": True}
     resolved = resolve_export_definition({**definition, "id": _EXPORT_ID, "plugin": table_plugin.id})
+    # The workflow runs with the interval the save replaces, so the two cannot disagree.
+    reference, start, end = request.workflow, None, None
+    if interval is not None:
+        start, end, argument = interval
+        if argument is not None:
+            reference = reference.model_copy(update={"arguments": {**reference.arguments, argument: [start, end]}})
+            start = end = None
     process, _ = workflow_binding.build_process(
-        request.workflow, bound, start=request.start, end=request.end, save_format=table_plugin.format, export_id=None
+        reference, bound, start=start, end=end, save_format=table_plugin.format, export_id=None
     )
     with access.noting_reads() as loaded:
         envelope = execution.run_process_graph(process)
@@ -169,13 +177,18 @@ def check(request: TableSave) -> tuple[Any, Literal["table"] | tuple[datetime, d
     workflow cannot run. Returns the bound workflow and what the save holds in full: the whole
     table, or its interval as UTC instants, the end exclusive.
     """
+    bound, interval = _checked(request)
+    return bound, _holds(interval)
+
+
+def _checked(request: TableSave) -> tuple[Any, tuple[str, str, str | None] | None]:
+    """The bound workflow and the interval it runs with (see `_interval`), refusing what `check` refuses."""
     from open_geo_service.pipelines import workflow as workflow_binding
 
     # The table's writer first, so a save refused for that binds nothing.
     check_writer(request.dataset_id)
     bound = workflow_binding.bind(request.workflow, once=True)
-    interval = _interval(request, bound)
-    return bound, _replaced(*interval) if interval is not None else "table"
+    return bound, _interval(request, bound)
 
 
 def check_writer(dataset_id: str) -> None:
@@ -205,10 +218,17 @@ def save_inline(request: TableSave) -> Any:
     return detail
 
 
-def _interval(request: TableSave, bound: Any) -> tuple[str, str] | None:
-    """The interval the workflow runs with: start and end, or one bound in its arguments; None for none.
+def _holds(interval: tuple[str, str, str | None] | None) -> Literal["table"] | tuple[datetime, datetime]:
+    return _replaced(interval[0], interval[1]) if interval is not None else "table"
 
-    Refuses an interval the workflow cannot take, a missing one it needs, and one given twice.
+
+def _interval(request: TableSave, bound: Any) -> tuple[str, str, str | None] | None:
+    """The interval the workflow runs with, None for none, and the argument that binds it, if one does.
+
+    The interval is the request's start and end, the one bound in the arguments, or else the
+    interval parameter's declared default. A timestamp with an offset is given as its UTC time
+    without one, so the workflow loads the interval the save replaces. Refuses an interval the
+    workflow cannot take, a missing one it needs, and one given twice.
     """
     from open_geo_service.pipelines import workflow as workflow_binding
 
@@ -225,21 +245,38 @@ def _interval(request: TableSave, bound: Any) -> tuple[str, str] | None:
             )
         if not bound.interval_parameter:
             raise ValueError(f"workflow '{workflow_id}' has no temporal-interval parameter to receive start and end")
-        return request.start, request.end
+        return _utc(request.start), _utc(request.end), None
     if len(bound_intervals) > 1:
         raise ValueError(f"the arguments bind {', '.join(bound_intervals)}, so the save cannot tell its interval")
     if bound_intervals:
         value = arguments[bound_intervals[0]]
-        if not (isinstance(value, list) and len(value) == 2 and all(isinstance(end, str) for end in value)):
+        if not _is_interval(value):
             raise ValueError(f"give '{bound_intervals[0]}' a start and an end, or leave it unbound")
-        return value[0], value[1]
+        return _utc(value[0]), _utc(value[1]), bound_intervals[0]
     if bound.interval_parameter:
         declared = {str(p["name"]): p for p in workflow_binding.parameters(bound.record)}
-        if workflow_binding.is_required(declared[bound.interval_parameter]):
+        parameter = declared[bound.interval_parameter]
+        if workflow_binding.is_required(parameter):
             raise ValueError(
                 f"workflow '{workflow_id}' needs an interval for '{bound.interval_parameter}': give start and end"
             )
+        default = parameter.get("default")
+        if _is_interval(default):
+            return _utc(default[0]), _utc(default[1]), None
     return None
+
+
+def _is_interval(value: Any) -> TypeGuard[list[str]]:
+    return isinstance(value, list) and len(value) == 2 and all(isinstance(end, str) for end in value)
+
+
+def _utc(value: str) -> str:
+    """A timestamp with an offset as its UTC time without one; any other value unchanged."""
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    return value if instant.tzinfo is None else instant.astimezone(UTC).replace(tzinfo=None).isoformat()
 
 
 def _replaced(start: str, end: str) -> tuple[datetime, datetime]:

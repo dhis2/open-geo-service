@@ -5480,6 +5480,81 @@
    }
   },
   "/datasets/{dataset_id}": {
+   "delete": {
+    "description": "Delete every version of the dataset, its files and its sync schedule. Operators only.\n\nRefused with 409 while an ingest, sync, refresh or openEO job writes it, or while a pipeline\nor a derived dataset's recipe uses it; the detail names each, to change or delete first.\nIts access restriction stays, for data ingested again under the same id. 503 when the\ndataset is deleted but some files remain; deleting it again or a restart removes them.",
+    "operationId": "delete_dataset_datasets__dataset_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "dataset_id",
+      "required": true,
+      "schema": {
+       "title": "Dataset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "The credential does not carry the tier this route needs."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "No such resource."
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "Refused in the resource's current state; the detail says why."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "Not possible now; try again."
+     }
+    },
+    "summary": "Delete Dataset",
+    "tags": [
+     "Datasets"
+    ],
+    "x-closed-on-reader": true
+   },
    "get": {
     "description": "Get managed dataset metadata and available versions.",
     "operationId": "get_dataset_datasets__dataset_id__get",

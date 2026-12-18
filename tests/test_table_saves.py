@@ -289,6 +289,27 @@ def test_a_periodic_save_adds_later_periods_and_replaces_the_same_interval(
     assert {(row["period"], row["reducer"]) for row in _rows(client, table)} == by_period
     assert client.post("/tables", json={**bound, "start": "2026-03", "end": "2026-03"}).status_code == 400
 
+    # A timestamp with an offset bounds the run and the save at the same UTC instant: February
+    # alone is replaced, and January and March gain no rows.
+    offset = _body(prefix, "rain", "rain_table", method="mean", start="2026-02-01T01:00:00+01:00", end="2026-02-28")
+    response = client.post("/tables", json=offset)
+    assert response.status_code == 200, response.text
+    by_period = {("2026-01", "max"), ("2026-02", "mean"), ("2026-03", "max")}
+    assert {(row["period"], row["reducer"]) for row in _rows(client, table)} == by_period
+    # So does the interval a workflow declares by default, when the save gives none.
+    workflow = client.get("/process_graphs/aggregate_by_features").json()
+    for parameter in workflow["parameters"]:
+        if parameter["name"] == "temporal_extent":
+            parameter["default"] = ["2026-02-01", "2026-02-28"]
+    february = {key: workflow[key] for key in ("parameters", "process_graph")}
+    assert client.put(f"/process_graphs/{prefix}_february", json=february).status_code == 200
+    defaulted = _body(prefix, "rain", "rain_table", method="min")
+    defaulted["workflow"]["id"] = f"{prefix}_february"
+    response = client.post("/tables", json=defaulted)
+    assert response.status_code == 200, response.text
+    by_period = {("2026-01", "max"), ("2026-02", "min"), ("2026-03", "max")}
+    assert {(row["period"], row["reducer"]) for row in _rows(client, table)} == by_period
+
     # A save job that stopped after its rows committed runs nothing when run again: it returns the
     # event it owes and leaves a later save's rows in place.
     cursor: dict[str, Any] = {}

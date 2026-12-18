@@ -54,9 +54,9 @@ from open_geo_service.storage import layout, writer_lease
 from open_geo_service.tables.merge import merge_rows, row_order
 from open_geo_service.tables.periods import (
     period_label,
+    start_of_label,
     start_of_period,
     starts_inside,
-    starts_labelled,
 )
 from open_geo_service.tables.schemas import (
     COMPUTED_AT,
@@ -75,6 +75,11 @@ whether a period column holds the start of a day, a month or a year."""
 
 SCHEMA_KEY = b"ogs:table_schema"
 """Parquet metadata key holding the declaration of the dataset's schema (`tables.schemas`), as JSON."""
+
+CLEARED_KEY = b"ogs:cleared_periods"
+"""Parquet metadata key holding the complete periods a computation left without rows, as JSON
+from each period's first day to when that computation started (`merge_rows`). In the file, so it
+is written with the rows it describes."""
 
 _INT_RANGES = {"int32": (-(2**31), 2**31 - 1), "int64": (-(2**63), 2**63 - 1)}
 
@@ -177,12 +182,14 @@ def write_rows(
         period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
         periodic = declared.represented_by("period_start") is not None
+        cleared = _cleared_of(existing)
         merge = merge_rows(
             stored,
             table,
             declared,
             collection_id,
-            _replaced_starts(stored, declared, period_type, complete_periods, replaces),
+            _replaced_starts(stored, cleared, declared, period_type, complete_periods, replaces),
+            cleared,
             complete=replaces == "table" or (replaces is not None and not periodic),
         )
         if merge.stale is not None and on_stale == "refuse":
@@ -191,16 +198,17 @@ def write_rows(
                 + (", ".join(period_label(start, period_type) for start in merge.stale) if periodic else "the table")
                 + "; this write is not saved"
             )
-        merged = merge.table.replace_schema_metadata(_metadata(declared, period_type))
+        merged = merge.table.replace_schema_metadata(_metadata(declared, period_type, merge.cleared))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
         same_rows = existing is not None and stored is not None and merged.equals(stored)
         if (
             same_rows
             and existing is not None
-            and (name, declared.declaration)
+            and (name, declared.declaration, merge.cleared)
             == (
                 existing.dataset_name,
                 existing.table_schema,
+                cleared,
             )
         ):
             # Nothing to store, not even a later `computed_at`: every row a later computation wrote
@@ -425,12 +433,30 @@ def check_rows(
     return pa.table(columns, schema=declared.arrow).replace_schema_metadata(_metadata(declared, period_type))
 
 
-def _metadata(declared: TableSchema, period_type: str | None) -> dict[bytes, bytes]:
-    """The Parquet metadata of a table's file: its schema's declaration and, when it has one, its period type."""
+def _metadata(
+    declared: TableSchema, period_type: str | None, cleared: Mapping[date, datetime] | None = None
+) -> dict[bytes, bytes]:
+    """The Parquet metadata of a table's file: its schema's declaration, period type and cleared periods."""
     metadata = {SCHEMA_KEY: json.dumps(declared.declaration).encode()}
     if period_type:
         metadata[PERIOD_TYPE_KEY] = period_type.encode()
+    if cleared:
+        metadata[CLEARED_KEY] = json.dumps(
+            {start.isoformat(): when.isoformat() for start, when in sorted(cleared.items())}
+        ).encode()
     return metadata
+
+
+def _cleared_of(record: ArtifactRecord | None) -> dict[date, datetime]:
+    """The cleared periods the dataset's file holds (`CLEARED_KEY`), read from its footer alone."""
+    import pyarrow.parquet as pq
+
+    cleared: dict[date, datetime] = {}
+    for path in record.asset_paths if record else []:
+        metadata = pq.read_metadata(storage.key(path), filesystem=storage.parquet_filesystem()).metadata or {}
+        held = json.loads(metadata.get(CLEARED_KEY, b"{}"))
+        cleared.update({date.fromisoformat(start): datetime.fromisoformat(when) for start, when in held.items()})
+    return cleared
 
 
 def read_rows(
@@ -524,20 +550,24 @@ def summarize(record: ArtifactRecord) -> FileSummary:
 
 def _replaced_starts(
     stored: pa.Table | None,
+    cleared: Collection[date],
     declared: TableSchema,
     period_type: str | None,
     labels: Collection[str],
     replaces: Literal["table"] | tuple[datetime, datetime] | None,
 ) -> list[date]:
-    """The first days of the stored periods a write replaces: those labelled one of *labels*, or inside *replaces*."""
+    """The first days of the periods a write holds in full.
+
+    Those labelled one of *labels*, and, of the stored and *cleared* periods, those inside *replaces*.
+    """
     period_column = declared.represented_by("period_start")
-    if stored is None or period_column is None:
+    if period_column is None:
         return []
-    starts = stored.column(period_column).unique().to_pylist()
-    replaced = starts_labelled(starts, period_type, labels)
+    replaced = [start_of_label(label, period_type) for label in labels]
     if isinstance(replaces, tuple):
         first, end = (_utc(instant, "an interval's instant") for instant in replaces)
-        replaced += starts_inside(starts, period_type, first, end)
+        held = {*(stored.column(period_column).unique().to_pylist() if stored is not None else []), *cleared}
+        replaced += starts_inside(sorted(held), period_type, first, end)
     return replaced
 
 
@@ -825,8 +855,6 @@ def _dataset_schema(dataset_id: str, existing: ArtifactRecord | None, schema: st
 
 def require_table_id(dataset_id: str) -> None:
     """Refuse a dataset id that a raster or feature collection already holds."""
-    from open_geo_service.ingestions import services as ingestion_services
+    from open_geo_service.ingestions.records import require_free_id
 
-    for record in ingestion_services.dataset_artifacts(dataset_id):
-        if record.format != ArtifactFormat.PARQUET:
-            raise ValueError(f"dataset id '{dataset_id}' is held by a {record.format} dataset; choose another id")
+    require_free_id(dataset_id, layout.Kind.TABLE)
