@@ -29,6 +29,19 @@ print([p.id for p in processes])
 
 Or call `GET /processes` directly and search by keyword. In the openEO editor at `/openeo/`, the search box filters by id and summary.
 
+### Units of an index
+
+An indicator returns its own units: `tg_mean` gives a mean temperature in kelvin, whatever the input's units. A result saved to a dataset must carry the units the dataset declares, and one in kelvin is refused by a dataset in `degC` rather than relabelled. Convert it in the process graph with `convert_units`, between the indicator and `save_result`:
+
+```python
+monthly = temperature.process("tg_mean", arguments={"tas": temperature, "freq": "MS"})  # K
+celsius = monthly.process("convert_units", arguments={"data": monthly, "units": "degC"})
+```
+
+A temperature difference, such as an absolute anomaly from `compute_anomaly` or a diurnal temperature range, converts without the offset: an anomaly of -0.2 K is -0.2 degC. An anomaly built by hand with `subtract` keeps the input's units without marking it a difference, so `convert_units` to `degC` applies the offset and 2 K becomes -271.15 degC. Use `compute_anomaly`, which marks a temperature anomaly as a difference.
+
+Units of another quantity, such as kelvin to `mm`, are refused, and so is data that does not say its units.
+
 ---
 
 ## Precipitation totals and rates

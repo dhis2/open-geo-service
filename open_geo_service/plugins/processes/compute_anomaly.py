@@ -325,7 +325,8 @@ def compute_anomaly(observed: xr.DataArray, normal: xr.DataArray, method: str = 
     timestep's calendar value and combines per ``method``; the result keeps the observed
     time axis and stays lazy/dask-backed. The observed temporal resolution must match the
     normal's ordinal axis (daily observed ↔ ``dayofyear`` normal, monthly observed ↔
-    ``month`` normal); a mismatch is rejected rather than silently resampled.
+    ``month`` normal); a mismatch is rejected rather than silently resampled. An absolute
+    anomaly of a temperature is marked ``units_metadata: "temperature: difference"``.
     """
     if method not in _METHODS:
         if method == "standardised":
@@ -385,6 +386,9 @@ def compute_anomaly(observed: xr.DataArray, normal: xr.DataArray, method: str = 
     )
     if method == "relative":
         result = _mask_undefined_ratios(result)
+    elif is_temperature_like(observed):
+        # Observed minus normal is a temperature difference, which convert_units converts without the offset.
+        result = result.assign_attrs(units_metadata="temperature: difference")
     return _restore_scalar_coords(result, observed, ordinal)
 
 

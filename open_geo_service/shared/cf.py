@@ -170,10 +170,10 @@ def validate_units(units: str) -> str | None:
     return None
 
 
-# Units and standard names that mark an interval-scale temperature. Two callers need the same
-# judgement: a *relative* (percent-of-normal) anomaly is meaningless for temperature, and a
-# diverging colour scale runs the opposite way — warm is red, whereas for precipitation wet is
-# blue.
+# Units and standard names that mark an interval-scale temperature. Callers need the same
+# judgement: a *relative* (percent-of-normal) anomaly is meaningless for temperature, an absolute
+# one is a temperature difference, and a diverging colour scale runs the opposite way — warm is
+# red, whereas for precipitation wet is blue.
 _TEMPERATURE_UNITS = frozenset(
     {
         "degc",
@@ -191,11 +191,33 @@ _TEMPERATURE_UNITS = frozenset(
 
 
 def is_temperature_like(*objects: Any) -> bool:
-    """Whether any object's ``units``/``standard_name`` attrs mark it as a temperature."""
+    """Whether any object's ``units``/``standard_name`` attrs mark it as a temperature.
+
+    Units count when they are in the list above or xclim's registry reads them as a temperature,
+    as it does Fahrenheit.
+    """
     for obj in objects:
         attrs: dict[str, Any] = getattr(obj, "attrs", None) or {}
-        units = str(attrs.get("units", "")).strip().lower()
+        units = str(attrs.get("units", "")).strip()
         standard_name = str(attrs.get("standard_name", "")).strip().lower()
-        if units in _TEMPERATURE_UNITS or "temperature" in standard_name:
+        if units.lower() in _TEMPERATURE_UNITS or "temperature" in standard_name or _measures_temperature(units):
             return True
     return False
+
+
+def _measures_temperature(units: str) -> bool:
+    if not units:
+        return False
+    from open_geo_service.shared.import_lock import IMPORT_LOCK
+
+    try:
+        # Not alongside the process warm-up's own first import of xclim (CLIM-1549).
+        with IMPORT_LOCK:
+            from xclim.core.units import units2pint
+    except ImportError:
+        # xclim is an optional (server-only) dependency; the list above still applies.
+        return False
+    try:
+        return bool(units2pint(units).dimensionality == {"[temperature]": 1})
+    except Exception:  # noqa: BLE001 — units the registry cannot parse are not a temperature
+        return False

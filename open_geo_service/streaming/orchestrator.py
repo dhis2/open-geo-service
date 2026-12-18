@@ -33,6 +33,7 @@ from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
 from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template, store_attrs_from_template
 from open_geo_service.shared.crs import write_spatial_ref
+from open_geo_service.shared.missing import all_values_missing, nodata_of
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
 from open_geo_service.shared.raster_contract import TIME_ALIASES, prepare_for_publication, spatial_coords_match
 from open_geo_service.shared.statistics import (
@@ -170,20 +171,6 @@ def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> No
         ds[time_dim].encoding.update({"units": units, "dtype": "int32"})
 
 
-def _nodata_of(da: xr.DataArray) -> Any:
-    """The variable's no-data sentinel, read before `_strip_cf_encoding` removes it."""
-    return da.encoding.get("_FillValue", da.attrs.get("_FillValue"))
-
-
-def _all_values_missing(da: xr.DataArray) -> bool:
-    """Whether every cell is NaN or the no-data sentinel, which an integer raster keeps unmasked."""
-    missing = da.isnull()
-    nodata = _nodata_of(da)
-    if nodata is not None and not np.isnan(float(nodata)):
-        missing |= da == nodata
-    return bool(missing.all())
-
-
 def _grid_spec_from_dataset(
     ds: xr.Dataset, *, time_dim: str, x_dim: str, y_dim: str, crs: str, dataset: dict[str, Any] | None = None
 ) -> GridSpec:
@@ -199,7 +186,7 @@ def _grid_spec_from_dataset(
     except StopIteration as exc:
         raise RuntimeError("Fetched dataset has no data variables to infer a GridSpec from") from exc
     da = ds[primary]
-    nodata = _nodata_of(da)
+    nodata = nodata_of(da)
     try:
         shape = (int(ds.sizes[y_dim]), int(ds.sizes[x_dim]))
     except KeyError as exc:
@@ -470,7 +457,7 @@ async def run_streaming_ingest(
                 # New periods only: the end of the series is where a source lists periods before
                 # their data. A refreshed period is written as it comes back.
                 if refresh_at is None:
-                    if _all_values_missing(ds[checked]):
+                    if all_values_missing(ds[checked]):
                         if not empty_tail or tail_ended:
                             # What the run resets to keeps every period before this one, and their
                             # statistics.

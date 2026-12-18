@@ -183,14 +183,27 @@ def test_missing_units_is_refused_with_actionable_message() -> None:
 
 def test_incompatible_units_are_refused() -> None:
     func = _process("relative_humidity_from_dewpoint")
-    with pytest.raises(ValueError, match="cannot be converted"):
+    refusal = "relative_humidity_from_dewpoint: parameter 't': cannot convert 'mm/d' to 'K'"
+    with pytest.raises(ValueError, match=refusal):
         func(t=_cube(293.15, "mm/d"), td=_cube(283.15, "K"))  # type: ignore[operator]
 
 
-def test_converted_input_reports_the_expected_unit() -> None:
-    converted = earthkit_processes._coerce_units("p", "t", _cube(20.0, "degC"), "K")
-    assert converted.attrs["units"] == "K"
-    assert float(converted[0, 0]) == pytest.approx(293.15)
+@pytest.mark.parametrize(
+    ("units", "value", "expected", "converted_value"),
+    [
+        ("degC", 20.0, "K", 293.15),
+        ("mbar", 1013.25, "Pa", 101325.0),
+        ("1", 0.5, "%", 50.0),  # relative humidity as a fraction
+        ("hPa K-1", 1.0, "Pa/K", 100.0),
+        ("kg kg-1", 0.01, "kg/kg", 0.01),
+    ],
+)
+def test_converted_input_reports_the_expected_unit(
+    units: str, value: float, expected: str, converted_value: float
+) -> None:
+    converted = earthkit_processes._coerce_units("p", "t", _cube(value, units), expected)
+    assert converted.attrs["units"] == expected
+    assert float(converted[0, 0]) == pytest.approx(converted_value)
 
 
 def test_coercion_preserves_other_attributes() -> None:
