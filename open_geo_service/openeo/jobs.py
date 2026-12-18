@@ -2185,7 +2185,8 @@ def _reject_incompatible_template_units(ds: Any, variable: str, cf_attrs: dict[s
     raise ValueError(
         f"dataset template declares units '{declared or 'dimensionless'}' but the result carries "
         f"'{produced}'. They measure the same quantity on different scales, so publishing would "
-        "relabel the values without converting them. Convert the result in the process graph, or use "
+        "relabel the values without converting them. Convert the result in the process graph with "
+        "convert_units, or use "
         "a template declaring the units the process produces."
     )
 
