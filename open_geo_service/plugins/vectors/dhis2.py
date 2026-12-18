@@ -35,7 +35,24 @@ class _OrgUnitClient(Protocol):
     def get_organisation_units(self, **params: Any) -> Any: ...
 
 
-@feature_provider("dhis2")
+# What each property of an organisation unit means. `parentGraph` and `groups` are passed on as
+# DHIS2 sends them and left undescribed, as their form is not checked here.
+_COLUMNS = {
+    "id": "UID of the organisation unit in DHIS2.",
+    "code": "Code of the organisation unit, when it has one.",
+    "name": "Name of the organisation unit.",
+    "displayName": "Name of the organisation unit: a copy of `name`, unless DHIS2 sent its own.",
+    "level": "Level of the organisation unit in the hierarchy: 1 for the root, higher for each level below.",
+    "parent": "UID of the parent organisation unit; the root has none.",
+}
+
+
+def _column_descriptions(params: object) -> dict[str, str]:
+    """The same for every selection: `level` and `parent` choose units, not properties."""
+    return _COLUMNS
+
+
+@feature_provider("dhis2", columns=_column_descriptions)
 def dhis2_org_units(connection: str, level: int | None = None, parent: str | None = None) -> dict[str, Any]:
     """Return an organisation-unit hierarchy as a GeoJSON FeatureCollection.
 
