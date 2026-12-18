@@ -3160,11 +3160,14 @@ def _dataset_links(
     # collection could not be described (logged).
     if published is not None and published.format in CATALOGUED_FORMATS:
         from open_geo_service.stac import bucket_reads
+        from open_geo_service.stac.browsers import portolan_browser_url
         from open_geo_service.stac.services import collection_path
 
         kind = layout.kind_of(published.format)
         href = bucket_reads.collection_url(kind, dataset_id) or collection_path(kind, dataset_id)
         links.append(DatasetAccessLink(href=href, rel="stac", title="STAC collection"))
+        if browser := portolan_browser_url(kind, dataset_id):
+            links.append(DatasetAccessLink(href=browser, rel="alternate", title="Open in Portolan Browser"))
     if published is not None and published.format == ArtifactFormat.GEOPARQUET:
         links.append(
             DatasetAccessLink(
