@@ -16,9 +16,6 @@ resolution-markers = [
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
-[manifest]
-overrides = [{ name = "geojson-pydantic", specifier = ">=2.1.0" }]
-
 [[package]]
 name = "affine"
 version = "3.0.1"
@@ -2882,7 +2879,7 @@ requires-dist = [
     { name = "obstore", marker = "extra == 'server'", specifier = ">=0.12.1,<0.14" },
     { name = "odc-geo", marker = "extra == 'server'", specifier = ">=0.4.1" },
     { name = "odc-stac", marker = "extra == 'server'", specifier = ">=0.3.9" },
-    { name = "openeo-pg-parser-networkx", marker = "extra == 'server'", specifier = ">=2026.3.3" },
+    { name = "openeo-pg-parser-networkx", marker = "extra == 'server'", specifier = ">=2026.12.1" },
     { name = "openeo-processes-dask", marker = "extra == 'server'", specifier = ">=2026.9.1" },
     { name = "overturemaps", marker = "extra == 'server'", specifier = ">=2.1" },
     { name = "pandas", marker = "extra == 'server'", specifier = ">=3" },
@@ -2953,7 +2950,7 @@ wheels = [
 
 [[package]]
 name = "openeo-pg-parser-networkx"
-version = "2026.3.3"
+version = "2026.12.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dask" },
@@ -2967,9 +2964,9 @@ dependencies = [
     { name = "xarray" },
     { name = "yprov4wfs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/40/d7/469580c03348f256e3538e473ed72a4255cdde3c7c590f6d1019d352e672/openeo_pg_parser_networkx-2026.3.3.tar.gz", hash = "sha256:16ef4c2691c3bdaa7aacbd6d9a519164231888e578813fd7962363baaffa5c17", size = 24090, upload-time = "2026-03-30T08:46:10.332Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/eb/3d872ced60081b53ec10745051170915d583c062bf9cb24bdf7e78d98836/openeo_pg_parser_networkx-2026.12.1.tar.gz", hash = "sha256:34e20e94e1be6c8339b4b2cfd1dc923ba5e2f624ee7619699e72eda4d90508a9", size = 24183, upload-time = "2026-12-18T09:08:34.249Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5d/85/eaeab8eb99ba38798277a3895095425aaffb228ef7bc7e23a3cfafb808b7/openeo_pg_parser_networkx-2026.3.3-py3-none-any.whl", hash = "sha256:2a86a9bee5ad0db5b1a45c95c157f2803c2d6597b9f8d0b9990f121e7968008c", size = 25058, upload-time = "2026-03-30T08:46:09.361Z" },
+    { url = "https://files.pythonhosted.org/packages/07/14/e1667fa99337b699e551ac369fc86ed87a5c919b7d44651c5ef708557821/openeo_pg_parser_networkx-2026.12.1-py3-none-any.whl", hash = "sha256:fd781db991a30f1f9a7c9ee34e60df37e7618a2f357da118a1beb2263c2bb182", size = 25236, upload-time = "2026-12-18T09:08:33.492Z" },
 ]
 
 [[package]]
