@@ -81,6 +81,8 @@ SCHEMA_STEPS: tuple[tuple[str, ...], ...] = (
         "CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT",
     ),
     RENAME_STORE_PATHS,
+    # A dataset being deleted (`ingestions/deletion.py`): its files may still be there, its records are not.
+    ("CREATE TABLE dataset_deletions (dataset_id TEXT PRIMARY KEY, requested_at TEXT NOT NULL) STRICT",),
 )
 SCHEMA_VERSION = len(SCHEMA_STEPS)
 

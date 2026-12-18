@@ -338,6 +338,7 @@ def _as_a_release_before_data_icechunk_left_it(data_root: Path, monkeypatch: pyt
     connection = db.connection()
     with db.write_transaction(connection):
         connection.execute("UPDATE records SET record = replace(record, 'rain/data.icechunk', 'rain/rain.icechunk')")
+        connection.execute("DROP TABLE dataset_deletions")  # added after version 1
         connection.execute("PRAGMA user_version = 1")
     writer_lease.release_all()  # as the process it was stops
     connection.close()

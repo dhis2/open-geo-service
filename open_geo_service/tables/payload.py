@@ -18,10 +18,13 @@ from open_geo_service.jobs.models import JobEventDraft
 
 NAME_KEY = b"ogs:dataset_name"
 """The payload's footer key for the dataset name; the store's metadata carries the rest."""
+PERIODS_KEY = b"ogs:complete_periods"
+"""The payload's footer key for the result's periods, which it holds in full: a stored row of one
+it lacks is removed (`tables.store.write_rows`'s *complete_periods*)."""
 
 
-def read_payload(payload: bytes) -> tuple[Any, str | None, str | None, str | None]:
-    """The rows of a rendered payload, with the dataset name, period type and schema id from its footer."""
+def read_payload(payload: bytes) -> tuple[Any, str | None, str | None, str | None, list[str]]:
+    """The rows of a rendered payload, with the dataset name, period type, schema id and periods from its footer."""
     import json
 
     import pyarrow.parquet as pq
@@ -31,16 +34,24 @@ def read_payload(payload: bytes) -> tuple[Any, str | None, str | None, str | Non
     table = pq.read_table(io.BytesIO(payload))
     metadata = table.schema.metadata or {}
     name, period_type, schema = metadata.get(NAME_KEY), metadata.get(PERIOD_TYPE_KEY), metadata.get(SCHEMA_KEY)
+    periods = metadata.get(PERIODS_KEY)
     return (
         table.replace_schema_metadata(None),
         name.decode() if name else None,
         period_type.decode() if period_type else None,
         str(json.loads(schema)["id"]) if schema else None,
+        json.loads(periods) if periods else [],
     )
 
 
 def write_arguments(
-    table: Any, name: str | None, period_type: str | None, schema: str | None, *, execution: dict[str, Any] | None
+    table: Any,
+    name: str | None,
+    period_type: str | None,
+    schema: str | None,
+    periods: list[str],
+    *,
+    execution: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """What the table store's writer takes for a rendered payload's rows, with the version the run read.
 
@@ -57,6 +68,7 @@ def write_arguments(
         "written_at": table.column("written_at")[0].as_py(),
         "dataset_name": name,
         "period_type": period_type,
+        "complete_periods": periods,
         "collection_version": _version_read(execution, collection_id) or rendered_for,
         "computed_at": _computed_at(execution),
     }

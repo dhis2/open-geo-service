@@ -708,17 +708,23 @@ def _load_collection_impl(
         start = t_extent[0] if len(t_extent) > 0 else None
         end = t_extent[1] if len(t_extent) > 1 else None
         try:
-            t_dim = get_time_dim(ds)
+            t_dim: str | None = get_time_dim(ds)
+        except ValueError:
+            t_dim = None  # no recognisable time dimension
+        # A time coordinate that is not an indexable dimension has nothing to select.
+        if t_dim is not None and t_dim in ds.indexes:
             # Keep a lazy handle to the original time coordinate; only materialise
             # it (in the empty-selection branch below) so valid requests don't pay
             # to load the full coordinate on every call.
             available_coord = ds[t_dim]
-            ds = ds.sel({t_dim: slice(start, end)})
-        except (ValueError, KeyError):
-            # ValueError: no recognisable time dimension
-            # KeyError: coordinate exists but is not an indexable dimension
-            pass
-        else:
+            try:
+                ds = ds.sel({t_dim: slice(start, end)})
+            except (ValueError, KeyError, TypeError) as exc:
+                # Loading every step instead would hand the caller values outside its interval.
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"load_collection: cannot select temporal_extent [{start}, {end}] in dataset '{id}': {exc}",
+                ) from None
             # An empty temporal selection would otherwise flow into downstream
             # reducers (reduce_dimension, aggregate_*) as a zero-length cube and
             # surface as a cryptic "ndim=0" / "zero-size array" / broadcast error.

@@ -321,6 +321,101 @@ def test_absolute_anomaly_publishes_with_the_observed_unit_end_to_end(
     assert len(list(store.ancestry(branch="ingest"))) == 2, "the current version, over the empty first"
 
 
+@pytest.mark.parametrize("converted", [False, True], ids=["as_xclim_returns_it", "converted"])
+def test_an_xclim_index_is_converted_into_its_templates_units(
+    managed_instance: Path, monkeypatch: pytest.MonkeyPatch, converted: bool
+) -> None:
+    """tg_mean returns kelvin; convert_units lets the workflow publish into a template in degC (CLIM-2308)."""
+    from openeo_pg_parser_networkx.process_registry import Process
+
+    from open_geo_service.openeo import execution
+    from open_geo_service.openeo import workflows as workflow_store
+    from open_geo_service.plugins.processes.climatological_normal import climatological_normal
+    from open_geo_service.plugins.processes.convert_units import convert_units
+
+    registry.write_dataset_template(
+        {
+            "id": "temperature_monthly",
+            "name": "Mean temperature",
+            "variable": "tas",
+            "units": "degC",
+            "period_type": "monthly",
+            "sync": {"kind": "static"},
+        }
+    )
+    times = pd.date_range("2024-01-01", "2024-02-29", freq="D")
+    daily = xr.DataArray(
+        np.full((len(times), 2, 2), 10.0, dtype="float32"),
+        dims=("t", "y", "x"),
+        coords={"t": times, "y": [1.0, 0.0], "x": [0.0, 1.0]},
+        name="tas",
+        attrs={"units": "degC", "standard_name": "air_temperature"},
+    ).rio.write_crs("EPSG:4326")
+    base = execution._build_process_registry()
+    mocked = execution._RegistryOverlay(base, {"load_collection": Process(spec={}, implementation=lambda **_: daily)})
+    monkeypatch.setattr(execution, "_build_process_registry", lambda: mocked)
+    monkeypatch.setattr(workflow_store, "_load_records", lambda: [])
+    graph: dict[str, Any] = {
+        "load": {"process_id": "load_collection", "arguments": {"id": "temperature_daily"}},
+        "mean": {"process_id": "tg_mean", "arguments": {"tas": {"from_node": "load"}, "freq": "MS"}},
+        "save": {
+            "process_id": "save_result",
+            "arguments": {
+                "data": {"from_node": "mean"},
+                "format": "ZARR",
+                "options": {"dataset_id": "temperature_monthly"},
+            },
+            "result": True,
+        },
+    }
+    if converted:
+        convert = {"data": {"from_node": "mean"}, "units": "degC"}
+        graph["convert"] = {"process_id": "convert_units", "arguments": convert}
+        graph["save"]["arguments"]["data"] = {"from_node": "convert"}
+
+    envelope = execution.run_process_graph({"process_graph": graph})
+    # As the job path hands a DataArray result to the managed write.
+    ds = envelope.data.to_dataset(name="tas")
+    if not converted:
+        with pytest.raises(ValueError, match="same quantity on different scales.*convert_units"):
+            jobs._write_managed_zarr(ds, envelope.options)
+        return
+    jobs._write_managed_zarr(ds, envelope.options)
+    assert ds["tas"].attrs["units"] == "degC"
+    assert ds["tas"].values.ravel().tolist() == pytest.approx([10.0] * 8)
+
+    # A temperature difference, such as xclim's diurnal temperature range, converts without the offset.
+    difference = xr.full_like(daily, 5.0)
+    difference.attrs = {"units": "K", "units_metadata": "temperature: difference"}
+    in_celsius = convert_units(difference, "degC")
+    assert in_celsius.values.ravel().tolist() == pytest.approx([5.0] * difference.size)
+    assert in_celsius.attrs == {"units": "degC", "units_metadata": "temperature: difference"}
+    # So does an absolute anomaly of the index, which compute_anomaly marks as a difference.
+    in_kelvin = convert_units(envelope.data, "K")
+    normal = climatological_normal(in_kelvin, frequency="month")
+    anomaly = compute_anomaly((in_kelvin + 0.5).assign_attrs(in_kelvin.attrs), normal)
+    anomaly_in_celsius = convert_units(anomaly, "degC")
+    assert anomaly_in_celsius.values.ravel().tolist() == pytest.approx([0.5] * anomaly.size)
+    assert anomaly_in_celsius.attrs["units_metadata"] == "temperature: difference"
+    # As does one in Fahrenheit without a standard_name: 59 degF against a normal of 50 degF is 5 degC warmer.
+    fahrenheit = xr.full_like(envelope.data, 50.0).drop_attrs().assign_attrs(units="degF")
+    normal_f = climatological_normal(fahrenheit, frequency="month")
+    anomaly_f = convert_units(compute_anomaly((fahrenheit + 9.0).assign_attrs(fahrenheit.attrs), normal_f), "degC")
+    assert anomaly_f.values.ravel().tolist() == pytest.approx([5.0] * anomaly_f.size)
+
+    # Empty units declare a dimensionless result, such as SPI, which converts to another ratio.
+    assert convert_units(daily.assign_attrs(units=""), "%").attrs["units"] == "%"
+    # Units of another quantity, unknown units and data without units are refused, naming them.
+    for units, attrs, refusal in (
+        ("degC", {"units": ""}, "cannot convert '' to 'degC'"),
+        ("mm", {"units": "K"}, "cannot convert 'K' to 'mm'"),
+        ("degrees_celcius", {"units": "K"}, "unknown units in 'K' to 'degrees_celcius'"),
+        ("degC", {}, "no units to convert to 'degC'"),
+    ):
+        with pytest.raises(ValueError, match=refusal):
+            convert_units(daily.assign_attrs(**attrs) if attrs else daily.drop_attrs(), units)
+
+
 # -- `units` in the save_result options is a declaration, not an escape hatch (CLIM-918) ------
 
 

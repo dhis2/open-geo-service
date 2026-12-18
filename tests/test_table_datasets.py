@@ -20,6 +20,8 @@ from open_geo_service import config as api_config
 from open_geo_service import storage
 from open_geo_service.features import store as feature_store
 from open_geo_service.ingestions import services as ingestion_services
+from open_geo_service.ingestions.records import DatasetIdTaken
+from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.shared import versions
 from open_geo_service.storage import layout
 from open_geo_service.storage import local as storage_local
@@ -186,6 +188,34 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
         store.write_rows(**earlier, on_stale="refuse")
     latest = store.latest_record("precip_districts")
     assert latest is not None and latest.artifact_id == renamed.artifact_id
+    # An earlier computation that had no value for D2 does not remove the later one's (CLIM-2307).
+    late = store.write_rows(
+        dataset_id="precip_districts",
+        collection_id="districts",
+        rows=[_row("D1", 10.0)],
+        computed_at=FIRST,
+        complete_periods=["2026-01"],
+    )
+    assert store.read_rows(late).to_pylist() == store.read_rows(renamed).to_pylist()
+
+    # A save over an interval empties a period it covers but has no rows for, and an earlier
+    # computation cannot restore it: a save is refused, a pipeline delivery leaves it empty.
+    later = datetime(2026, 5, 1, tzinfo=UTC)
+    interval = (datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 3, 1, tzinfo=UTC))
+    emptied = store.write_rows(
+        dataset_id="precip_districts",
+        collection_id="districts",
+        rows=[_row("D1", 5.0, period_start="2026-02-01")],
+        computed_at=later,
+        replaces=interval,
+    )
+    assert [row["period_start"] for row in store.read_rows(emptied).to_pylist()] == [date(2026, 2, 1)]
+    older: dict[str, Any] = {name: value for name, value in earlier.items() if name != "replaces"}
+    older["computed_at"] = LATER
+    with pytest.raises(store.StaleWrite, match="later computation wrote 2026-01"):
+        store.write_rows(**older, replaces=interval, on_stale="refuse")
+    restored = store.write_rows(**older, complete_periods=["2026-01"])
+    assert store.read_rows(restored).to_pylist() == store.read_rows(emptied).to_pylist()
 
 
 def test_a_new_collection_version_replaces_the_collections_rows_and_refuses_rows_for_the_old_one() -> None:
@@ -473,15 +503,17 @@ def test_a_table_dataset_is_listed_and_described_as_one(client: TestClient) -> N
 
 
 def _cube(values: list[float], reducer: str | None = "mean") -> Any:
+    """D1's and D2's values for each day from 2026-01-01, two values a day."""
     import numpy as np
     import xarray as xr
 
     from open_geo_service.shared.vectors import SPATIAL_REDUCER_ATTR
 
+    days = np.arange(np.datetime64("2026-01-01"), np.datetime64("2026-01-01") + np.timedelta64(len(values) // 2, "D"))
     cube = xr.DataArray(
-        np.array(values, dtype="float64").reshape(1, 2),
+        np.array(values, dtype="float64").reshape(-1, 2),
         dims=("t", "geometry"),
-        coords={"t": np.array(["2026-01-01"], dtype="datetime64[ns]"), "feature_id": ("geometry", ["D1", "D2"])},
+        coords={"t": days.astype("datetime64[ns]"), "feature_id": ("geometry", ["D1", "D2"])},
         name="tp",
     )
     if reducer:
@@ -498,10 +530,10 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     from open_geo_service.openeo.job_store import store_create_job
     from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 
-    # As aggregate_spatial_weighted gives it: D2 has no valid cells.
+    # As aggregate_spatial_weighted gives it: D2 has no valid cells, so no value and no row (CLIM-2307).
     cube = _cube([1.5, math.nan]).assign_coords(coverage=(("t", "geometry"), [[0.8, 0.0]]))
     rendered = plugin.render(cube, plugin.validate_mapping(dict(_MAPPING)))
-    assert rendered.record_count == 2 and rendered.periods == ("2026-01-01",)
+    assert (rendered.record_count, rendered.skipped_count, rendered.periods) == (1, 1, ("2026-01-01",))
     metadata = pq.ParquetFile(io.BytesIO(rendered.content)).metadata
     assert {metadata.row_group(0).column(i).compression for i in range(metadata.num_columns)} == {"ZSTD"}
 
@@ -514,7 +546,7 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     }
     store_create_job(OpenEOJobRecord(id="job-1", status=OpenEOJobStatus.FINISHED, created=FIRST, process=process))
     report = plugin.send(rendered.content, "tables", context=JobDeliveryContext(source_job_id="job-1"))
-    assert report.outcome == "success" and report.imported == 2
+    assert report.outcome == "success" and report.imported == 1
     # The table's STAC collection says how the job computed its rows.
     [processor] = [
         provider
@@ -530,10 +562,9 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     rows = store.read_rows(record).to_pylist()
     assert [(row["feature_id"], row["value"], row["coverage"], row["reducer"], row["unit"]) for row in rows] == [
         ("D1", 1.5, 0.8, "mean", "mm"),
-        ("D2", None, 0.0, "mean", "mm"),
     ]
 
-    # Sent again, as an operator may after an unconfirmed delivery: the same two values, unchanged.
+    # Sent again, as an operator may after an unconfirmed delivery: the same value, unchanged.
     assert plugin.send(rendered.content, "tables").outcome == "success"
     again = ingestion_services.published_table_artifacts_by_dataset()["precip_districts"]
     assert store.read_rows(again).to_pylist() == rows
@@ -586,6 +617,22 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     assert cursor["delivery_checkpoints"]["table_update_owed"] == {"periods": ["2026-01-01"]}
     named = store.latest_record("precip_districts")
     assert named is not None and named.dataset_name == "Precipitation"
+
+    # A later job keeps the first day and has no values for the second; an earlier job's delivery,
+    # sent again after it, brings back neither the first day's values nor the second's (CLIM-2307).
+    def started(at: str) -> JobDeliveryContext:
+        return JobDeliveryContext(source_job_id="job-1", source_provenance={"started_at": at})
+
+    newer = plugin.render(_cube([8.0, 9.0, math.nan, math.nan]), plugin.validate_mapping(dict(_MAPPING)))
+    older = plugin.render(_cube([4.0, 5.0, 6.0, 7.0]), plugin.validate_mapping(dict(_MAPPING)))
+    assert plugin.send(newer.content, "tables", context=started("2026-03-01T00:00:00+00:00")).outcome == "success"
+    assert plugin.send(older.content, "tables", context=started("2026-02-01T00:00:00+00:00")).outcome == "success"
+    latest = store.latest_record("precip_districts")
+    assert latest is not None
+    assert [(row["period_start"], row["feature_id"], row["value"]) for row in store.read_rows(latest).to_pylist()] == [
+        (date(2026, 1, 1), "D1", 8.0),
+        (date(2026, 1, 1), "D2", 9.0),
+    ]
 
 
 def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_report(
@@ -721,7 +768,7 @@ def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() ->
     context = DestinationContext(export_id="p", datasets=(), feature_collections=("regions",))
     checks = {check.id: check for check in plugin.check_destination({"dataset_id": "districts"}, context)}
     assert (
-        checks["table_dataset"].status == "fail" and "held by a geoparquet dataset" in checks["table_dataset"].message
+        checks["table_dataset"].status == "fail" and "held by a feature collection;" in checks["table_dataset"].message
     )
     assert checks["feature_collection"].status == "fail" and "'regions'" in checks["feature_collection"].message
 
@@ -730,6 +777,12 @@ def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() ->
     assert {check.status for check in checks.values()} == {"pass"}
     bad = plugin.check_destination({"dataset_id": "no spaces"}, context)
     assert [check.status for check in bad] == ["fail"]
+
+    # One id is one dataset of any kind: a raster under a table's id is refused as well.
+    table = _write([_row("D1", 1.0)])
+    raster = table.model_copy(update={"artifact_id": "raster", "format": ArtifactFormat.ICECHUNK})
+    with pytest.raises(DatasetIdTaken, match="held by a table"):
+        store_records([*ingestion_services._load_records(), raster])  # pyright: ignore[reportPrivateUsage]
 
 
 def test_a_dataset_keeps_one_period_type_and_its_zstd_files_carry_it(stores: Path) -> None:

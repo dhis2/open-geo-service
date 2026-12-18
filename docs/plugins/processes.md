@@ -25,7 +25,7 @@ def precip_anomaly(pr: xr.DataArray, baseline: float = 0.0) -> xr.DataArray:
     return pr - baseline
 ```
 
-The `@process` decorator derives the process id (function name), summary, parameter names, types, and defaults from the function signature and docstring. Use explicit metadata to override descriptions:
+The `@process` decorator derives the process id (function name), summary, parameter names, types, and defaults from the function signature and docstring. A parameter or result annotated `xr.DataArray` or `xr.Dataset` is described as a data cube, so clients and the openEO editor know to pass it one; `str`, `int`, `float` and `bool` are described as such, and any other annotation as any value. Use explicit metadata to override descriptions:
 
 ```python
 @process(
