@@ -287,7 +287,7 @@ def test_run_graph_attaches_native_observations(monkeypatch: pytest.MonkeyPatch)
 
             return execute
 
-    monkeypatch.setattr("openeo_pg_parser_networkx.OpenEOProcessGraph", Graph)
+    monkeypatch.setattr("openeo_pg_parser_networkx.graph.OpenEOProcessGraph", Graph)
     result = execution.run_process_graph({"process_graph": {}})
     assert result.provenance["sources"][0]["artifact_id"] == "artifact-1"
 

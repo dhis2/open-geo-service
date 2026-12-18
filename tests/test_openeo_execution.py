@@ -676,7 +676,7 @@ def test_run_process_graph_maps_invalid_graph_errors_to_400(monkeypatch: pytest.
 
             return _runner
 
-    monkeypatch.setattr("openeo_pg_parser_networkx.OpenEOProcessGraph", FakeGraph)
+    monkeypatch.setattr("openeo_pg_parser_networkx.graph.OpenEOProcessGraph", FakeGraph)
 
     with pytest.raises(Exception) as exc_info:
         run_process_graph({"process_graph": {"result": {"process_id": "missing", "result": True}}})
@@ -697,7 +697,7 @@ def test_run_process_graph_keeps_runtime_failures_as_500(monkeypatch: pytest.Mon
 
             return _runner
 
-    monkeypatch.setattr("openeo_pg_parser_networkx.OpenEOProcessGraph", FakeGraph)
+    monkeypatch.setattr("openeo_pg_parser_networkx.graph.OpenEOProcessGraph", FakeGraph)
 
     with pytest.raises(Exception) as exc_info:
         run_process_graph({"process_graph": {"result": {"process_id": "add", "result": True}}})

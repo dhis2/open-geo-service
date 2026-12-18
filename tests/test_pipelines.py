@@ -413,7 +413,7 @@ _OUTER: dict[str, Any] = {
 
 
 def test_a_queued_run_keeps_the_workflow_it_was_approved_with(instance: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    from openeo_pg_parser_networkx import OpenEOProcessGraph
+    from openeo_pg_parser_networkx.graph import OpenEOProcessGraph
 
     builtin = workflow_store.get_workflow("aggregate_by_features")
     assert builtin is not None
