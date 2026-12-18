@@ -95,8 +95,8 @@ def open_or_create_repository(store: str | Path) -> icechunk.Repository:
 # in a bucket, each read a billed request and a round trip (CLIM-2181). Sharing the object is
 # safe: Icechunk reads a branch afresh on every lookup, so it sees commits made through another
 # object or process, and the object holds no settings that change after it is opened. Only
-# `catalog/` is cached, as GeoService never deletes a store there; a deleted store would still
-# read as existing.
+# `catalog/` is cached, where a store is deleted only through `forget_repository`, which drops it;
+# a store deleted any other way would still read as existing.
 _repositories: dict[tuple[s3.S3Settings | None, str], icechunk.Repository] = {}
 _repositories_lock = threading.Lock()
 
@@ -126,6 +126,14 @@ def _remember(store: str | Path, repo: icechunk.Repository) -> icechunk.Reposito
         return repo
     with _repositories_lock:
         return _repositories.setdefault(key, repo)
+
+
+def forget_repository(store: str | Path) -> None:
+    """Drop *store*'s cached repository, before its files are deleted, so it no longer reads as existing."""
+    key = _cache_key(store)
+    if key is not None:
+        with _repositories_lock:
+            _repositories.pop(key, None)
 
 
 def added_chunk_bytes(store: str | Path, since_snapshot: str, branch: str) -> int:

@@ -22,6 +22,7 @@ from open_geo_service.ingestions.artifact_paths import decode_record_paths, enco
 from open_geo_service.ingestions.schemas import ArtifactRecord, PublicationStatus
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.state import db
+from open_geo_service.storage import layout
 
 _T = TypeVar("_T")
 
@@ -44,6 +45,37 @@ def columns(record: ArtifactRecord) -> tuple[str, str, int, str]:
         int(record.publication.status == PublicationStatus.PUBLISHED),
         db.utc_text(record.created_at),
     )
+
+
+class DatasetBeingDeleted(ValueError):
+    """A record refused for a dataset whose delete has not finished (`ingestions/deletion.py`)."""
+
+
+class DatasetIdTaken(ValueError):
+    """A dataset id refused: a dataset of another kind holds it, and one id is one dataset."""
+
+
+_KIND_NAMES = {
+    layout.Kind.RASTER: "raster dataset",
+    layout.Kind.VECTOR: "feature collection",
+    layout.Kind.TABLE: "table dataset",
+}
+
+
+def require_free_id(dataset_id: str, kind: layout.Kind) -> None:
+    """Refuse *dataset_id* for a dataset of *kind* while a dataset of another kind holds it.
+
+    The record write enforces the rule. Each write path also asks before it writes any file, so a
+    refused write leaves nothing behind in the data folder or the dataset templates.
+    """
+    _require_free_id(db.connection(), dataset_id, kind)
+
+
+def _require_free_id(connection: sqlite3.Connection, dataset_id: str, kind: layout.Kind) -> None:
+    query = "SELECT DISTINCT json_extract(record, '$.format') FROM records WHERE dataset_id = ?"
+    held = {layout.kind_of(str(stored_as)) for (stored_as,) in connection.execute(query, (dataset_id,))} - {kind}
+    if held:
+        raise DatasetIdTaken(f"dataset id '{dataset_id}' is held by a {_KIND_NAMES[held.pop()]}; choose another id")
 
 
 def load_records() -> list[ArtifactRecord]:
@@ -154,12 +186,23 @@ def _write(connection: sqlite3.Connection, stored: dict[str, tuple[int, str]], r
             continue
         previous = seq
         artifact_id, dataset_id, published, created_at = columns(record)
+        if record.artifact_id not in stored:
+            if _being_deleted(connection, dataset_id):
+                raise DatasetBeingDeleted(
+                    f"Dataset '{dataset_id}' is being deleted; try again once the delete finishes"
+                )
+            _require_free_id(connection, dataset_id, layout.kind_of(record.format))
         connection.execute(
             "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (artifact_id) DO UPDATE SET "
             "seq = excluded.seq, dataset_id = excluded.dataset_id, published = excluded.published, "
             "created_at = excluded.created_at, record = excluded.record",
             (artifact_id, seq, dataset_id, published, created_at, text),
         )
+
+
+def _being_deleted(connection: sqlite3.Connection, dataset_id: str) -> bool:
+    found = connection.execute("SELECT 1 FROM dataset_deletions WHERE dataset_id = ?", (dataset_id,)).fetchone()
+    return found is not None
 
 
 def _decode(artifact_id: str, text: str) -> ArtifactRecord:

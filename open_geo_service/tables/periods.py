@@ -6,7 +6,8 @@ the period's last day and its label (`2026-01`, `2026-Q1`), and sets of starts i
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+import re
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 
 
@@ -83,9 +84,17 @@ def period_ranges(starts: Iterable[date], period_type: str | None) -> list[tuple
     return [(period_label(first, period_type), period_label(final, period_type)) for first, final in ranges]
 
 
-def starts_labelled(starts: Iterable[date], period_type: str | None, labels: Collection[str]) -> list[date]:
-    """The days of *starts* whose periods are labelled one of *labels*, such as `2026-01`."""
-    return [start for start in starts if period_label(start, period_type) in labels]
+def start_of_label(label: str, period_type: str | None) -> date:
+    """The first day of the period labelled *label*, as `period_label` names it: `2026-01`, `2026-Q1`."""
+    from open_geo_service.shared.time import period_days
+
+    quarter = re.fullmatch(r"(\d{4})-Q([1-4])", label)
+    day = (
+        date(int(quarter[1]), 3 * int(quarter[2]) - 2, 1)
+        if quarter
+        else date.fromisoformat(period_days(label, label)[0])
+    )
+    return start_of_period(day, period_type)
 
 
 def starts_inside(starts: Iterable[date], period_type: str | None, first: datetime, end: datetime) -> list[date]:

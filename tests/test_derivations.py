@@ -7,22 +7,26 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import numpy as np
 import pytest
 
 from open_geo_service.data_registry import recipes
 from open_geo_service.data_registry.recipes import Recipe
 from open_geo_service.derivations import service as derivations
+from open_geo_service.ingestions.services import get_latest_artifact_for_dataset_or_404
 from open_geo_service.jobs import dispatch
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
+from open_geo_service.openeo import execution, workflows
 from open_geo_service.openeo import jobs as openeo_jobs
-from open_geo_service.openeo import workflows
+from open_geo_service.openeo.execution import SaveResultEnvelope
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 from tests.conftest import MountedClientFactory
 from tests.test_managed_publish_units import managed_instance  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.test_openeo_publication_events import (
     _DATASET,
+    _cube,
     _job,
     service,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
@@ -525,6 +529,25 @@ def test_one_failing_consumer_does_not_keep_events_from_the_others(monkeypatch: 
     assert received == ["rain-1:0"]
 
 
+def _temporal_extent(process: dict[str, Any]) -> list[str]:
+    """The interval a refresh job's graph fills in, wherever freezing put it."""
+    found: list[list[str]] = []
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key == "temporal_extent" and isinstance(item, list) and all(isinstance(v, str) for v in item):
+                    found.append(cast(list[str], item))
+                else:
+                    visit(item)
+        elif isinstance(value, list):
+            for item in value:
+                visit(item)
+
+    visit(process["process_graph"])
+    return found[0]
+
+
 def test_an_input_update_refreshes_the_derived_dataset_and_its_pipeline_hears_of_it_across_a_restart(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -555,9 +578,9 @@ def test_an_input_update_refreshes_the_derived_dataset_and_its_pipeline_hears_of
         openeo.set_event_consumer(dispatch.consume)
         openeo.set_finished_listener(derivations.on_job_finished)
 
-    def synced(number: int) -> JobEvent:
+    def synced(number: int, *changes: tuple[str, str]) -> JobEvent:
         """The input's update, persisted with its sync job, after the run that created the dataset."""
-        event = _update(number).model_copy(update={"time": utc_now()})
+        event = _update(number, "rain", *changes).model_copy(update={"time": utc_now()})
         native_store.create_job_record(
             JobRecord(
                 job_id=f"sync-{number}",
@@ -569,7 +592,8 @@ def test_an_input_update_refreshes_the_derived_dataset_and_its_pipeline_hears_of
         )
         return event
 
-    def refreshes(expected: int) -> list[OpenEOJobRecord]:
+    def refreshes(expected: int, published: int | None = None) -> list[OpenEOJobRecord]:
+        """The finished refreshes, oldest first, once ``expected`` finished and ``published`` (all) published."""
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             done = [
@@ -577,8 +601,8 @@ def test_an_input_update_refreshes_the_derived_dataset_and_its_pipeline_hears_of
                 for job in openeo_jobs.store_list_jobs()
                 if job.trigger_id == f"derive:{_DATASET}" and job.status == OpenEOJobStatus.FINISHED
             ]
-            if len(done) >= expected and heard.count(_DATASET) >= expected:
-                return done
+            if len(done) >= expected and heard.count(_DATASET) >= (expected if published is None else published):
+                return sorted(done, key=lambda job: (job.created, job.id))
             time.sleep(0.05)
         pytest.fail(f"expected {expected} finished refreshes of {_DATASET}")
 
@@ -615,5 +639,33 @@ def test_an_input_update_refreshes_the_derived_dataset_and_its_pipeline_hears_of
         assert len(refreshes(2)) == 2
         # The pipelines hear the input's update, then each refresh's publication.
         assert heard == ["rain", _DATASET, _DATASET]
+
+        # The input has values up to day 4: a refresh of days 4 and 5 leaves day 5 out as empty.
+        available = [np.datetime64("2026-01-04")]
+
+        def computed(process: dict[str, Any], *args: Any, **kwargs: Any) -> SaveResultEnvelope:
+            start, end = _temporal_extent(process)
+            days = int((np.datetime64(end) - np.datetime64(start)) / np.timedelta64(1, "D")) + 1
+            empty = max(0, int((np.datetime64(end) - available[0]) / np.timedelta64(1, "D")))
+            cube = _cube(2.0, start=start, periods=days, empty_tail=min(empty, days))
+            return SaveResultEnvelope(cube, "ZARR", {"dataset_id": _DATASET, "variable": "precip"})
+
+        monkeypatch.setattr(execution, "run_process_graph", computed)
+        dispatch.consume([synced(3, ("2026-01-04", "2026-01-05"))])
+        held = refreshes(3)[-1]
+        assert held.events[0].data["changes"] == [{"start": "2026-01-04", "end": "2026-01-04"}]
+        # The next update lists only day 6; its refresh starts at day 5, after the last stored day.
+        available[0] = np.datetime64("2026-01-06")
+        dispatch.consume([synced(4, ("2026-01-06", "2026-01-06"))])
+        caught_up = refreshes(4)[-1]
+        assert _temporal_extent(caught_up.process) == ["2026-01-05", "2026-01-06"]
+        assert caught_up.events[0].data["changes"] == [{"start": "2026-01-05", "end": "2026-01-06"}]
+        # A refresh with no values at all writes nothing and emits no update.
+        dispatch.consume([synced(5, ("2026-01-07", "2026-01-07"))])
+        nothing = refreshes(5, published=4)[-1]
+        assert nothing.events == [] and heard.count(_DATASET) == 4
+        assert get_latest_artifact_for_dataset_or_404(_DATASET).coverage.temporal.end == "2026-01-06"
+        refreshed = [job for job in openeo_jobs.store_list_jobs() if job.trigger_id == f"derive:{_DATASET}"]
+        assert all(job.status == OpenEOJobStatus.FINISHED for job in refreshed)  # none failed, none recomputed all
     finally:
         restarted.shutdown()

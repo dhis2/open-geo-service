@@ -7,7 +7,7 @@ of rows takes seconds: its cost is a join on the key and a few vectorised compar
 from __future__ import annotations
 
 import importlib
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import date, datetime
 from typing import Any, NamedTuple
 
@@ -32,6 +32,8 @@ class Merge(NamedTuple):
     """The first days of the periods the write holds in full that a later computation last computed,
     which the write leaves as they were; none for a table without a period column held in full,
     and None when no period is stale."""
+    cleared: dict[date, datetime]
+    """The first days of the complete periods a computation left without rows, with when it started."""
 
 
 def row_order(declared: TableSchema) -> list[tuple[str, str]]:
@@ -54,6 +56,7 @@ def merge_rows(
     declared: TableSchema,
     collection_id: str | None,
     complete_starts: Collection[date] = (),
+    cleared: Mapping[date, datetime] | None = None,
     *,
     complete: bool = False,
 ) -> Merge:
@@ -73,8 +76,9 @@ def merge_rows(
     whole: it replaces the stored period, removing the rows *new* lacks, unless a later
     computation last computed the period, in which case *new* changes nothing in it and the
     merge returns it as stale. When a period was last computed is its latest row's
-    `computed_at`. With *complete*, *new* is the whole table: every stored period is complete,
-    and a table without a period column is one period.
+    `computed_at`, or, for a period without rows, when a computation left it empty: *cleared*.
+    The merge returns *cleared* updated. With *complete*, *new* is the whole table: every stored
+    or cleared period is complete, and a table without a period column is one period.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
@@ -116,9 +120,11 @@ def merge_rows(
     is_matched[indices[indices >= 0]] = True
     period_column = declared.represented_by("period_start")
     gone = np.zeros(stored.num_rows, dtype=bool)
+    emptied_at = dict(cleared or {})
     # Every written row shares one `computed_at`.
     computed: datetime | None = new.column(COMPUTED_AT)[0].as_py() if new.num_rows else None
     stale: list[date] | None = None
+    replacing: list[date] = []
     if complete and period_column is None and new.num_rows:
         latest = pc.max(stored.column(COMPUTED_AT)).as_py()
         if computed is not None and latest is not None and latest > computed:
@@ -127,9 +133,13 @@ def merge_rows(
         else:
             gone = ~is_matched
     elif period_column and new.num_rows:
-        starts = pc.unique(stored.column(period_column)).drop_null().to_pylist() if complete else complete_starts
+        starts = (
+            sorted({*pc.unique(stored.column(period_column)).drop_null().to_pylist(), *emptied_at})
+            if complete
+            else complete_starts
+        )
         if starts:
-            last = _last_computed(stored, period_column, starts)
+            last = _last_computed(stored, period_column, starts, emptied_at)
             stale_starts = [start for start, when in last.items() if computed is not None and when > computed]
             replacing = [start for start in starts if start not in stale_starts]
             if stale_starts:
@@ -163,23 +173,31 @@ def merge_rows(
         changed = []
     else:
         changed = sorted(pc.unique(changed_rows.column(period_column)).to_pylist())
-    return Merge(merged, changed, stale)
+    if period_column:
+        with_rows = set(pc.unique(merged.column(period_column)).to_pylist())
+        emptied_at = {start: when for start, when in emptied_at.items() if start not in with_rows}
+        if computed is not None:
+            emptied_at |= {start: computed for start in set(replacing) - with_rows}
+    return Merge(merged, changed, stale, emptied_at)
 
 
-def _last_computed(stored: pa.Table, period_column: str, starts: Collection[date]) -> dict[date, datetime]:
-    """When each period of *starts* was last computed: its latest row's `computed_at`.
+def _last_computed(
+    stored: pa.Table, period_column: str, starts: Collection[date], emptied_at: Mapping[date, datetime]
+) -> dict[date, datetime]:
+    """When each period of *starts* was last computed: its latest row's `computed_at`, else when it was emptied.
 
-    A period with none, never computed or written without a `computed_at`, is left out.
+    A period with neither, never computed or written without a `computed_at`, is left out.
     """
     held = stored.filter(pc.is_in(stored.column(period_column), pa.array(list(starts), pa.date32())))
     latest = held.group_by(period_column).aggregate([(COMPUTED_AT, "max")])
-    return {
+    by_rows = {
         start: when
         for start, when in zip(
             latest.column(period_column).to_pylist(), latest.column(f"{COMPUTED_AT}_max").to_pylist(), strict=True
         )
         if when is not None
     }
+    return {**{start: emptied_at[start] for start in starts if start in emptied_at}, **by_rows}
 
 
 def _matches(stored: pa.Table, new: pa.Table, declared: TableSchema) -> pa.Array:
