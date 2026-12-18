@@ -167,7 +167,12 @@ def table_sources(record: ArtifactRecord) -> TableSources:
     def template_for(dataset_id: str | None) -> dict[str, Any]:
         if not dataset_id:
             return {}
-        return registry_datasets.get_dataset(dataset_id) or feature_templates.get_feature_template(dataset_id) or {}
+        return (
+            registry_datasets.get_dataset(dataset_id)
+            or feature_templates.get_feature_template(dataset_id)
+            or get_table_template(dataset_id)
+            or {}
+        )
 
     def visit(current: ArtifactRecord) -> None:
         for recorded in ingestion_services.recorded_inputs(current):

@@ -47,8 +47,6 @@ def checked_table(
     None before its first write.
     """
     table = _from_arrow(rows, declared, fixed) if isinstance(rows, pa.Table) else _from_mappings(rows, declared, fixed)
-    if table.num_rows == 0:
-        raise ValueError(f"no rows to write to table dataset '{dataset_id}'")
     for column in declared.columns:
         if not column.nullable:
             _refuse(pc.is_null(table.column(column.name)), f"{column.name} must have a value")

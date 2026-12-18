@@ -255,8 +255,8 @@ def _card(declared: object, *, where: str) -> Card:
     if chart not in CHARTS:
         raise ValueError(f"{at}: 'chart' must be one of {list(CHARTS)}")
     label, unit = declared.get("label"), declared.get("unit")
-    for name, value in (("label", label), ("unit", unit)):
-        if value is not None and not isinstance(value, str):
+    for name, text in (("label", label), ("unit", unit)):
+        if text is not None and not isinstance(text, str):
             raise ValueError(f"{at}: '{name}' must be text")
     return Card(
         id=card_id,

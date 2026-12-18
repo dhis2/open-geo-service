@@ -105,6 +105,8 @@ before:
 - after an update of a table it reads, such as a pipeline run that writes the table or a sync
   of a table data source: once per update, not once per period or feature;
 - after a table it reads is deleted, or restricted, whose card is then left out;
+- after a feature collection is restricted, or no longer one the profile is built for, whose
+  rows are then removed;
 - after a new version of its feature collection, whose rows of earlier versions it leaves out,
   as they were computed for other boundaries;
 - at startup, for a changed definition or an update a stopped instance missed.
@@ -158,6 +160,6 @@ Read the Parquet file when a client shows many features, such as a table or a ma
 district, or moves between them: one request gives all of them. Read the rows of one feature
 when a client shows one at a time, such as a popup in another system, a script or an AI assistant.
 
-A restricted table's values are never built into a profile, which is published like any
-dataset. A profile's own table can be restricted as any dataset can (see
+A restricted table's or feature collection's values are never built into a profile, which is
+published like any dataset, and the profile's provenance does not name them. A profile's own table can be restricted as any dataset can (see
 [Restricting data access](../security/restricting-data-access.md)).

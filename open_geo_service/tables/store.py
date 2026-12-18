@@ -123,7 +123,7 @@ def write_rows(
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
     row of one of them that *rows* lack is removed. With *replace_collection*, *rows* replace
-    every stored row of *collection_id* (`merge_rows`), and the rows of other collections, which
+    every stored row of *collection_id* (`merge_rows`), none removing them, and the rows of other collections, which
     the same writer rewrites, may come from other sources. A write that would store exactly what is
     stored, under the same name and schema, writes nothing and returns the current record.
     *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
@@ -371,6 +371,8 @@ def check_rows(
         written_at=utc(written_at or datetime.now(UTC), "written_at"),
         computed_at=utc(computed_at, "computed_at") if computed_at is not None else None,
     )
+    if table.num_rows == 0 and not replace_collection:
+        raise ValueError(f"no rows to write to table dataset '{dataset_id}'")
     return table.replace_schema_metadata(_metadata(declared, period_type))
 
 
@@ -630,12 +632,12 @@ def _coverage(table: pa.Table, declared: TableSchema, period_type: str | None) -
     """The period range of *table*'s rows, as period labels, and the extent of the collections they report on.
 
     Each from the column representing it: a table without a period column has no temporal extent,
-    and one without a collection column covers the whole world.
+    and one without a collection column, or without rows, covers the whole world.
     """
     from open_geo_service.features.services import registered_collection
 
     temporal = CoverageTemporal()
-    if period_column := declared.represented_by("period_start"):
+    if (period_column := declared.represented_by("period_start")) and len(table):
         dates = table.column(period_column).unique().to_pylist()
         temporal = CoverageTemporal(
             start=period_label(min(dates), period_type), end=period_label(max(dates), period_type)
@@ -647,11 +649,15 @@ def _coverage(table: pa.Table, declared: TableSchema, period_type: str | None) -
             for collection_id in sorted(table.column(collection_column).unique().to_pylist())
             if (record := registered_collection(collection_id)) is not None
         ]
-        spatial = CoverageSpatial(
-            xmin=min(box.xmin for box in boxes),
-            ymin=min(box.ymin for box in boxes),
-            xmax=max(box.xmax for box in boxes),
-            ymax=max(box.ymax for box in boxes),
+        spatial = (
+            _WHOLE_WORLD
+            if not boxes
+            else CoverageSpatial(
+                xmin=min(box.xmin for box in boxes),
+                ymin=min(box.ymin for box in boxes),
+                xmax=max(box.xmax for box in boxes),
+                ymax=max(box.ymax for box in boxes),
+            )
         )
     return ArtifactCoverage(spatial=spatial, temporal=temporal)
 

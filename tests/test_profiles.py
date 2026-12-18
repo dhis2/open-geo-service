@@ -46,6 +46,7 @@ sections:
         where: {reducer: sum}
         compare_to: rain_mean
         label: Rainfall
+        unit: mm
       - {id: rain_all, table: rain}
   - title: Land
     cards:
@@ -113,7 +114,7 @@ def _rain(month: str, d1: float, d2: float) -> None:
     )
 
 
-def _land(shares: dict[str, tuple[float, float]]) -> None:
+def _land(shares: dict[str | None, tuple[float, float]]) -> None:
     """Each district's share in each class, as `aggregate_spatial_classes` gives it."""
     rows = [
         {"feature_id": feature, "period_start": "2026-01-01", "class": code, "value": value, "reducer": "share"}
@@ -181,7 +182,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     _rain("02", 120.0, 90.0)
     _per_feature("rain_mean", "Mean rainfall", 110.0, 95.0, unit="mm")
     _per_feature("elevation", "Elevation", 1500.0, None)  # D/2 has no value, as a district outside a band
-    _land({"10": (0.6, 0.3), "50": (0.4, 0.7)})
+    _land({None: (0.1, 0.2), "10": (0.6, 0.3), "50": (0.4, 0.7)})  # None: a part with no class
 
     assert client.get("/tables/overview/rows").status_code == 404  # not built before an update or a start
     assert [profile["id"] for profile in client.get("/profiles").json()] == ["overview"]
@@ -207,8 +208,9 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
         ("2026-01-01", None, 100.0, 110.0, "mm"),
         ("2026-02-01", None, 120.0, 110.0, "mm"),
     ]
-    # Split by class: each class matched to the comparison's same class.
+    # Split by class: each class matched to the comparison's same class, a null one included.
     assert _card(client, "land_cover") == [
+        ("2026-01-01", None, 0.1, 0.1, None),
         ("2026-01-01", "10", 0.6, 0.6, None),
         ("2026-01-01", "50", 0.4, 0.4, None),
     ]
@@ -241,7 +243,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     assert client.get("/datasets/overview").json()["dataset_name"] == "Place overview"
     response = client.get("/tables/overview/data.parquet")
     features = [row["feature_id"] for row in pq.read_table(io.BytesIO(response.content)).to_pylist()]
-    assert features == ["D/2"] * 5 + ["D1"] * 5
+    assert features == ["D/2"] * 6 + ["D1"] * 6
     collection = client.get("/stac/tables/overview/collection.json").json()
     assert {link["href"] for link in collection["links"] if link["rel"] == "derived_from"} == {
         "../rain/collection.json",
@@ -312,6 +314,26 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     assert client.put("/datasets/elevation/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
     build.run_pending()
     assert _card(client, "elevation") == [(None, None, 1500.0, None, "m")]
+    # A collection's rows are removed once it is restricted, or none of its cards has values,
+    # here the profile's only card reading a table restricted since.
+    definition.write_text(
+        "id: overview\ntitle: Place overview\nfeatures: [districts]\n"
+        "sections:\n  - title: Land\n    cards:\n      - table: elevation\n"
+    )
+    reset_profile_caches()
+    _updated("elevation")
+    for dataset_id in ("districts", "elevation"):
+        assert client.put(f"/datasets/{dataset_id}/access", json=restricted, headers=OPERATOR).status_code == 200
+        build.run_pending()
+        assert client.get("/tables/overview/rows", headers=OPERATOR).json()["items"] == []
+        assert dataset_id not in _notes(client)
+        assert client.put(f"/datasets/{dataset_id}/access", json={"mode": "unrestricted"}, headers=OPERATOR)
+        if dataset_id == "districts":
+            build.run_pending()
+            assert _card(client, "elevation") == [(None, None, 1500.0, None, "m")]
+    definition.write_text(PROFILE)
+    reset_profile_caches()
+    _updated("rain")
     # The profile's own table is restricted as any dataset is.
     assert client.put("/datasets/overview/access", json=restricted, headers=OPERATOR).status_code == 200
     assert client.get("/tables/overview/rows").status_code == 401
@@ -342,7 +364,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
 @pytest.mark.parametrize(
     ("definition", "message"),
     [
-        (PROFILE.replace("chart: none", "colour: red"), "overview.yaml, line 13: unknown key 'colour'"),
+        (PROFILE.replace("chart: none", "colour: red"), "overview.yaml, line 14: unknown key 'colour'"),
         (PROFILE.replace("      - table: ndvi", "      - table: elevation"), "more than one card 'elevation'"),
         (PROFILE.replace("label: Rainfall", "history: ten years"), "line 6: 'history' must be a number of years"),
         (

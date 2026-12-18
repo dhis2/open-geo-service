@@ -19,6 +19,7 @@ from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions.schemas import ArtifactProvenance
 from open_geo_service.tables import schemas, store
+from open_geo_service.tables import templates as table_templates
 from tests.test_table_datasets import _row, stores  # noqa: F401  # pyright: ignore[reportUnusedImport]  (autouse)
 
 PRECIP = {
@@ -42,6 +43,7 @@ DISTRICTS = {
     "license": "ODbL-1.0",
     "providers": [{"name": "Overture Maps", "url": "https://overturemaps.org", "roles": ["producer", "licensor"]}],
 }
+STATIONS = {"id": "rain_gauges", "name": "Gauges", "license": "CC-BY-4.0", "providers": [{"name": "MET Norway"}]}
 
 
 @pytest.fixture(autouse=True)
@@ -50,6 +52,9 @@ def templates(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registry_datasets, "get_dataset", lambda dataset_id: rasters.get(dataset_id))
     monkeypatch.setattr(
         feature_templates, "get_feature_template", lambda dataset_id: DISTRICTS if dataset_id == "districts" else None
+    )
+    monkeypatch.setattr(
+        table_templates, "get_table_template", lambda dataset_id: STATIONS if dataset_id == "rain_gauges" else None
     )
 
 
@@ -101,6 +106,9 @@ def test_one_source_licence_is_the_tables_licence(client: TestClient) -> None:
     listed = _listed(client)
     assert listed["license"] == "CC-BY-4.0"
     assert [provider["name"] for provider in listed["providers"]] == ["UCSB Climate Hazards Center"]
+    # A table data source is a source as a raster or vector one is.
+    _computed("rain_gauges", dataset_id="from_gauges")
+    assert [provider["name"] for provider in _listed(client, "from_gauges")["providers"]] == ["MET Norway"]
 
 
 def test_a_source_licence_without_an_spdx_identifier_makes_the_table_other_and_links_it(client: TestClient) -> None:

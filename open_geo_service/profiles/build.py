@@ -83,27 +83,32 @@ class CardRows:
 
 
 def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
-    """Write the profile's rows for *collection_id* from the tables' current rows; None when there are none.
+    """Write the profile's rows for *collection_id* from the tables' current rows; None when there is nothing to write.
 
-    The rows replace every stored row of the collection. A restricted collection is not built.
+    The rows replace every stored row of the collection, so a card left out, or a collection the
+    profile no longer covers (`collections`), such as one restricted since, has its rows removed.
     """
     from open_geo_service import __version__
-    from open_geo_service.ingestions import access
     from open_geo_service.ingestions.schemas import ArtifactProvenance
     from open_geo_service.tables import store
 
     with _build_lock:
-        if collection_id in access.restricted_datasets():
-            logger.warning("Profile '%s' is not built for restricted collection '%s'", profile.id, collection_id)
-            return None
+        covered = collections(profile)
+        existing = store.latest_record(profile.id)
         inputs = _inputs(profile)
-        cards = [_readable_card_rows(card, collection_id) for card in profile.cards]
-        rows = pa.concat_tables([card.rows for card in cards])
+        cards = [_readable_card_rows(card, collection_id) for card in profile.cards] if collection_id in covered else []
+        rows = pa.concat_tables([_ROWS.empty_table(), *(card.rows for card in cards)])
         if not len(rows):
             logger.warning("Profile '%s' has no values for collection '%s'", profile.id, collection_id)
-            return None
-        built = {"inputs": inputs, "collection_version": _collection_version(collection_id)}
-        earlier = _built(profile, store.latest_record(profile.id)) or {}
+            if existing is None:
+                return None
+        earlier = {
+            built_id: built
+            for built_id, built in (_built(profile, existing) or {}).items()
+            if built_id in covered and built_id != collection_id
+        }
+        if collection_id in covered:
+            earlier[collection_id] = {"inputs": inputs, "collection_version": _collection_version(collection_id)}
         read = [table for table, file in inputs.items() if file is not None]
         notes: dict[str, list[str]] = {}
         for table, note in (note for card in cards for note in card.notes):
@@ -116,15 +121,12 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
                 "snapshot_id": None,
                 "note": "; ".join(notes[dataset_id]) if dataset_id in notes else None,
             }
-            for dataset_id in sorted({*read, *collections(profile)})
+            for dataset_id in sorted({*read, *covered})
         ]
         provenance = ArtifactProvenance(
             producer_kind="profile",
             ogs_version=__version__,
-            execution={
-                "sources": sources,
-                "profile": {"digest": profile.data_digest(), "collections": earlier | {collection_id: built}},
-            },
+            execution={"sources": sources, "profile": {"digest": profile.data_digest(), "collections": earlier}},
         )
         record = store.write_rows(
             dataset_id=profile.id,
@@ -164,18 +166,32 @@ def is_current(profile: Profile, collection_id: str) -> bool:
 def rebuild_stale(tables: Iterable[str] | None = None) -> list[tuple[str, str]]:
     """Rebuild every profile file that is not current, or only those of profiles reading *tables*.
 
+    A collection the profile has rows of but no longer covers, such as one restricted since, has
+    them removed; one no longer registered keeps them, as in any table (`store.read_rows`).
     Returns the (profile, collection) pairs rebuilt. One that fails is logged and does not keep
     the others from being rebuilt.
     """
+    from open_geo_service.features.services import registered_collections
+    from open_geo_service.tables import store
+
     changed = set(tables) if tables is not None else None
     rebuilt: list[tuple[str, str]] = []
     for profile in list_profiles():
-        built_for = collections(profile)
-        if changed is not None and not (profile.tables() | set(built_for)) & changed:
+        try:
+            covered = collections(profile)
+            record = store.latest_record(profile.id)
+            stored = set(store.summarize(record).collection_ids) if record is not None else set()
+            uncovered = (stored - set(covered)) & set(registered_collections())
+        except Exception:
+            logger.exception("Profile '%s' could not be checked", profile.id)
             continue
-        for collection_id in built_for:
+        if changed is not None and not (profile.tables() | set(covered) | uncovered) & changed:
+            continue
+        for collection_id in [*covered, *sorted(uncovered)]:
             try:
-                if not is_current(profile, collection_id) and build(profile, collection_id) is not None:
+                if (collection_id in uncovered or not is_current(profile, collection_id)) and build(
+                    profile, collection_id
+                ) is not None:
                     rebuilt.append((profile.id, collection_id))
             except Exception:
                 logger.exception("Profile '%s' for collection '%s' could not be built", profile.id, collection_id)
@@ -187,22 +203,23 @@ def collections(profile: Profile) -> list[str]:
 
     A table reports on the collections in its collection column, so one without that column,
     such as a table of one value per feature, names none: a profile of only such tables names
-    its collections in `features`. A collection no longer registered is left out.
+    its collections in `features`. A collection that is restricted or no longer registered is left out.
     """
     from open_geo_service.features.services import registered_collections
     from open_geo_service.ingestions import access
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.tables import store
 
-    if profile.features:
-        return list(profile.features)
     restricted = access.restricted_datasets()
+    available = set(registered_collections()) - set(restricted)
+    if profile.features:
+        return [collection_id for collection_id in profile.features if collection_id in available]
     found: set[str] = set()
     for table in {card.table for card in profile.cards} - set(restricted):
         record = ingestion_services.published_table_artifact(table)
         if record is not None:
             found.update(store.summarize(record).collection_ids)
-    return sorted(found & set(registered_collections()))
+    return sorted(found & available)
 
 
 def consume(events: list[Any]) -> None:
@@ -357,8 +374,9 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
     if comparison is None:
         joined = rows.append_column("comparison", pa.nulls(len(rows), pa.float64()))
     else:
-        values, keys = comparison[0].select([*comparison[1], "comparison", "comparison_unit"]), comparison[1]
-        joined = _same_unit(rows.join(values, keys=keys, join_type="left outer"), result)
+        keys = ["part_key" if key == "part" else key for key in comparison[1]]
+        values = _with_part_key(comparison[0]).select([*keys, "comparison", "comparison_unit"])
+        joined = _same_unit(_with_part_key(rows).join(values, keys=keys, join_type="left outer"), result)
     result.rows = pa.table(
         {
             "card": pa.array([card.id] * len(joined), pa.string()),
@@ -373,6 +391,11 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
         schema=_ROWS,
     ).sort_by([("feature_id", "ascending"), ("period", "ascending"), ("part", "ascending")])
     return result
+
+
+def _with_part_key(table: pa.Table) -> pa.Table:
+    """*table* with its part as a join key, a null part matching a null: Arrow's joins never match a null key."""
+    return table.append_column("part_key", pc.fill_null(table.column("part"), "\x00"))
 
 
 def _comparison(card: Card, collection_id: str, result: CardRows) -> tuple[pa.Table, list[str]] | None:
