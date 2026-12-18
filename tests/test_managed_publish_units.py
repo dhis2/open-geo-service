@@ -397,6 +397,11 @@ def test_an_xclim_index_is_converted_into_its_templates_units(
     anomaly_in_celsius = convert_units(anomaly, "degC")
     assert anomaly_in_celsius.values.ravel().tolist() == pytest.approx([0.5] * anomaly.size)
     assert anomaly_in_celsius.attrs["units_metadata"] == "temperature: difference"
+    # As does one in Fahrenheit without a standard_name: 59 degF against a normal of 50 degF is 5 degC warmer.
+    fahrenheit = xr.full_like(envelope.data, 50.0).drop_attrs().assign_attrs(units="degF")
+    normal_f = climatological_normal(fahrenheit, frequency="month")
+    anomaly_f = convert_units(compute_anomaly((fahrenheit + 9.0).assign_attrs(fahrenheit.attrs), normal_f), "degC")
+    assert anomaly_f.values.ravel().tolist() == pytest.approx([5.0] * anomaly_f.size)
 
     # Empty units declare a dimensionless result, such as SPI, which converts to another ratio.
     assert convert_units(daily.assign_attrs(units=""), "%").attrs["units"] == "%"
