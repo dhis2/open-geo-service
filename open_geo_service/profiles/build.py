@@ -127,7 +127,7 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
         record = store.write_rows(
             dataset_id=profile.id,
             collection_id=collection_id,
-            rows=rows.to_pylist(),
+            rows=rows,
             schema=SCHEMA_ID,
             dataset_name=profile.title,
             provenance=provenance,

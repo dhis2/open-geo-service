@@ -112,7 +112,8 @@ A write to a table without a period column, such as an elevation, is not announc
 update, so it does not rebuild the profiles that read it. They show its new values after the
 next start, or after an update of another table the profile reads.
 
-A rebuild reads each table once, so it costs one read per card, whatever the number of features.
+A rebuild reads each table once, so it costs one read per card, whatever the number of features,
+and replaces the collection's rows as a whole: each row's `written_at` is the rebuild's.
 
 Only the writer builds profiles. A [reader](../setup/instance-guide.md#a-reader-beside-the-writer)
 serves a profile's table as any table, and its build as the writer recorded it, so it needs the

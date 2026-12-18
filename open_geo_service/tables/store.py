@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime, timedelta
@@ -51,12 +50,11 @@ from open_geo_service.shared import versions
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION
 from open_geo_service.shared.urls import require_segment_safe_id
 from open_geo_service.storage import layout, writer_lease
+from open_geo_service.tables.checks import checked_table, utc
 from open_geo_service.tables.merge import merge_rows, row_order
 from open_geo_service.tables.schemas import (
-    COMPUTED_AT,
     DEFAULT_SCHEMA,
     TYPES,
-    WRITTEN_AT,
     TableSchema,
     declared_schema,
     get_schema,
@@ -70,8 +68,6 @@ whether a period column holds the start of a day, a month or a year."""
 
 SCHEMA_KEY = b"ogs:table_schema"
 """Parquet metadata key holding the declaration of the dataset's schema (`tables.schemas`), as JSON."""
-
-_INT_RANGES = {"int32": (-(2**31), 2**31 - 1), "int64": (-(2**63), 2**63 - 1)}
 
 
 def schema_of(record: ArtifactRecord | None) -> TableSchema:
@@ -105,7 +101,7 @@ def _dataset_lock(dataset_id: str) -> AbstractContextManager[bool]:
 def write_rows(
     *,
     dataset_id: str,
-    rows: Iterable[Mapping[str, Any]],
+    rows: Iterable[Mapping[str, Any]] | pa.Table,
     collection_id: str | None = None,
     schema: str | None = None,
     dataset_name: str | None = None,
@@ -126,9 +122,9 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed. With *replace_collection*, *rows* hold every
-    row of *collection_id*: a stored one they lack is removed, and the rows of other collections,
-    which the same writer rewrites, may come from other sources. A write that would store exactly what is
+    row of one of them that *rows* lack is removed. With *replace_collection*, *rows* replace
+    every stored row of *collection_id* (`merge_rows`), and the rows of other collections, which
+    the same writer rewrites, may come from other sources. A write that would store exactly what is
     stored, under the same name and schema, writes nothing and returns the current record.
     *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
     (`require_writer`).
@@ -139,7 +135,7 @@ def write_rows(
     changes (only a later `computed_at`, or a new name). `period_ranges` turns the days into an
     update event's ranges.
     """
-    stamp = _utc(written_at or datetime.now(UTC), "written_at")
+    stamp = utc(written_at or datetime.now(UTC), "written_at")
 
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.publications.services import publish_artifact
@@ -289,7 +285,7 @@ def _require_same_sources(
 def check_rows(
     *,
     dataset_id: str,
-    rows: Iterable[Mapping[str, Any]],
+    rows: Iterable[Mapping[str, Any]] | pa.Table,
     collection_id: str | None = None,
     schema: str | None = None,
     period_type: str | None = None,
@@ -305,8 +301,9 @@ def check_rows(
 
     For a dry run, which needs the writer's verdict without the write. Rows follow the dataset's
     schema: *schema* names it for a new dataset, the default one when None, and a dataset keeps
-    the one it was first written with. A row names every `required` column, no undeclared one,
-    and a value of each column's type; a missing value is None (NaN is read as None). Every row
+    the one it was first written with. *rows* are mappings or an Arrow table (`tables.checks`). A
+    row names every `required` column, no undeclared one, and a value of each column's type; a
+    missing value is None (NaN is read as None). Every row
     shares one `written_at`, now unless given, and one `computed_at`: when the computation that
     produced the rows started, None for rows no computation produced. Rows that repeat a key are
     refused, and so is a dataset id a raster or feature collection already holds, so the two never
@@ -362,38 +359,19 @@ def check_rows(
         period_type = _dataset_period_type(dataset_id, period_type)
     elif period_type is not None:
         raise ValueError(f"table schema '{declared.id}' has no period column, so it has no period type")
-    feature_column, unit_column = declared.represented_by("feature_id"), declared.represented_by("unit")
-    unit = existing.units if existing else None
-    stamp = _utc(written_at or datetime.now(UTC), "written_at")
-    computed = _utc(computed_at, "computed_at") if computed_at is not None else None
-    columns: dict[str, list[Any]] = {name: [] for name in declared.names}
-    seen: set[tuple[Any, ...]] = set()
-    for index, row in enumerate(rows):
-        clean = _validated_row(row, index=index, schema=declared, fixed=fixed)
-        if feature_ids is not None and feature_column and clean[feature_column] not in feature_ids:
-            raise ValueError(
-                f"row {index}: feature '{clean[feature_column]}' is not in feature collection '{collection_id}'"
-            )
-        if period_column:
-            clean[period_column] = start_of_period(clean[period_column], period_type)
-        if unit_column and clean.get(unit_column) is not None:
-            if unit is not None and clean[unit_column] != unit:
-                raise ValueError(
-                    f"row {index}: table dataset '{dataset_id}' is in {unit}; "
-                    f"it cannot take rows in {clean[unit_column]}"
-                )
-            unit = clean[unit_column]
-        clean[WRITTEN_AT] = stamp
-        clean[COMPUTED_AT] = computed
-        key = tuple(clean.get(name) for name in declared.key)
-        if key in seen:
-            raise ValueError(f"row {index}: another row in this write has the same key")
-        seen.add(key)
-        for name in declared.names:
-            columns[name].append(clean.get(name))
-    if not seen:
-        raise ValueError(f"no rows to write to table dataset '{dataset_id}'")
-    return pa.table(columns, schema=declared.arrow).replace_schema_metadata(_metadata(declared, period_type))
+    table = checked_table(
+        rows,
+        dataset_id=dataset_id,
+        declared=declared,
+        fixed=fixed,
+        feature_ids=feature_ids,
+        collection_id=collection_id,
+        period_start=(lambda day: start_of_period(day, period_type)) if period_column else None,
+        unit=existing.units if existing else None,
+        written_at=utc(written_at or datetime.now(UTC), "written_at"),
+        computed_at=utc(computed_at, "computed_at") if computed_at is not None else None,
+    )
+    return table.replace_schema_metadata(_metadata(declared, period_type))
 
 
 def _metadata(declared: TableSchema, period_type: str | None) -> dict[bytes, bytes]:
@@ -714,68 +692,6 @@ def _collection_feature_ids(record: ArtifactRecord) -> set[str]:
     }
 
 
-def _validated_row(row: object, *, index: int, schema: TableSchema, fixed: Mapping[str, str]) -> dict[str, Any]:
-    """Return one row checked against *schema* and normalised to its types, or raise ValueError naming the row.
-
-    *fixed* holds the columns the write fills itself, the dataset and collection ids: a row
-    may name them only with the same value.
-    """
-    if not isinstance(row, Mapping):
-        raise ValueError(f"row {index}: expected a mapping, got {type(row).__name__}")
-    unknown = sorted(set(row) - {column.name for column in schema.columns})
-    if unknown:
-        raise ValueError(f"row {index}: unknown columns {unknown}")
-    missing = [column.name for column in schema.columns if column.required and column.name not in row]
-    if missing:
-        raise ValueError(f"row {index}: missing required columns {missing}")
-    for name, expected in fixed.items():
-        if row.get(name, expected) != expected:
-            raise ValueError(f"row {index}: {name} '{row[name]}' does not match '{expected}' this write is for")
-    clean: dict[str, Any] = {}
-    for column in schema.columns:
-        value = _typed(fixed.get(column.name, row.get(column.name)), column.name, column.type, index=index)
-        if value is None and not column.nullable:
-            raise ValueError(f"row {index}: {column.name} must have a value")
-        clean[column.name] = value
-    feature = schema.represented_by("feature_id")
-    if feature and not clean[feature]:
-        raise ValueError(f"row {index}: {feature} must be a non-empty string")
-    if coverage_column := schema.represented_by("coverage"):
-        coverage = clean[coverage_column]
-        if coverage is not None and not 0 <= coverage <= 1:
-            raise ValueError(f"row {index}: {coverage_column} must be between 0 and 1, got {coverage}")
-        for name in schema.values:
-            if coverage == 0 and clean[name] is not None:
-                raise ValueError(
-                    f"row {index}: {name} {clean[name]} has coverage 0; a feature with no valid data has no value, "
-                    "so store None rather than a number"
-                )
-    return clean
-
-
-def _typed(value: object, name: str, kind: str, *, index: int) -> Any:
-    """*value* as a column of type *kind* stores it, None for a missing one, or ValueError naming the row."""
-    if value is None:
-        return None
-    if kind == "string" and isinstance(value, str):
-        return value
-    if kind == "double":
-        return _number(value, name, index=index)
-    if kind in _INT_RANGES and isinstance(value, int) and not isinstance(value, bool):
-        low, high = _INT_RANGES[kind]
-        if not low <= value <= high:
-            raise ValueError(f"row {index}: {name} {value} is outside the {kind} range")
-        return value
-    if kind == "bool" and isinstance(value, bool):
-        return value
-    if kind == "date":
-        return _date(value, name, index=index)
-    if kind == "timestamp":
-        return _utc(value, f"row {index}: {name}")
-    article = "an" if kind[0] in "aeiou" else "a"
-    raise ValueError(f"row {index}: {name} must be {article} {kind}, got {value!r}")
-
-
 def start_of_period(day: date, period_type: str | None) -> date:
     """The first day of the *period_type* period that contains *day*; *day* itself for any other.
 
@@ -831,40 +747,6 @@ def period_label(day: date, period_type: str | None) -> str:
     if period_type in ("daily", "dekadal", "weekly", "monthly", "yearly"):
         return datetime_to_period_string(datetime(day.year, day.month, day.day), period_type)
     return day.isoformat()
-
-
-def _date(value: object, name: str, *, index: int) -> date:
-    """A date, from a date or an ISO date string. A datetime is refused: periods are days."""
-    if isinstance(value, datetime):
-        raise ValueError(f"row {index}: {name} must be a date, not a datetime")
-    if isinstance(value, date):
-        return value
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value)
-        except ValueError:
-            pass
-    raise ValueError(f"row {index}: {name} must be a date or an ISO date string, got {value!r}")
-
-
-def _number(value: object, name: str, *, index: int) -> float | None:
-    """A finite float, or None for a missing one. NaN means missing; infinity and booleans are refused."""
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"row {index}: {name} must be a number or None, got {value!r}")
-    number = float(value)
-    if math.isnan(number):
-        return None
-    if math.isinf(number):
-        raise ValueError(f"row {index}: {name} must be finite")
-    return number
-
-
-def _utc(value: object, name: str) -> datetime:
-    if not isinstance(value, datetime) or value.tzinfo is None:
-        raise ValueError(f"{name} must be a timezone-aware datetime")
-    return value.astimezone(UTC)
 
 
 def _dataset_period_type(dataset_id: str, period_type: str | None) -> str | None:

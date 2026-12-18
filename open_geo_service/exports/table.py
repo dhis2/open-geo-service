@@ -287,7 +287,7 @@ class TableExportPlugin(BaseExportPlugin):
         # The store fills in the current version, refusing rows computed for another: the one the
         # job read, else the one current when the payload was rendered.
         rendered_for = table.column("collection_version")[0].as_py()
-        rows = table.drop_columns(["written_at", "computed_at", "collection_version"]).to_pylist()
+        rows = table.drop_columns(["written_at", "computed_at", "collection_version"])
         arguments: dict[str, Any] = {
             "dataset_id": table.column("dataset_id")[0].as_py(),
             "collection_id": collection_id,

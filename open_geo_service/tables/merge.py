@@ -63,11 +63,13 @@ def merge_rows(
     With a column representing `collection_version`, when every written row names one version of
     the collection, the collection's rows of any other version are dropped, so values for two
     boundary versions never mix. A stored row of a period starting on one of *complete_starts*
-    that *new* lacks is dropped, and with *replace_collection* so is every stored row of
-    *collection_id* that *new* lacks.
+    that *new* lacks is dropped.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
+
+    With *replace_collection*, *new* replaces every stored row of *collection_id* as it is
+    (`_replaced`).
     """
     stored = (existing if existing is not None else declared.arrow.empty_table()).replace_schema_metadata(None)
     new = new.replace_schema_metadata(None)
@@ -77,6 +79,8 @@ def merge_rows(
         declared.represented_by("collection_version"),
         declared.represented_by("collection_id"),
     )
+    if replace_collection and collection_column and collection_id is not None:
+        return _replaced(stored, new, declared, collection_column, collection_id)
     if version_column and collection_column and collection_id is not None:
         versions = pc.unique(new.column(version_column))
         if len(versions) == 1 and versions[0].is_valid:
@@ -110,11 +114,7 @@ def merge_rows(
     gone = np.zeros(stored.num_rows, dtype=bool)
     if complete_starts and period_column:
         in_complete = pc.is_in(stored.column(period_column), pa.array(list(complete_starts), pa.date32()))
-        gone |= in_complete.to_numpy(zero_copy_only=False) & ~is_matched
-    if replace_collection and collection_column and collection_id is not None:
-        in_collection = pc.equal(stored.column(collection_column), collection_id)
-        gone |= in_collection.to_numpy(zero_copy_only=False) & ~is_matched
-    if gone.any():
+        gone = in_complete.to_numpy(zero_copy_only=False) & ~is_matched
         removed.append(stored.filter(pa.array(gone)))
     kept = ~(replaced | gone)
 
@@ -136,6 +136,27 @@ def merge_rows(
     else:
         changed = sorted(pc.unique(changed_rows.column(period_column)).to_pylist())
     return Merge(merged, changed)
+
+
+def _replaced(
+    stored: pa.Table, new: pa.Table, declared: TableSchema, collection_column: str, collection_id: str
+) -> Merge:
+    """The other collections' stored rows, and *new* for *collection_id*, in `row_order`.
+
+    The collection's rows are not matched by key, which for millions of rows holds several times
+    the table in memory: every written row takes this write's `written_at`, and a write that
+    stores the same values still writes. Changed are the periods of the rows removed and written.
+    """
+    others = pc.not_equal(stored.column(collection_column), collection_id)
+    kept = stored if pc.all(others).as_py() else stored.filter(others)
+    merged = pa.concat_tables([kept, new.select(stored.column_names).cast(stored.schema)])
+    merged = merged.take(pc.sort_indices(merged, row_order(declared)))
+    period_column = declared.represented_by("period_start")
+    if period_column is None:
+        return Merge(merged, [])
+    removed = stored.filter(pc.invert(others)).column(period_column)
+    changed = pc.unique(pa.chunked_array([*removed.chunks, *new.column(period_column).chunks], pa.date32()))
+    return Merge(merged, sorted(changed.to_pylist()))
 
 
 def _matches(stored: pa.Table, new: pa.Table, declared: TableSchema) -> pa.Array:
