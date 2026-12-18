@@ -575,9 +575,10 @@ A dataset with no time axis gives one row per feature, in the `static_aggregatio
 For a dataset with periods, `start` and `end` (period names, such as `2026-01`, dates or
 timestamps) give the interval the workflow's temporal-interval parameter receives, and the rows
 have the `aggregation` schema. An interval bound in the workflow's arguments, such as
-`"temporal_extent": ["2026-03-01", "2026-03-31"]`, is the save's interval in the same way; a
-request that gives both is refused with 400, and so is a workflow that needs an interval and is
-given none.
+`"temporal_extent": ["2026-03-01", "2026-03-31"]`, is the save's interval in the same way, and
+so, when neither is given, is the default the workflow declares for it; a request that gives both
+is refused with 400, and so is a workflow that needs an interval and is given none. A timestamp
+with an offset is read as its UTC time.
 
 Saved again, the result replaces what it covers: a save without an interval replaces the whole
 table, and one with an interval replaces the rows of the periods wholly inside it and keeps the
