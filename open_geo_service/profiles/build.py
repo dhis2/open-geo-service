@@ -2,10 +2,11 @@
 
 A profile is a table dataset of the built-in `profile` schema, with the profile's id. Its
 record's provenance names the tables and feature collections it was built from, which gives it
-their licences and providers, and keeps what each build found: the definition's digest
-(`Profile.data_digest`), each table's record and each collection's version it read, and per
-card its period type and unit, or why it was left out. A collection's rows are rebuilt when
-one of those no longer matches. `consume` records the tables and collections that
+their licences and providers, with a note on a table when a card reading it was left out or not
+compared with it. It also keeps what each build read: the definition's digest
+(`Profile.data_digest`), each table's file and each collection's version. A collection's rows
+are rebuilt when one of those no longer matches. Each row carries its card's period type and
+unit, which are those of the table the card reads. `consume` records the tables and collections that
 `dataset.updated` events name, and one background thread checks the profiles reading them once
 the updates stop for a few seconds, so a burst of pipeline runs or ingests rebuilds a profile
 once, not once per update, period or feature, and no job waits for it; `reconcile` has it check
@@ -17,7 +18,8 @@ each table. A card split by a column (`by`) has one row per part, each value of 
 such as a class. A comparison row is matched on the feature, on the period when the comparison
 table has one, and on the part when it has the card's `by` column; one in another unit than the
 value is left out. A restricted table is never read into a profile, which is published like
-any dataset: its cards are left out, and it is not compared with.
+any dataset: its cards are left out, and it is not compared with. A card left out because its
+table is restricted or not published is only logged: the profile's provenance names neither.
 
 See docs/analysis/profiles.md.
 """
@@ -58,22 +60,26 @@ _ROWS = pa.schema(
         pa.field("value", pa.float64()),
         pa.field("comparison", pa.float64()),
         pa.field("card_unit", pa.string()),
+        pa.field("card_period_type", pa.string()),
     ]
 )
 _build_lock = threading.Lock()
 
 
 class CardRows:
-    """One card's rows for every feature, or why the card is left out."""
+    """One card's rows for every feature, and notes on the tables it reads, by table."""
 
     def __init__(self, card: Card) -> None:
         self.card = card
         self.rows: pa.Table = _ROWS.empty_table()
-        self.left_out: str | None = None
-        self.notes: list[str] = []
-        self.period_type: str | None = None
-        self.table_name: str | None = None
-        self.unit: str | None = None
+        self.notes: list[tuple[str, str]] = []
+
+    def left_out(self, problem: str) -> CardRows:
+        self.notes.append((self.card.table, f"card '{self.card.id}' is left out: it {problem}"))
+        return self
+
+    def not_compared(self, problem: str) -> None:
+        self.notes.append((str(self.card.compare_to), f"card '{self.card.id}' is not compared with it: it {problem}"))
 
 
 def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
@@ -96,24 +102,20 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
         if not len(rows):
             logger.warning("Profile '%s' has no values for collection '%s'", profile.id, collection_id)
             return None
-        built = {
-            "inputs": inputs,
-            "collection_version": _collection_version(collection_id),
-            "cards": {
-                card.card.id: {
-                    "table_name": card.table_name,
-                    "period_type": card.period_type,
-                    "unit": card.unit,
-                    "left_out": card.left_out,
-                    "notes": card.notes,
-                }
-                for card in cards
-            },
-        }
+        built = {"inputs": inputs, "collection_version": _collection_version(collection_id)}
         earlier = _built(profile, store.latest_record(profile.id)) or {}
         read = [table for table, file in inputs.items() if file is not None]
+        notes: dict[str, list[str]] = {}
+        for table, note in (note for card in cards for note in card.notes):
+            notes.setdefault(table, []).append(note)
         sources = [
-            {"collection_id": dataset_id, "artifact_id": None, "source_dataset_id": None, "snapshot_id": None}
+            {
+                "collection_id": dataset_id,
+                "artifact_id": None,
+                "source_dataset_id": None,
+                "snapshot_id": None,
+                "note": "; ".join(notes[dataset_id]) if dataset_id in notes else None,
+            }
             for dataset_id in sorted({*read, *profile.features})
         ]
         provenance = ArtifactProvenance(
@@ -137,15 +139,8 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
         return record
 
 
-def built_cards(profile: Profile, collection_id: str) -> dict[str, Any] | None:
-    """What the profile's rows of *collection_id* were built from, or None until its current definition built them."""
-    from open_geo_service.tables import store
-
-    return (_built(profile, store.latest_record(profile.id)) or {}).get(collection_id)
-
-
 def _built(profile: Profile, record: ArtifactRecord | None) -> dict[str, Any] | None:
-    """Per collection, what *record*'s builds of *profile*'s current definition found; None for another definition."""
+    """Per collection, what *record*'s builds of *profile*'s current definition read; None for another definition."""
     execution = record.provenance.execution if record is not None and record.provenance is not None else None
     found = execution.get("profile") if isinstance(execution, dict) else None
     if not isinstance(found, dict) or found.get("digest") != profile.data_digest():
@@ -156,7 +151,9 @@ def _built(profile: Profile, record: ArtifactRecord | None) -> dict[str, Any] | 
 
 def is_current(profile: Profile, collection_id: str) -> bool:
     """Whether the profile's rows of *collection_id* are built from its current cards, tables and collection."""
-    built = built_cards(profile, collection_id)
+    from open_geo_service.tables import store
+
+    built = (_built(profile, store.latest_record(profile.id)) or {}).get(collection_id)
     return (
         built is not None
         and built.get("inputs") == _inputs(profile)
@@ -317,30 +314,17 @@ def _readable_card_rows(card: Card, collection_id: str) -> CardRows:
         return _card_rows(card, collection_id)
     except Exception as exc:
         logger.exception("Card '%s' of a profile for collection '%s' could not be read", card.id, collection_id)
-        result = CardRows(card)
-        result.left_out = f"table dataset '{card.table}' could not be read: {exc}"
-        return result
+        return CardRows(card).left_out(f"could not be read: {exc}")
 
 
 def _card_rows(card: Card, collection_id: str) -> CardRows:
-    from open_geo_service.ingestions import access
-    from open_geo_service.ingestions import services as ingestion_services
-
     result = CardRows(card)
-    if card.table in access.restricted_datasets():
-        result.left_out = f"table dataset '{card.table}' is restricted, so a profile does not publish its values"
-        return result
-    record = ingestion_services.published_table_artifact(card.table)
+    record = _readable_table(card.table, f"card '{card.id}' is left out")
     if record is None:
-        result.left_out = f"table dataset '{card.table}' is not published"
         return result
-    result.period_type, result.table_name = record.period_type, record.dataset_name
     rows, problem = _values(record, collection_id, card.where, card.value, card.by)
     if rows is None:
-        result.left_out = f"table dataset '{card.table}' {problem}"
-        return result
-    units = pc.drop_null(rows.column("unit"))
-    result.unit = units[-1].as_py() if len(units) else None
+        return result.left_out(problem)
     starts = [start for start in rows.column("period_start").to_pylist() if start is not None]
     if card.history_years is not None and starts:
         latest = max(starts)
@@ -360,6 +344,7 @@ def _card_rows(card: Card, collection_id: str) -> CardRows:
             "value": joined.column("value"),
             "comparison": joined.column("comparison"),
             "card_unit": joined.column("unit"),
+            "card_period_type": pa.repeat(pa.scalar(record.period_type, pa.string()), len(joined)),
         },
         schema=_ROWS,
     ).sort_by([("feature_id", "ascending"), ("period", "ascending"), ("part", "ascending")])
@@ -372,25 +357,19 @@ def _comparison(card: Card, collection_id: str, result: CardRows) -> tuple[pa.Ta
     Always the feature; the period when the comparison table has one; the part when it has the
     card's `by` column.
     """
-    from open_geo_service.ingestions import access
-    from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.tables import store
 
     if card.compare_to is None:
         return None
-    if card.compare_to in access.restricted_datasets():
-        result.notes.append(f"comparison table dataset '{card.compare_to}' is restricted; it is not compared")
-        return None
-    record = ingestion_services.published_table_artifact(card.compare_to)
+    record = _readable_table(card.compare_to, f"card '{card.id}' is not compared with it")
     if record is None:
-        result.notes.append(f"comparison table dataset '{card.compare_to}' is not published")
         return None
     declared = store.schema_of(record)
     where = {name: value for name, value in card.where.items() if declared.column(name) is not None}
     by = card.by if card.by is not None and declared.column(card.by) is not None else None
     rows, problem = _values(record, collection_id, where, None, by)
     if rows is None:
-        result.notes.append(f"comparison table dataset '{card.compare_to}' {problem}")
+        result.not_compared(problem)
         return None
     keys = ["feature_id"]
     keys += ["period_start"] if declared.represented_by("period_start") is not None else []
@@ -409,12 +388,28 @@ def _same_unit(joined: pa.Table, result: CardRows) -> pa.Table:
         theirs, ours = (
             ", ".join(sorted(pc.unique(other.column(name)).to_pylist())) for name in ["comparison_unit", "unit"]
         )
-        result.notes.append(
-            f"comparison table dataset '{result.card.compare_to}' is in {theirs}, not {ours}; it is not compared"
-        )
+        result.not_compared(f"is in {theirs}, not {ours}")
         kept = pc.if_else(differs, pa.scalar(None, pa.float64()), joined.column("comparison"))
         joined = joined.set_column(joined.schema.get_field_index("comparison"), "comparison", kept)
     return joined
+
+
+def _readable_table(table: str, consequence: str) -> ArtifactRecord | None:
+    """The table's published record, or None, logged, when it is restricted or not published.
+
+    Logged rather than noted in the provenance: that names neither a restricted table nor one
+    that does not exist.
+    """
+    from open_geo_service.ingestions import access
+    from open_geo_service.ingestions import services as ingestion_services
+
+    if table in access.restricted_datasets():
+        logger.info("Table dataset '%s' is restricted, so %s", table, consequence)
+        return None
+    record = ingestion_services.published_table_artifact(table)
+    if record is None:
+        logger.info("Table dataset '%s' is not published, so %s", table, consequence)
+    return record
 
 
 def _values(

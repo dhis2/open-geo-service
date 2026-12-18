@@ -2,7 +2,7 @@
 # from the table datasets the profile reads. See docs/analysis/profiles.md.
 - id: profile
   name: Profile values per feature
-  description: Each card's values per feature, period and part, with what each is compared with.
+  description: Each card's values per feature, period and part, with what each is compared with, and its card's unit and period type.
   columns:
     - name: collection_id
       type: string
@@ -40,6 +40,10 @@
     - name: card_unit
       type: string
       description: Unit of the value and its comparison, which is its card's.
+    # Not the table's period type: each card has the period type of the table it reads.
+    - name: card_period_type
+      type: string
+      description: Period type of the card's values, such as monthly; empty for a card without periods.
   key:
     - collection_id
     - collection_version

@@ -378,9 +378,13 @@ function Provenance({ dataset }: { dataset: Dataset }) {
     const rows: [string, ReactNode][] = [
         ...inputs.map((input): [string, ReactNode] => [
             'Input',
-            <Link to={datasetPath(input.dataset_id)}>
-                {input.changed ? `${input.dataset_id} (updated since)` : input.dataset_id}
-            </Link>,
+            <>
+                <Link to={datasetPath(input.dataset_id)}>
+                    {input.changed ? `${input.dataset_id} (updated since)` : input.dataset_id}
+                </Link>
+                {/* What its producer noted, such as a profile's card left out. */}
+                {input.note && <span className={styles.note}> {input.note}</span>}
+            </>,
         ]),
         processing?.process
             ? [

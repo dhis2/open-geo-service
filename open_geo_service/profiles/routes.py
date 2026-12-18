@@ -1,9 +1,9 @@
-"""Profiles per feature: their definitions, and what each build of a profile's table found (CLIM-1764).
+"""Profile definitions (CLIM-1764): what a client lays a profile's values out with.
 
 A profile's values are a table dataset with the profile's id, read, downloaded and restricted
-as any table: `/tables/{profile_id}/rows` gives one feature's rows. These routes give what a
-client lays them out with: the definition's sections and cards with their display keys, and per
-feature collection each card's period type and unit, or why it was left out.
+as any table: `/tables/{profile_id}/rows` gives one feature's rows, each with its card's unit
+and period type. These routes give the definition: its sections and cards with their display
+keys, which change without a rebuild, so they are not in the table.
 """
 
 from __future__ import annotations
@@ -12,8 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from open_geo_service.profiles import build
-from open_geo_service.profiles.definitions import Profile, list_profiles
+from open_geo_service.profiles.definitions import Card, Profile, list_profiles
 from open_geo_service.shared.urls import absolute_url
 
 router = APIRouter()
@@ -27,19 +26,10 @@ def list_profile_definitions() -> list[dict[str, Any]]:
 
 @router.get("/{profile_id}")
 def get_profile_definition(profile_id: str, request: Request) -> dict[str, Any]:
-    """A profile's definition, its table dataset, and for each feature collection what its build found.
-
-    `cards` is null until the current definition is built for the collection. Each card has the
-    name of the table it reads, its period type and unit, why it was `left_out` when it was, and
-    `notes` on its comparison.
-    """
+    """A profile's definition, with links to its table dataset and its values."""
     profile = _profile_or_404(profile_id)
     return {
         **_definition(profile),
-        "collections": [
-            {"id": collection_id, "cards": (build.built_cards(profile, collection_id) or {}).get("cards")}
-            for collection_id in profile.features
-        ],
         "links": [
             {"rel": "dataset", "href": absolute_url(request, f"/datasets/{profile.id}")},
             {"rel": "data", "href": absolute_url(request, f"/tables/{profile.id}/data.parquet")},
@@ -48,6 +38,7 @@ def get_profile_definition(profile_id: str, request: Request) -> dict[str, Any]:
 
 
 def _definition(profile: Profile) -> dict[str, Any]:
+    """The definition, each card's label defaulting to its table's name."""
     return {
         "id": profile.id,
         "title": profile.title,
@@ -61,7 +52,7 @@ def _definition(profile: Profile) -> dict[str, Any]:
                         "id": card.id,
                         "table": card.table,
                         "compare_to": card.compare_to,
-                        "label": card.label,
+                        "label": _label(card),
                         "unit": card.unit,
                         "chart": card.chart,
                         "by": card.by,
@@ -73,6 +64,19 @@ def _definition(profile: Profile) -> dict[str, Any]:
             for section in profile.sections
         ],
     }
+
+
+def _label(card: Card) -> str:
+    """The card's label, else its table's name; the table's id when it is restricted or not published."""
+    from open_geo_service.ingestions import access
+    from open_geo_service.ingestions import services as ingestion_services
+
+    if card.label is not None:
+        return card.label
+    if card.table in access.restricted_datasets():
+        return card.table
+    record = ingestion_services.published_table_artifact(card.table)
+    return record.dataset_name if record is not None and record.dataset_name else card.table
 
 
 def _profiles() -> list[Profile]:

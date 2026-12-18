@@ -1334,11 +1334,7 @@ export interface paths {
         };
         /**
          * Get Profile Definition
-         * @description A profile's definition, its table dataset, and for each feature collection what its build found.
-         *
-         *     `cards` is null until the current definition is built for the collection. Each card has the
-         *     name of the table it reads, its period type and unit, why it was `left_out` when it was, and
-         *     `notes` on its comparison.
+         * @description A profile's definition, with links to its table dataset and its values.
          */
         get: operations["get_profile_definition_profiles__profile_id__get"];
         put?: never;
@@ -2054,6 +2050,11 @@ export interface components {
              * @description Relative API path of the input dataset.
              */
             href: string;
+            /**
+             * Note
+             * @description What the producer noted on the input, such as a profile's card left out because the input has more than one row per feature and period.
+             */
+            note?: string | null;
             /**
              * Snapshot Id
              * @description Icechunk snapshot the producing job read.

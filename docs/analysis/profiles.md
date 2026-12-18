@@ -60,12 +60,15 @@ A card's keys are of two kinds:
 | `part_labels` | display | A label for each part of a card split `by` a column, in the order the parts are shown; a part left out keeps its value as label and comes after. |
 
 Definitions are read at startup, as dataset templates are, so a change shows after a restart.
-Changing a data key rebuilds the profile's table then; until it is rebuilt, the profile's build
-is reported as missing. A display key is read from the definition, so changing it needs no rebuild.
+Changing a data key rebuilds the profile's table then; until it is rebuilt, the table holds the
+rows of the earlier definition. A display key is read from the definition, so changing it needs no rebuild.
 
 A definition that is wrong, with an unknown key, a card without a table or two cards with one id,
 stops the instance from starting, naming the file and line. A card whose table is not published
-yet, is restricted or cannot be shown is left out with the reason; the others are built.
+yet, is restricted or cannot be shown is left out; the others are built. Why it is left out is
+noted on the table among the profile's inputs, under `provenance` at `/datasets/{profile_id}`
+and on its dataset page; for a table that is restricted or not published it is only logged, as
+the profile's provenance does not name such a table.
 
 To remove a profile, remove its definition, then delete its table dataset as any dataset.
 
@@ -84,7 +87,7 @@ The comparison is matched to each value on the feature and the period. A compari
 without a period column, such as a long-term mean, is matched on the feature alone. A split card's
 comparison is matched on the part too, when the comparison table has the `by` column. The card's
 `where` applies to the comparison's columns of the same name. A comparison in another unit than
-the card's values is not converted: it is left out, with a note on the card. A normal with
+the card's values is not converted: it is left out, with a note on the comparison table. A normal with
 one value per calendar month cannot be stored as a table yet, so it cannot be compared with.
 
 Weighting and seasonal sums are done by the workflow that fills a table; the `reducer` and
@@ -126,13 +129,14 @@ its rows, one feature's with `?feature=`, its Parquet file, and its collection i
 [STAC catalog](../interfaces/stac-catalog.md), with the tables and feature collections it is
 built from as `derived_from` links and their licences and providers. Each row is one value of
 one card: `collection_id`, `feature_id`, `card`, `period`, `part`, `value`, `comparison` and
-`card_unit`. `period` is the first day of the period the value is for, in the card's period
-type; each card has its own period type and unit, so neither is the table's.
+`card_unit` and `card_period_type`. `period` is the first day of the period the value is for, in
+the card's period type; each card has the period type and unit of the table it reads, so neither
+is the profile table's.
 
 | Route | Returns |
 |---|---|
 | `GET /profiles` | Every profile's definition: its collections, sections and cards. |
-| `GET /profiles/{profile_id}` | One definition, and for each feature collection what its last build found. |
+| `GET /profiles/{profile_id}` | One definition, with links to its table dataset and its values. |
 | `GET /tables/{profile_id}/rows?feature={feature_id}` | One feature's values, as JSON or CSV. |
 | `GET /tables/{profile_id}/data.parquet` | Every feature's values, in one file. |
 
@@ -140,12 +144,10 @@ type; each card has its own period type and unit, so neither is the table's.
 curl -s "http://127.0.0.1:9000/tables/overview/rows?feature=D1" | jq
 ```
 
-`GET /profiles/{profile_id}` gives, for each feature collection, each card's `period_type`,
-`unit` and `table_name`, the reason it was `left_out` when it was, and `notes` on its
-comparison, such as one in another unit. `cards` is null until the current definition is built.
-A client lays out the definition's sections and cards with these, and the values from the rows:
-a card's latest value is its row with the latest `period`, and its difference from the
-comparison is `value` minus `comparison`. To find a feature by name, a client reads each
+`GET /profiles/{profile_id}` gives the layout: the sections and cards with their display keys,
+each card's `label` defaulting to its table's name. A client lays out the cards with these, and
+the values from the rows: a card's latest value is its row with the latest `period`, and its
+difference from the comparison is `value` minus `comparison`. To find a feature by name, a client reads each
 feature's name by id from `GET /features/{collection_id}/names`.
 
 Read the Parquet file when a client shows many features, such as a table or a map of every

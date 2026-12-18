@@ -168,10 +168,10 @@ def _card(client: TestClient, card: str, feature: str = "D1", **headers: str) ->
     return sorted(rows, key=lambda row: (row[0] or "", row[1] or ""))
 
 
-def _facts(client: TestClient) -> dict[str, Any]:
-    """What the profile's last build for the districts found, per card; None before one."""
-    [districts] = client.get("/profiles/overview").json()["collections"]
-    return districts["cards"]
+def _notes(client: TestClient) -> dict[str, str | None]:
+    """The profile's inputs, as its dataset's provenance lists them, each with its note."""
+    inputs = client.get("/datasets/overview", headers=OPERATOR).json()["provenance"]["inputs"]
+    return {item["dataset_id"]: item["note"] for item in inputs}
 
 
 def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
@@ -184,7 +184,6 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     _land({"10": (0.6, 0.3), "50": (0.4, 0.7)})
 
     assert client.get("/tables/overview/rows").status_code == 404  # not built before an update or a start
-    assert _facts(client) is None
     assert [profile["id"] for profile in client.get("/profiles").json()] == ["overview"]
 
     # A burst of updates is rebuilt once, after it, off the thread of the jobs that announced them.
@@ -200,7 +199,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
         counting.setattr(build, "QUIET_SECONDS", 60.0)
         _updated("rain", wait=False)
         _updated("elevation", wait=False)
-        assert _facts(client) is None
+        assert client.get("/tables/overview/rows").status_code == 404
         build.run_pending()
         assert builders == ["profile-builder"]
     # The sum rows, each against the district's long-term mean, matched on the feature alone.
@@ -216,20 +215,26 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     assert _card(client, "elevation") == [(None, None, 1500.0, None, "m")]
     # A feature id may hold a slash, as an OpenStreetMap id (`node/123`) does.
     assert _card(client, "elevation", "D/2") == [(None, None, None, None, "m")]
-    facts = _facts(client)
-    assert facts["rain"] == {
-        "table_name": "Rainfall by district",
-        "period_type": "monthly",
-        "unit": "mm",
-        "left_out": None,
-        "notes": [],
+    # Each row has its card's period type, as its unit; a card left out is noted on its table,
+    # and one whose table is not published is only logged.
+    rows = client.get("/tables/overview/rows", params={"feature": "D1"}).json()["items"]
+    assert {row["card"]: row["card_period_type"] for row in rows} == {
+        "rain": "monthly",
+        "land_cover": "monthly",
+        "elevation": None,
     }
-    assert facts["elevation"]["period_type"] is None
-    assert facts["rain_all"]["left_out"] == (
-        "table dataset 'rain' has more than one row per feature and period; "
-        "select one with 'where', or split by a column with 'by'"
-    )
-    assert facts["ndvi"]["left_out"] == "table dataset 'ndvi' is not published"
+    assert _notes(client) == {
+        "districts": None,
+        "elevation": None,
+        "land": None,
+        "rain": "card 'rain_all' is left out: it has more than one row per feature and period; "
+        "select one with 'where', or split by a column with 'by'",
+        "rain_mean": None,
+    }
+    # The definition gives the layout, a label defaulting to its table's name.
+    [rainfall, land] = client.get("/profiles/overview").json()["sections"]
+    assert [card["label"] for card in rainfall["cards"]] == ["Rainfall", "Rainfall by district"]
+    assert [card["label"] for card in land["cards"]] == ["Elevation", "land", "ndvi"]
 
     # The profile is a table dataset under its own id, read and described as any table, with
     # each feature's rows together.
@@ -262,9 +267,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     _per_feature("rain_mean_m", "Mean rainfall", 0.11, 0.095, unit="m")
     _updated("rain_mean_m")
     assert _card(client, "rain")[-1] == ("2026-03-01", None, 60.0, None, "mm")
-    assert _facts(client)["rain"]["notes"] == [
-        "comparison table dataset 'rain_mean_m' is in m, not mm; it is not compared"
-    ]
+    assert _notes(client)["rain_mean_m"] == "card 'rain' is not compared with it: it is in m, not mm"
     # `where` on a number column, in the card and its comparison; a value the column cannot hold
     # leaves that card out, and the others are built.
     definition.write_text(
@@ -286,14 +289,15 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     )
     _updated("forecast")
     assert _card(client, "forecast") == [("2026-04-01", None, 70.0, 70.0, "mm")]
-    assert _facts(client)["forecast_typo"]["left_out"] == (
-        "table dataset 'forecast' cannot be selected with 'where': column 'member' holds int32 values, not 'zero'"
+    assert _notes(client)["forecast"] == (
+        "card 'forecast_typo' is left out: it cannot be selected with 'where': "
+        "column 'member' holds int32 values, not 'zero'"
     )
     # Deleting a table it reads rebuilds it without that table's rows.
     assert client.delete("/datasets/forecast", headers=OPERATOR).status_code == 204
     build.run_pending()
     assert _card(client, "forecast") == []
-    assert _facts(client)["forecast"]["left_out"] == "table dataset 'forecast' is not published"
+    assert "forecast" not in _notes(client)
     definition.write_text(PROFILE)
     reset_profile_caches()
     _updated("rain")
@@ -303,9 +307,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
     build.run_pending()
     assert _card(client, "elevation") == []
-    assert _facts(client)["elevation"]["left_out"] == (
-        "table dataset 'elevation' is restricted, so a profile does not publish its values"
-    )
+    assert "elevation" not in _notes(client)  # its id is not published in another dataset's provenance
     assert client.put("/datasets/elevation/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
     build.run_pending()
     assert _card(client, "elevation") == [(None, None, 1500.0, None, "m")]
@@ -330,7 +332,6 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     definition.write_text(PROFILE.replace("where: {reducer: sum}", "where: {reducer: mean}"))
     reset_profile_caches()
     assert not build.is_current(_overview(), "districts")
-    assert _facts(client) is None  # until the start rebuilds it
     restart_writer()
     writer_lease.release_all()  # each start as a new process
     assert build.is_current(_overview(), "districts")

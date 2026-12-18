@@ -725,6 +725,18 @@
       "title": "Href",
       "type": "string"
      },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What the producer noted on the input, such as a profile's card left out because the input has more than one row per feature and period.",
+      "title": "Note"
+     },
      "snapshot_id": {
       "anyOf": [
        {
@@ -8588,7 +8600,7 @@
   },
   "/profiles/{profile_id}": {
    "get": {
-    "description": "A profile's definition, its table dataset, and for each feature collection what its build found.\n\n`cards` is null until the current definition is built for the collection. Each card has the\nname of the table it reads, its period type and unit, why it was `left_out` when it was, and\n`notes` on its comparison.",
+    "description": "A profile's definition, with links to its table dataset and its values.",
     "operationId": "get_profile_definition_profiles__profile_id__get",
     "parameters": [
      {

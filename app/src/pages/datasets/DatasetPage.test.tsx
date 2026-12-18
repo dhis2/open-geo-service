@@ -281,7 +281,11 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
                 // The raster it was computed from and the feature collection it reports on.
                 inputs: [
                     { dataset_id: 'chirps3_monthly', href: '/datasets/chirps3_monthly' },
-                    { dataset_id: 'districts', href: '/datasets/districts' },
+                    {
+                        dataset_id: 'districts',
+                        href: '/datasets/districts',
+                        note: "card 'rain' is left out: it has no feature column",
+                    },
                 ],
             },
         },
@@ -326,6 +330,7 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(screen.getByText('Send to DHIS2 takes a table with one value per feature and period.')).toBeTruthy()
     expect(screen.getByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()
+    expect(screen.getByText(/card 'rain' is left out: it has no feature column/)).toBeTruthy()
     expect(
         await screen.findByText('Computed with openEO from chirps3_monthly, running aggregate_spatial.'),
     ).toBeTruthy()
