@@ -25,6 +25,11 @@ const chirps = {
     links: [
         { href: '/datasets/chirps3_monthly', rel: 'self', title: 'Dataset detail' },
         { href: '/stac/rasters/chirps3_monthly/collection.json', rel: 'stac', title: 'STAC collection' },
+        {
+            href: 'https://browser.portolan-sdi.org/#/external/geo.example.org/stac/rasters/chirps3_monthly/collection.json',
+            rel: 'alternate',
+            title: 'Open in Portolan Browser',
+        },
     ],
     publication: { status: 'published', published_at: '2026-09-01T07:58:03Z' },
     versions: [],
@@ -133,6 +138,12 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('CHC terms of use')).toBeTruthy()
     // Access: the map viewer and a pipeline in the app, the record's links but itself.
     expect(screen.getByText('Open in map viewer').getAttribute('href')).toBe('/map?dataset=chirps3_monthly')
+    // Another map the dataset opens in comes next, under the map viewer.
+    const portolan = screen.getByText('Open in Portolan Browser')
+    expect(screen.getByText('Open in map viewer').nextElementSibling).toBe(portolan)
+    expect(portolan.getAttribute('href')).toBe(
+        'https://browser.portolan-sdi.org/#/external/geo.example.org/stac/rasters/chirps3_monthly/collection.json',
+    )
     expect(screen.getByText('Create pipeline').closest('a')?.getAttribute('href')).toBe(
         '/new-pipeline?dataset=chirps3_monthly',
     )

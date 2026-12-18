@@ -299,6 +299,8 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
     const sendsToDhis2 = published && mayOperate && kind === 'table'
+    // The other maps the dataset opens in, such as Portolan Browser, go under the map viewer.
+    const elsewhere = (dataset.links ?? []).filter((link) => link.rel === 'alternate')
     return (
         <Section title="Access">
             <LinkButtons>
@@ -307,6 +309,11 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                         Open in map viewer
                     </Link>
                 )}
+                {elsewhere.map((link) => (
+                    <a key={link.href} href={link.href}>
+                        {link.title}
+                    </a>
+                ))}
                 {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
                 {published && mayOperate && kind === 'raster' && (
                     <Link to={`/new-pipeline${query}`}>Create pipeline</Link>
@@ -320,7 +327,7 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     </Link>
                 )}
                 {(dataset.links ?? [])
-                    .filter((link) => link.rel !== 'self')
+                    .filter((link) => link.rel !== 'self' && link.rel !== 'alternate')
                     .map((link) => (
                         <a key={link.href} href={instanceUrl(link.href)}>
                             {link.title}
