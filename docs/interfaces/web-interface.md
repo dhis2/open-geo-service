@@ -260,9 +260,10 @@ branch moves, on every open.
   on click. The viewer reads the collection's vector tiles, fetching only the tiles in view,
   and draws them with the collection's style, which carries the attribution its licence
   requires.
-- **Table datasets** — a table whose rows each hold a value of one feature in one period, such
-  as a pipeline's values per district and month, is drawn over the feature collection it
-  reports on: each feature coloured by its value, with a slider over the periods and a dropdown
+- **Table datasets** — a table whose rows each hold a value of one feature, such as a pipeline's
+  values per district and month, or elevation per station, is drawn over the feature collection it
+  reports on: each feature coloured by its value, with a slider over the periods (none for a table
+  with no period) and a dropdown
   for each other choice its rows hold (a class, the value column). A table reports on one
   collection, the first its rows name; rows naming another are not drawn. The colour
   scale spans every period, so a colour means the same value as you move the slider, and a click

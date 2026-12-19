@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { FRAME, renderApp } from '../../test/render'
 
@@ -365,6 +365,18 @@ test('choosing a dataset draws it, and choosing none takes it down', async () =>
     expect(screen.getByText('Select a dataset to visualise it on the map.')).toBeTruthy()
 })
 
+const districts = {
+    'GET /stac/vectors/districts/collection.json': {
+        id: 'vectors/districts',
+        assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
+        'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
+    },
+    'GET /stac/vectors/districts/style.json': {
+        sources: { features: { type: 'vector', url: 'pmtiles://x' } },
+        layers: [{ id: 'features-fill' }, { id: 'features-line' }],
+    },
+}
+
 test("colours a table's features by their value, and recolours them for the class chosen", async () => {
     // Read from the table's file, as GeoService writes it (zstd), with these rows: D1, D2 and D1 in
     // January for classes 10, 10 and 12 (20, 60, 80 %), and D1 in February for class 10 (30 %).
@@ -397,15 +409,7 @@ test("colours a table's features by their value, and recolours them for the clas
         'GET /stac/tables/cover_by_district/data.parquet': () => new Response(file),
         'GET /catalog/rasters/landcover/collection.json': landcover,
         'GET /stac/rasters/landcover/collection.json': landcover,
-        'GET /stac/vectors/districts/collection.json': {
-            id: 'vectors/districts',
-            assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
-            'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
-        },
-        'GET /stac/vectors/districts/style.json': {
-            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
-            layers: [{ id: 'features-fill' }, { id: 'features-line' }],
-        },
+        ...districts,
     })
     expect(await screen.findByText('Click a feature to see its value.')).toBeTruthy()
     // The latest period, the first class, on a scale over every period of that class.
@@ -437,4 +441,49 @@ test("colours a table's features by their value, and recolours them for the clas
         'GET /stac/tables/cover_by_district/data.parquet',
     ])
     expect(requests.filter(({ call }) => call.startsWith('GET /tables/'))).toEqual([])
+
+    // A table with no period, one value per feature (D1 120 m, D2 840 m), is drawn whole, with
+    // nothing to choose.
+    cleanup()
+    renderApp('/map?dataset=heights', {
+        ...catalog,
+        ...districts,
+        'GET /stac/vectors/districts/style.json': {
+            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
+            layers: [{ id: 'features-fill' }, { id: 'features-line' }, { id: 'features-point' }],
+        },
+        'GET /stac/tables/catalog.json': {
+            id: 'tables',
+            links: [{ rel: 'child', href: './heights/collection.json', title: 'Heights by district' }],
+        },
+        'GET /stac/tables/heights/collection.json': {
+            id: 'tables/heights',
+            renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
+            'table:columns': [
+                { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
+                { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
+                { name: 'height', 'ogs:represents': 'value', unit: 'm' },
+            ],
+            assets: { data: { href: './data.parquet', type: 'application/vnd.apache.parquet' } },
+        },
+        'GET /stac/tables/heights/data.parquet': () =>
+            new Response(readFileSync('src/test/heights_by_district.parquet')),
+    })
+    expect(await screen.findByText('Click a feature to see its value.')).toBeTruthy()
+    expect(fills().at(-1)?.[2]).toEqual([
+        'match',
+        ['to-string', ['get', 'code']],
+        'D1',
+        colour,
+        'D2',
+        colour,
+        'rgba(0, 0, 0, 0)',
+    ])
+    expect(screen.getByText('840')).toBeTruthy()
+    expect(screen.queryByLabelText('Period')).toBeNull()
+    // Points are drawn as in the table's thumbnail.
+    const points = Object.fromEntries(
+        drawn.paint.filter(([layer]) => layer === 'features-point').map(([, property, value]) => [property, value]),
+    )
+    expect(points).toMatchObject({ 'circle-radius': 8, 'circle-stroke-color': '#2f5f2f', 'circle-stroke-width': 1 })
 })

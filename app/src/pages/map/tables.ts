@@ -51,9 +51,12 @@ export function columnMeanings(collection: Collection): Meanings {
     return meanings
 }
 
-/** A table can be drawn when its rows name a feature of a collection, a period and a value. */
+/**
+ * A table can be drawn when its rows name a feature of a collection and a value: in a period
+ * where it has a period column, else as one period (elevation per station, say).
+ */
 export function isMappable(meanings: Meanings): boolean {
-    return Boolean(meanings.feature_id && meanings.collection_id && meanings.period_start && meanings.values.length)
+    return Boolean(meanings.feature_id && meanings.collection_id && meanings.values.length)
 }
 
 /**
@@ -100,11 +103,12 @@ function selected(row: Row, selection: Selection): boolean {
     )
 }
 
-/** The values of the period and choices selected, by feature id. */
+/** The values of the period and choices selected, by feature id; every row's in a table with no period. */
 export function valuesByFeature(rows: Row[], meanings: Meanings, selection: Selection): Map<string, number> {
     const values = new Map<string, number>()
+    const inPeriod = (row: Row) => !meanings.period_start || row[meanings.period_start] === selection.period
     for (const row of rows) {
-        if (row[meanings.period_start ?? ''] === selection.period && selected(row, selection)) {
+        if (inPeriod(row) && selected(row, selection)) {
             values.set(String(row[meanings.feature_id ?? '']), Number(row[selection.value]))
         }
     }

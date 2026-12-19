@@ -61,6 +61,25 @@ test('finds the columns by what they represent, and the choices among the other 
         ],
     }
     expect(isMappable(columnMeanings(national))).toBe(false)
+    // One without a period, such as elevation per station, is drawn as one period: every row's value.
+    const heights: Collection = {
+        'table:columns': [
+            { name: 'collection_id', 'ogs:represents': 'collection_id', 'ogs:key': true },
+            { name: 'feature_id', 'ogs:represents': 'feature_id', 'ogs:key': true },
+            { name: 'value', 'ogs:represents': 'value' },
+        ],
+    }
+    const static_ = columnMeanings(heights)
+    expect(isMappable(static_)).toBe(true)
+    const stations = [
+        { collection_id: 'stations', feature_id: 'S1', value: 1224 },
+        { collection_id: 'stations', feature_id: 'S2', value: 4.7 },
+    ]
+    expect(periodsOf(stations, static_)).toEqual([])
+    expect([...valuesByFeature(stations, static_, { value: 'value', choices: {} })]).toEqual([
+        ['S1', 1224],
+        ['S2', 4.7],
+    ])
 })
 
 test('colours the features of one period and class of the first collection, on a scale over every period', () => {

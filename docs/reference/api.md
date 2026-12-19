@@ -649,8 +649,9 @@ description, what it represents as `ogs:represents`, and `ogs:key: true` on key 
 period type on the `period_start` column (`ogs:period_type: monthly`), so periods can be named from
 the file alone, `table:row_count`, a temporal extent from the first to the last `period_start`, and the Parquet
 file as its `data` asset. It links the datasets it was computed from as `derived_from`. A table of
-one value per feature and period also has `renders.default`, its colours, and a `thumbnail` of its
-latest period, drawn only while every reader of the table may read the feature collection it
+one value per feature, in one period where it has periods, also has `renders.default`, its colours,
+and a `thumbnail` of its latest period (a table with no period, such as elevation per station, is
+drawn as one period), drawn only while every reader of the table may read the feature collection it
 draws.
 
 Table schemas and table templates, for data that arrives already aggregated, are described in
