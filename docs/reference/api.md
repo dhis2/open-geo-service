@@ -242,7 +242,7 @@ Worth knowing about a dataset record:
 `GET /datasets/{dataset_id}` adds `versions`, the versions held, each with its `format`
 (`icechunk`, `geoparquet` or `parquet`), coverage and request; and `provenance` for a dataset a
 workflow or a profile produced: the job, its process graph digest and the datasets it read, each
-with a `note` when its producer made one, such as a profile's indicator left out. A record describes
+with a `note` when its producer made one, such as a table left out of a profile. A record describes
 the newest version, published or not; the published routes (`/stac`, `/features`, `/tables`)
 serve the newest published one, as does `main` in a raster's repository.
 

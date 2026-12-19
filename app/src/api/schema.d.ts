@@ -2046,7 +2046,7 @@ export interface components {
             href: string;
             /**
              * Note
-             * @description What the producer noted on the input, such as a profile's indicator left out because the input has more than one row per feature and period.
+             * @description What the producer noted on the input, such as a table left out of a profile because the input has more than one row per feature and period.
              */
             note?: string | null;
             /**

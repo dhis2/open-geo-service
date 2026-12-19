@@ -36,16 +36,16 @@ from tests.test_table_datasets import _box, _register_districts  # pyright: igno
 
 ALICE, BOB, OPERATOR = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET), _bearer(OPERATOR_SECRET)
 
-# Names no feature collection: it is built for the one its tables report on.
 PROFILE = """\
 id: overview
 title: Place overview
+collection: districts
 indicators:
-  - table: rain
-  - {id: rain_all, table: rain_reducers}
-  - table: rain_mean
-  - table: elevation
-  - table: ndvi
+  - rain
+  - rain_reducers
+  - rain_mean
+  - elevation
+  - ndvi
 """
 
 # One value per district and no period, as a long-term mean or an elevation is; its unit
@@ -210,7 +210,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
         "elevation": None,
         "rain": None,
         "rain_mean": None,
-        "rain_reducers": "indicator 'rain_all' is left out: it has more than one row per feature and period",
+        "rain_reducers": "left out of the profile: it has more than one row per feature and period",
     }
 
     # The profile is a table dataset under its own id, read and described as any table, with
@@ -249,6 +249,10 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     build.reconcile()
     build.run_pending()
     assert _indicator(client, "rain")[-1] == ("2026-03-01", 65.0, "mm")
+    # A rewrite of a table left out changes no row, only what the build read: it is stored, so the profile is current.
+    _rain("01", 101.0, 80.0, dataset_id="rain_reducers")
+    _updated("rain_reducers")
+    assert build.is_current(_overview())
     # Deleting a table it reads rebuilds it without that table.
     assert client.delete("/datasets/rain_reducers", headers=OPERATOR).status_code == 204
     build.run_pending()
@@ -293,24 +297,25 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     _updated("rain")
     assert _indicator(client, "rain", **ALICE) == [("2026-03-01", 60.0, "mm")]
 
-    # Definitions are read at startup (`reset_profile_caches` stands in for it); a changed one rebuilds.
+    # Definitions are read at startup (`reset_profile_caches` stands in for it); any change rebuilds,
+    # a new title too.
     definition = instance / "profiles" / "overview.yaml"
-    definition.write_text(PROFILE.replace("  - table: rain\n", "  - {id: rainfall, table: rain}\n"))
+    definition.write_text(PROFILE.replace("Place overview", "Districts at a glance"))
     reset_profile_caches()
     assert not build.is_current(_overview())
     restart_writer()
     writer_lease.release_all()  # each start as a new process
     assert build.is_current(_overview())
-    assert _indicator(client, "rainfall", **ALICE) == [("2026-03-01", 60.0, "mm")]
+    assert client.get("/datasets/overview", headers=ALICE).json()["dataset_name"] == "Districts at a glance"
 
 
 @pytest.mark.parametrize(
     ("definition", "message"),
     [
         (PROFILE.replace("indicators:", "sections:"), "overview.yaml, line 1: unknown key 'sections'"),
-        (PROFILE.replace("  - table: rain\n", "  - {table: rain, label: Rain}\n"), "line 4: unknown key 'label'"),
-        (PROFILE.replace("table: ndvi", "table: elevation"), "more than one indicator 'elevation'"),
-        (PROFILE + "collection: [districts]\n", "line 1: profile 'overview' names its feature collection"),
+        (PROFILE.replace("  - rain\n", "  - {table: rain}\n"), "line 1: profile 'overview' must have 'indicators'"),
+        (PROFILE.replace("  - ndvi", "  - elevation"), "lists table dataset 'elevation' more than once"),
+        (PROFILE.replace("collection: districts\n", ""), "line 1: profile 'overview' must name its feature collection"),
         ("id: [overview\n", "overview.yaml is not valid YAML"),
     ],
 )

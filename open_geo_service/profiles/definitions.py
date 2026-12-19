@@ -3,8 +3,8 @@
 A profile is a YAML file in a `profiles/` folder, one profile per file, read from installed
 plugin packages, then the instance `plugins_dir`; a later profile with the same id replaces an
 earlier one. Core ships none: the tables a profile reads are each instance's own. A definition
-says only what the profile's table holds: its indicators, each reading one table, and the feature
-collection they report on. How a client shows the indicators is the client's.
+says only what the profile's table holds: the feature collection it is built for, and its
+indicators, each a table dataset by id. How a client shows the indicators is the client's.
 """
 
 from __future__ import annotations
@@ -23,16 +23,7 @@ from open_geo_service import config as api_config
 from open_geo_service.shared.urls import is_segment_safe_id
 
 _LINE = "__line__"
-_PROFILE_KEYS = frozenset({"id", "title", "description", "collection", "indicators"})
-_INDICATOR_KEYS = frozenset({"id", "table"})
-
-
-@dataclass(frozen=True)
-class Indicator:
-    """One table dataset's values in a profile, under the indicator's id."""
-
-    id: str
-    table: str
+_PROFILE_KEYS = frozenset({"id", "title", "collection", "indicators"})
 
 
 @dataclass(frozen=True)
@@ -41,22 +32,19 @@ class Profile:
 
     id: str
     title: str
-    indicators: tuple[Indicator, ...]
-    collection: str | None = None
-    """The feature collection it is built for; when None, the one its indicators' tables report on."""
-    description: str | None = None
+    collection: str
+    """The feature collection the profile is built for."""
+    indicators: tuple[str, ...]
+    """The table datasets it reads, by id, which is each indicator's id in the profile's rows."""
 
     def tables(self) -> set[str]:
         """Every table dataset the profile reads."""
-        return {indicator.table for indicator in self.indicators}
+        return set(self.indicators)
 
-    def data_digest(self) -> str:
-        """A hex digest of what decides the profile's rows, which its table's record keeps, so a change rebuilds it."""
+    def digest(self) -> str:
+        """A hex digest of the whole definition, which its table's record keeps, so any change rebuilds it."""
         keys = json.dumps(
-            {
-                "indicators": [[indicator.id, indicator.table] for indicator in self.indicators],
-                "collection": self.collection,
-            },
+            {"id": self.id, "title": self.title, "collection": self.collection, "indicators": self.indicators},
             sort_keys=True,
         )
         return hashlib.sha256(keys.encode()).hexdigest()
@@ -138,41 +126,19 @@ def _profile(declared: object, *, where: str) -> Profile:
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{at}: profile '{profile_id}' must have a non-empty 'title'")
     collection = declared.get("collection")
-    if collection is not None and (not isinstance(collection, str) or not is_segment_safe_id(collection)):
-        raise ValueError(f"{at}: profile '{profile_id}' names its feature collection in 'collection', an id")
+    if not isinstance(collection, str) or not is_segment_safe_id(collection):
+        raise ValueError(f"{at}: profile '{profile_id}' must name its feature collection in 'collection', an id")
     indicators = declared.get("indicators")
-    if not isinstance(indicators, list) or not indicators:
-        raise ValueError(f"{at}: profile '{profile_id}' must have 'indicators', a list")
-    parsed = tuple(_indicator(indicator, where=where) for indicator in indicators)
-    ids = [indicator.id for indicator in parsed]
-    repeated = sorted({indicator_id for indicator_id in ids if ids.count(indicator_id) > 1})
+    if (
+        not isinstance(indicators, list)
+        or not indicators
+        or not all(isinstance(table, str) and is_segment_safe_id(table) for table in indicators)
+    ):
+        raise ValueError(f"{at}: profile '{profile_id}' must have 'indicators', a list of table dataset ids")
+    repeated = sorted({table for table in indicators if indicators.count(table) > 1})
     if repeated:
-        raise ValueError(
-            f"{at}: profile '{profile_id}' has more than one indicator '{repeated[0]}'; "
-            "give each indicator its own 'id'"
-        )
-    description = declared.get("description")
-    return Profile(
-        id=profile_id,
-        title=title,
-        indicators=parsed,
-        collection=collection,
-        description=description if isinstance(description, str) else None,
-    )
-
-
-def _indicator(declared: object, *, where: str) -> Indicator:
-    if not isinstance(declared, dict):
-        raise ValueError(f"{where}: an indicator must be a mapping naming its 'table'")
-    _known_keys(declared, _INDICATOR_KEYS, where)
-    at = f"{where}, line {declared[_LINE]}"
-    table = declared.get("table")
-    if not isinstance(table, str) or not is_segment_safe_id(table):
-        raise ValueError(f"{at}: an indicator must name its table dataset in 'table'")
-    indicator_id = declared.get("id", table)
-    if not isinstance(indicator_id, str) or not is_segment_safe_id(indicator_id):
-        raise ValueError(f"{at}: invalid indicator id {indicator_id!r}")
-    return Indicator(id=indicator_id, table=table)
+        raise ValueError(f"{at}: profile '{profile_id}' lists table dataset '{repeated[0]}' more than once")
+    return Profile(id=profile_id, title=title, collection=collection, indicators=tuple(indicators))
 
 
 def _known_keys(declared: dict[str, Any], known: frozenset[str], where: str) -> None:

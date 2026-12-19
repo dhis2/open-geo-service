@@ -395,7 +395,7 @@ function Provenance({ dataset }: { dataset: Dataset }) {
                 <Link to={datasetPath(input.dataset_id)}>
                     {input.changed ? `${input.dataset_id} (updated since)` : input.dataset_id}
                 </Link>
-                {/* What its producer noted, such as a profile's indicator left out. */}
+                {/* What its producer noted, such as a table left out of a profile. */}
                 {input.note && <span className={styles.note}> {input.note}</span>}
             </>,
         ]),

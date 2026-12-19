@@ -20,27 +20,20 @@ replaces it. Core ships none: the tables a profile reads are the instance's own.
 # plugins/profiles/station_climate.yaml
 id: station_climate
 title: Climate at the stations
-description: Temperature and precipitation at each station.   # optional
-collection: stations                  # optional: the collection its tables report on when left out
+collection: stations
 indicators:
-  - id: temperature_monthly           # optional: the table's id when left out
-    table: temperature_monthly_stations
-  - id: precipitation_monthly
-    table: precipitation_monthly_stations
-  - table: freezing_days_yearly_stations
+  - temperature_monthly_stations
+  - precipitation_monthly_stations
+  - freezing_days_yearly_stations
 ```
 
-A profile is built for one feature collection: the one its indicators' tables report on, the
-collection in their collection column. When they report on more than one, `collection` names
-the one to build for; a profile for another collection is another definition.
-
-Each indicator names the table dataset it shows in `table`, and its id in `id`, unique in the
-profile. `title` is the name of the profile's table dataset, and `description` describes it.
+`collection` is the feature collection the profile is built for, and `indicators` the table
+datasets it bundles, by id. `title` is the name of the profile's table dataset. A profile for
+another collection is another definition.
 
 Definitions are read at startup, as dataset templates are, so a change shows after a restart,
-when the profile's table is rebuilt. A definition that is wrong, with an unknown key, an indicator
-without a table or two indicators with one id, stops the instance from starting, naming the file and
-line.
+when the profile's table is rebuilt. A definition that is wrong, with an unknown key, no
+collection or a table listed twice, stops the instance from starting, naming the file and line.
 
 To remove a profile, remove its definition, then delete its table dataset as any dataset.
 
@@ -62,7 +55,7 @@ A profile's table is rebuilt from its tables as a whole, replacing the rows befo
 
 - after an update of a table it reads, such as a pipeline run that writes the table or a sync
   of a table data source: once per update, not once per period or feature;
-- after a table it reads is deleted, or restricted, whose indicator is then left out;
+- after a table it reads is deleted, or restricted, which is then left out;
 - after its feature collection is restricted, which empties it;
 - after a new version of its feature collection, whose rows of earlier versions it leaves out,
   as they were computed for other boundaries;
@@ -90,8 +83,8 @@ A profile's values are a table dataset of the built-in `profile` schema, read as
 its rows, one feature's with `?feature=`, its Parquet file, and its collection in the
 [STAC catalog](../interfaces/stac-catalog.md), with the tables and feature collection it is
 built from as `derived_from` links and their licences and providers. Each row is one value of
-one indicator: `collection_id`, `collection_version`, `feature_id`, `indicator`, `period`, `value`,
-`indicator_unit` and `indicator_period_type`. `period` is the first day of the period the value is for, in
+one indicator, named by its table's id: `collection_id`, `collection_version`, `feature_id`,
+`indicator`, `period`, `value`, `indicator_unit` and `indicator_period_type`. `period` is the first day of the period the value is for, in
 the indicator's period type; each indicator has the period type and unit of the table it reads, so neither
 is the profile table's.
 
@@ -105,8 +98,8 @@ is the profile table's.
 curl -s "http://127.0.0.1:9000/tables/station_climate/rows?feature=node/123" | jq
 ```
 
-An indicator's latest value is its row with the latest `period`. A client names an indicator from the table
-it reads, whose name and unit are in its record and STAC collection, and finds a feature by name
+An indicator's latest value is its row with the latest `period`. A client names an indicator from
+its table, whose name and unit are in its record and STAC collection, and finds a feature by name
 from `GET /features/{collection_id}/names`.
 
 Read the Parquet file when a client shows many features, such as a table or a map of every

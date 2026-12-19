@@ -145,7 +145,7 @@ def write_rows(
     whole table (*replaces* `"table"`) may be none, which empties it, and may come from other
     sources than the stored rows, as none of those stay. A write that would store exactly what is
     stored, under the same name and schema, writes nothing and returns the current record, unless
-    it is the whole table from other sources.
+    it is the whole table under other provenance.
     *pipeline_id* is the pipeline writing the rows, and *once* marks a workflow run saved once
     (`tables.saves`); neither, a table template's ingest (`require_writer`).
 
@@ -201,8 +201,15 @@ def write_rows(
         merged = merge.table.replace_schema_metadata(_metadata(declared, period_type, merge.cleared))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
         same_rows = existing is not None and stored is not None and merged.equals(stored)
-        # The whole table from other sources: the same rows are now theirs, licence and providers too.
-        if replaces == "table" and existing is not None and _source_ids(existing, provenance) != _source_ids(existing):
+        # The whole table under other provenance: the same rows now come from what it names (their
+        # sources, licence and providers, and the producer's notes). A run's rows differ anyway, by
+        # their `computed_at`.
+        if (
+            replaces == "table"
+            and existing is not None
+            and provenance is not None
+            and provenance != existing.provenance
+        ):
             same_rows = False
         if (
             same_rows
@@ -318,24 +325,19 @@ def _require_same_sources(
     (`tables.sources`). Rows from other sources would leave the stored ones attributed to, and
     licensed as, datasets they were not computed from.
     """
+    from open_geo_service.ingestions import services as ingestion_services
+
     if existing is None or existing.provenance is None or provenance is None:
         return
-    before, after = _source_ids(existing), _source_ids(existing, provenance)
+    before = {str(source["collection_id"]) for source in ingestion_services.recorded_inputs(existing)}
+    written = existing.model_copy(update={"provenance": provenance})
+    after = {str(source["collection_id"]) for source in ingestion_services.recorded_inputs(written)}
     if before and after != before:
         raise ValueError(
             f"table dataset '{dataset_id}' was computed from {sorted(before)}, not {sorted(after)}; "
             "its licence and providers come from the datasets it was computed from. "
             "Write them to another table dataset"
         )
-
-
-def _source_ids(record: ArtifactRecord, provenance: ArtifactProvenance | None = None) -> set[str]:
-    """The datasets *record*'s rows were computed from, or those *provenance* names in its place."""
-    from open_geo_service.ingestions import services as ingestion_services
-
-    if provenance is not None:
-        record = record.model_copy(update={"provenance": provenance})
-    return {str(source["collection_id"]) for source in ingestion_services.recorded_inputs(record)}
 
 
 def check_rows(
