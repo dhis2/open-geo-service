@@ -211,6 +211,19 @@ def utc_today() -> date:
     return utc_now().date()
 
 
+def naive_utc(value: str) -> str:
+    """An ISO 8601 timestamp with an offset as its UTC time without one; any other string unchanged.
+
+    Stores carry timezone-naive UTC time coordinates, so an instant given with an offset is
+    compared with them in UTC.
+    """
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    return value if instant.tzinfo is None else instant.astimezone(UTC).replace(tzinfo=None).isoformat()
+
+
 def daily_period_ids(start: str | date, end: str | date, *, cutoff: str | date | None = None) -> list[str]:
     """Return ISO ``YYYY-MM-DD`` strings for every day in ``[start, end]`` inclusive.
 
