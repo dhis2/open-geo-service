@@ -590,7 +590,7 @@ def _augment_with_workflows(base_registry: Any, workflow_records: list[Any] | No
             _executing: set[str] = set()
 
             def _workflow_impl(**kwargs: Any) -> Any:
-                from openeo_pg_parser_networkx import OpenEOProcessGraph
+                from openeo_pg_parser_networkx.graph import OpenEOProcessGraph
 
                 if wf_id in _executing:
                     raise HTTPException(
@@ -605,7 +605,7 @@ def _augment_with_workflows(base_registry: Any, workflow_records: list[Any] | No
                     # without this the workflow's from_parameter refs raise
                     # ProcessParameterMissing. Declared defaults fill in omitted arguments.
                     resolved_pg = _resolve_workflow_parameters(pg, {**defaults, **kwargs})
-                    return OpenEOProcessGraph(resolved_pg).to_callable(overlay)()  # pyright: ignore[reportArgumentType]
+                    return OpenEOProcessGraph(resolved_pg).to_callable(overlay)()  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
                 finally:
                     _executing.discard(wf_id)
 
@@ -995,7 +995,7 @@ def run_process_graph(
     Stored workflows resolve as `visible_to` would see them listed, so a client cannot run
     another client's workflow by id; None resolves every workflow, for work no client started.
     """
-    from openeo_pg_parser_networkx import OpenEOProcessGraph
+    from openeo_pg_parser_networkx.graph import OpenEOProcessGraph
 
     process_graph = process.get("process_graph")
     if not isinstance(process_graph, dict):

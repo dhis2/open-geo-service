@@ -94,7 +94,7 @@ def test_the_reference_is_a_node_the_executor_actually_resolves() -> None:
     when it is represented as a sibling node with from_node, which the executor can then resolve.
     This verifies that resolve_feature_references produces the expected graph wiring.
     """
-    from openeo_pg_parser_networkx import OpenEOProcessGraph
+    from openeo_pg_parser_networkx.graph import OpenEOProcessGraph
     from openeo_pg_parser_networkx.pg_schema import ResultReference
 
     nodes: dict[str, Any] = {}

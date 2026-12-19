@@ -80,14 +80,6 @@ dependencies = [
 [tool.uv]
 package = false
 
-# Required for the [server] extra to resolve: openeo-pg-parser-networkx requires
-# geojson-pydantic<2, and GeoService needs >=2.1.0. uv applies an override, pip cannot.
-# Add no others: an override replaces the requirement it names, so a copied lower
-# bound can loosen what GeoService itself requires.
-override-dependencies = [
-    "geojson-pydantic>=2.1.0",
-]
-
 # GeoService 0.2.0 predates its own xarray cap: xvec cannot yet aggregate on xarray 2026.12
 # (xarray-contrib/xvec#161). A constraint narrows a requirement, unlike an override.
 # Drop it when you pin a release that caps xarray itself.
@@ -96,7 +88,7 @@ constraint-dependencies = [
 ]
 ```
 
-The `package = false` setting tells uv that this repository is not itself a Python package — it only declares dependencies. It depends on `open-geo-service[server,dhis2]` from PyPI, pinned here to `0.2.0`; the `dhis2` extra is available from that release. Bump the version to upgrade. The `override-dependencies` block is required for uv to resolve the `[server]` extra (see the comment above) — this is also why `pip install` is not a supported install path for `[server]`. Keep it to that one entry, and check it against the `override-dependencies` in GeoService's own `pyproject.toml` when you upgrade. The `constraint-dependencies` block only narrows what GeoService allows, so it cannot loosen a requirement the way an override can. To track the latest unreleased code instead of a release, add a `[tool.uv.sources]` entry pinning open-geo-service to git (`open-geo-service = { git = "https://github.com/dhis2/open-geo-service.git", branch = "main" }`) and change the dependency to `open-geo-service[server,dhis2]`.
+The `package = false` setting tells uv that this repository is not itself a Python package — it only declares dependencies. It depends on `open-geo-service[server,dhis2]` from PyPI, pinned here to `0.2.0`; the `dhis2` extra is available from that release. Bump the version to upgrade. The `constraint-dependencies` block only narrows what GeoService allows. Add no `override-dependencies`: an override replaces the requirement it names, so a copied bound can loosen what GeoService itself requires. To track the latest unreleased code instead of a release, add a `[tool.uv.sources]` entry pinning open-geo-service to git (`open-geo-service = { git = "https://github.com/dhis2/open-geo-service.git", branch = "main" }`) and change the dependency to `open-geo-service[server,dhis2]`.
 
 Install dependencies:
 
@@ -317,8 +309,6 @@ bucket, the bucket moves on with the new release, so fix forward instead.
   ```bash
   uv run python -c "import xvec, odc.geo, dask_geopandas, planetary_computer, pystac_client, stac_validator; print('ok')"
   ```
-
-- **`pip install open-geo-service[server]` does not work** — the `[server]` extra needs a dependency override (for an upstream version cap in `geojson-pydantic`) that `uv` applies but `pip` cannot. Install the server stack with **uv** (this guide) or **Docker**. The base client and `[xarray]` extras install fine with `pip`.
 
 ---
 
