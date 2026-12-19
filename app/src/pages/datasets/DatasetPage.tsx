@@ -197,6 +197,12 @@ function Updates({ dataset, template }: { dataset: Dataset; template: Template |
                 ingest a range there again, or sync with <Code>POST /sync/{id}</Code> to add the periods after the
                 latest. A value fetched again replaces the one before, so the table holds current values only.
             </p>
+        ) : dataset.provenance?.producer_kind === 'workflow_run' ? (
+            <p className={styles.note}>
+                Saved once from a workflow run, so nothing updates it on its own: run and save it to this table again
+                from the workflow&apos;s page. A save with dates replaces the periods wholly inside them and updates
+                those it covers in part; a save without dates, or to a table with no period, replaces the whole table.
+            </p>
         ) : (
             <p className={styles.note}>
                 The pipeline that computes this table writes its rows. A value written again replaces the one before, so
@@ -298,8 +304,14 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
-    // A profile's table holds several cards per feature and period, which DHIS2 cannot take as one value.
-    const sendsToDhis2 = published && mayOperate && kind === 'table' && dataset.provenance?.producer_kind !== 'profile'
+    // DHIS2 takes one value per period, so neither a table with no period nor a profile's table,
+    // with several cards per feature and period, has anything it can send.
+    const sendsToDhis2 =
+        published &&
+        mayOperate &&
+        kind === 'table' &&
+        Boolean(dataset.period_type) &&
+        dataset.provenance?.producer_kind !== 'profile'
     return (
         <Section title="Access">
             <LinkButtons>

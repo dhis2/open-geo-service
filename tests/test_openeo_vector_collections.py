@@ -309,6 +309,23 @@ def test_a_vector_collection_feeds_aggregate_spatial_through_a_process_graph(rai
     assert means == {"WEST": 1.0, "EAST": 3.0}
 
 
+def test_load_collection_reads_a_temporal_extent_with_an_offset_in_utc(rain_and_regions: None) -> None:
+    """01:00 at +01:00 is midnight UTC on 1 February, so that step is in, not dropped as 01:00 UTC."""
+    graph = {
+        "process_graph": {
+            "rain": {
+                "process_id": "load_collection",
+                "arguments": {"id": "rain", "temporal_extent": ["2025-02-01T01:00:00+01:00", "2025-02-28"]},
+                "result": True,
+            }
+        }
+    }
+
+    loaded = execution.run_process_graph(graph)
+
+    assert loaded["t"].values.astype("datetime64[D]").astype(str).tolist() == ["2025-02-01"]
+
+
 def test_the_python_client_graph_runs(rain_and_regions: None) -> None:
     """Exactly the graph the openEO Python client builds for `aggregate_spatial(geometries=<load_collection>)`."""
     openeo_datacube = pytest.importorskip("openeo.rest.datacube")

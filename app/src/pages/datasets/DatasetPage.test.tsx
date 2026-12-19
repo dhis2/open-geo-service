@@ -359,13 +359,31 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(screen.queryByText('Send to DHIS2')).toBeNull()
     expect(screen.queryByText(/one value per feature and period/)).toBeNull()
 
+    const saved = api['GET /datasets/precip_districts']
     // A profile's table holds several cards per feature and period: it is not offered to DHIS2.
     cleanup()
-    const table = api['GET /datasets/precip_districts'] as { provenance: object }
     renderApp('/datasets/precip_districts', {
         ...api,
-        'GET /datasets/precip_districts': { ...table, provenance: { ...table.provenance, producer_kind: 'profile' } },
+        'GET /datasets/precip_districts': { ...saved, provenance: { ...saved.provenance, producer_kind: 'profile' } },
     })
     expect(await screen.findByText('1,234')).toBeTruthy()
+    expect(screen.queryByText('Send to DHIS2')).toBeNull()
+
+    // A table saved once from a workflow run, with no period: nothing updates it, and DHIS2,
+    // which takes a value per period, is not offered.
+    cleanup()
+    renderApp('/datasets/precip_districts', {
+        ...api,
+        'GET /datasets/precip_districts': {
+            ...saved,
+            period_type: null,
+            provenance: { ...saved.provenance, producer_kind: 'workflow_run', producer_job_id: null },
+        },
+    })
+    expect(await screen.findByText(/Saved once from a workflow run/)).toBeTruthy()
+    expect(
+        screen.getByText(/a save without dates, or to a table with no period, replaces the whole table/),
+    ).toBeTruthy()
+    expect(screen.queryByText(/The pipeline that computes this table/)).toBeNull()
     expect(screen.queryByText('Send to DHIS2')).toBeNull()
 })

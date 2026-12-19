@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { periodLabel } from './parquet'
 
 test('periods are named as GeoService names them', () => {
-    // The labels `tables/store.py`'s period_label gives for the same days.
+    // The labels `tables/periods.py`'s period_label gives for the same days.
     const cases: [string, string | undefined, string][] = [
         ['2026-01-01', 'weekly', '2026-W01'],
         ['2024-12-30', 'weekly', '2025-W01'],

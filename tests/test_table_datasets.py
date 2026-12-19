@@ -25,7 +25,7 @@ from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.shared import versions
 from open_geo_service.storage import layout
 from open_geo_service.storage import local as storage_local
-from open_geo_service.tables import store
+from open_geo_service.tables import periods, store
 
 from .conftest import store_records
 
@@ -173,6 +173,21 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
         renamed.dataset_name == "Rain" and store.read_rows(renamed).to_pylist() == store.read_rows(record).to_pylist()
     )
 
+    # An earlier computation replacing the whole table, as a save does, leaves the period a later
+    # one last computed as it was, though its rows have other keys (another reducer) than the
+    # later rows it would remove; with the policy a save passes, it is refused and writes nothing.
+    earlier: dict[str, Any] = {
+        "dataset_id": "precip_districts",
+        "collection_id": "districts",
+        "rows": [_row("D1", 1.0, reducer="max")],
+        "computed_at": FIRST,
+        "replaces": "table",
+    }
+    assert store.write_rows(**earlier).artifact_id == renamed.artifact_id
+    with pytest.raises(store.StaleWrite, match="later computation wrote 2026-01"):
+        store.write_rows(**earlier, on_stale="refuse")
+    latest = store.latest_record("precip_districts")
+    assert latest is not None and latest.artifact_id == renamed.artifact_id
     # An earlier computation that had no value for D2 does not remove the later one's (CLIM-2307).
     late = store.write_rows(
         dataset_id="precip_districts",
@@ -182,6 +197,25 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
         complete_periods=["2026-01"],
     )
     assert store.read_rows(late).to_pylist() == store.read_rows(renamed).to_pylist()
+
+    # A save over an interval empties a period it covers but has no rows for, and an earlier
+    # computation cannot restore it: a save is refused, a pipeline delivery leaves it empty.
+    later = datetime(2026, 5, 1, tzinfo=UTC)
+    interval = (datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 3, 1, tzinfo=UTC))
+    emptied = store.write_rows(
+        dataset_id="precip_districts",
+        collection_id="districts",
+        rows=[_row("D1", 5.0, period_start="2026-02-01")],
+        computed_at=later,
+        replaces=interval,
+    )
+    assert [row["period_start"] for row in store.read_rows(emptied).to_pylist()] == [date(2026, 2, 1)]
+    older: dict[str, Any] = {name: value for name, value in earlier.items() if name != "replaces"}
+    older["computed_at"] = LATER
+    with pytest.raises(store.StaleWrite, match="later computation wrote 2026-01"):
+        store.write_rows(**older, replaces=interval, on_stale="refuse")
+    restored = store.write_rows(**older, complete_periods=["2026-01"])
+    assert store.read_rows(restored).to_pylist() == store.read_rows(emptied).to_pylist()
 
 
 def test_a_new_collection_version_replaces_the_collections_rows_and_refuses_rows_for_the_old_one() -> None:
@@ -542,7 +576,7 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     from open_geo_service.jobs.service import get_job_service
     from open_geo_service.state import db
 
-    period = store.period_label(date(2026, 1, 1), again.period_type)
+    period = periods.period_label(date(2026, 1, 1), again.period_type)
     for saved, owed in (({"periods": ["2026-01-01"]}, [[{"start": period, "end": period}]]), (None, [])):
         cursor = {"delivery_checkpoints": {"table_update_owed": saved}} if saved else {}
         recovered = JobDeliveryContext(source_job_id="job-1", load_cursor=lambda cursor=cursor: cursor)
@@ -570,7 +604,9 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
             save_cursor=save,
         )
 
-    revised = plugin.render(_cube([2.5, 3.0]), plugin.validate_mapping(dict(_MAPPING)))
+    # A pipeline whose destination drops its name keeps the table's.
+    unnamed = {key: value for key, value in _MAPPING.items() if key != "name"}
+    revised = plugin.render(_cube([2.5, 3.0]), plugin.validate_mapping(unnamed))
     with pytest.raises(OSError, match="the disk is full"):
         plugin.send(revised.content, "tables", context=delivering(fail=True))
     latest = store.latest_record("precip_districts")
@@ -579,6 +615,8 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     assert plugin.send(revised.content, "tables", context=delivering()).outcome == "success"
     cursor = (job_store.get_job_record(job.job_id) or job).cursor or {}
     assert cursor["delivery_checkpoints"]["table_update_owed"] == {"periods": ["2026-01-01"]}
+    named = store.latest_record("precip_districts")
+    assert named is not None and named.dataset_name == "Precipitation"
 
     # A later job keeps the first day and has no values for the second; an earlier job's delivery,
     # sent again after it, brings back neither the first day's values nor the second's (CLIM-2307).
@@ -823,7 +861,7 @@ def test_a_destination_payload_for_another_period_type_is_rejected(stores: Path)
     ],
 )
 def test_a_period_is_stored_as_its_start(period_type: str | None, day: date, start: date) -> None:
-    assert store.start_of_period(day, period_type) == start
+    assert periods.start_of_period(day, period_type) == start
 
 
 def test_a_month_labelled_by_its_last_day_is_the_same_value_as_its_first() -> None:
@@ -946,6 +984,9 @@ def test_a_result_without_a_cadence_takes_the_period_of_its_axis() -> None:
     # One period has no spacing to read: refused, rather than a dataset with no period type.
     with pytest.raises(ValueError, match="cannot tell the period of its result"):
         render_resolved_export(_cube([1.0, 2.0]), resolved)
+    # No time axis at all: a pipeline follows periods, so values with none are saved once instead.
+    with pytest.raises(ValueError, match="no time axis.*POST /tables"):
+        render_resolved_export(_cube([1.0, 2.0]).isel(t=0, drop=True), resolved)
 
 
 @pytest.mark.parametrize(
@@ -963,7 +1004,7 @@ def test_a_result_without_a_cadence_takes_the_period_of_its_axis() -> None:
 def test_a_period_is_labelled_the_way_raster_datasets_name_theirs(
     period_type: str | None, start: date, label: str
 ) -> None:
-    assert store.period_label(start, period_type) == label
+    assert periods.period_label(start, period_type) == label
 
 
 def test_an_empty_csv_still_names_every_column(client: TestClient) -> None:
@@ -994,12 +1035,12 @@ def test_a_filter_that_matches_nothing_returns_no_rows(client: TestClient) -> No
     ],
 )
 def test_a_period_ends_on_its_last_day(period_type: str | None, start: date, end: date | None) -> None:
-    assert store.end_of_period(start, period_type) == end
+    assert periods.end_of_period(start, period_type) == end
     # So an update event lists a period and the one after it as one range, quarters included.
     if end is not None:
         following = end + timedelta(days=1)
-        labels = (store.period_label(start, period_type), store.period_label(following, period_type))
-        assert store.period_ranges([following, start], period_type) == [labels]
+        labels = (periods.period_label(start, period_type), periods.period_label(following, period_type))
+        assert periods.period_ranges([following, start], period_type) == [labels]
 
 
 @pytest.mark.parametrize(

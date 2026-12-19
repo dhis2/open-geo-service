@@ -260,6 +260,7 @@ def test_the_style_draws_the_tiles_with_the_collections_attribution(
     # The viewer's click handlers and clean-up are registered for these layer ids.
     assert [layer["id"] for layer in style["layers"]] == ["features-fill", "features-line", "features-point"]
     assert {layer["source-layer"] for layer in style["layers"]} == {tiles.TILE_LAYER}
+    assert style["layers"][2]["paint"]["circle-radius"] == 8  # 16 pixels across, as in a thumbnail
 
 
 def test_an_unpublished_collection_serves_no_tiles(client: TestClient) -> None:

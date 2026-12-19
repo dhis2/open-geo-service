@@ -260,6 +260,11 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
         "href": "http://testserver/tables/overview/data.parquet",
     }
 
+    # Its builder is its one writer: a pipeline or a workflow run saved once is refused.
+    for pipeline_id, once in (("rain-pipeline", False), (None, True)):
+        with pytest.raises(ValueError, match="is a profile, which its builder writes"):
+            store.require_writer("overview", pipeline_id, once=once)
+
     # A new month reaches the profile with the update that wrote it; another table's update rebuilds nothing.
     _rain("03", 60.0, 50.0)
     _updated("rain", "unrelated")

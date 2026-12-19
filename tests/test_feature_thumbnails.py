@@ -104,9 +104,17 @@ def test_points_and_lines_are_drawn_as_well_as_polygons() -> None:
         _feature("L1", {"type": "LineString", "coordinates": [[0.0, 1.0], [1.0, 0.0]]}),
     )
 
-    alphas = list(_image().getchannel("A").tobytes())
+    image = _image()
+    alphas = list(image.getchannel("A").tobytes())
     assert any(alpha > 0 for alpha in alphas)
     assert sum(alpha > 0 for alpha in alphas) < len(alphas) / 2  # drawn marks, not a filled frame
+    # The point in the corner is drawn whole and large enough to see when the image is shown small:
+    # opaque 5 pixels from its centre, which is inset from the frame, so the frame's edge stays clear.
+    _, height = image.size
+    alpha = image.getchannel("A")
+    corner = (thumbnails.FEATURE_POINT_PIXELS // 2 + 1, height - 1 - (thumbnails.FEATURE_POINT_PIXELS // 2 + 1))
+    assert alpha.getpixel((corner[0] + 5, corner[1])) == 255
+    assert alpha.getpixel((0, height - 1)) == 0
 
 
 def test_a_single_point_collection_still_gets_a_thumbnail() -> None:

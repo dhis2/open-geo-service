@@ -139,7 +139,7 @@ class FieldsTablePlugin(BaseTablePlugin):
 
 
 def _last_day(start: date | None, period_type: str) -> date | None:
-    from open_geo_service.tables.store import end_of_period
+    from open_geo_service.tables.periods import end_of_period
 
     return end_of_period(start, period_type) if start is not None else None
 

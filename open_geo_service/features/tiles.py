@@ -20,6 +20,7 @@ from uuid import uuid4
 from open_geo_service import storage
 from open_geo_service.shared import geoparquet
 from open_geo_service.shared.crs import canonical_crs_code
+from open_geo_service.shared.thumbnails import FEATURE_POINT_PIXELS
 from open_geo_service.storage import layout
 from open_geo_service.storage.headers import PMTILES_MEDIA_TYPE as PMTILES_MEDIA_TYPE
 from open_geo_service.storage.headers import STYLE_MEDIA_TYPE as STYLE_MEDIA_TYPE
@@ -147,7 +148,8 @@ def style(name: str, tiles_url: str, attribution: str | None) -> dict[str, Any]:
                 **on_tiles,
                 "filter": ["in", ["geometry-type"], ["literal", _POINT_TYPES]],
                 "paint": {
-                    "circle-radius": 4,
+                    # As large as a thumbnail draws them.
+                    "circle-radius": FEATURE_POINT_PIXELS // 2,
                     "circle-color": "#0066cc",
                     "circle-stroke-color": "#fff",
                     "circle-stroke-width": 1,
