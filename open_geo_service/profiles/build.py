@@ -1,10 +1,10 @@
-"""A profile's table dataset: every card's rows for every feature, bundled from the table datasets it reads.
+"""A profile's table dataset: every indicator's rows for every feature, bundled from the table datasets it reads.
 
 A profile is a table dataset of the built-in `profile` schema, with the profile's id. It holds,
-for one feature collection, the rows of each card's table under the card's id, each with the
-period type and unit of that table. A build reads every card's table once and replaces the whole
+for one feature collection, the rows of each indicator's table under the indicator's id, each with the
+period type and unit of that table. A build reads every indicator's table once and replaces the whole
 table in one write. Its record's provenance names the tables and the collection it was built
-from, which gives it their licences and providers, with a note on a table whose card was left
+from, which gives it their licences and providers, with a note on a table whose indicator was left
 out, and a digest of what the build read: the definition, each table's file and the collection's
 version (`is_current`). `consume` records the tables and collections that `dataset.updated`
 events name, and one background thread rebuilds the profiles reading them once the updates stop
@@ -12,9 +12,9 @@ for a few seconds, so a burst of pipeline runs or ingests rebuilds a profile onc
 waits for it; `reconcile` has it check every profile at startup.
 
 The profile computes no values: aggregation and weighting are done by the workflow that fills
-each table. A card's table must have a feature column, one value column and one row per feature
+each table. An indicator's table must have a feature column, one value column and one row per feature
 and period. A restricted table is never read into a profile, which is published like any
-dataset: its card is left out, and only logged, as the profile's provenance names no restricted
+dataset: its indicator is left out, and only logged, as the profile's provenance names no restricted
 or unpublished table. Restricting a table later rebuilds the profiles reading it without it, and
 does not otherwise change who may read them, as for any derived dataset
 (docs/security/restricting-data-access.md).
@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from open_geo_service import config as api_config
-from open_geo_service.profiles.definitions import Card, Profile, list_profiles
+from open_geo_service.profiles.definitions import Indicator, Profile, list_profiles
 
 if TYPE_CHECKING:
     from open_geo_service.ingestions.schemas import ArtifactRecord
@@ -52,33 +52,33 @@ QUIET_SECONDS = 5.0
 """How long the builder waits with no new update before it rebuilds, so a burst of updates rebuilds once."""
 _ROWS = pa.schema(
     [
-        pa.field("card", pa.string(), nullable=False),
+        pa.field("indicator", pa.string(), nullable=False),
         pa.field("feature_id", pa.string(), nullable=False),
         pa.field("period", pa.date32()),
         pa.field("value", pa.float64()),
-        pa.field("card_unit", pa.string()),
-        pa.field("card_period_type", pa.string()),
+        pa.field("indicator_unit", pa.string()),
+        pa.field("indicator_period_type", pa.string()),
     ]
 )
 _build_lock = threading.Lock()
 
 
-class CardRows:
-    """One card's rows for every feature, or why the card is left out."""
+class IndicatorRows:
+    """One indicator's rows for every feature, or why the indicator is left out."""
 
-    def __init__(self, card: Card) -> None:
-        self.card = card
+    def __init__(self, indicator: Indicator) -> None:
+        self.indicator = indicator
         self.rows: pa.Table = _ROWS.empty_table()
         self.note: str | None = None
         self.failed = False
 
-    def left_out(self, problem: str) -> CardRows:
-        self.note = f"card '{self.card.id}' is left out: it {problem}"
+    def left_out(self, problem: str) -> IndicatorRows:
+        self.note = f"indicator '{self.indicator.id}' is left out: it {problem}"
         return self
 
 
 def build(profile: Profile) -> ArtifactRecord | None:
-    """Replace the profile's table with its cards' current rows; None when there is nothing to write.
+    """Replace the profile's table with its indicators' current rows; None when there is nothing to write.
 
     Nothing is written for a profile whose collection is not known or no longer registered, so
     its table keeps the rows it has, as any table does. A restricted collection empties it.
@@ -91,23 +91,23 @@ def build(profile: Profile) -> ArtifactRecord | None:
     with _build_lock:
         existing = store.latest_record(profile.id)
         collection_id = collection(profile)
-        # Read once, before the cards: the write refuses rows of a version replaced meanwhile.
+        # Read once, before the indicators: the write refuses rows of a version replaced meanwhile.
         version = _collection_version(collection_id) if collection_id is not None else None
         if collection_id is None or version is None:
             logger.warning("Profile '%s' has no feature collection to be built for", profile.id)
             return None
         restricted = access.restricted_datasets()
         inputs = _inputs(profile)
-        cards = (
+        indicators = (
             []
             if collection_id in restricted
-            else [_readable_card_rows(card, collection_id, version) for card in profile.cards]
+            else [_readable_indicator_rows(indicator, collection_id, version) for indicator in profile.indicators]
         )
-        rows = pa.concat_tables([_ROWS.empty_table(), *(card.rows for card in cards)])
+        rows = pa.concat_tables([_ROWS.empty_table(), *(indicator.rows for indicator in indicators)])
         if not len(rows) and existing is None:
             logger.warning("Profile '%s' has no values for collection '%s'", profile.id, collection_id)
             return None
-        notes = {card.card.table: card.note for card in cards if card.note is not None}
+        notes = {indicator.indicator.table: indicator.note for indicator in indicators if indicator.note is not None}
         sources = [
             {
                 "collection_id": dataset_id,
@@ -119,8 +119,12 @@ def build(profile: Profile) -> ArtifactRecord | None:
             for dataset_id in sorted({*(table for table, file in inputs.items() if file is not None), collection_id})
             if dataset_id not in restricted
         ]
-        # None while a card could not be read, so the profile is not current and is built again.
-        digest = None if any(card.failed for card in cards) else _digest(profile, collection_id, version, inputs)
+        # None while an indicator could not be read, so the profile is not current and is built again.
+        digest = (
+            None
+            if any(indicator.failed for indicator in indicators)
+            else _digest(profile, collection_id, version, inputs)
+        )
         provenance = ArtifactProvenance(
             producer_kind="profile",
             ogs_version=__version__,
@@ -172,7 +176,7 @@ def rebuild_stale(tables: Iterable[str] | None = None) -> list[str]:
 
 
 def collection(profile: Profile) -> str | None:
-    """The feature collection the profile is built for: the one it names, else the one its cards' tables report on.
+    """The feature collection the profile is built for: the one it names, else the one its indicators' tables report on.
 
     Those are the collections in the tables' collection columns, of the tables that are published
     and not restricted. Raises ValueError when they report on more than one, which the
@@ -320,23 +324,25 @@ def _inputs(profile: Profile) -> dict[str, str | None]:
     }
 
 
-def _readable_card_rows(card: Card, collection_id: str, version: str) -> CardRows:
-    """The card's rows, or the card left out with the error that kept them from being read.
+def _readable_indicator_rows(indicator: Indicator, collection_id: str, version: str) -> IndicatorRows:
+    """The indicator's rows, or the indicator left out with the error that kept them from being read.
 
-    A card that cannot be read is left out while the profile's other cards are shown, and marked
+    An indicator that cannot be read is left out while the profile's other indicators are shown, and marked
     failed, so the profile is built again by the next check.
     """
     try:
-        return _card_rows(card, collection_id, version)
+        return _indicator_rows(indicator, collection_id, version)
     except Exception as exc:
-        logger.exception("Card '%s' of a profile for collection '%s' could not be read", card.id, collection_id)
-        result = CardRows(card).left_out(f"could not be read: {exc}")
+        logger.exception(
+            "Indicator '%s' of a profile for collection '%s' could not be read", indicator.id, collection_id
+        )
+        result = IndicatorRows(indicator).left_out(f"could not be read: {exc}")
         result.failed = True
         return result
 
 
-def _card_rows(card: Card, collection_id: str, version: str) -> CardRows:
-    """The card's table's rows for *version* of the collection, as the profile's columns.
+def _indicator_rows(indicator: Indicator, collection_id: str, version: str) -> IndicatorRows:
+    """The indicator's table's rows for *version* of the collection, as the profile's columns.
 
     Columns are found by what they represent, so any table schema with a feature and one value
     column can be shown. Rows computed for another version of the collection are left out, as
@@ -346,13 +352,13 @@ def _card_rows(card: Card, collection_id: str, version: str) -> CardRows:
     from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.tables import store
 
-    result = CardRows(card)
-    if card.table in access.restricted_datasets():
-        logger.info("Table dataset '%s' is restricted, so card '%s' is left out", card.table, card.id)
+    result = IndicatorRows(indicator)
+    if indicator.table in access.restricted_datasets():
+        logger.info("Table dataset '%s' is restricted, so indicator '%s' is left out", indicator.table, indicator.id)
         return result
-    record = ingestion_services.published_table_artifact(card.table)
+    record = ingestion_services.published_table_artifact(indicator.table)
     if record is None:
-        logger.info("Table dataset '%s' is not published, so card '%s' is left out", card.table, card.id)
+        logger.info("Table dataset '%s' is not published, so indicator '%s' is left out", indicator.table, indicator.id)
         return result
     declared = store.schema_of(record)
     feature = declared.represented_by("feature_id")
@@ -375,12 +381,12 @@ def _card_rows(card: Card, collection_id: str, version: str) -> CardRows:
     stored_unit = rows.column(unit).cast(pa.string()) if unit else pa.nulls(count, pa.string())
     result.rows = pa.table(
         {
-            "card": pa.array([card.id] * count, pa.string()),
+            "indicator": pa.array([indicator.id] * count, pa.string()),
             "feature_id": rows.column(feature).cast(pa.string()),
             "period": rows.column(period).cast(pa.date32()) if period else pa.nulls(count, pa.date32()),
             "value": rows.column(value).cast(pa.float64()),
-            "card_unit": stored_unit if table_unit is None else pc.fill_null(stored_unit, table_unit),
-            "card_period_type": pa.repeat(pa.scalar(record.period_type, pa.string()), count),
+            "indicator_unit": stored_unit if table_unit is None else pc.fill_null(stored_unit, table_unit),
+            "indicator_period_type": pa.repeat(pa.scalar(record.period_type, pa.string()), count),
         },
         schema=_ROWS,
     )

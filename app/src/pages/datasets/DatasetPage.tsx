@@ -305,7 +305,7 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
     // DHIS2 takes one value per period, so neither a table with no period nor a profile's table,
-    // with several cards per feature and period, has anything it can send.
+    // with several indicators per feature and period, has anything it can send.
     const sendsToDhis2 =
         published &&
         mayOperate &&
@@ -395,7 +395,7 @@ function Provenance({ dataset }: { dataset: Dataset }) {
                 <Link to={datasetPath(input.dataset_id)}>
                     {input.changed ? `${input.dataset_id} (updated since)` : input.dataset_id}
                 </Link>
-                {/* What its producer noted, such as a profile's card left out. */}
+                {/* What its producer noted, such as a profile's indicator left out. */}
                 {input.note && <span className={styles.note}> {input.note}</span>}
             </>,
         ]),

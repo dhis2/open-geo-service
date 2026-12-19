@@ -883,7 +883,7 @@ class DatasetInput(BaseModel):
     note: str | None = Field(
         default=None,
         description=(
-            "What the producer noted on the input, such as a profile's card left out because the "
+            "What the producer noted on the input, such as a profile's indicator left out because the "
             "input has more than one row per feature and period."
         ),
     )

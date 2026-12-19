@@ -3,8 +3,8 @@
 A profile is a YAML file in a `profiles/` folder, one profile per file, read from installed
 plugin packages, then the instance `plugins_dir`; a later profile with the same id replaces an
 earlier one. Core ships none: the tables a profile reads are each instance's own. A definition
-says only what the profile's table holds: its cards, each reading one table, and the feature
-collection they report on. How a client shows the cards is the client's.
+says only what the profile's table holds: its indicators, each reading one table, and the feature
+collection they report on. How a client shows the indicators is the client's.
 """
 
 from __future__ import annotations
@@ -23,13 +23,13 @@ from open_geo_service import config as api_config
 from open_geo_service.shared.urls import is_segment_safe_id
 
 _LINE = "__line__"
-_PROFILE_KEYS = frozenset({"id", "title", "description", "collection", "cards"})
-_CARD_KEYS = frozenset({"id", "table"})
+_PROFILE_KEYS = frozenset({"id", "title", "description", "collection", "indicators"})
+_INDICATOR_KEYS = frozenset({"id", "table"})
 
 
 @dataclass(frozen=True)
-class Card:
-    """One table dataset's values in a profile, under the card's id."""
+class Indicator:
+    """One table dataset's values in a profile, under the indicator's id."""
 
     id: str
     table: str
@@ -41,19 +41,23 @@ class Profile:
 
     id: str
     title: str
-    cards: tuple[Card, ...]
+    indicators: tuple[Indicator, ...]
     collection: str | None = None
-    """The feature collection it is built for; when None, the one its cards' tables report on."""
+    """The feature collection it is built for; when None, the one its indicators' tables report on."""
     description: str | None = None
 
     def tables(self) -> set[str]:
         """Every table dataset the profile reads."""
-        return {card.table for card in self.cards}
+        return {indicator.table for indicator in self.indicators}
 
     def data_digest(self) -> str:
         """A hex digest of what decides the profile's rows, which its table's record keeps, so a change rebuilds it."""
         keys = json.dumps(
-            {"cards": [[card.id, card.table] for card in self.cards], "collection": self.collection}, sort_keys=True
+            {
+                "indicators": [[indicator.id, indicator.table] for indicator in self.indicators],
+                "collection": self.collection,
+            },
+            sort_keys=True,
         )
         return hashlib.sha256(keys.encode()).hexdigest()
 
@@ -136,38 +140,39 @@ def _profile(declared: object, *, where: str) -> Profile:
     collection = declared.get("collection")
     if collection is not None and (not isinstance(collection, str) or not is_segment_safe_id(collection)):
         raise ValueError(f"{at}: profile '{profile_id}' names its feature collection in 'collection', an id")
-    cards = declared.get("cards")
-    if not isinstance(cards, list) or not cards:
-        raise ValueError(f"{at}: profile '{profile_id}' must have 'cards', a list")
-    parsed = tuple(_card(card, where=where) for card in cards)
-    ids = [card.id for card in parsed]
-    repeated = sorted({card_id for card_id in ids if ids.count(card_id) > 1})
+    indicators = declared.get("indicators")
+    if not isinstance(indicators, list) or not indicators:
+        raise ValueError(f"{at}: profile '{profile_id}' must have 'indicators', a list")
+    parsed = tuple(_indicator(indicator, where=where) for indicator in indicators)
+    ids = [indicator.id for indicator in parsed]
+    repeated = sorted({indicator_id for indicator_id in ids if ids.count(indicator_id) > 1})
     if repeated:
         raise ValueError(
-            f"{at}: profile '{profile_id}' has more than one card '{repeated[0]}'; give each card its own 'id'"
+            f"{at}: profile '{profile_id}' has more than one indicator '{repeated[0]}'; "
+            "give each indicator its own 'id'"
         )
     description = declared.get("description")
     return Profile(
         id=profile_id,
         title=title,
-        cards=parsed,
+        indicators=parsed,
         collection=collection,
         description=description if isinstance(description, str) else None,
     )
 
 
-def _card(declared: object, *, where: str) -> Card:
+def _indicator(declared: object, *, where: str) -> Indicator:
     if not isinstance(declared, dict):
-        raise ValueError(f"{where}: a card must be a mapping naming its 'table'")
-    _known_keys(declared, _CARD_KEYS, where)
+        raise ValueError(f"{where}: an indicator must be a mapping naming its 'table'")
+    _known_keys(declared, _INDICATOR_KEYS, where)
     at = f"{where}, line {declared[_LINE]}"
     table = declared.get("table")
     if not isinstance(table, str) or not is_segment_safe_id(table):
-        raise ValueError(f"{at}: a card must name its table dataset in 'table'")
-    card_id = declared.get("id", table)
-    if not isinstance(card_id, str) or not is_segment_safe_id(card_id):
-        raise ValueError(f"{at}: invalid card id {card_id!r}")
-    return Card(id=card_id, table=table)
+        raise ValueError(f"{at}: an indicator must name its table dataset in 'table'")
+    indicator_id = declared.get("id", table)
+    if not isinstance(indicator_id, str) or not is_segment_safe_id(indicator_id):
+        raise ValueError(f"{at}: invalid indicator id {indicator_id!r}")
+    return Indicator(id=indicator_id, table=table)
 
 
 def _known_keys(declared: dict[str, Any], known: frozenset[str], where: str) -> None:

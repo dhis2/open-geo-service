@@ -40,7 +40,7 @@ ALICE, BOB, OPERATOR = _bearer(CLIENT_SECRET), _bearer(OTHER_SECRET), _bearer(OP
 PROFILE = """\
 id: overview
 title: Place overview
-cards:
+indicators:
   - table: rain
   - {id: rain_all, table: rain_reducers}
   - table: rain_mean
@@ -141,11 +141,15 @@ def _updated(*dataset_ids: str, wait: bool = True) -> None:
         build.run_pending()
 
 
-def _card(client: TestClient, card: str, feature: str = "D1", **headers: str) -> list[tuple[Any, ...]]:
-    """The profile's rows of *card* for *feature*, read as a table's: (period, value, unit)."""
+def _indicator(client: TestClient, indicator: str, feature: str = "D1", **headers: str) -> list[tuple[Any, ...]]:
+    """The profile's rows of *indicator* for *feature*, read as a table's: (period, value, unit)."""
     response = client.get("/tables/overview/rows", params={"feature": feature}, headers=headers)
     assert response.status_code == 200, response.text
-    rows = [(row["period"], row["value"], row["card_unit"]) for row in response.json()["items"] if row["card"] == card]
+    rows = [
+        (row["period"], row["value"], row["indicator_unit"])
+        for row in response.json()["items"]
+        if row["indicator"] == indicator
+    ]
     return sorted(rows, key=lambda row: row[0] or "")
 
 
@@ -188,15 +192,15 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
         assert client.get("/tables/overview/rows").status_code == 404
         build.run_pending()
         assert builders == ["profile-builder"]
-    assert _card(client, "rain") == [("2026-01-01", 100.0, "mm"), ("2026-02-01", 120.0, "mm")]
-    assert _card(client, "rain_mean") == [(None, 110.0, "mm")]
-    assert _card(client, "elevation") == [(None, 1500.0, "m")]
+    assert _indicator(client, "rain") == [("2026-01-01", 100.0, "mm"), ("2026-02-01", 120.0, "mm")]
+    assert _indicator(client, "rain_mean") == [(None, 110.0, "mm")]
+    assert _indicator(client, "elevation") == [(None, 1500.0, "m")]
     # A feature id may hold a slash, as an OpenStreetMap id (`node/123`) does.
-    assert _card(client, "elevation", "D/2") == [(None, None, "m")]
-    # Each row has its card's period type, as its unit; a card left out is noted on its table,
+    assert _indicator(client, "elevation", "D/2") == [(None, None, "m")]
+    # Each row has its indicator's period type, as its unit; an indicator left out is noted on its table,
     # and one whose table is not published is only logged.
     rows = client.get("/tables/overview/rows", params={"feature": "D1"}).json()["items"]
-    assert {row["card"]: row["card_period_type"] for row in rows} == {
+    assert {row["indicator"]: row["indicator_period_type"] for row in rows} == {
         "rain": "monthly",
         "rain_mean": None,
         "elevation": None,
@@ -206,7 +210,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
         "elevation": None,
         "rain": None,
         "rain_mean": None,
-        "rain_reducers": "card 'rain_all' is left out: it has more than one row per feature and period",
+        "rain_reducers": "indicator 'rain_all' is left out: it has more than one row per feature and period",
     }
 
     # The profile is a table dataset under its own id, read and described as any table, with
@@ -227,9 +231,9 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     # A new month reaches the profile with the update that wrote it; another table's update rebuilds nothing.
     _rain("03", 60.0, 50.0)
     _updated("rain", "unrelated")
-    assert _card(client, "rain")[-1] == ("2026-03-01", 60.0, "mm")
+    assert _indicator(client, "rain")[-1] == ("2026-03-01", 60.0, "mm")
     assert build.rebuild_stale(["unrelated"]) == []
-    # A card whose table cannot be read is left out, and built again by the next check.
+    # An indicator whose table cannot be read is left out, and built again by the next check.
     _rain("03", 65.0, 50.0)
     with monkeypatch.context() as failing:
         read_rows = store.read_rows
@@ -241,10 +245,10 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
 
         failing.setattr(store, "read_rows", unavailable)
         _updated("rain")
-    assert _card(client, "rain") == []
+    assert _indicator(client, "rain") == []
     build.reconcile()
     build.run_pending()
-    assert _card(client, "rain")[-1] == ("2026-03-01", 65.0, "mm")
+    assert _indicator(client, "rain")[-1] == ("2026-03-01", 65.0, "mm")
     # Deleting a table it reads rebuilds it without that table.
     assert client.delete("/datasets/rain_reducers", headers=OPERATOR).status_code == 204
     build.run_pending()
@@ -258,15 +262,15 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     with monkeypatch.context() as failing:
         failing.setattr(store, "write_rows", lambda **_: (_ for _ in ()).throw(OSError("storage unavailable")))
         build.run_pending()
-    assert _card(client, "elevation") == [(None, 1500.0, "m")]
+    assert _indicator(client, "elevation") == [(None, 1500.0, "m")]
     assert bucket_reads.readable_by_anyone("overview")
     build.reconcile()
     build.run_pending()
-    assert _card(client, "elevation") == []
+    assert _indicator(client, "elevation") == []
     assert "elevation" not in _notes(client)  # its id is not published in another dataset's provenance
     assert client.put("/datasets/elevation/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
     build.run_pending()
-    assert _card(client, "elevation") == [(None, 1500.0, "m")]
+    assert _indicator(client, "elevation") == [(None, 1500.0, "m")]
     # Restricting its feature collection empties it.
     assert client.put("/datasets/districts/access", json=restricted, headers=OPERATOR).status_code == 200
     build.run_pending()
@@ -274,7 +278,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     assert "districts" not in _notes(client)
     assert client.put("/datasets/districts/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
     build.run_pending()
-    assert _card(client, "elevation") == [(None, 1500.0, "m")]
+    assert _indicator(client, "elevation") == [(None, 1500.0, "m")]
     # The profile's own table is restricted as any dataset is.
     assert client.put("/datasets/overview/access", json=restricted, headers=OPERATOR).status_code == 200
     assert client.get("/tables/overview/rows").status_code == 401
@@ -283,11 +287,11 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     # A new version of the collection leaves out rows computed for the earlier boundaries.
     _register_districts(_box("D1", 30, -2), _box("D/2", 31, -1))
     _updated("districts")
-    assert _card(client, "rain", **ALICE) == []
-    assert _card(client, "elevation", **ALICE) == [(None, 1500.0, "m")]  # its schema has no version column
+    assert _indicator(client, "rain", **ALICE) == []
+    assert _indicator(client, "elevation", **ALICE) == [(None, 1500.0, "m")]  # its schema has no version column
     _rain("03", 60.0, 50.0)  # for the new version
     _updated("rain")
-    assert _card(client, "rain", **ALICE) == [("2026-03-01", 60.0, "mm")]
+    assert _indicator(client, "rain", **ALICE) == [("2026-03-01", 60.0, "mm")]
 
     # Definitions are read at startup (`reset_profile_caches` stands in for it); a changed one rebuilds.
     definition = instance / "profiles" / "overview.yaml"
@@ -297,15 +301,15 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     restart_writer()
     writer_lease.release_all()  # each start as a new process
     assert build.is_current(_overview())
-    assert _card(client, "rainfall", **ALICE) == [("2026-03-01", 60.0, "mm")]
+    assert _indicator(client, "rainfall", **ALICE) == [("2026-03-01", 60.0, "mm")]
 
 
 @pytest.mark.parametrize(
     ("definition", "message"),
     [
-        (PROFILE.replace("cards:", "sections:"), "overview.yaml, line 1: unknown key 'sections'"),
+        (PROFILE.replace("indicators:", "sections:"), "overview.yaml, line 1: unknown key 'sections'"),
         (PROFILE.replace("  - table: rain\n", "  - {table: rain, label: Rain}\n"), "line 4: unknown key 'label'"),
-        (PROFILE.replace("table: ndvi", "table: elevation"), "more than one card 'elevation'"),
+        (PROFILE.replace("table: ndvi", "table: elevation"), "more than one indicator 'elevation'"),
         (PROFILE + "collection: [districts]\n", "line 1: profile 'overview' names its feature collection"),
         ("id: [overview\n", "overview.yaml is not valid YAML"),
     ],
