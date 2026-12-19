@@ -51,8 +51,9 @@ The same through the API:
 | `POST /schedules/sync/{dataset_id}/pause`, `/resume` | Flip the pause switch |
 | `DELETE /schedules/sync/{dataset_id}` | Remove a stored sync schedule |
 
-A dataset that is static, forecast-facing or has no registered data source is refused with the
-reason. The target must have been ingested for a check to submit a sync; a stored schedule for
+A dataset that is static, a forecast stored by the date it predicts, or without a registered data
+source is refused with the reason, and the dataset page shows that reason instead of the schedule
+form. The target must have been ingested for a check to submit a sync; a stored schedule for
 a dataset not yet ingested is saved and its checks finish as `not_materialized` until it is.
 
 Changing schedules changes when data moves into the instance, and a sync can refresh derived
@@ -148,10 +149,11 @@ data served by a public reader.
 ## What can be scheduled
 
 Scheduled sync supports previously ingested historical or otherwise append/rematerialize
-datasets. A static or future-facing entry is skipped and remains visible in `GET /schedules`
-with an error, without preventing unrelated API routes from starting. Refreshing a forecast
-requires replacing an overlapping forward window, not merely appending periods after the
-latest stored timestamp.
+datasets, and forecasts stored one run per issue time (such as GEFS), where each new run is an
+append. A static entry, or a forecast stored by the date it predicts, is skipped and remains
+visible in `GET /schedules` with an error, without preventing unrelated API routes from starting.
+Refreshing a forecast stored by date requires replacing an overlapping forward window, not merely
+appending periods after the latest stored timestamp.
 
 A successful sync records a dataset update, which can refresh derived datasets and run the
 pipelines on them; see [Dataset-update automation](dataset-updates.md).

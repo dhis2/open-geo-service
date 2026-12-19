@@ -31,7 +31,7 @@ import xarray as xr
 
 from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
-from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
+from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template, drop_unserializable_attrs
 from open_geo_service.shared.crs import write_spatial_ref
 from open_geo_service.shared.missing import all_values_missing, nodata_of
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
@@ -471,6 +471,9 @@ async def run_streaming_ingest(
 
                 _strip_cf_encoding(ds, period_type, time_dim=spec.time_dim)
                 apply_cf_metadata(ds, cf_attrs, variable=template_variable, overwrite=True)
+                # Every plugin, not just the ones that noticed: a source's own attributes may be
+                # shapes Zarr accepts and NetCDF cannot, and the store is what later exports read.
+                drop_unserializable_attrs(ds, context=f"{(dataset or {}).get('id', '<unknown>')} {period_id}")
                 # Under one name in every store, so a finished ingest need not rewrite it to add it.
                 ds = write_spatial_ref(ds, spec.crs)
                 try:
