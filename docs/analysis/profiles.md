@@ -91,7 +91,8 @@ The comparison is matched to each value on the feature and the period. A compari
 without a period column, such as a long-term mean, is matched on the feature alone. A split card's
 comparison is matched on the part too, when the comparison table has the `by` column. The card's
 `where` applies to the comparison's columns of the same name. A comparison in another unit than
-the card's values is not converted: it is left out, with a note on the comparison table. A normal with
+the card's values is not converted: it is left out, with a note on the comparison table. So is
+a comparison table with another period type than the card's, such as daily values for a monthly card. A normal with
 one value per calendar month cannot be stored as a table yet, so it cannot be compared with.
 
 Weighting and seasonal sums are done by the workflow that fills a table; the `reducer` and
@@ -115,7 +116,8 @@ A rebuild runs in the background, a few seconds after the last of a burst of upd
 for all of them: a job that writes a table does not wait for it, and several table updates in a
 row rebuild a profile once. At startup it runs in the background too, so a large profile does not
 delay the server; until it is rebuilt, the profile's table holds the rows last built. An update
-during a rebuild leads to another one after it.
+during a rebuild leads to another one after it. A card whose table cannot be read, as during a
+storage outage, is left out, and the next update or start builds its rows again.
 
 A write to a table without a period column, such as an elevation, is not announced as an
 update, so it does not rebuild the profiles that read it. They show its new values after the
@@ -161,5 +163,9 @@ district, or moves between them: one request gives all of them. Read the rows of
 when a client shows one at a time, such as a popup in another system, a script or an AI assistant.
 
 A restricted table's or feature collection's values are never built into a profile, which is
-published like any dataset, and the profile's provenance does not name them. A profile's own table can be restricted as any dataset can (see
+published like any dataset, and the profile's provenance does not name them. Restricting a
+table or collection the profile holds values of closes the profile to all but its readers at
+once. The rebuild that removes those values also removes the profile's earlier files, which
+still hold them, and opens the profile again; if it fails, the profile stays closed until a
+later rebuild succeeds. A profile's own table can be restricted as any dataset can (see
 [Restricting data access](../security/restricting-data-access.md)).

@@ -190,11 +190,20 @@ def current_reader() -> Principal | None:
 
 
 def may_read(dataset_id: str, principal: Principal | None) -> bool:
-    """Whether *principal* may read the dataset; None, the instance's own work, reads everything."""
-    restriction = restricted_datasets().get(dataset_id)
-    if restriction is None or principal is None or principal.tier is Tier.OPERATOR:
+    """Whether *principal* may read the dataset; None, the instance's own work, reads everything.
+
+    A profile is also held to the readers of the tables and collections its rows hold values of
+    (`profiles.build.held_to`), as a result is.
+    """
+    restricted = restricted_datasets()
+    if not restricted or principal is None or principal.tier is Tier.OPERATOR:
         return True
-    return principal.id in restriction.readers
+    from open_geo_service.profiles.build import held_to
+
+    return all(
+        held not in restricted or principal.id in restricted[held].readers
+        for held in {dataset_id, *held_to(dataset_id)}
+    )
 
 
 def readers_may_read(dataset_id: str, other_id: str) -> bool:

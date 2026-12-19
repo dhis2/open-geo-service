@@ -14,10 +14,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
+from open_geo_service import storage
 from open_geo_service.jobs import dispatch
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.profiles import build
 from open_geo_service.profiles.definitions import get_profile, list_profiles, reset_profile_caches
+from open_geo_service.stac import bucket_reads
 from open_geo_service.storage import writer_lease
 from open_geo_service.tables import store
 from open_geo_service.tables.schemas import reset_schema_caches
@@ -263,14 +265,45 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     _updated("rain", "unrelated")
     assert _card(client, "rain")[-1] == ("2026-03-01", None, 60.0, 110.0, "mm")
     assert build.rebuild_stale(["unrelated"]) == []
+    # A card whose table cannot be read is left out, and built again by the next check.
+    _rain("03", 65.0, 50.0)
+    with monkeypatch.context() as failing:
+        read_rows = store.read_rows
+
+        def unavailable(record: Any, **kwargs: Any) -> Any:
+            if record.dataset_id == "rain":
+                raise OSError("storage unavailable")
+            return read_rows(record, **kwargs)
+
+        failing.setattr(store, "read_rows", unavailable)
+        _updated("rain")
+    assert _card(client, "rain") == []
+    build.reconcile()
+    build.run_pending()
+    assert _card(client, "rain")[-1] == ("2026-03-01", None, 65.0, 110.0, "mm")
     # A comparison in another unit is not compared.
     definition = instance / "profiles" / "overview.yaml"
     definition.write_text(PROFILE.replace("compare_to: rain_mean", "compare_to: rain_mean_m"))
     reset_profile_caches()
     _per_feature("rain_mean_m", "Mean rainfall", 0.11, 0.095, unit="m")
     _updated("rain_mean_m")
-    assert _card(client, "rain")[-1] == ("2026-03-01", None, 60.0, None, "mm")
+    assert _card(client, "rain")[-1] == ("2026-03-01", None, 65.0, None, "mm")
     assert _notes(client)["rain_mean_m"] == "card 'rain' is not compared with it: it is in m, not mm"
+    # So is one of another period type, though its days start on the card's months.
+    definition.write_text(PROFILE.replace("compare_to: rain_mean", "compare_to: rain_daily"))
+    reset_profile_caches()
+    store.write_rows(
+        dataset_id="rain_daily",
+        collection_id="districts",
+        rows=[
+            {"feature_id": feature, "period_start": "2026-03-01", "value": 2.0, "reducer": "sum", "unit": "mm"}
+            for feature in ("D1", "D/2")
+        ],
+        period_type="daily",
+    )
+    _updated("rain_daily")
+    assert _card(client, "rain")[-1] == ("2026-03-01", None, 65.0, None, "mm")
+    assert _notes(client)["rain_daily"] == "card 'rain' is not compared with it: it has daily periods, not monthly"
     # `where` on a number column, in the card and its comparison; a value the column cannot hold
     # leaves that card out, and the others are built.
     definition.write_text(
@@ -308,8 +341,23 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     # A restricted table's values are not published in a profile: restricting one rebuilds it without them.
     restricted = {"mode": "restricted", "readers": ["token:notebook"]}
     assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
+    # Until then, the profile is held to the table's readers, in the API and the bucket alike,
+    # also while a rebuild fails.
+    assert client.get("/tables/overview/rows").status_code == 401
+    assert client.get("/tables/overview/rows", headers=BOB).status_code == 403
+    assert _card(client, "elevation", **ALICE) == [(None, None, 1500.0, None, "m")]
+    assert not bucket_reads.readable_by_anyone("overview")
+    with monkeypatch.context() as failing:
+        failing.setattr(store, "write_rows", lambda **_: (_ for _ in ()).throw(OSError("storage unavailable")))
+        build.run_pending()
+    assert client.get("/tables/overview/rows").status_code == 401
+    build.reconcile()
     build.run_pending()
     assert _card(client, "elevation") == []
+    assert bucket_reads.readable_by_anyone("overview")
+    # The files it replaced, which hold the table's values, are removed with it.
+    root = store._dataset_root("overview")  # pyright: ignore[reportPrivateUsage]
+    assert len(storage.files(root, ".parquet")) == 1
     assert "elevation" not in _notes(client)  # its id is not published in another dataset's provenance
     assert client.put("/datasets/elevation/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
     build.run_pending()

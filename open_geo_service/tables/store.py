@@ -121,6 +121,7 @@ def write_rows(
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
     on_stored: Callable[[list[date] | None], None] | None = None,
+    drop_replaced: bool = False,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -133,7 +134,8 @@ def write_rows(
     the same writer rewrites, may come from other sources. A write that would store exactly what is
     stored, under the same name and schema, writes nothing and returns the current record.
     *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
-    (`require_writer`).
+    (`require_writer`). With *drop_replaced*, the files the write replaces are removed at once
+    rather than kept for the grace period, for rows that must no longer be served.
 
     *on_stored* is called inside the transaction that stores the record, so a store write it makes
     commits with the rows or not at all: with the first days of the periods whose values the write
@@ -216,7 +218,9 @@ def write_rows(
                 coverage=_coverage(merged, declared, period_type),
                 created_at=datetime.now(UTC),
                 provenance=provenance,
-                replaced_files=versions.replaced_files(
+                replaced_files=[]
+                if drop_replaced
+                else versions.replaced_files(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
             )

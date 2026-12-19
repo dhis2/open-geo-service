@@ -84,7 +84,8 @@ curl -X PUT https://geoservice.example.org/datasets/facility_cases/access \
   the state database (`state.sqlite3`), beside the records. With reads gated for the whole
   instance, a restriction narrows them further for one dataset.
 - **Results keep the restriction.** Results computed from a restricted dataset are held to its
-  readers, as they are now, including results made before it was restricted. They cannot be
+  readers, as they are now, including results made before it was restricted, and so is a
+  profile holding its values until a rebuild removes them. They cannot be
   published to another dataset, or delivered through an export or a pipeline, for operators
   either. So a derived dataset whose `produced_by` recipe loads a restricted dataset fails on every
   sync, even when it is restricted to the same readers.
