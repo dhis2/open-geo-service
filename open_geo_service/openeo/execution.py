@@ -25,6 +25,7 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.openeo.reducers import no_data_sum
+from open_geo_service.openeo.spatial_extent import grid_dims, select_spatial_extent, spatial_extent_with_crs
 from open_geo_service.shared.cancellation import ExecutionCancelled, raise_if_cancelled
 
 logger = logging.getLogger(__name__)
@@ -215,6 +216,22 @@ def _make_feature_aware_aggregate_spatial(original_fn: Any) -> Any:
         return vector_result(result, raster, frame.index, target_dimension or GEOMETRY_FIELD)
 
     return _aggregate_spatial
+
+
+def _make_raster_filter_bbox(original_fn: Any) -> Any:
+    """Wrap filter_bbox so a raster cube is cut to the box as `load_collection` cuts it.
+
+    The upstream implementation moves only the box's corners into the cube's CRS and keeps the
+    cells centred outside the box, so on a projected store it selected other cells than the same
+    `spatial_extent`. A cube without a grid (a vector cube) still goes to it.
+    """
+
+    def _filter_bbox(data: Any, extent: Any, **kwargs: Any) -> Any:
+        if grid_dims(data) is not None:
+            return select_spatial_extent(data, extent, None, "filter_bbox: extent")
+        return original_fn(data, extent, **kwargs)
+
+    return _filter_bbox
 
 
 def _make_named_merge_cubes(original_fn: Any) -> Any:
@@ -491,6 +508,10 @@ def _new_process_registry() -> Any:
         spec=getattr(specs_module, "aggregate_spatial", {}),
         implementation=_make_feature_aware_aggregate_spatial(impls_module.aggregate_spatial),
     )
+    registry["filter_bbox"] = Process(
+        spec=getattr(specs_module, "filter_bbox", {}),
+        implementation=_make_raster_filter_bbox(impls_module.filter_bbox),
+    )
     registry["merge_cubes"] = Process(
         spec=getattr(specs_module, "merge_cubes", {}),
         implementation=_make_named_merge_cubes(impls_module.merge_cubes),
@@ -599,22 +620,6 @@ def _augment_with_workflows(base_registry: Any, workflow_records: list[Any] | No
 # ---------------------------------------------------------------------------
 
 
-def _bbox_to_dict(extent: Any) -> dict[str, float] | None:
-    """Normalise a BoundingBox object or plain dict to a lowercase-keyed dict."""
-    if extent is None:
-        return None
-    if isinstance(extent, dict):
-        _coord_keys = {"west", "south", "east", "north"}
-        return {k.lower(): float(v) for k, v in extent.items() if k.lower() in _coord_keys and v is not None}
-    # openeo_pg_parser_networkx BoundingBox pydantic model
-    return {
-        "west": float(extent.west),
-        "south": float(extent.south),
-        "east": float(extent.east),
-        "north": float(extent.north),
-    }
-
-
 def _temporal_to_list(extent: Any) -> list[str | None] | None:
     """Normalise a TemporalInterval object or plain list to [start, end] strings."""
     if extent is None:
@@ -640,26 +645,6 @@ def _temporal_to_list(extent: Any) -> list[str | None] | None:
     return result
 
 
-def _spatial_extent_with_crs(extent: Any) -> dict[str, Any] | None:
-    """The bbox as `load_features` takes it: west/south/east/north, plus the CRS when declared.
-
-    A plain object passes through unchanged for `load_features` to validate, so a missing or
-    non-numeric coordinate is reported against `spatial_extent`. `load_collection` is registered
-    without a process spec, so any other value can arrive here too and is refused by name.
-    """
-    if extent is None or isinstance(extent, dict):
-        return extent
-    if not all(hasattr(extent, key) for key in ("west", "south", "east", "north")):
-        raise ValueError(f"load_collection: spatial_extent must be a bounding box object, got {type(extent).__name__}")
-    bbox: dict[str, Any] | None = _bbox_to_dict(extent)
-    if bbox is None:
-        return None
-    crs = getattr(extent, "crs", None)
-    if crs is not None:
-        bbox["crs"] = crs
-    return bbox
-
-
 def _load_vector_collection(id: str, artifact: Any, spatial_extent: Any, bands: Any) -> dict[str, Any]:
     """Load a published feature collection, returning what `load_features` returns (CLIM-1326).
 
@@ -682,7 +667,7 @@ def _load_vector_collection(id: str, artifact: Any, spatial_extent: Any, bands: 
             detail=f"load_collection: '{id}' is a vector collection and has no bands; omit `bands`",
         )
     return load_feature_record(
-        id, artifact, spatial_extent=_spatial_extent_with_crs(spatial_extent), process="load_collection"
+        id, artifact, spatial_extent=spatial_extent_with_crs(spatial_extent), process="load_collection"
     )
 
 
@@ -701,7 +686,6 @@ def _load_collection_impl(
 
     record_source(id, artifact)
 
-    bbox = _bbox_to_dict(spatial_extent)
     t_extent = _temporal_to_list(temporal_extent)
 
     if t_extent is not None:
@@ -733,20 +717,8 @@ def _load_collection_impl(
                     ),
                 )
 
-    if bbox is not None:
-        x_dim = next((d for d in ("x", "longitude") if d in ds.dims), None)
-        y_dim = next((d for d in ("y", "latitude") if d in ds.dims), None)
-        west, east = bbox.get("west"), bbox.get("east")
-        south, north = bbox.get("south"), bbox.get("north")
-        if x_dim and west is not None and east is not None:
-            ds = ds.sel({x_dim: slice(west, east)})
-        if y_dim and south is not None and north is not None:
-            coord = ds[y_dim].values
-            # Descending latitude axis (e.g. ERA5, WorldPop)
-            if len(coord) > 1 and coord[0] > coord[-1]:
-                ds = ds.sel({y_dim: slice(north, south)})
-            else:
-                ds = ds.sel({y_dim: slice(south, north)})
+    if spatial_extent is not None:
+        ds = select_spatial_extent(ds, spatial_extent, id)
 
     available_vars = list(ds.data_vars)
     if isinstance(bands, list) and bands:
