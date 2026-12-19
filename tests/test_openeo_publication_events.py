@@ -1112,6 +1112,7 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     collection = client.get(f"/stac/rasters/{_DATASET}/collection.json").json()
     # One input, though the graph read it twice; only ids leave the execution evidence.
     assert detail == {
+        "producer_kind": "openeo_job",
         "producer_job_id": "job-1",
         "producer_job_href": "/jobs/job-1",
         "process_sha256": "f" * 64,

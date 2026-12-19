@@ -175,7 +175,7 @@ def _bounds(temporal_extent: Any, period_type: str | None) -> tuple[date | None,
     """
     from open_geo_service.openeo.execution import _temporal_to_list
     from open_geo_service.shared.time import parse_period_string_to_datetime
-    from open_geo_service.tables.store import start_of_period
+    from open_geo_service.tables.periods import start_of_period
 
     # The openEO parser hands a temporal interval over as an object, not a list.
     extent = _temporal_to_list(list(temporal_extent) if isinstance(temporal_extent, tuple) else temporal_extent)

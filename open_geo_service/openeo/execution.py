@@ -27,6 +27,7 @@ from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.openeo.reducers import no_data_sum
 from open_geo_service.openeo.spatial_extent import grid_dims, select_spatial_extent, spatial_extent_with_crs
 from open_geo_service.shared.cancellation import ExecutionCancelled, raise_if_cancelled
+from open_geo_service.shared.time import naive_utc
 
 logger = logging.getLogger(__name__)
 
@@ -621,7 +622,7 @@ def _augment_with_workflows(base_registry: Any, workflow_records: list[Any] | No
 
 
 def _temporal_to_list(extent: Any) -> list[str | None] | None:
-    """Normalise a TemporalInterval object or plain list to [start, end] strings."""
+    """Normalise a TemporalInterval object or plain list to [start, end] strings, in naive UTC."""
     if extent is None:
         return None
     items: list[Any]
@@ -637,11 +638,11 @@ def _temporal_to_list(extent: Any) -> list[str | None] | None:
             result.append(None)
         elif hasattr(v, "root"):
             # Date/DateTime wrapper — inner value is a pendulum DateTime
-            result.append(_strip_tz(v.root.isoformat()))
+            result.append(naive_utc(v.root.isoformat()))
         elif isinstance(v, str):
-            result.append(_strip_tz(v))
+            result.append(naive_utc(v))
         else:
-            result.append(_strip_tz(str(v)))
+            result.append(naive_utc(str(v)))
     return result
 
 
@@ -692,17 +693,23 @@ def _load_collection_impl(
         start = t_extent[0] if len(t_extent) > 0 else None
         end = t_extent[1] if len(t_extent) > 1 else None
         try:
-            t_dim = get_time_dim(ds)
+            t_dim: str | None = get_time_dim(ds)
+        except ValueError:
+            t_dim = None  # no recognisable time dimension
+        # A time coordinate that is not an indexable dimension has nothing to select.
+        if t_dim is not None and t_dim in ds.indexes:
             # Keep a lazy handle to the original time coordinate; only materialise
             # it (in the empty-selection branch below) so valid requests don't pay
             # to load the full coordinate on every call.
             available_coord = ds[t_dim]
-            ds = ds.sel({t_dim: slice(start, end)})
-        except (ValueError, KeyError):
-            # ValueError: no recognisable time dimension
-            # KeyError: coordinate exists but is not an indexable dimension
-            pass
-        else:
+            try:
+                ds = ds.sel({t_dim: slice(start, end)})
+            except (ValueError, KeyError, TypeError) as exc:
+                # Loading every step instead would hand the caller values outside its interval.
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"load_collection: cannot select temporal_extent [{start}, {end}] in dataset '{id}': {exc}",
+                ) from None
             # An empty temporal selection would otherwise flow into downstream
             # reducers (reduce_dimension, aggregate_*) as a zero-length cube and
             # surface as a cryptic "ndim=0" / "zero-size array" / broadcast error.
@@ -876,16 +883,6 @@ def _artifact_store_path(artifact: Any) -> str:
     )
 
 
-def _strip_tz(value: str | None) -> str | None:
-    """Strip timezone suffix from an ISO datetime string for naive xarray coords."""
-    if value is None:
-        return None
-    for suffix in ("Z", "+00:00"):
-        if value.endswith(suffix):
-            return value[: -len(suffix)]
-    return value
-
-
 def _naive_temporal_scalar(value: Any) -> Any:
     """Convert a scalar openEO temporal argument to a timezone-naive string.
 
@@ -906,24 +903,17 @@ def _naive_temporal_scalar(value: Any) -> Any:
     faithful reading of a date-typed argument, and it behaves better as a slice bound:
     pandas partial-string indexing treats ``"2020-12-31"`` as the whole day, whereas
     ``"2020-12-31T00:00:00"`` would exclude everything after midnight on a sub-daily
-    series. Other wrappers keep their time component, minus the zone.
+    series. Other wrappers keep their time component, in naive UTC.
     """
     # A timezone-qualified ISO *string* reaches the process raw, because the pg-parser
     # only coerces plain forms like "1991-01-01" into a Date — "1991-01-01T00:00:00Z"
     # fails that validation and stays a string. It then fails just as hard, with
-    # "ValueError: Both dates must have the same UTC offset", so strip the offset here.
+    # "ValueError: Both dates must have the same UTC offset", so convert it to naive UTC here.
     # Narrow on purpose: the string must parse as ISO 8601 *and* carry an offset, so
     # ordinary string arguments ("MS", "1991", "07-01", "mm/d", "degC") are untouched,
     # as is a naive ISO string, which is returned unchanged rather than reformatted.
     if isinstance(value, str):
-        # Rewrite a trailing "Z" only. A blanket replace() would touch any "Z" in the
-        # string, which is harder to reason about than the one position ISO 8601 uses it in.
-        candidate = f"{value[:-1]}+00:00" if value.endswith("Z") else value
-        try:
-            parsed = datetime.datetime.fromisoformat(candidate)
-        except ValueError:
-            return value
-        return value if parsed.tzinfo is None else parsed.replace(tzinfo=None).isoformat()
+        return naive_utc(value)
 
     root = getattr(value, "root", None)
     # pendulum's DateTime subclasses datetime.date, so one check covers every scalar
@@ -936,7 +926,7 @@ def _naive_temporal_scalar(value: Any) -> Any:
     # process graph actually runs. After the first call this is a sys.modules lookup.
     from openeo_pg_parser_networkx.pg_schema import Date
 
-    text = _strip_tz(root.isoformat()) or ""
+    text = naive_utc(root.isoformat())
     if isinstance(value, Date):
         return text.split("T", 1)[0]
     return text

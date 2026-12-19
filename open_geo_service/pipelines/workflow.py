@@ -49,6 +49,7 @@ class BoundWorkflow:
 
     record: WorkflowRecord
     interval_parameter: str
+    """The parameter each run fills with its interval; empty for a run once that binds none."""
     dataset_ids: tuple[str, ...]
     feature_collections: tuple[str, ...]
     definition_digest: str
@@ -57,8 +58,14 @@ class BoundWorkflow:
 
 
 def parameter_schema(parameter: dict[str, Any]) -> dict[str, Any]:
-    """The parameter's JSON Schema, empty when it declares none."""
+    """The parameter's JSON Schema, empty when it declares none.
+
+    Of a list of alternatives, the first that is not ``null``: an optional parameter such as
+    ``temporal_extent`` also accepts ``null``, as openEO's ``load_collection`` declares it.
+    """
     schema = parameter.get("schema")
+    if isinstance(schema, list):
+        schema = next((item for item in schema if isinstance(item, dict) and item.get("type") != "null"), None)
     return schema if isinstance(schema, dict) else {}
 
 
@@ -103,6 +110,18 @@ def frozen(record: WorkflowRecord) -> WorkflowRecord:
 def definition_digest(record: WorkflowRecord) -> str:
     """Digest of what a frozen workflow computes, nested workflows included, so any change is noticed."""
     return json_digest({"parameters": record.parameters, "process_graph": record.process_graph})
+
+
+def argument_problem(name: str, parameter: dict[str, Any], value: Any) -> str | None:
+    """A readable reason ``value`` does not fit the parameter, or None; ``null`` fits where its schema allows it."""
+    schema = parameter.get("schema")
+    if (
+        value is None
+        and isinstance(schema, list)
+        and any(isinstance(item, dict) and item.get("type") == "null" for item in schema)
+    ):
+        return None
+    return type_problem(name, parameter_schema(parameter), value)
 
 
 def type_problem(name: str, schema: dict[str, Any], value: Any) -> str | None:
@@ -157,8 +176,13 @@ def inputs(reference: WorkflowReference) -> list[tuple[Literal["dataset", "featu
     return found
 
 
-def bind(reference: WorkflowReference) -> BoundWorkflow:
-    """Check a reference against its registered workflow; raise WorkflowBindingError listing every problem."""
+def bind(reference: WorkflowReference, *, once: bool = False) -> BoundWorkflow:
+    """Check a reference against its registered workflow; raise WorkflowBindingError listing every problem.
+
+    A pipeline gives each run an interval, so its workflow must leave exactly one
+    temporal-interval parameter unbound. With *once*, for a workflow run saved once to a table
+    (`tables.saves`), the workflow may have none: a source such as elevation has no periods.
+    """
     record = workflow_registry.get_workflow(reference.id)
     if record is None:
         raise WorkflowBindingError(f"'{reference.id}' is not a registered workflow (see GET /process_graphs)")
@@ -179,6 +203,8 @@ def bind(reference: WorkflowReference) -> BoundWorkflow:
     interval = ""
     if len(unbound_intervals) == 1:
         interval = unbound_intervals[0]
+    elif once and not unbound_intervals:
+        pass
     elif not intervals:
         problems.append(
             f"workflow '{reference.id}' declares no temporal-interval parameter, so a run cannot give it its interval"
@@ -204,7 +230,7 @@ def bind(reference: WorkflowReference) -> BoundWorkflow:
         parameter = declared.get(name)
         if parameter is None:
             continue
-        problem = type_problem(name, parameter_schema(parameter), value)
+        problem = argument_problem(name, parameter, value)
         if problem is not None:
             problems.append(problem)
         elif parameter_schema(parameter).get("subtype") == COLLECTION_ID:
@@ -235,15 +261,16 @@ def build_process(
     reference: WorkflowReference,
     bound: BoundWorkflow,
     *,
-    start: str,
-    end: str,
+    start: str | None,
+    end: str | None,
     save_format: str,
-    export_id: str,
+    export_id: str | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The process graph for one run over the periods *start* to *end*, and the arguments it resolved.
 
     The periods are named as the source dataset names them, and passed as the days they span
-    (`period_days`), so a run named by years covers the whole of its last year.
+    (`period_days`), so a run named by years covers the whole of its last year. Without
+    *start* and *end*, a run once (`bind`'s *once*) leaves the interval to the workflow's default.
 
     The workflow is called as one node, then frozen: the call, and any workflow it calls, is
     inlined from the registry as of now, with declared defaults applied. A queued or retried
@@ -254,8 +281,11 @@ def build_process(
     versions = feature_versions(reference.arguments)
     feature_nodes: dict[str, Any] = {}
     arguments: dict[str, Any] = resolve_feature_references(reference.arguments, feature_nodes, versions)
-    interval = list(period_days(start, end))
-    arguments[bound.interval_parameter] = interval
+    resolved = dict(reference.arguments)
+    if start is not None and end is not None:
+        interval = list(period_days(start, end))
+        arguments[bound.interval_parameter] = interval
+        resolved[bound.interval_parameter] = interval
     graph = {
         **feature_nodes,
         WORKFLOW_NODE: {"process_id": bound.record.id, "arguments": arguments},
@@ -264,7 +294,7 @@ def build_process(
             "arguments": {
                 "data": {"from_node": WORKFLOW_NODE},
                 "format": save_format,
-                "options": {"export": export_id},
+                "options": {"export": export_id} if export_id is not None else {},
             },
             "result": True,
         },
@@ -275,7 +305,6 @@ def build_process(
             graph, resolve=lambda process_id: bound.record if process_id == bound.record.id else None
         )
     }
-    resolved = {**reference.arguments, bound.interval_parameter: interval}
     if versions:
         resolved["$feature_versions"] = versions
     return process, resolved
