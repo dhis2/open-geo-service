@@ -121,7 +121,6 @@ def write_rows(
     provenance: ArtifactProvenance | None = None,
     publish: bool = True,
     complete_periods: Collection[str] = (),
-    replace_collection: bool = False,
     replaces: Literal["table"] | tuple[datetime, datetime] | None = None,
     collection_version: str | None = None,
     computed_at: datetime | None = None,
@@ -142,12 +141,11 @@ def write_rows(
     period lies wholly inside the interval, and a period it covers in part keeps its rows. A table
     without a period column is held in full by any *replaces*. A period held in full that a later
     computation last computed is stale (`merge_rows`): with *on_stale* `"skip"` the write leaves
-    it as it was, and with `"refuse"` raises StaleWrite, so nothing is written. With
-    *replace_collection*, *rows* replace every stored row of *collection_id* (`merge_rows`), none
-    removing them, and the rows of other collections, which the same writer rewrites, may come
-    from other sources. A write that would store exactly what is stored, under the same name and
-    schema, writes nothing and returns the current record; with *replace_collection*, only when
-    its *provenance* is the stored one too, as it records what the collection was built from.
+    it as it was, and with `"refuse"` raises StaleWrite, so nothing is written. Rows that are the
+    whole table (*replaces* `"table"`) may be none, which empties it, and may come from other
+    sources than the stored rows, as none of those stay. A write that would store exactly what is
+    stored, under the same name and schema, writes nothing and returns the current record, unless
+    it is the whole table from other sources.
     *pipeline_id* is the pipeline writing the rows, and *once* marks a workflow run saved once
     (`tables.saves`); neither, a table template's ingest (`require_writer`).
 
@@ -176,7 +174,7 @@ def write_rows(
             collection_version=collection_version,
             computed_at=computed_at,
             pipeline_id=pipeline_id,
-            replace_collection=replace_collection,
+            whole_table=replaces == "table",
             once=once,
         )
         existing = latest_record(dataset_id)
@@ -193,7 +191,6 @@ def write_rows(
             _replaced_starts(stored, cleared, declared, period_type, complete_periods, replaces),
             cleared,
             complete=replaces == "table" or (replaces is not None and not periodic),
-            replace_collection=replace_collection,
         )
         if merge.stale is not None and on_stale == "refuse":
             raise StaleWrite(
@@ -203,9 +200,10 @@ def write_rows(
             )
         merged = merge.table.replace_schema_metadata(_metadata(declared, period_type, merge.cleared))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
-        # A collection replaced by its one writer records what it was built from, even with the same rows.
-        rebuilt = replace_collection and existing is not None and provenance != existing.provenance
-        same_rows = existing is not None and stored is not None and merged.equals(stored) and not rebuilt
+        same_rows = existing is not None and stored is not None and merged.equals(stored)
+        # The whole table from other sources: the same rows are now theirs, licence and providers too.
+        if replaces == "table" and existing is not None and _source_ids(existing, provenance) != _source_ids(existing):
+            same_rows = False
         if (
             same_rows
             and existing is not None
@@ -316,19 +314,24 @@ def _require_same_sources(
     (`tables.sources`). Rows from other sources would leave the stored ones attributed to, and
     licensed as, datasets they were not computed from.
     """
-    from open_geo_service.ingestions import services as ingestion_services
-
     if existing is None or existing.provenance is None or provenance is None:
         return
-    before = {str(source["collection_id"]) for source in ingestion_services.recorded_inputs(existing)}
-    written = existing.model_copy(update={"provenance": provenance})
-    after = {str(source["collection_id"]) for source in ingestion_services.recorded_inputs(written)}
+    before, after = _source_ids(existing), _source_ids(existing, provenance)
     if before and after != before:
         raise ValueError(
             f"table dataset '{dataset_id}' was computed from {sorted(before)}, not {sorted(after)}; "
             "its licence and providers come from the datasets it was computed from. "
             "Write them to another table dataset"
         )
+
+
+def _source_ids(record: ArtifactRecord, provenance: ArtifactProvenance | None = None) -> set[str]:
+    """The datasets *record*'s rows were computed from, or those *provenance* names in its place."""
+    from open_geo_service.ingestions import services as ingestion_services
+
+    if provenance is not None:
+        record = record.model_copy(update={"provenance": provenance})
+    return {str(source["collection_id"]) for source in ingestion_services.recorded_inputs(record)}
 
 
 def check_rows(
@@ -344,7 +347,7 @@ def check_rows(
     check_writer: bool = True,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
-    replace_collection: bool = False,
+    whole_table: bool = False,
     once: bool = False,
 ) -> pa.Table:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
@@ -374,8 +377,8 @@ def check_rows(
       data has no value, and 0 would be exported as a measurement.
 
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
-    refused (`_require_same_sources`), unless they *replace_collection* as `write_rows` says,
-    and so are rows from another writer than the dataset's own (`require_writer`): *pipeline_id*
+    refused (`_require_same_sources`), unless they are the *whole_table*, which may also be no
+    rows, and so are rows from another writer than the dataset's own (`require_writer`): *pipeline_id*
     names the writing pipeline and *once* a workflow run saved once; neither, a table template's
     ingest. *check_writer* is False for rows whose writer is not known yet. A dataset whose newest
     record does not name its newest file takes no rows until it does (`_require_stored_file`).
@@ -387,7 +390,7 @@ def check_rows(
     declared = _dataset_schema(dataset_id, existing, schema)
     if check_writer:
         require_writer(dataset_id, pipeline_id, existing, once=once)
-    if not replace_collection:
+    if not whole_table:
         _require_same_sources(dataset_id, existing, provenance)
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):
@@ -421,7 +424,7 @@ def check_rows(
         written_at=utc(written_at or datetime.now(UTC), "written_at"),
         computed_at=utc(computed_at, "computed_at") if computed_at is not None else None,
     )
-    if table.num_rows == 0 and not replace_collection:
+    if table.num_rows == 0 and not whole_table:
         raise ValueError(f"no rows to write to table dataset '{dataset_id}'")
     return table.replace_schema_metadata(_metadata(declared, period_type))
 

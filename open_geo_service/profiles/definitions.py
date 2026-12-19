@@ -1,13 +1,10 @@
-"""Profile definitions: which table datasets a profile per feature shows, and how (CLIM-1764).
+"""Profile definitions: which table datasets a profile bundles into one table (CLIM-1764).
 
 A profile is a YAML file in a `profiles/` folder, one profile per file, read from installed
 plugin packages, then the instance `plugins_dir`; a later profile with the same id replaces an
-earlier one. Core ships none: the tables a profile reads are each instance's own.
-
-A card's keys are of two kinds. Data keys (`id`, `table`, `value`, `by`, `compare_to`, `where`, `history`)
-decide what the profile's file holds, so changing one rebuilds it (`data_digest`). Display keys
-(section titles, `label`, `unit`, `chart`, `part_labels`) only change how clients show it and are served from
-the definition, so changing one needs no rebuild.
+earlier one. Core ships none: the tables a profile reads are each instance's own. A definition
+says only what the profile's table holds: its cards, each reading one table, and the feature
+collection they report on. How a client shows the cards is the client's.
 """
 
 from __future__ import annotations
@@ -15,9 +12,8 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
-import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,52 +23,16 @@ from open_geo_service import config as api_config
 from open_geo_service.shared.urls import is_segment_safe_id
 
 _LINE = "__line__"
-_PROFILE_KEYS = frozenset({"id", "title", "description", "features", "sections"})
-_SECTION_KEYS = frozenset({"title", "cards"})
-_CARD_KEYS = frozenset(
-    {"id", "table", "value", "by", "compare_to", "where", "history", "label", "unit", "chart", "part_labels"}
-)
-CHARTS = ("series", "none")
-_HISTORY = re.compile(r"^([1-9][0-9]*)y$")
+_PROFILE_KEYS = frozenset({"id", "title", "description", "collection", "cards"})
+_CARD_KEYS = frozenset({"id", "table"})
 
 
 @dataclass(frozen=True)
 class Card:
-    """One table dataset shown for a place, optionally against a comparison."""
+    """One table dataset's values in a profile, under the card's id."""
 
     id: str
     table: str
-    value: str | None = None
-    """The value column, needed only when the table has more than one."""
-    by: str | None = None
-    """A column whose values split the card into parts, such as classes, shown together."""
-    compare_to: str | None = None
-    where: dict[str, str] = field(default_factory=dict[str, str])
-    history_years: int | None = None
-    label: str | None = None
-    unit: str | None = None
-    chart: str = "series"
-    part_labels: dict[str, str] = field(default_factory=dict[str, str])
-
-    def data_keys(self) -> dict[str, Any]:
-        """What decides the card's rows in the profile's file."""
-        return {
-            "id": self.id,
-            "table": self.table,
-            "value": self.value,
-            "by": self.by,
-            "compare_to": self.compare_to,
-            "where": self.where,
-            "history_years": self.history_years,
-        }
-
-
-@dataclass(frozen=True)
-class Section:
-    """A titled group of cards."""
-
-    title: str
-    cards: tuple[Card, ...]
 
 
 @dataclass(frozen=True)
@@ -81,26 +41,20 @@ class Profile:
 
     id: str
     title: str
-    features: tuple[str, ...]
-    """The feature collections it is built for; when empty, those its cards' tables report on."""
-    sections: tuple[Section, ...]
+    cards: tuple[Card, ...]
+    collection: str | None = None
+    """The feature collection it is built for; when None, the one its cards' tables report on."""
     description: str | None = None
 
-    @property
-    def cards(self) -> list[Card]:
-        return [card for section in self.sections for card in section.cards]
-
     def tables(self) -> set[str]:
-        """Every table dataset the profile reads, its cards' and their comparisons'."""
-        return {table for card in self.cards for table in (card.table, card.compare_to) if table is not None}
-
-    def datasets(self) -> set[str]:
-        """Every dataset the profile reads: its tables and feature collections."""
-        return self.tables() | set(self.features)
+        """Every table dataset the profile reads."""
+        return {card.table for card in self.cards}
 
     def data_digest(self) -> str:
-        """A hex digest of the data keys of every card, which its table's record keeps, so a changed one is rebuilt."""
-        keys = json.dumps([card.data_keys() for card in self.cards], sort_keys=True)
+        """A hex digest of what decides the profile's rows, which its table's record keeps, so a change rebuilds it."""
+        keys = json.dumps(
+            {"cards": [[card.id, card.table] for card in self.cards], "collection": self.collection}, sort_keys=True
+        )
         return hashlib.sha256(keys.encode()).hexdigest()
 
 
@@ -179,16 +133,14 @@ def _profile(declared: object, *, where: str) -> Profile:
     title = declared.get("title")
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{at}: profile '{profile_id}' must have a non-empty 'title'")
-    features = declared.get("features", [])
-    if not isinstance(features, list) or not all(
-        isinstance(collection, str) and is_segment_safe_id(collection) for collection in features
-    ):
-        raise ValueError(f"{at}: profile '{profile_id}' names its feature collections in 'features', a list of ids")
-    sections = declared.get("sections")
-    if not isinstance(sections, list) or not sections:
-        raise ValueError(f"{at}: profile '{profile_id}' must have 'sections', a list")
-    parsed = tuple(_section(section, where=where) for section in sections)
-    ids = [card.id for section in parsed for card in section.cards]
+    collection = declared.get("collection")
+    if collection is not None and (not isinstance(collection, str) or not is_segment_safe_id(collection)):
+        raise ValueError(f"{at}: profile '{profile_id}' names its feature collection in 'collection', an id")
+    cards = declared.get("cards")
+    if not isinstance(cards, list) or not cards:
+        raise ValueError(f"{at}: profile '{profile_id}' must have 'cards', a list")
+    parsed = tuple(_card(card, where=where) for card in cards)
+    ids = [card.id for card in parsed]
     repeated = sorted({card_id for card_id in ids if ids.count(card_id) > 1})
     if repeated:
         raise ValueError(
@@ -198,24 +150,10 @@ def _profile(declared: object, *, where: str) -> Profile:
     return Profile(
         id=profile_id,
         title=title,
-        features=tuple(features),
-        sections=parsed,
+        cards=parsed,
+        collection=collection,
         description=description if isinstance(description, str) else None,
     )
-
-
-def _section(declared: object, *, where: str) -> Section:
-    if not isinstance(declared, dict):
-        raise ValueError(f"{where}: a section must be a mapping with 'title' and 'cards'")
-    _known_keys(declared, _SECTION_KEYS, where)
-    at = f"{where}, line {declared[_LINE]}"
-    title = declared.get("title")
-    cards = declared.get("cards")
-    if not isinstance(title, str) or not title.strip():
-        raise ValueError(f"{at}: a section must have a non-empty 'title'")
-    if not isinstance(cards, list) or not cards:
-        raise ValueError(f"{at}: section '{title}' must have 'cards', a list")
-    return Section(title=title, cards=tuple(_card(card, where=where) for card in cards))
 
 
 def _card(declared: object, *, where: str) -> Card:
@@ -226,54 +164,10 @@ def _card(declared: object, *, where: str) -> Card:
     table = declared.get("table")
     if not isinstance(table, str) or not is_segment_safe_id(table):
         raise ValueError(f"{at}: a card must name its table dataset in 'table'")
-    compare_to = declared.get("compare_to")
-    if compare_to is not None and (not isinstance(compare_to, str) or not is_segment_safe_id(compare_to)):
-        raise ValueError(f"{at}: 'compare_to' must name a table dataset")
-    value, by = declared.get("value"), declared.get("by")
-    for name, column in (("value", value), ("by", by)):
-        if column is not None and not isinstance(column, str):
-            raise ValueError(f"{at}: '{name}' must name a column of the table")
-    part_labels = declared.get("part_labels", {})
-    if not isinstance(part_labels, dict) or not all(
-        isinstance(label, str) for name, label in part_labels.items() if name != _LINE
-    ):
-        raise ValueError(f"{at}: 'part_labels' must map each part to its label, such as '50': Tree cover")
-    if part_labels and by is None:
-        raise ValueError(f"{at}: 'part_labels' names parts, so the card must split by a column with 'by'")
     card_id = declared.get("id", table)
     if not isinstance(card_id, str) or not is_segment_safe_id(card_id):
         raise ValueError(f"{at}: invalid card id {card_id!r}")
-    where_columns = declared.get("where", {})
-    if not isinstance(where_columns, dict) or not all(
-        isinstance(name, str) and isinstance(value, (str, int, float)) and not isinstance(value, bool)
-        for name, value in where_columns.items()
-        if name != _LINE
-    ):
-        raise ValueError(f"{at}: 'where' must map column names to values, such as reducer: mean")
-    history = declared.get("history")
-    match = _HISTORY.match(history) if isinstance(history, str) else None
-    if history is not None and match is None:
-        raise ValueError(f"{at}: 'history' must be a number of years, such as 10y")
-    chart = declared.get("chart", "series")
-    if chart not in CHARTS:
-        raise ValueError(f"{at}: 'chart' must be one of {list(CHARTS)}")
-    label, unit = declared.get("label"), declared.get("unit")
-    for name, text in (("label", label), ("unit", unit)):
-        if text is not None and not isinstance(text, str):
-            raise ValueError(f"{at}: '{name}' must be text")
-    return Card(
-        id=card_id,
-        table=table,
-        value=value,
-        by=by,
-        compare_to=compare_to,
-        where={name: str(value) for name, value in where_columns.items() if name != _LINE},
-        history_years=int(match.group(1)) if match else None,
-        label=label,
-        unit=unit,
-        chart=chart,
-        part_labels={str(part): label for part, label in part_labels.items() if part != _LINE},
-    )
+    return Card(id=card_id, table=table)
 
 
 def _known_keys(declared: dict[str, Any], known: frozenset[str], where: str) -> None:

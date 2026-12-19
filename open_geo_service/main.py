@@ -33,7 +33,6 @@ from open_geo_service.openeo import editor_page
 from open_geo_service.openeo import routes as openeo_routes
 from open_geo_service.openeo.jobs import get_openeo_job_service
 from open_geo_service.pipelines import routes as pipeline_routes
-from open_geo_service.profiles import routes as profile_routes
 from open_geo_service.scheduler import routes as scheduler_routes
 from open_geo_service.scheduler.service import get_scheduler_service
 from open_geo_service.shared import upstream_errors, urls
@@ -480,7 +479,6 @@ def create_service() -> FastAPI:
     _service.include_router(extent_routes.router, prefix="/extent", tags=["Extent"])
     _service.include_router(feature_routes.router, prefix="/features", tags=["Features"], dependencies=check)
     _service.include_router(table_routes.router, prefix="/tables", tags=["Tables"], dependencies=check)
-    _service.include_router(profile_routes.router, prefix="/profiles", tags=["Profiles"], dependencies=check)
     _service.include_router(data_source_routes.router, prefix="/data-sources", tags=["Data sources"])
     _service.include_router(ingestion_routes.datasets_router, prefix="/datasets", tags=["Datasets"], dependencies=check)
     _service.include_router(ingestion_routes.ingestions_router, prefix="/ingestions", tags=["Ingestions"])

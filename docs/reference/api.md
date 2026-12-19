@@ -660,11 +660,9 @@ Table schemas and table templates, for data that arrives already aggregated, are
 
 ## Profiles
 
-A profile shows values from several table datasets side by side for each feature of a
-collection. Its values are a table dataset with the profile's id, read as any table under
-`/tables`, each row with its card's unit and period type. `GET /profiles` lists the profiles'
-definitions, and `GET /profiles/{profile_id}` gives one, the layout a client shows the rows in.
-Defining one is described in
+A profile bundles several table datasets into one table, for each feature of a collection. It
+is a table dataset with the profile's id, read as any table under `/tables`, each row with its
+card, period, value, and its card's unit and period type. Defining one is described in
 [Profiles per area](../analysis/profiles.md).
 
 ## STAC
