@@ -700,7 +700,7 @@
         "type": "null"
        }
       ],
-      "description": "Whether the input has been updated since the producing job read it. None when that cannot be told: the job did not record what it read, the input has no snapshots (a feature collection), or it is no longer published.",
+      "description": "Whether the input has been updated since the producing job read it: a feature collection by its version, a raster by its snapshot. None when that cannot be told: the job did not record what it read, or the input is no longer published.",
       "title": "Changed"
      },
      "current_snapshot_id": {
@@ -893,20 +893,40 @@
       "title": "Process Sha256"
      },
      "producer_job_href": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
       "description": "Relative API path of the producing job.",
-      "title": "Producer Job Href",
-      "type": "string"
+      "title": "Producer Job Href"
      },
      "producer_job_id": {
-      "description": "Id of the openEO job whose save_result produced the dataset.",
-      "title": "Producer Job Id",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Id of the openEO job whose save_result produced the dataset; None for a workflow run.",
+      "title": "Producer Job Id"
+     },
+     "producer_kind": {
+      "default": "openeo_job",
+      "description": "An openEO job, or a workflow run saved to a table dataset (`POST /tables`).",
+      "enum": [
+       "openeo_job",
+       "workflow_run"
+      ],
+      "title": "Producer Kind",
       "type": "string"
      }
     },
-    "required": [
-     "producer_job_id",
-     "producer_job_href"
-    ],
     "title": "DatasetProvenance",
     "type": "object"
    },
@@ -4782,6 +4802,64 @@
     "title": "SyncResponse",
     "type": "object"
    },
+   "TableSave": {
+    "additionalProperties": false,
+    "description": "A workflow to run once, and the table dataset its values are saved to.",
+    "properties": {
+     "dataset_id": {
+      "description": "Id of the table dataset the values are saved to, created on the first save.",
+      "pattern": "^[a-z][a-z0-9_-]{0,127}$",
+      "title": "Dataset Id",
+      "type": "string"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Last period of the interval, with start.",
+      "title": "End"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Display name of the table dataset. Defaults to its id.",
+      "title": "Name"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "First period of the interval the workflow's temporal-interval parameter receives, named as the source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a source with no periods, to run the workflow over everything it reads, or when the workflow's arguments bind its interval, which is then the save's.",
+      "title": "Start"
+     },
+     "workflow": {
+      "$ref": "#/components/schemas/WorkflowReference",
+      "description": "The workflow and its arguments, as a pipeline binds them. A feature collection is bound as `{\"from_features\": \"<collection id>\"}`."
+     }
+    },
+    "required": [
+     "dataset_id",
+     "workflow"
+    ],
+    "title": "TableSave",
+    "type": "object"
+   },
    "ValidationError": {
     "properties": {
      "ctx": {
@@ -5402,6 +5480,81 @@
    }
   },
   "/datasets/{dataset_id}": {
+   "delete": {
+    "description": "Delete every version of the dataset, its files and its sync schedule. Operators only.\n\nRefused with 409 while an ingest, sync, refresh or openEO job writes it, or while a pipeline\nor a derived dataset's recipe uses it; the detail names each, to change or delete first.\nIts access restriction stays, for data ingested again under the same id. 503 when the\ndataset is deleted but some files remain; deleting it again or a restart removes them.",
+    "operationId": "delete_dataset_datasets__dataset_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "dataset_id",
+      "required": true,
+      "schema": {
+       "title": "Dataset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "The credential does not carry the tier this route needs."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "No such resource."
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "Refused in the resource's current state; the detail says why."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorDetail"
+        }
+       }
+      },
+      "description": "Not possible now; try again."
+     }
+    },
+    "summary": "Delete Dataset",
+    "tags": [
+     "Datasets"
+    ],
+    "x-closed-on-reader": true
+   },
    "get": {
     "description": "Get managed dataset metadata and available versions.",
     "operationId": "get_dataset_datasets__dataset_id__get",
@@ -9317,6 +9470,70 @@
     "tags": [
      "Sync"
     ]
+   }
+  },
+  "/tables": {
+   "post": {
+    "description": "Run a workflow once and save its values per feature to a table dataset, with no pipeline.\n\nFor values wanted once, or with no period, such as elevation at a set of stations; a\npipeline keeps a table up to date instead. The table dataset is created on the first save\nand follows the `aggregation` schema, or `static_aggregation` for a result with no time\naxis. A later save replaces the whole table, or with an interval, *start* and *end* or one\nbound in the workflow's arguments, the stored rows of the interval's periods. Answers with\nthe dataset, as `GET /datasets/{id}`.\n\nPass ``Prefer: respond-async`` to queue it as a background job and get 202 with\n``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``.\nRefused with 409 for a table another writer keeps (a pipeline or a data source) or an id\nanother kind of dataset holds, before anything runs, for a run that read a restricted\ndataset, and for a save of periods a later computation has written since its run started;\nwith 400 for a request the workflow cannot run or the table cannot take.",
+    "operationId": "save_to_table_tables_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "prefer",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Prefer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TableSave"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DatasetDetailRecord"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "202": {
+      "description": "Queued; follow the Location header to the job."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Save To Table",
+    "tags": [
+     "Tables"
+    ],
+    "x-closed-on-reader": true
    }
   },
   "/tables/{dataset_id}/data.parquet": {

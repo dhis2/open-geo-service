@@ -63,6 +63,11 @@ def destination_plugin(spec: PipelineSpec) -> BaseExportPlugin:
 
 def destination_context(spec: PipelineSpec, bound: BoundWorkflow) -> DestinationContext:
     """What the workflow binds, in the form a destination plugin reads."""
+    return bound_context(spec.id, bound)
+
+
+def bound_context(export_id: str, bound: BoundWorkflow) -> DestinationContext:
+    """What *bound* binds, in the form a destination plugin reads, for results saved as *export_id*."""
     datasets = []
     for dataset_id in bound.dataset_ids:
         dataset = dataset_record(dataset_id)
@@ -76,7 +81,7 @@ def destination_context(spec: PipelineSpec, bound: BoundWorkflow) -> Destination
             )
         )
     return DestinationContext(
-        export_id=spec.id, datasets=tuple(datasets), feature_collections=bound.feature_collections
+        export_id=export_id, datasets=tuple(datasets), feature_collections=bound.feature_collections
     )
 
 

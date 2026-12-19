@@ -8,10 +8,10 @@ from starlette.responses import Response
 
 from open_geo_service import storage
 from open_geo_service.extents.services import get_extent_or_404
-from open_geo_service.ingestions import access, services
+from open_geo_service.ingestions import access, deletion, services
 from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.ingestions.ingest_range import ensure_start_given
-from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, submit_sync_job
+from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, prefers_async, submit_sync_job
 from open_geo_service.ingestions.schemas import (
     CreateIngestionRequest,
     DatasetDetailRecord,
@@ -24,6 +24,7 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.jobs.models import JobLink, JobRecord
 from open_geo_service.jobs.service import get_job_service
+from open_geo_service.shared.api_errors import error_responses
 from open_geo_service.shared.urls import mount_prefix
 from open_geo_service.stac import bucket_reads
 from open_geo_service.storage import bucket_policy, layout
@@ -32,13 +33,6 @@ from open_geo_service.storage.read_credentials import CredentialsNotIssued, S3Re
 ingestions_router = APIRouter()
 datasets_router = APIRouter()
 sync_router = APIRouter()
-
-
-def _prefer_respond_async(prefer: str | None) -> bool:
-    if prefer is None:
-        return False
-    directives = [item.strip().split(";", 1)[0].strip().lower() for item in prefer.split(",")]
-    return "respond-async" in directives
 
 
 def _with_ingestion_job_self_link(record: JobRecord) -> JobRecord:
@@ -109,7 +103,7 @@ def create_ingestion(
             response.status_code = 202
             response.headers["Location"] = f"{mount_prefix(http_request)}/jobs/{derivation.id}"
             return IngestionResponse(ingestion_id=derivation.id, status=derivation.status.value, dataset=None)
-    if _prefer_respond_async(prefer):
+    if prefers_async(prefer):
         # Refuse here, not in the worker. Everything past `submit_callable_job` is reported
         # through the job record, so a non-ingestable template would be accepted with 202 and
         # then fail — logging a traceback for what is a client mistake, and hiding the reason
@@ -207,6 +201,26 @@ def set_dataset_access(dataset_id: str, body: DatasetAccess) -> DatasetAccess:
         ) from exc
 
 
+@datasets_router.delete("/{dataset_id}", status_code=204, responses=error_responses(403, 404, 409, 503))
+def delete_dataset(dataset_id: str) -> Response:
+    """Delete every version of the dataset, its files and its sync schedule. Operators only.
+
+    Refused with 409 while an ingest, sync, refresh or openEO job writes it, or while a pipeline
+    or a derived dataset's recipe uses it; the detail names each, to change or delete first.
+    Its access restriction stays, for data ingested again under the same id. 503 when the
+    dataset is deleted but some files remain; deleting it again or a restart removes them.
+    """
+    try:
+        deletion.delete_dataset(dataset_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except deletion.DatasetInUse as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except deletion.DeleteUnfinished as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return Response(status_code=204)
+
+
 @datasets_router.get("/{dataset_id}/thumbnail.png", response_class=FileResponse)
 @datasets_router.head("/{dataset_id}/thumbnail.png", response_class=FileResponse, include_in_schema=False)
 def get_dataset_thumbnail(dataset_id: str) -> Response:
@@ -272,7 +286,7 @@ def sync_dataset(
     Pass ``Prefer: respond-async`` to queue the sync as a background job and
     return immediately with 202 + ``Location: /ingestions/jobs/{id}``.
     """
-    if _prefer_respond_async(prefer):
+    if prefers_async(prefer):
         services.plan_sync_dataset(dataset_id=dataset_id, end=request.end)
 
         job = submit_sync_job(

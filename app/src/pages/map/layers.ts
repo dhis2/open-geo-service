@@ -421,7 +421,8 @@ async function rowsOf(collection: Collection): Promise<Row[]> {
 
 /**
  * A table dataset over the feature collection its rows report on (CLIM-2126): each feature
- * coloured by its value for one period, with a slider over the periods and a dropdown for each
+ * coloured by its value for one period, with a slider over the periods (none for a table with no
+ * period, whose values are drawn as one period, CLIM-2302) and a dropdown for each
  * other choice its rows hold (the value column, a class). Every row is read once, and the
  * features drawn once; the controls only recolour them.
  */
@@ -453,7 +454,7 @@ async function showTable(
         description: collection.description ?? '',
         licence: licenceOf(collection),
     }
-    if (!periods.length || reportsOn === null) {
+    if (!rows.length || reportsOn === null) {
         return { ...base, units: '', dimensions: [], status: 'This table has no rows to draw yet.' }
     }
     const dropdown = (key: string, label: string, steps: (string | number)[]): DimensionState => ({
@@ -465,14 +466,18 @@ async function showTable(
         index: 0,
     })
     const dimensions: DimensionState[] = [
-        {
-            key: 'period',
-            label: 'Period',
-            steps: periods.map((period) => period.label),
-            control: 'slider',
-            count: periods.length,
-            index: periods.length - 1,
-        },
+        ...(periods.length
+            ? [
+                  {
+                      key: 'period',
+                      label: 'Period',
+                      steps: periods.map((period) => period.label),
+                      control: 'slider' as const,
+                      count: periods.length,
+                      index: periods.length - 1,
+                  },
+              ]
+            : []),
         ...(values.length > 1 ? [dropdown('value', 'Value', values)] : []),
         // A class code reads as its name, from the categorical raster the table was computed from.
         ...choices.map((choice) =>
@@ -517,6 +522,11 @@ async function showTable(
                 'circle-color',
                 colorExpression(idProperty, byFeature, colour, '#999'),
             )
+            // Drawn as in the table's thumbnail (`render_features_png`): 16 pixels across, with a
+            // dark outline that keeps a value coloured near white visible.
+            map.setPaintProperty('features-point', 'circle-radius', 8)
+            map.setPaintProperty('features-point', 'circle-stroke-color', '#2f5f2f')
+            map.setPaintProperty('features-point', 'circle-stroke-width', 1)
         }
         featureValues.set(map, (properties) => {
             const value = byFeature.get(String(properties[idProperty]))

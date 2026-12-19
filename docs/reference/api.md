@@ -201,6 +201,9 @@ same way. An async ingestion or refresh, a sync job and a scheduled sync record 
 
 ## Datasets
 
+A dataset id names one dataset: a raster, a feature collection or a table. An ingest, refresh,
+openEO publication or table write under an id a dataset of another kind holds is refused.
+
 `GET /datasets` lists the managed datasets: rasters, feature collections and tables. A dataset
 the caller may not read is not among `items`; it is named, by id and title only, in
 `restricted`:
@@ -255,6 +258,32 @@ transparent; for a feature collection or a table, its features. It is written af
 ingest, sync, refresh or table write. The route answers `404` only when none has been produced yet. A later run
 that fails to draw leaves the previous image, so a thumbnail can be a run or more out of date. The
 STAC collection names it as its `thumbnail` asset only while the image exists.
+
+### Delete a dataset
+
+`DELETE /datasets/{dataset_id}` removes a raster, feature collection or table dataset: every
+version of it, its folder `catalog/<kind>/<dataset_id>/` and its sync schedule. It leaves
+`/datasets`, the STAC catalog and openEO at once. Operators only; it answers 204.
+
+```bash
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9000/datasets/mosquito_hotspots
+```
+
+- **409** while the dataset is in use: an ingest, sync, feature refresh, derived-dataset
+  refresh, or openEO job saving to it is queued or running, a pipeline reads or writes it, or a
+  derived dataset whose recipe reads it exists (the normal as well as the input of an anomaly).
+  The detail names each: wait for the job, change or delete the pipeline, or delete the derived
+  dataset first, then delete again. A recipe whose derived dataset was never made does not hold
+  its input. A derived dataset itself can be deleted, and its recipe computes it again on its
+  next run.
+- **404** for an id with no dataset.
+- **503** when the dataset is deleted but some of its files could not be removed, as when the
+  bucket is unreachable. Deleting it again, or restarting GeoService, removes them; until then
+  nothing can be ingested under the id.
+
+What stays: the dataset's access restriction, so data ingested again under the same id is as
+restricted as before (lift it with `PUT /datasets/{dataset_id}/access`), and its dataset
+template, unless GeoService generated it for an openEO job's result.
 
 ## Rasters: Icechunk repositories
 
@@ -555,24 +584,74 @@ that collection's rows of other versions. No history is kept.
 later job wrote is never replaced by an earlier job's, so a run delivered late leaves newer values
 in place. A value from a table template's data source has no `computed_at`.
 
-A table has one writer: the pipeline that first delivered to it, or the table template of the
-same id. A pipeline with the `table` destination creates its table on its first delivery (see
+A workflow's values can also be saved once, with no pipeline: `POST /tables` runs the workflow
+and writes its result to a table dataset, created on the first save. This suits values that are
+computed rarely, such as elevation per health facility:
+
+```bash
+curl -s -X POST http://127.0.0.1:9000/tables -H 'Content-Type: application/json' -d '{
+  "dataset_id": "facility_elevation",
+  "name": "Elevation per facility",
+  "workflow": {
+    "id": "aggregate_by_features",
+    "arguments": {"dataset_id": "copernicus_dem", "geometries": {"from_features": "facilities"}, "method": "mean"}
+  }
+}'
+```
+
+A dataset with no time axis gives one row per feature, in the `static_aggregation` schema; only
+`POST /tables` writes it, since a pipeline follows periods and refuses a result with no time axis.
+For a dataset with periods, `start` and `end` (period names, such as `2026-01`, dates or
+timestamps) give the interval the workflow's temporal-interval parameter receives, and the rows
+have the `aggregation` schema. An interval bound in the workflow's arguments, such as
+`"temporal_extent": ["2026-03-01", "2026-03-31"]`, is the save's interval in the same way, and
+so, when neither is given, is the default the workflow declares for it; a request that gives both
+is refused with 400, and so is a workflow that needs an interval and is given none. A timestamp
+with an offset is read as its UTC time.
+
+Saved again, the result replaces what it covers: a save without an interval replaces the whole
+table, and one with an interval replaces the rows of the periods wholly inside it and keeps the
+others, so a later interval adds its periods. A period the interval covers in part, as
+`2026-01-15` to `2026-02-15` covers January and February, or `2026-01-01T12:00:00` to
+`2026-02-28` covers January, keeps its rows: the save updates those it has values for. A date as
+the end includes only its own day, so to replace whole dekads of a dekadal source the interval
+ends on the last day of its last dekad (`2026-01-31`, not `2026-01-21`). A table without periods
+is replaced whole by any save. A period the save replaces but has no values for is left empty. A
+save is refused with 409, and nothing is written, when a run that started after its own last
+wrote a period it replaces, or left it empty.
+
+The run is in-process, so `Prefer: respond-async` returns 202 with a job under
+`/ingestions/jobs/` for a long one, after the same checks of the request, so one that cannot be
+saved is refused at once; cancelling that job before it writes leaves the table as it was. A run
+that read a restricted dataset is refused with 409, as `POST /result` is, and nothing is written.
+A save without a `name` keeps the table's name. The request requires the operator role.
+
+A table has one writer: the pipeline that first delivered to it, `POST /tables`, or the table
+template of the same id. A pipeline whose destination names a table dataset another pipeline, a
+save or a template writes fails its check, a save to a table a pipeline or a template writes is
+refused with 409, and the store refuses a write from any other writer. A pipeline with the `table` destination creates its table on its first delivery (see
 [Pipelines](../automation/pipelines.md)); the rows take the period type of the workflow's result, the source
-dataset's units, and the `reducer` the aggregation used.
+dataset's units, and the `reducer` the aggregation used. A feature without a value in a period,
+such as one with no land in an elevation band, has no row there: a delivery leaves it out and
+removes the value it held, unless a later job wrote that value, and a late delivery does not
+bring back a value a later job left out, even where that job left a whole period without values.
 
 A computed table has no template, so its `source`, `license` and `providers` come from the
 datasets it was computed from, the feature collection among them. One licence shared by every
 source is the table's; several with SPDX identifiers make an SPDX expression; any without one
 makes it `other`. `/datasets/{dataset_id}` shows, under `provenance`, the job that computed its
-latest rows.
+latest rows, or `producer_kind: "workflow_run"` for a save. A feature collection it read is marked
+`changed` once a newer version of the collection is registered: a facility added or moved is not
+in the table until it is saved again, or the pipeline runs again.
 
 A published table is a STAC collection with `table:columns` (each column's name, type and
 description, what it represents as `ogs:represents`, and `ogs:key: true` on key columns), the
 period type on the `period_start` column (`ogs:period_type: monthly`), so periods can be named from
 the file alone, `table:row_count`, a temporal extent from the first to the last `period_start`, and the Parquet
 file as its `data` asset. It links the datasets it was computed from as `derived_from`. A table of
-one value per feature and period also has `renders.default`, its colours, and a `thumbnail` of its
-latest period, drawn only while every reader of the table may read the feature collection it
+one value per feature, in one period where it has periods, also has `renders.default`, its colours,
+and a `thumbnail` of its latest period (a table with no period, such as elevation per station, is
+drawn as one period), drawn only while every reader of the table may read the feature collection it
 draws.
 
 Table schemas and table templates, for data that arrives already aggregated, are described in

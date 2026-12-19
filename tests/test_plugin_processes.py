@@ -62,6 +62,8 @@ def test_plugin_processes_appear_in_get_processes(
     processes_dir.mkdir()
     (processes_dir / "my_index.py").write_text(
         """
+from __future__ import annotations
+
 import xarray as xr
 from open_geo_service.process import process
 
@@ -80,8 +82,12 @@ def my_index(data: xr.DataArray, thresh: float = 0.5) -> xr.DataArray:
 
     response = client.get("/processes")
     assert response.status_code == 200
-    ids = {p["id"] for p in response.json()["processes"]}
-    assert "my_index" in ids
+    listed = {p["id"]: p for p in response.json()["processes"]}
+    assert "my_index" in listed
+    # Its data cube in and out is described as one, as openEO and the xclim processes describe theirs.
+    datacube = {"type": "object", "subtype": "datacube"}
+    assert listed["my_index"]["parameters"][0]["schema"] == datacube
+    assert listed["my_index"]["returns"]["schema"] == datacube
 
 
 def test_plugin_process_summary_in_catalog(
@@ -125,7 +131,13 @@ def test_string_annotations_are_resolved_to_schemas() -> None:
     """
 
     @process
-    def scaled(threshold: "str", count: "int" = 3, ratio: "float | None" = None) -> "str":
+    def scaled(
+        threshold: "str",
+        cube: "xr.Dataset | xr.DataArray",
+        count: "int" = 3,
+        ratio: "float | None" = None,
+        weights: "xr.DataArray | None" = None,
+    ) -> "str":
         """Do something with a threshold."""
         return threshold
 
@@ -134,10 +146,14 @@ def test_string_annotations_are_resolved_to_schemas() -> None:
     schemas = {p["name"]: p.get("schema") for p in meta["parameters"]}
     assert schemas == {
         "threshold": {"type": "string"},
+        # A Dataset and a DataArray are both a data cube (CLIM-2311).
+        "cube": {"type": "object", "subtype": "datacube"},
         "count": {"type": "integer"},
         # `float | None` keeps its null, as the openEO specs do for a nullable parameter.
         "ratio": {"type": ["number", "null"]},
+        "weights": {"type": ["object", "null"], "subtype": "datacube"},
     }
+    assert meta["returns"]["schema"] == {"type": "string"}
 
 
 def test_a_nullable_annotation_keeps_its_null_and_its_default() -> None:

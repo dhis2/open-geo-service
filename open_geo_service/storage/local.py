@@ -118,6 +118,11 @@ class Objects:
         except obstore.exceptions.BaseError as exc:
             raise OSError(f"could not remove '{key}': {exc}") from exc
 
+    def delete_many(self, keys: list[str]) -> None:
+        """Remove every one of *keys*, as `delete` does each."""
+        for key in keys:
+            self.delete(key)
+
     def scan(self, prefix: str) -> Iterator[Listed]:
         """Every object under *prefix*, at any depth."""
         if not self.path(prefix).exists():

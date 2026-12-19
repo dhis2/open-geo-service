@@ -23,7 +23,6 @@ from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.openeo.execution import (
     SaveResultEnvelope,
     _augment_with_workflows,
-    _bbox_to_dict,
     _ensure_crs,
     _load_collection_impl,
     _RegistryOverlay,
@@ -44,6 +43,7 @@ from open_geo_service.openeo.jobs import (
     _write_dataset_tabular_export,
 )
 from open_geo_service.openeo.schemas import OpenEOJobCreate, OpenEOJobRecord, OpenEOJobStatus
+from open_geo_service.openeo.spatial_extent import bbox_to_dict
 from open_geo_service.shared.time import utc_now
 from tests.conftest import MountedClientFactory
 
@@ -51,23 +51,23 @@ _RASTER_ARTIFACT = SimpleNamespace(format=ArtifactFormat.ICECHUNK)
 """A stub published artifact: `load_collection` reads only its format before opening it."""
 
 # ---------------------------------------------------------------------------
-# _bbox_to_dict
+# bbox_to_dict
 # ---------------------------------------------------------------------------
 
 
 def test_bbox_to_dict_none_returns_none() -> None:
-    assert _bbox_to_dict(None) is None
+    assert bbox_to_dict(None) is None
 
 
 def test_bbox_to_dict_plain_dict_lowercases_keys() -> None:
-    result = _bbox_to_dict({"West": 1.0, "East": 2.0, "South": 3.0, "North": 4.0})
+    result = bbox_to_dict({"West": 1.0, "East": 2.0, "South": 3.0, "North": 4.0})
     assert result == {"west": 1.0, "east": 2.0, "south": 3.0, "north": 4.0}
 
 
 def test_bbox_to_dict_pydantic_object() -> None:
     bbox = MagicMock()
     bbox.west, bbox.south, bbox.east, bbox.north = 1.0, 2.0, 3.0, 4.0
-    result = _bbox_to_dict(bbox)
+    result = bbox_to_dict(bbox)
     assert result == {"west": 1.0, "south": 2.0, "east": 3.0, "north": 4.0}
 
 
@@ -216,6 +216,86 @@ def test_load_collection_overlapping_temporal_extent_returns_data(monkeypatch: p
 
     assert isinstance(cube, xr.DataArray)
     assert cube.sizes["t"] == 1
+
+
+def _projected_cube() -> xr.Dataset:
+    """A store on a national grid, as seNorge's: 1 km cells in EPSG:32633, y descending."""
+    ds = xr.Dataset(
+        {"tg": (("t", "y", "x"), np.ones((1, 40, 60), dtype="float32"))},
+        coords={
+            "t": np.array(["2026-01-01"], dtype="datetime64[ns]"),
+            "y": np.arange(6759500.0, 6719500.0, -1000.0),
+            "x": np.arange(100500.0, 160500.0, 1000.0),
+        },
+    )
+    ds.attrs["proj:code"] = "EPSG:32633"
+    return ds
+
+
+@pytest.mark.parametrize(
+    ("cube", "extent"),
+    [
+        (_projected_cube, {"west": 8.0, "south": 60.5, "east": 8.4, "north": 60.7}),
+        (_projected_cube, {"west": 120000, "south": 6725000, "east": 140000, "north": 6745000, "crs": 32633}),
+        (_streaming_style_cube, {"west": -12.5, "south": 7.5, "east": -10.5, "north": 9.5}),
+    ],
+    ids=["lon_lat_on_a_projected_store", "the_stores_own_crs", "lon_lat_on_a_lon_lat_store"],
+)
+def test_a_spatial_extent_selects_the_same_area_whatever_its_crs(
+    monkeypatch: pytest.MonkeyPatch, cube: Any, extent: dict[str, Any]
+) -> None:
+    """An extent is read in its own CRS, lon/lat unless it names one, as openEO defines it (CLIM-2310)."""
+    from pyproj import Transformer
+
+    from open_geo_service.openeo import workflows as workflow_store
+
+    monkeypatch.setattr("open_geo_service.openeo.execution._get_published_artifact", lambda _id: _RASTER_ARTIFACT)
+    monkeypatch.setattr("open_geo_service.openeo.execution._open_artifact", lambda _a: cube())
+    monkeypatch.setattr(workflow_store, "_load_records", lambda: [])
+    # Mask the centres two rows at a time, so the strips must join up exactly.
+    monkeypatch.setattr("open_geo_service.openeo.spatial_extent._STRIP_CELLS", 150)
+    arguments = {"id": "tg", "spatial_extent": extent}
+    graph = {"load": {"process_id": "load_collection", "arguments": arguments, "result": True}}
+
+    loaded = run_process_graph({"process_graph": graph})
+
+    store_crs = cube().attrs["proj:code"]
+    to_store = Transformer.from_crs(f"EPSG:{extent.get('crs', 4326)}", store_crs, always_xy=True)
+    west, south, east, north = to_store.transform_bounds(*(extent[side] for side in ("west", "south", "east", "north")))
+    assert loaded.sizes["x"] > 0 and loaded.sizes["y"] > 0
+    assert west <= float(loaded.x.min()) and float(loaded.x.max()) <= east
+    assert south <= float(loaded.y.min()) and float(loaded.y.max()) <= north
+    # Every cell inside the extent is kept, not only some of them.
+    full = cube()
+    assert loaded.sizes["x"] == int(((full.x >= west) & (full.x <= east)).sum())
+    assert loaded.sizes["y"] == int(((full.y >= south) & (full.y <= north)).sum())
+    # Of those, the cells whose centres fall outside the extent itself are masked, so they cannot
+    # reach an aggregation; every cell centred inside it keeps its value.
+    to_extent = Transformer.from_crs(store_crs, f"EPSG:{extent.get('crs', 4326)}", always_xy=True)
+    xs, ys = to_extent.transform(*np.meshgrid(loaded.x.values, loaded.y.values))
+    inside = (xs >= extent["west"]) & (xs <= extent["east"]) & (ys >= extent["south"]) & (ys <= extent["north"])
+    assert (loaded.isel(t=0).notnull().values == inside).all()
+    assert loaded.dtype == np.float32
+    # filter_bbox cuts the whole cube to the same cells.
+    filter_arguments: dict[str, Any] = {"data": {"from_node": "load"}, "extent": extent}
+    filtered = {
+        "load": {"process_id": "load_collection", "arguments": {"id": "tg"}},
+        "filter": {"process_id": "filter_bbox", "arguments": filter_arguments, "result": True},
+    }
+    xr.testing.assert_equal(run_process_graph({"process_graph": filtered}), loaded)
+
+    # An extent beside the data is refused, with the dataset's extent in the request's CRS.
+    beside = {"west": 20.0, "south": 60.5, "east": 20.5, "north": 60.7}
+    arguments["spatial_extent"] = beside
+    with pytest.raises(Exception, match=r"selects no cells of dataset 'tg'. Its extent in lon/lat \(EPSG:4326\)"):
+        run_process_graph({"process_graph": graph})
+    filter_arguments["extent"] = beside
+    with pytest.raises(Exception, match="filter_bbox: extent selects no cells of the data cube"):
+        run_process_graph({"process_graph": filtered})
+    # So is an extent with a bound left out, rather than read as the whole dataset.
+    arguments["spatial_extent"] = {"west": 8.0, "south": 60.5, "east": 8.4}
+    with pytest.raises(Exception, match="spatial_extent has no north"):
+        run_process_graph({"process_graph": graph})
 
 
 # ---------------------------------------------------------------------------
@@ -1996,12 +2076,13 @@ def test_persist_result_refuses_dataset_id_it_cannot_write(
 
 
 def test_persist_result_rejects_unknown_dataset_id(
-    job_service: OpenEOJobService, monkeypatch: pytest.MonkeyPatch
+    job_service: OpenEOJobService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from open_geo_service import config as api_config
 
     monkeypatch.setattr(api_config, "_cache", None)
     monkeypatch.delenv("GEOSERVICE_CONFIG", raising=False)
+    monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)  # not the developer's own data
     monkeypatch.setattr("open_geo_service.data_registry.services.datasets.get_dataset", lambda _id: None)
     envelope = SaveResultEnvelope(_small_dataset(), "Zarr", {"dataset_id": "no_such_dataset"})
     with pytest.raises(ValueError, match="plugins_dir is not configured"):

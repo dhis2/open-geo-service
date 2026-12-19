@@ -17,18 +17,7 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [
-    { name = "dask", specifier = ">=2024.1.0" },
-    { name = "dask-geopandas", specifier = ">=0.4" },
-    { name = "geojson-pydantic", specifier = ">=2.1.0" },
-    { name = "geopandas", specifier = ">=1.2" },
-    { name = "pyarrow", specifier = ">=21" },
-    { name = "pystac", specifier = ">=1.10" },
-    { name = "rioxarray", specifier = ">=0.17" },
-    { name = "xarray", specifier = ">=2025.12.0,<2026.12" },
-    { name = "xvec", specifier = ">=0.3" },
-    { name = "zarr", specifier = ">=3.1.6" },
-]
+overrides = [{ name = "geojson-pydantic", specifier = ">=2.1.0" }]
 
 [[package]]
 name = "affine"
@@ -906,12 +895,22 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/f8/3a/4fc99e788bcfa1b3b3f21abf57da45898d807d007e7f6fd1c7300904eb70/dask-2026.8.0-py3-none-any.whl", hash = "sha256:ccc0c83a189b0398602435189771d28dad7b5773b6089bb8dce14ae732dd782c", size = 1492182, upload-time = "2026-08-24T19:21:23.997Z" },
 ]
 
+[package.optional-dependencies]
+array = [
+    { name = "numpy" },
+]
+dataframe = [
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "pyarrow" },
+]
+
 [[package]]
 name = "dask-geopandas"
 version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "dask" },
+    { name = "dask", extra = ["dataframe"] },
     { name = "geopandas" },
     { name = "packaging" },
     { name = "shapely" },
@@ -2820,7 +2819,7 @@ name = "odc-loader"
 version = "0.6.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "dask" },
+    { name = "dask", extra = ["array"] },
     { name = "numpy" },
     { name = "odc-geo" },
     { name = "rasterio" },
@@ -2838,7 +2837,7 @@ version = "0.5.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "affine" },
-    { name = "dask" },
+    { name = "dask", extra = ["array"] },
     { name = "numpy" },
     { name = "odc-geo" },
     { name = "odc-loader" },
@@ -2974,7 +2973,7 @@ requires-dist = [
     { name = "odc-geo", marker = "extra == 'server'", specifier = ">=0.4.1" },
     { name = "odc-stac", marker = "extra == 'server'", specifier = ">=0.3.9" },
     { name = "openeo-pg-parser-networkx", marker = "extra == 'server'", specifier = ">=2026.3.3" },
-    { name = "openeo-processes-dask", marker = "extra == 'server'", specifier = ">=2026.6.3" },
+    { name = "openeo-processes-dask", marker = "extra == 'server'", specifier = ">=2026.9.1" },
     { name = "overturemaps", marker = "extra == 'server'", specifier = ">=2.1" },
     { name = "pandas", marker = "extra == 'server'", specifier = ">=3" },
     { name = "planetary-computer", marker = "extra == 'server'", specifier = ">=0.5.1" },
@@ -3029,7 +3028,7 @@ dependencies = [
     { name = "numpy" },
     { name = "oschmod", marker = "sys_platform == 'win32'" },
     { name = "pandas" },
-    { name = "pystac" },
+    { name = "pystac", extra = ["validation"] },
     { name = "python-dateutil" },
     { name = "requests" },
     { name = "shapely" },
@@ -4011,6 +4010,11 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/12/77/e2ddfe2b5448d0e605a59191b64b29296c8c6f1c54741f4a74cd7186b378/pystac-1.16.1.tar.gz", hash = "sha256:25126c9c7e78f44a3f4b5f61ec0dacf35ae0c2dc320412483701d0501793270b", size = 7614, upload-time = "2026-11-19T15:57:04.805Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/36/24/af1dbbe2410a6458f4bb50f8e7c8e1d74992016fb078e7610600d6816e50/pystac-1.16.1-py3-none-any.whl", hash = "sha256:8ff7c1311c9e46b92c25d984e9166c2cb445b304712ab5c5f0615d830c8167fb", size = 5713, upload-time = "2026-11-19T15:57:03.504Z" },
+]
+
+[package.optional-dependencies]
+validation = [
+    { name = "jsonschema" },
 ]
 
 [[package]]
@@ -5391,7 +5395,7 @@ dependencies = [
     { name = "cf-xarray" },
     { name = "cftime" },
     { name = "click" },
-    { name = "dask" },
+    { name = "dask", extra = ["array"] },
     { name = "docstring-parser" },
     { name = "filelock" },
     { name = "numba" },
@@ -5431,7 +5435,7 @@ version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cf-xarray" },
-    { name = "dask" },
+    { name = "dask", extra = ["array"] },
     { name = "fsspec", extra = ["http"] },
     { name = "jsonschema" },
     { name = "numpy" },
