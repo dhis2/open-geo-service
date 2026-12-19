@@ -61,6 +61,9 @@ A profile's table is rebuilt from its tables as a whole, replacing the rows befo
   as they were computed for other boundaries;
 - at startup, for a changed definition or an update a stopped instance missed.
 
+The Pipelines page of the web interface draws each profile after the tables it reads, in the
+diagram of every pipeline that writes one of them, linked to its table's dataset page.
+
 A rebuild runs in the background, a few seconds after the last of a burst of updates, and once
 for all of them: a job that writes a table does not wait for it, and several table updates in a
 row rebuild a profile once. At startup it runs in the background too, so a large profile does not

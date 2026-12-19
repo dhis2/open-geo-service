@@ -1877,7 +1877,7 @@
     "type": "object"
    },
    "GraphNode": {
-    "description": "One component: a data source, dataset, feature collection, workflow or destination.",
+    "description": "One component: a data source, dataset, feature collection, workflow, profile or destination.",
     "properties": {
      "href": {
       "anyOf": [
@@ -1913,6 +1913,7 @@
        "dataset",
        "features",
        "workflow",
+       "profile",
        "destination"
       ],
       "title": "Kind",

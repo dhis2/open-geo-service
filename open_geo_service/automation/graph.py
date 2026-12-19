@@ -6,7 +6,8 @@ Assembled from what OGS already records, so it needs no configuration of its own
 - a derived dataset's recipe runs its workflow when the dataset it refreshes on updates, reads
   further datasets, and publishes the derived dataset;
 - a pipeline runs when its input dataset updates (or by hand) and delivers to a destination,
-  or writes a dataset on this instance, such as a table, which further steps can read.
+  or writes a dataset on this instance, such as a table, which further steps can read;
+- a profile is rebuilt when a table it reads updates, into its own table.
 
 The graph is configuration, not history: what is set up to run, with the latest run of each
 step as its status. ``GET /automation/graph`` returns it as JSON; the web app draws each
@@ -27,7 +28,7 @@ from open_geo_service.system.app import APP_PATH
 
 _log = logging.getLogger(__name__)
 
-NodeKind = Literal["source", "dataset", "features", "workflow", "destination"]
+NodeKind = Literal["source", "dataset", "features", "workflow", "profile", "destination"]
 EdgeKind = Literal["origin", "updates", "input", "delivers"]
 FiresOn = Literal["schedule", "update", "manual"]
 StatusState = Literal["ok", "idle", "waiting", "running", "failed", "paused", "dry_run"]
@@ -41,7 +42,7 @@ class NodeStatus(BaseModel):
 
 
 class GraphNode(BaseModel):
-    """One component: a data source, dataset, feature collection, workflow or destination."""
+    """One component: a data source, dataset, feature collection, workflow, profile or destination."""
 
     id: str = Field(description="Unique within the graph, prefixed by kind (dataset:era5land_temperature_daily).")
     kind: NodeKind
@@ -132,8 +133,10 @@ def _coverage(record: Any) -> str | None:
     return None
 
 
-def _dataset_node(dataset_id: str, datasets: Mapping[str, Any], name: str | None = None) -> GraphNode:
-    """The dataset's box; labelled *name*, else its id, until it exists."""
+def _dataset_node(
+    dataset_id: str, datasets: Mapping[str, Any], name: str | None = None, item_type: DatasetItemType | None = None
+) -> GraphNode:
+    """The dataset's box; labelled *name*, else its id, and of *item_type*, until it exists."""
     record = datasets.get(dataset_id)
     coverage = _coverage(record) if record is not None else None
     return GraphNode(
@@ -141,7 +144,7 @@ def _dataset_node(dataset_id: str, datasets: Mapping[str, Any], name: str | None
         kind="dataset",
         label=getattr(record, "dataset_name", None) or name or dataset_id,
         ref=dataset_id,
-        item_type=getattr(record, "item_type", None),
+        item_type=getattr(record, "item_type", None) or item_type,
         meta=[coverage] if coverage else [],
         href=f"{APP_PATH}/datasets/{dataset_id}" if record is not None else None,
     )
@@ -303,6 +306,7 @@ def assemble_graph(
     workflow_titles: Mapping[str, str] | None = None,
     ingested: Collection[str] = (),
     written: Mapping[str, tuple[str, str | None]] | None = None,
+    profiles: Sequence[Any] = (),
 ) -> AutomationGraph:
     """Build the graph from already-read inputs.
 
@@ -310,17 +314,19 @@ def assemble_graph(
     latest refresh job by its output. ``ingested`` names the datasets fetched
     from a data source, as opposed to produced by a workflow: only those get a data source box.
     ``written`` holds, by pipeline id, the dataset a pipeline's destination writes on this
-    instance and the name its settings give it.
+    instance and the name its settings give it. ``profiles`` are the profile definitions.
     """
     b = _Builder()
     destination_titles = destination_titles or {}
     workflow_titles = workflow_titles or {}
     written = written or {}
 
-    # The datasets a pipeline writes, first, so a step that reads one before its first write
-    # finds its name rather than a bare id.
+    # The datasets a pipeline or a profile writes, first, so a step that reads one before its
+    # first write finds its name and type rather than a bare id.
     for dataset_id, name in written.values():
         b.node(_dataset_node(dataset_id, datasets, name))
+    for profile in profiles:
+        b.node(_dataset_node(profile.id, datasets, profile.title, DatasetItemType.TABLE))
 
     for schedule in schedules:
         record = datasets.get(schedule.dataset_id)
@@ -401,8 +407,37 @@ def assemble_graph(
         )
         b.edge(workflow_node, destination, "delivers")
 
+    for profile in profiles:
+        _add_profile(b, profile, datasets, feature_names)
+
     _add_provenance(b, datasets, ingested)
     return b.graph()
+
+
+def _add_profile(b: _Builder, profile: Any, datasets: Mapping[str, Any], feature_names: Mapping[str, str]) -> None:
+    """A profile, rebuilt on an update of a table it reads, into its own table.
+
+    The feature collection it is built for is an input. Its box links to its table's dataset
+    page, which lists the tables it reads.
+    """
+    built = datasets.get(profile.id)
+    node = b.node(
+        GraphNode(
+            id=f"profile:{profile.id}",
+            kind="profile",
+            label=profile.title,
+            ref=profile.id,
+            meta=[f"{len(profile.indicators)} indicator{'' if len(profile.indicators) == 1 else 's'}"],
+            status=NodeStatus(state="ok", label=f"Built {_when(getattr(built, 'last_updated', None))}".strip())
+            if built is not None
+            else NodeStatus(state="waiting", label="Not built yet"),
+            href=f"{APP_PATH}/datasets/{profile.id}" if built is not None else None,
+        )
+    )
+    for table in sorted(profile.tables()):
+        b.edge(b.node(_dataset_node(table, datasets)), node, "updates", "on update", "update")
+    b.edge(b.node(_features_node(profile.collection, feature_names)), node, "input")
+    b.edge(node, b.node(_dataset_node(profile.id, datasets, profile.title, DatasetItemType.TABLE)), "updates")
 
 
 def _add_provenance(b: _Builder, datasets: Mapping[str, Any], ingested: Collection[str]) -> None:
@@ -440,6 +475,7 @@ def build_graph() -> AutomationGraph:
         workflow_titles=_read_workflow_titles(),
         ingested=_read_ingested(datasets, templates),
         written=_read_written(pipelines),
+        profiles=_read_profiles(),
     )
 
 
@@ -510,6 +546,16 @@ def _read_written(pipelines: Sequence[Any]) -> dict[str, tuple[str, str | None]]
     except Exception:
         _log.exception("Datasets written by pipelines could not be read for the automation graph")
         return {}
+
+
+def _read_profiles() -> list[Any]:
+    try:
+        from open_geo_service.profiles.definitions import list_profiles
+
+        return list_profiles()
+    except Exception:
+        _log.exception("Profile definitions could not be read for the automation graph")
+        return []
 
 
 def _read_workflow_titles() -> dict[str, str]:

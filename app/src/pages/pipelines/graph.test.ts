@@ -28,6 +28,7 @@ test('a pipeline reading a derived dataset includes the workflow that publishes 
     // Destinations get a column of their own, past everything else.
     expect(column('destination:pipeline:rain-to-dhis2')).toBe(4)
     expect(columnTitle(['dataset'], 2)).toBe('Derived dataset')
+    expect(columnTitle(['profile'], 3)).toBe('Profile')
 
     expect(pipelineFocus(graph as Graph, 'nope')).toEqual({ nodes: [], edges: [] })
 })

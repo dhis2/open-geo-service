@@ -2690,7 +2690,7 @@ export interface components {
         };
         /**
          * GraphNode
-         * @description One component: a data source, dataset, feature collection, workflow or destination.
+         * @description One component: a data source, dataset, feature collection, workflow, profile or destination.
          */
         GraphNode: {
             /**
@@ -2709,7 +2709,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "source" | "dataset" | "features" | "workflow" | "destination";
+            kind: "source" | "dataset" | "features" | "workflow" | "profile" | "destination";
             /**
              * Label
              * @description Display name.

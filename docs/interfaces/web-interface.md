@@ -143,8 +143,8 @@ diagram; each executable box inside it is a workflow. If an upstream workflow pu
 dataset consumed by the destination-facing workflow, that workflow and derived dataset appear
 in the same journey. A pipeline that writes a table dataset ends in that table, named and
 linked to its page, rather than in a destination; a pipeline that reads the table follows it in
-both diagrams. Each dataset box says what it holds (raster, vector or table), as the datasets
-page does. An ingested dataset shows its recorded data source even when it has no sync
+both diagrams, as does a profile built from it, then the profile's own table. Each dataset box
+says what it holds (raster, vector or table), as the datasets page does. An ingested dataset shows its recorded data source even when it has no sync
 schedule; a clock and schedule label appear on that connection only when a schedule exists.
 Solid arrows drive the next step, dashed arrows are inputs a step reads (a climate normal, a
 feature collection), and teal arrows deliver. A symbol over an arrow's label says what starts

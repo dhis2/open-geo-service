@@ -67,7 +67,7 @@ export function chainOf(graph: Required<Graph>, id: string): { nodes: Set<string
     return { nodes: new Set([...before, ...after]), edges: new Set(edges) }
 }
 
-const BASE_LAYER: Record<Kind, number> = { source: 0, dataset: 1, features: 1, workflow: 2, destination: 2 }
+const BASE_LAYER: Record<Kind, number> = { source: 0, dataset: 1, features: 1, workflow: 2, profile: 2, destination: 2 }
 
 /**
  * Each box's column and row. A box's column is one past its furthest predecessor, so a chain
@@ -188,6 +188,9 @@ export function columnTitle(kinds: Kind[], index: number): string {
     if (all('workflow')) {
         return one ? 'Workflow' : 'Workflows'
     }
+    if (all('profile')) {
+        return one ? 'Profile' : 'Profiles'
+    }
     if (all('dataset', 'features')) {
         if (index <= 1) {
             return one ? (kinds[0] === 'dataset' ? 'Dataset' : 'Input') : 'Datasets and inputs'
@@ -202,6 +205,7 @@ export const KIND_LABELS: Record<Kind, string> = {
     dataset: 'Dataset',
     features: 'Feature collection',
     workflow: 'Workflow',
+    profile: 'Profile',
     destination: 'Destination',
 }
 
