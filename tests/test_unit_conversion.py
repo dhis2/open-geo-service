@@ -1,8 +1,11 @@
 import logging
+from typing import Any
 
+import numpy as np
 import pytest
 import xarray as xr
 
+from open_geo_service.shared.cf import convert_to_template_units
 from open_geo_service.transforms.unit_conversion import amount_as_rate, is_accumulated
 
 
@@ -45,3 +48,46 @@ def test_amount_as_rate_leaves_a_variable_without_units() -> None:
     ds = xr.Dataset({"v": ((), 1.0)})
 
     assert "units" not in amount_as_rate(ds, "v", "d")["v"].attrs
+
+
+@pytest.mark.parametrize(
+    ("source", "template", "expected"),
+    [
+        ({"units": "K"}, {"units": "degC"}, [-273.15, 0.0, 26.85]),  # the same quantity: converted
+        ({"units": "m"}, {"units": "mm"}, [0.0, 273150.0, 300000.0]),
+        ({"units": "mm/day"}, {"units": "mm/d"}, [0.0, 273.15, 300.0]),  # another spelling of the same unit
+        ({"units": ""}, {"units": "%"}, [0.0, 27315.0, 30000.0]),  # dimensionless
+        ({}, {"units": "degC"}, [0.0, 273.15, 300.0]),  # no units
+        ({"units": "m of water equivalent"}, {"units": "mm"}, [0.0, 273.15, 300.0]),  # unknown units
+        ({"units": "K"}, {"units": "people"}, [0.0, 273.15, 300.0]),
+        # Class codes: never converted, whatever the units say.
+        ({"units": "%"}, {"units": "1", "classes": [{"value": 10, "label": "Cropland"}]}, [0.0, 273.15, 300.0]),
+    ],
+)
+def test_a_variable_is_converted_to_its_templates_units_only_when_they_measure_the_same_quantity(
+    source: dict[str, str], template: dict[str, Any], expected: list[float]
+) -> None:
+    values = np.array([0.0, 273.15, 300.0], dtype="float32")
+    ds = xr.Dataset({"v": ("x", values, {**source, "GRIB_stepType": "instant"})})
+
+    out = convert_to_template_units(ds, {"id": "t", "variable": "v", **template})["v"]
+
+    np.testing.assert_allclose(out.values, expected, rtol=1e-6)
+    assert out.dtype == np.float32
+    assert out.attrs["GRIB_stepType"] == "instant"
+
+
+@pytest.mark.parametrize(
+    ("source", "template"),
+    [
+        ("mm", "mm/d"),  # an amount per step declared as a rate
+        ("m", "mm/d"),
+        ("kg m-2 s-1", "mm/d"),  # a flux, which labelling would scale by 1/86400
+        ("", "degC"),  # dimensionless
+    ],
+)
+def test_a_variable_in_units_of_another_quantity_is_refused(source: str, template: str) -> None:
+    ds = xr.Dataset({"v": ("x", np.array([1.0]), {"units": source})})
+
+    with pytest.raises(ValueError, match=rf"v is in '{source}', .* from the '{template}' dataset template 't'"):
+        convert_to_template_units(ds, {"id": "t", "variable": "v", "units": template})

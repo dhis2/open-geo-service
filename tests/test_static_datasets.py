@@ -54,6 +54,8 @@ class LandCoverPlugin(BaseDatasetPlugin):
         classes[0, 0] = 255
         landcover = xr.DataArray(classes, dims=("y", "x"), coords=ds.coords)
         landcover.encoding["_FillValue"] = np.uint8(255)
+        if "units" in params:
+            landcover.attrs["units"] = params["units"]
         return landcover.to_dataset(name="elevation")
 
 
@@ -119,6 +121,17 @@ _TEMPLATES = """
   source_url: https://example.org/source
   ingestion:
     plugin: tests.test_static_datasets.LandCoverPlugin
+- id: {prefix}_depth
+  name: Depth
+  variable: elevation
+  sync:
+    kind: static
+  source_url: https://example.org/source
+  ingestion:
+    plugin: tests.test_static_datasets.LandCoverPlugin
+    params:
+      units: m
+  units: mm
 """
 
 
@@ -228,13 +241,14 @@ def test_a_leftover_time_coordinate_is_refused(client: TestClient, static_source
     assert not downloader.get_icechunk_path({"id": dataset_id}).exists()
 
 
-def test_an_integer_no_data_code_is_kept(client: TestClient, static_sources: str) -> None:
-    dataset_id = f"{static_sources}_classes"
+@pytest.mark.parametrize(("source", "value"), [("classes", 3), ("depth", 3000)])  # depth: converted from m to mm
+def test_an_integer_no_data_code_is_kept(client: TestClient, static_sources: str, source: str, value: int) -> None:
+    dataset_id = f"{static_sources}_{source}"
 
     assert _ingest(client, dataset_id).status_code in (200, 201)
 
     stored = _store(dataset_id)["elevation"].load()
-    assert bool(stored.isnull()[0, 0]) and int(stored[1, 1]) == 3
+    assert bool(stored.isnull()[0, 0]) and int(stored[1, 1]) == value
 
 
 def test_a_cancelled_ingest_writes_nothing(static_sources: str) -> None:

@@ -340,14 +340,14 @@ class _PlaceholderAttrsPlugin(_FakePlugin):
 
     async def fetch_period(self, period_id: str, bbox: list[float], **params: Any) -> xr.Dataset:
         ds = await super().fetch_period(period_id, bbox, **params)
-        ds["precip"].attrs.update({"units": "mm", "standard_name": "unknown"})
+        ds["precip"].attrs.update({"units": "unknown", "standard_name": "unknown"})
         return ds
 
 
 def test_orchestrator_stamps_cf_attrs_from_template(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The template is authoritative: its CF fields overwrite placeholder source attrs (#280).
 
-    The source variable arrives with a dimensionally-generic ``units='mm'`` and a placeholder
+    The source variable arrives with placeholder ``units='unknown'`` and
     ``standard_name='unknown'``; the template declares the rate ``mm/d`` and the real
     standard name, which must win on disk so xclim-style unit checks pass.
     """
@@ -382,7 +382,7 @@ def test_orchestrator_stamps_cf_attrs_from_template(monkeypatch: pytest.MonkeyPa
     written = xr.open_zarr(store_path, consolidated=False)
     try:
         attrs = written["precip"].attrs
-        assert attrs.get("units") == "mm/d"  # template rate overrides source 'mm'
+        assert attrs.get("units") == "mm/d"  # template rate overrides the placeholder
         assert attrs.get("standard_name") == "lwe_precipitation_rate"  # overrides 'unknown'
         assert attrs.get("cell_methods") == "time: mean"
     finally:
