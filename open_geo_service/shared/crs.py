@@ -73,6 +73,24 @@ def validate_crs_code(code: str | int) -> str:
     return canonical
 
 
+def crs_code(crs: Any) -> str:
+    """*crs* as `EPSG:xxxx` when it has one, else as given.
+
+    An openEO client sends a CRS as an EPSG number, a code or WKT, and the process graph parser
+    turns every bounding box CRS into WKT; this recovers the code, to compare and to report.
+    A CRS pyproj cannot read comes back as given, for :func:`validate_crs_code` to refuse by name.
+    """
+    canonical = canonical_crs_code(crs) if isinstance(crs, (str, int)) else crs
+    from pyproj import CRS
+    from pyproj.exceptions import CRSError
+
+    try:
+        epsg = CRS.from_user_input(canonical).to_epsg()
+    except (CRSError, TypeError, ValueError):
+        return str(canonical)
+    return f"EPSG:{epsg}" if epsg is not None else str(canonical)
+
+
 def transform_bbox(
     bbox: tuple[float, float, float, float], *, source: str, target: str
 ) -> tuple[float, float, float, float]:
@@ -116,7 +134,7 @@ def transform_bbox(
     return (west, south, east, north)
 
 
-def dataset_crs(ds: "xr.Dataset", default: str = "EPSG:4326") -> str:
+def dataset_crs(ds: "xr.Dataset | xr.DataArray", default: str = "EPSG:4326") -> str:
     """Return *ds*'s own CRS as an ``EPSG:xxxx`` string.
 
     Prefers the GeoZarr ``proj:code`` / ``proj:epsg`` root attribute written at

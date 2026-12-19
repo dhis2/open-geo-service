@@ -74,10 +74,10 @@ def test_non_temporal_values_pass_through(value: object) -> None:
     [
         ("1991-01-01T00:00:00+00:00", "1991-01-01T00:00:00"),
         ("1991-01-01T00:00:00Z", "1991-01-01T00:00:00"),
-        ("2020-06-01T12:30:00+02:00", "2020-06-01T12:30:00"),
+        ("2020-06-01T12:30:00+02:00", "2020-06-01T10:30:00"),
     ],
 )
-def test_tz_qualified_iso_strings_lose_the_offset(value: str, expected: str) -> None:
+def test_tz_qualified_iso_strings_become_naive_utc(value: str, expected: str) -> None:
     """These reach a process as raw strings, because the pg-parser will not coerce them.
 
     Only the plain forms ("1991-01-01") validate as a Date. A fully-qualified timestamp

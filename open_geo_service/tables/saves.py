@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from open_geo_service.pipelines.schemas import WorkflowReference
 from open_geo_service.shared.cancellation import ExecutionCancelled, cancellation_scope, enter_publication
+from open_geo_service.shared.time import naive_utc
 from open_geo_service.shared.urls import SEGMENT_SAFE_ID_PATTERN
 
 _EXPORT_ID = "table-save"
@@ -245,14 +246,14 @@ def _interval(request: TableSave, bound: Any) -> tuple[str, str, str | None] | N
             )
         if not bound.interval_parameter:
             raise ValueError(f"workflow '{workflow_id}' has no temporal-interval parameter to receive start and end")
-        return _utc(request.start), _utc(request.end), None
+        return naive_utc(request.start), naive_utc(request.end), None
     if len(bound_intervals) > 1:
         raise ValueError(f"the arguments bind {', '.join(bound_intervals)}, so the save cannot tell its interval")
     if bound_intervals:
         value = arguments[bound_intervals[0]]
         if not _is_interval(value):
             raise ValueError(f"give '{bound_intervals[0]}' a start and an end, or leave it unbound")
-        return _utc(value[0]), _utc(value[1]), bound_intervals[0]
+        return naive_utc(value[0]), naive_utc(value[1]), bound_intervals[0]
     if bound.interval_parameter:
         declared = {str(p["name"]): p for p in workflow_binding.parameters(bound.record)}
         parameter = declared[bound.interval_parameter]
@@ -262,21 +263,12 @@ def _interval(request: TableSave, bound: Any) -> tuple[str, str, str | None] | N
             )
         default = parameter.get("default")
         if _is_interval(default):
-            return _utc(default[0]), _utc(default[1]), None
+            return naive_utc(default[0]), naive_utc(default[1]), None
     return None
 
 
 def _is_interval(value: Any) -> TypeGuard[list[str]]:
     return isinstance(value, list) and len(value) == 2 and all(isinstance(end, str) for end in value)
-
-
-def _utc(value: str) -> str:
-    """A timestamp with an offset as its UTC time without one; any other value unchanged."""
-    try:
-        instant = datetime.fromisoformat(value)
-    except ValueError:
-        return value
-    return value if instant.tzinfo is None else instant.astimezone(UTC).replace(tzinfo=None).isoformat()
 
 
 def _replaced(start: str, end: str) -> tuple[datetime, datetime]:
