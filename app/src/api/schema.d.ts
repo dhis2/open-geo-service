@@ -2703,6 +2703,8 @@ export interface components {
              * @description Unique within the graph, prefixed by kind (dataset:era5land_temperature_daily).
              */
             id: string;
+            /** @description What a dataset or feature collection holds, as its dataset record's `itemType`. */
+            item_type?: components["schemas"]["DatasetItemType"] | null;
             /**
              * Kind
              * @enum {string}
