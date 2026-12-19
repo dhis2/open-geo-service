@@ -284,11 +284,15 @@ def require_writer(
     ingest. Two writers would replace each other's values, and the record would describe only
     the latest. *existing* is the dataset's current record, read when not given.
     """
+    from open_geo_service.profiles.definitions import get_profile
     from open_geo_service.tables.templates import get_table_template
 
     another = "give each pipeline its own table dataset" if pipeline_id is not None else "save to another table dataset"
     if (pipeline_id is not None or once) and get_table_template(dataset_id) is not None:
         raise ValueError(f"table dataset '{dataset_id}' is written by its data source; {another}")
+    # A profile's id is its builder's from the definition on, before its first build.
+    if (pipeline_id is not None or once) and get_profile(dataset_id) is not None:
+        raise ValueError(f"table dataset '{dataset_id}' is a profile, which its builder writes; {another}")
     existing = existing or latest_record(dataset_id)
     provenance = existing.provenance if existing is not None else None
     if provenance is None:

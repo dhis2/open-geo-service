@@ -167,6 +167,10 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     _per_feature("elevation", "Elevation", 1500.0, None)  # D/2 has no value, as a district outside a band
 
     assert client.get("/tables/overview/rows").status_code == 404  # not built before an update or a start
+    # Its builder is its one writer from the definition on: a pipeline or a workflow run saved once is refused.
+    for pipeline_id, once in (("rain-pipeline", False), (None, True)):
+        with pytest.raises(ValueError, match="is a profile, which its builder writes"):
+            store.require_writer("overview", pipeline_id, once=once)
 
     # A burst of updates is rebuilt once, after it, off the thread of the jobs that announced them.
     with monkeypatch.context() as counting:
@@ -219,11 +223,6 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
         "../elevation/collection.json",
         "../../vectors/districts/collection.json",
     }
-
-    # Its builder is its one writer: a pipeline or a workflow run saved once is refused.
-    for pipeline_id, once in (("rain-pipeline", False), (None, True)):
-        with pytest.raises(ValueError, match="is a profile, which its builder writes"):
-            store.require_writer("overview", pipeline_id, once=once)
 
     # A new month reaches the profile with the update that wrote it; another table's update rebuilds nothing.
     _rain("03", 60.0, 50.0)
