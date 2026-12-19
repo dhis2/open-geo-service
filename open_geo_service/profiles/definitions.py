@@ -160,7 +160,10 @@ def _parse_files(files: Iterable[Any], *, source: str) -> list[Profile]:
     for file in files:
         if not file.name.endswith((".yaml", ".yml")):
             continue
-        declared = yaml.load(file.read_text(encoding="utf-8"), Loader=_LineLoader)  # noqa: S506 - a safe loader
+        try:
+            declared = yaml.load(file.read_text(encoding="utf-8"), Loader=_LineLoader)  # noqa: S506 - a safe loader
+        except yaml.YAMLError as exc:
+            raise ValueError(f"{source}/{file.name} is not valid YAML: {exc}") from None
         profiles.append(_profile(declared, where=f"{source}/{file.name}"))
     return profiles
 

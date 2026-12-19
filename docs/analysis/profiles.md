@@ -164,8 +164,6 @@ when a client shows one at a time, such as a popup in another system, a script o
 
 A restricted table's or feature collection's values are never built into a profile, which is
 published like any dataset, and the profile's provenance does not name them. Restricting a
-table or collection the profile holds values of closes the profile to all but its readers at
-once. The rebuild that removes those values also removes the profile's earlier files, which
-still hold them, and opens the profile again; if it fails, the profile stays closed until a
-later rebuild succeeds. A profile's own table can be restricted as any dataset can (see
-[Restricting data access](../security/restricting-data-access.md)).
+table or collection later rebuilds the profile without its values, and does not otherwise
+change who may read the profile, as for any derived dataset. A profile's own table can be
+restricted as any dataset can (see [Restricting data access](../security/restricting-data-access.md)).

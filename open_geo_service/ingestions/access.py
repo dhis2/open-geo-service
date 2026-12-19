@@ -130,7 +130,7 @@ def set_policy(dataset_id: str, access: DatasetAccess) -> DatasetAccess:
 
     # Before the catalog is written, so it describes the thumbnails a table's readers may see.
     redraw_table_thumbnails(dataset_id)
-    # A profile publishes no values of a restricted table: those reading it are rebuilt.
+    # A profile is built from no restricted table: those reading it are rebuilt without it.
     profile_build.datasets_changed({dataset_id})
     services.rewrite_catalog()
     catalog_files.require_public_reads_closed()
@@ -190,20 +190,11 @@ def current_reader() -> Principal | None:
 
 
 def may_read(dataset_id: str, principal: Principal | None) -> bool:
-    """Whether *principal* may read the dataset; None, the instance's own work, reads everything.
-
-    A profile is also held to the readers of the tables and collections its rows hold values of
-    (`profiles.build.held_to`), as a result is.
-    """
-    restricted = restricted_datasets()
-    if not restricted or principal is None or principal.tier is Tier.OPERATOR:
+    """Whether *principal* may read the dataset; None, the instance's own work, reads everything."""
+    restriction = restricted_datasets().get(dataset_id)
+    if restriction is None or principal is None or principal.tier is Tier.OPERATOR:
         return True
-    from open_geo_service.profiles.build import held_to
-
-    return all(
-        held not in restricted or principal.id in restricted[held].readers
-        for held in {dataset_id, *held_to(dataset_id)}
-    )
+    return principal.id in restriction.readers
 
 
 def readers_may_read(dataset_id: str, other_id: str) -> bool:

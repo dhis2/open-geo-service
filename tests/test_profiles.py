@@ -14,7 +14,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
-from open_geo_service import storage
 from open_geo_service.jobs import dispatch
 from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobEvent
 from open_geo_service.profiles import build
@@ -291,6 +290,8 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     definition.write_text(PROFILE.replace("compare_to: rain_mean", "compare_to: rain_mean_m"))
     reset_profile_caches()
     _per_feature("rain_mean_m", "Mean rainfall", 0.11, 0.095, unit="m")
+    # D1's row rewritten without a unit, which is then the table's.
+    store.write_rows(dataset_id="rain_mean_m", collection_id="districts", rows=[{"feature_id": "D1", "value": 0.11}])
     _updated("rain_mean_m")
     assert _card(client, "rain")[-1] == ("2026-03-01", None, 65.0, None, "mm")
     assert _notes(client)["rain_mean_m"] == "card 'rain' is not compared with it: it is in m, not mm"
@@ -346,23 +347,16 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
     # A restricted table's values are not published in a profile: restricting one rebuilds it without them.
     restricted = {"mode": "restricted", "readers": ["token:notebook"]}
     assert client.put("/datasets/elevation/access", json=restricted, headers=OPERATOR).status_code == 200
-    # Until then, the profile is held to the table's readers, in the API and the bucket alike,
-    # also while a rebuild fails.
-    assert client.get("/tables/overview/rows").status_code == 401
-    assert client.get("/tables/overview/rows", headers=BOB).status_code == 403
-    assert _card(client, "elevation", **ALICE) == [(None, None, 1500.0, None, "m")]
-    assert not bucket_reads.readable_by_anyone("overview")
+    # Restricting does not change who reads the profile, as for any derived dataset
+    # (docs/security/restricting-data-access.md): until a rebuild succeeds it keeps what it published.
     with monkeypatch.context() as failing:
         failing.setattr(store, "write_rows", lambda **_: (_ for _ in ()).throw(OSError("storage unavailable")))
         build.run_pending()
-    assert client.get("/tables/overview/rows").status_code == 401
+    assert _card(client, "elevation") == [(None, None, 1500.0, None, "m")]
+    assert bucket_reads.readable_by_anyone("overview")
     build.reconcile()
     build.run_pending()
     assert _card(client, "elevation") == []
-    assert bucket_reads.readable_by_anyone("overview")
-    # The files it replaced, which hold the table's values, are removed with it.
-    root = store._dataset_root("overview")  # pyright: ignore[reportPrivateUsage]
-    assert len(storage.files(root, ".parquet")) == 1
     assert "elevation" not in _notes(client)  # its id is not published in another dataset's provenance
     assert client.put("/datasets/elevation/access", json={"mode": "unrestricted"}, headers=OPERATOR).status_code == 200
     build.run_pending()
@@ -424,6 +418,7 @@ def test_a_profile_is_a_table_rebuilt_after_the_tables_it_reads_update(
             PROFILE.replace("sections:", "features: districts\nsections:"),
             "line 1: profile 'overview' names its feature",
         ),
+        ("id: [overview\n", "overview.yaml is not valid YAML"),
     ],
 )
 def test_a_definition_that_is_wrong_is_refused_naming_its_file_and_line(

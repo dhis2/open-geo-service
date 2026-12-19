@@ -129,7 +129,6 @@ def write_rows(
     once: bool = False,
     on_stale: Literal["skip", "refuse"] = "skip",
     on_stored: Callable[[list[date] | None], None] | None = None,
-    drop_replaced: bool = False,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
 
@@ -147,11 +146,10 @@ def write_rows(
     *replace_collection*, *rows* replace every stored row of *collection_id* (`merge_rows`), none
     removing them, and the rows of other collections, which the same writer rewrites, may come
     from other sources. A write that would store exactly what is stored, under the same name and
-    schema, writes nothing and returns the current record.
+    schema, writes nothing and returns the current record; with *replace_collection*, only when
+    its *provenance* is the stored one too, as it records what the collection was built from.
     *pipeline_id* is the pipeline writing the rows, and *once* marks a workflow run saved once
-    (`tables.saves`); neither, a table template's ingest (`require_writer`). With
-    *drop_replaced*, the files the write replaces are removed at once rather than kept for the
-    grace period, for rows that must no longer be served.
+    (`tables.saves`); neither, a table template's ingest (`require_writer`).
 
     *on_stored* is called inside the transaction that stores the record, so a store write it makes
     commits with the rows or not at all: with the first days of the periods whose values the write
@@ -205,7 +203,9 @@ def write_rows(
             )
         merged = merge.table.replace_schema_metadata(_metadata(declared, period_type, merge.cleared))
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
-        same_rows = existing is not None and stored is not None and merged.equals(stored)
+        # A collection replaced by its one writer records what it was built from, even with the same rows.
+        rebuilt = replace_collection and existing is not None and provenance != existing.provenance
+        same_rows = existing is not None and stored is not None and merged.equals(stored) and not rebuilt
         if (
             same_rows
             and existing is not None
@@ -243,9 +243,7 @@ def write_rows(
                 coverage=_coverage(merged, declared, period_type),
                 created_at=datetime.now(UTC),
                 provenance=provenance,
-                replaced_files=[]
-                if drop_replaced
-                else versions.replaced_files(
+                replaced_files=versions.replaced_files(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
             )

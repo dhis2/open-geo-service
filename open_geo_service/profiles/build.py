@@ -21,8 +21,9 @@ table has one, and on the part when it has the card's `by` column; one in anothe
 period type than the value is left out. A restricted table is never read into a profile, which
 is published like any dataset: its cards are left out, and it is not compared with. A card left
 out because its table is restricted or not published is only logged: the profile's provenance
-names neither. Until a rebuild has removed the values of a table or collection restricted
-since, the profile is held to its readers (`held_to`).
+names neither. Restricting a table later rebuilds the profiles reading it without it, and does
+not otherwise change who may read them, as for any derived dataset
+(docs/security/restricting-data-access.md).
 
 See docs/analysis/profiles.md.
 """
@@ -78,12 +79,12 @@ class CardRows:
         self.notes: list[tuple[str, str]] = []
         self.failed = False
 
-    def held(self) -> set[str]:
+    def tables(self) -> set[str]:
         """The tables whose values the rows hold: the card's, and its comparison's when any row has one."""
-        held = {self.card.table} if len(self.rows) else set()
+        tables = {self.card.table} if len(self.rows) else set()
         if self.card.compare_to is not None and self.rows.column("comparison").null_count < len(self.rows):
-            held.add(self.card.compare_to)
-        return held
+            tables.add(self.card.compare_to)
+        return tables
 
     def left_out(self, problem: str) -> CardRows:
         self.notes.append((self.card.table, f"card '{self.card.id}' is left out: it {problem}"))
@@ -98,11 +99,11 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
 
     The rows replace every stored row of the collection, so a card left out, or a collection the
     profile no longer covers (`collections`), such as one restricted since, has its rows removed.
-    A write that removes the values of a table or collection also removes the files it replaces
-    at once, rather than after the grace period, so none still holds them once the profile
-    is no longer held to their readers (`held_to`).
+    The provenance names the tables and notes of every collection's build, as the rows of the
+    others stay.
     """
     from open_geo_service import __version__
+    from open_geo_service.ingestions import access
     from open_geo_service.ingestions.schemas import ArtifactProvenance
     from open_geo_service.tables import store
 
@@ -110,7 +111,13 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
         covered = collections(profile)
         existing = store.latest_record(profile.id)
         inputs = _inputs(profile)
-        cards = [_readable_card_rows(card, collection_id) for card in profile.cards] if collection_id in covered else []
+        # Read once, before the cards: a boundary refresh during the build leaves these rows not current.
+        version = _collection_version(collection_id)
+        cards = (
+            [_readable_card_rows(card, collection_id, version) for card in profile.cards]
+            if collection_id in covered
+            else []
+        )
         rows = pa.concat_tables([_ROWS.empty_table(), *(card.rows for card in cards)])
         if not len(rows):
             logger.warning("Profile '%s' has no values for collection '%s'", profile.id, collection_id)
@@ -122,13 +129,17 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
                 "digest": profile.data_digest(),
                 # None while a card could not be read, so the collection is not current and is built again.
                 "inputs": None if any(card.failed for card in cards) else inputs,
-                "collection_version": _collection_version(collection_id),
-                "held": sorted(set[str]().union(*(card.held() for card in cards))),
+                "collection_version": version,
+                "tables": sorted(set[str]().union(*(card.tables() for card in cards))),
+                "notes": [list(note) for card in cards for note in card.notes],
             }
-        read = [table for table, file in inputs.items() if file is not None]
+        read = {table for table, file in inputs.items() if file is not None}
         notes: dict[str, list[str]] = {}
-        for table, note in (note for card in cards for note in card.notes):
-            notes.setdefault(table, []).append(note)
+        for built in builds.values():
+            read.update(built.get("tables", []))
+            for table, note in built.get("notes", []):
+                if note not in notes.setdefault(table, []):
+                    notes[table].append(note)
         sources = [
             {
                 "collection_id": dataset_id,
@@ -137,7 +148,8 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
                 "snapshot_id": None,
                 "note": "; ".join(notes[dataset_id]) if dataset_id in notes else None,
             }
-            for dataset_id in sorted({*read, *covered})
+            # Never naming a restricted dataset, which another collection's build may have read.
+            for dataset_id in sorted({*read, *builds} - set(access.restricted_datasets()))
         ]
         provenance = ArtifactProvenance(
             producer_kind="profile",
@@ -152,7 +164,6 @@ def build(profile: Profile, collection_id: str) -> ArtifactRecord | None:
             dataset_name=profile.title,
             provenance=provenance,
             replace_collection=True,
-            drop_replaced=bool(_held(_builds(existing)) - _held(builds)),
         )
         logger.info("Built profile '%s' for collection '%s': %d rows", profile.id, collection_id, len(rows))
         return record
@@ -164,33 +175,6 @@ def _builds(record: ArtifactRecord | None) -> dict[str, dict[str, Any]]:
     found = execution.get("profile") if isinstance(execution, dict) else None
     collections = found.get("collections") if isinstance(found, dict) else None
     return collections if isinstance(collections, dict) else {}
-
-
-def _held(builds: dict[str, dict[str, Any]]) -> set[str]:
-    """The collections and tables whose values the rows of these *builds* hold."""
-    return {held for collection_id, built in builds.items() for held in [collection_id, *built.get("held", [])]}
-
-
-def held_to(dataset_id: str) -> set[str]:
-    """The collections and tables whose readers may read the profile *dataset_id*; none for another dataset.
-
-    Those whose values its stored rows hold, as a result is held to what it was computed from
-    (`access.may_read`): a table or collection restricted since closes the profile to all but its
-    readers until a rebuild has removed its values, files kept for the grace period included.
-    """
-    from open_geo_service.ingestions import records as record_store
-    from open_geo_service.profiles.definitions import get_profile
-
-    try:
-        if get_profile(dataset_id) is None:
-            return set()
-    except ValueError:
-        pass  # a definition that is wrong: the record says whether the dataset is a profile
-    # Not through the read check, which asks this.
-    latest = max(record_store.dataset_records(dataset_id), key=lambda record: record.created_at, default=None)
-    if latest is None or latest.provenance is None or latest.provenance.producer_kind != "profile":
-        return set()
-    return _held(_builds(latest))
 
 
 def is_current(profile: Profile, collection_id: str) -> bool:
@@ -389,14 +373,14 @@ def _inputs(profile: Profile) -> dict[str, str | None]:
     }
 
 
-def _readable_card_rows(card: Card, collection_id: str) -> CardRows:
+def _readable_card_rows(card: Card, collection_id: str, version: str | None) -> CardRows:
     """The card's rows, or the card left out with the error that kept them from being read.
 
     A card that cannot be read is left out while the profile's other cards are shown, and marked
     failed, so the collection is built again by the next check.
     """
     try:
-        return _card_rows(card, collection_id)
+        return _card_rows(card, collection_id, version)
     except Exception as exc:
         logger.exception("Card '%s' of a profile for collection '%s' could not be read", card.id, collection_id)
         result = CardRows(card).left_out(f"could not be read: {exc}")
@@ -404,19 +388,17 @@ def _readable_card_rows(card: Card, collection_id: str) -> CardRows:
         return result
 
 
-def _card_rows(card: Card, collection_id: str) -> CardRows:
+def _card_rows(card: Card, collection_id: str, version: str | None) -> CardRows:
     result = CardRows(card)
     record = _readable_table(card.table, f"card '{card.id}' is left out")
     if record is None:
         return result
-    rows, problem = _values(record, collection_id, card.where, card.value, card.by)
+    rows, problem = _values(record, collection_id, version, card.where, card.value, card.by)
     if rows is None:
         return result.left_out(problem)
-    starts = [start for start in rows.column("period_start").to_pylist() if start is not None]
-    if card.history_years is not None and starts:
-        latest = max(starts)
+    if card.history_years is not None and (latest := pc.max(rows.column("period_start")).as_py()) is not None:
         rows = rows.filter(pc.field("period_start") >= _years_before(latest, card.history_years))
-    comparison = _comparison(card, collection_id, record.period_type, result)
+    comparison = _comparison(card, collection_id, version, record.period_type, result)
     if comparison is None:
         joined = rows.append_column("comparison", pa.nulls(len(rows), pa.float64()))
     else:
@@ -445,7 +427,7 @@ def _with_part_key(table: pa.Table) -> pa.Table:
 
 
 def _comparison(
-    card: Card, collection_id: str, period_type: str | None, result: CardRows
+    card: Card, collection_id: str, version: str | None, period_type: str | None, result: CardRows
 ) -> tuple[pa.Table, list[str]] | None:
     """The comparison's values, renamed `comparison`, and the columns to match them on.
 
@@ -466,7 +448,7 @@ def _comparison(
         return None
     where = {name: value for name, value in card.where.items() if declared.column(name) is not None}
     by = card.by if card.by is not None and declared.column(card.by) is not None else None
-    rows, problem = _values(record, collection_id, where, None, by)
+    rows, problem = _values(record, collection_id, version, where, None, by)
     if rows is None:
         result.not_compared(problem)
         return None
@@ -512,15 +494,15 @@ def _readable_table(table: str, consequence: str) -> ArtifactRecord | None:
 
 
 def _values(
-    record: Any, collection_id: str, where: dict[str, str], value: str | None, by: str | None
+    record: Any, collection_id: str, version: str | None, where: dict[str, str], value: str | None, by: str | None
 ) -> tuple[pa.Table | None, str]:
     """A table's rows for the collection as (feature_id, period_start, part, value, unit), or None and why not.
 
     Columns are found by what they represent, so any table schema with a feature and a value
     column can be shown; *value* names the value column of a table with several. *by* names the
-    column whose values are the parts of a card. Only the rows of the collection's current
-    version are read: others were computed for other boundaries. Each feature, period and part
-    must have one row left after *where*.
+    column whose values are the parts of a card. Only the rows of the collection's *version* are
+    read: others were computed for other boundaries. A row naming no unit is in the table's.
+    Each feature, period and part must have one row left after *where*.
     """
     from open_geo_service.tables import store
 
@@ -539,19 +521,24 @@ def _values(
     period, unit = declared.represented_by("period_start"), declared.represented_by("unit")
     collection = collection_id if declared.represented_by("collection_id") is not None else None
     try:
-        rows = store.read_rows(record, collection_id=collection, equals=where, current_version=True)
+        rows = store.read_rows(
+            record,
+            collection_id=collection,
+            equals=where,
+            current_version={collection_id: version} if version is not None else True,
+        )
     except ValueError as exc:
         return None, f"cannot be selected with 'where': {exc}"
     count = len(rows)
+    table_unit = store.unit_of(record, value)
+    stored_unit = rows.column(unit).cast(pa.string()) if unit else pa.nulls(count, pa.string())
     values = pa.table(
         {
             "feature_id": rows.column(feature).cast(pa.string()),
             "period_start": rows.column(period).cast(pa.date32()) if period else pa.nulls(count, pa.date32()),
             "part": rows.column(by).cast(pa.string()) if by else pa.nulls(count, pa.string()),
             "value": rows.column(value).cast(pa.float64()),
-            "unit": rows.column(unit).cast(pa.string())
-            if unit
-            else pa.array([store.unit_of(record, value)] * count, pa.string()),
+            "unit": stored_unit if table_unit is None else pc.fill_null(stored_unit, table_unit),
         }
     )
     keys = values.select(["feature_id", "period_start", "part"]).group_by(["feature_id", "period_start", "part"])
