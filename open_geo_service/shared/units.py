@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Literal
 
+import numpy as np
+
 from open_geo_service.shared.import_lock import IMPORT_LOCK
 
 if TYPE_CHECKING:
@@ -64,7 +66,8 @@ def convert_to_declared(data: xr.DataArray, units: str, *, template: str) -> xr.
     Converts with `convert_to` when the `units` attribute measures the same quantity on another
     scale (`K` to `degC`, `m` to `mm`, dimensionless `""` to `%`). A source without a `units`
     attribute, or with units the registry does not know, is returned unchanged for the caller to
-    label with *units*.
+    label with *units*. A converted variable's no-data sentinel becomes NaN, so call this before
+    its `_FillValue` is read or stripped.
 
     Raises ValueError naming the variable, both units and *template* when the units measure
     different quantities (`mm` declared as `mm/d`): labelling would change what the values mean.
@@ -82,4 +85,18 @@ def convert_to_declared(data: xr.DataArray, units: str, *, template: str) -> xr.
             f"{data.name} is in '{current}', which measures a different quantity from the '{units}' "
             f"dataset template '{template}' declares; correct the template's units or convert in the plugin"
         )
-    return data if relation == "same" else convert_to(data, units)
+    if relation == "same":
+        return data
+    return convert_to(_masked(data), units)
+
+
+def _masked(data: xr.DataArray) -> xr.DataArray:
+    """*data* with its no-data sentinel as NaN, so a conversion does not scale it into a value."""
+    from open_geo_service.shared.missing import nodata_of
+
+    nodata = nodata_of(data)
+    if nodata is None or np.isnan(float(nodata)):
+        return data
+    masked = data.where(data != nodata)
+    masked.attrs = {key: value for key, value in data.attrs.items() if key not in ("_FillValue", "missing_value")}
+    return masked
