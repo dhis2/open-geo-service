@@ -107,13 +107,21 @@ recipe runs it again when their input is updated. The process graph itself is at
 
 A workflow a pipeline can run, one that returns values per area such as
 `aggregate_by_features`, has a **Run** form with a field per parameter, as the pipeline form has,
-and a range. The run goes through `POST /result` while the page waits, and stores nothing: its
+and a range, From and To, which is optional where the workflow's interval is: leave it empty for a
+dataset with no time axis, such as elevation. The run goes through `POST /result` while the page waits, and stores nothing: its
 values are shown as a table, to three decimals and with each area's name beside its id
 (`GET /features/{collection_id}/names`), with the full CSV to download. A feature
 collection is loaded by id in the graph the page sends, as a pipeline loads it, rather than sent
-as geometry. Running takes a signed-in user where authentication is on. **Keep it up to date** on
-a run opens the pipeline form with the run's inputs bound and the `table` destination. Other
-workflows cannot yet be started from the page.
+as geometry. Running takes a signed-in user where authentication is on. Under a run's values, **Keep these
+values** offers an operator two ways to keep them. **Keep it up to date** opens the pipeline form with the run's inputs bound and the `table` destination. **Run and
+save to table** saves the values once instead, for values wanted once or with no period
+(`POST /tables`): it asks for the table's id and name, runs the workflow again on the server with
+the run's inputs, as a job whose progress it shows, and links to the table when it is done. Leaving
+Name blank keeps the name of a table saved before. Saved again with From and To, the values replace
+the periods wholly inside them, and a period they cover in part keeps only the rows the run lacks;
+saved without them, or to a table with no period, they replace the whole table. A table a pipeline
+keeps refuses the save, and so does a period a later run has written since, with the reason shown.
+Other workflows cannot yet be started from the page.
 
 ### The process page (`/app/processes/{process_id}`)
 
@@ -255,9 +263,10 @@ branch moves, on every open.
   on click. The viewer reads the collection's vector tiles, fetching only the tiles in view,
   and draws them with the collection's style, which carries the attribution its licence
   requires.
-- **Table datasets** — a table whose rows each hold a value of one feature in one period, such
-  as a pipeline's values per district and month, is drawn over the feature collection it
-  reports on: each feature coloured by its value, with a slider over the periods and a dropdown
+- **Table datasets** — a table whose rows each hold a value of one feature, such as a pipeline's
+  values per district and month, or elevation per station, is drawn over the feature collection it
+  reports on: each feature coloured by its value, with a slider over the periods (none for a table
+  with no period) and a dropdown
   for each other choice its rows hold (a class, the value column). A table reports on one
   collection, the first its rows name; rows naming another are not drawn. The colour
   scale spans every period, so a colour means the same value as you move the slider, and a click

@@ -282,8 +282,9 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
 
 def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str, Any], where: stac_links.Links) -> str:
     """A table's README: what it holds, its sources' licences and providers, its columns, and how to join it."""
+    from open_geo_service.tables.periods import period_label
     from open_geo_service.tables.sources import table_sources
-    from open_geo_service.tables.store import period_label, schema_of, summarize
+    from open_geo_service.tables.store import schema_of, summarize
 
     sources = table_sources(artifact)
     summary = summarize(artifact)

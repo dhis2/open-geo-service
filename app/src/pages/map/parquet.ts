@@ -41,7 +41,7 @@ function cell(value: unknown, type: string): string | number | null {
 
 /**
  * The name of the period starting on *day*, an ISO date, as GeoService names it
- * (`tables/store.py`, `period_label`): `2026-01`, `2026-W01`, `2026-Q1`, `2026`. A day, a dekad
+ * (`tables/periods.py`, `period_label`): `2026-01`, `2026-W01`, `2026-Q1`, `2026`. A day, a dekad
  * and a period type without a name keep the date.
  */
 export function periodLabel(day: string, periodType: string | undefined): string {

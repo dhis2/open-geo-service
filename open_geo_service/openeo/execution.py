@@ -25,7 +25,9 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat
 from open_geo_service.openeo.reducers import no_data_sum
+from open_geo_service.openeo.spatial_extent import grid_dims, select_spatial_extent, spatial_extent_with_crs
 from open_geo_service.shared.cancellation import ExecutionCancelled, raise_if_cancelled
+from open_geo_service.shared.time import naive_utc
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +217,22 @@ def _make_feature_aware_aggregate_spatial(original_fn: Any) -> Any:
         return vector_result(result, raster, frame.index, target_dimension or GEOMETRY_FIELD)
 
     return _aggregate_spatial
+
+
+def _make_raster_filter_bbox(original_fn: Any) -> Any:
+    """Wrap filter_bbox so a raster cube is cut to the box as `load_collection` cuts it.
+
+    The upstream implementation moves only the box's corners into the cube's CRS and keeps the
+    cells centred outside the box, so on a projected store it selected other cells than the same
+    `spatial_extent`. A cube without a grid (a vector cube) still goes to it.
+    """
+
+    def _filter_bbox(data: Any, extent: Any, **kwargs: Any) -> Any:
+        if grid_dims(data) is not None:
+            return select_spatial_extent(data, extent, None, "filter_bbox: extent")
+        return original_fn(data, extent, **kwargs)
+
+    return _filter_bbox
 
 
 def _make_named_merge_cubes(original_fn: Any) -> Any:
@@ -491,6 +509,10 @@ def _new_process_registry() -> Any:
         spec=getattr(specs_module, "aggregate_spatial", {}),
         implementation=_make_feature_aware_aggregate_spatial(impls_module.aggregate_spatial),
     )
+    registry["filter_bbox"] = Process(
+        spec=getattr(specs_module, "filter_bbox", {}),
+        implementation=_make_raster_filter_bbox(impls_module.filter_bbox),
+    )
     registry["merge_cubes"] = Process(
         spec=getattr(specs_module, "merge_cubes", {}),
         implementation=_make_named_merge_cubes(impls_module.merge_cubes),
@@ -599,24 +621,8 @@ def _augment_with_workflows(base_registry: Any, workflow_records: list[Any] | No
 # ---------------------------------------------------------------------------
 
 
-def _bbox_to_dict(extent: Any) -> dict[str, float] | None:
-    """Normalise a BoundingBox object or plain dict to a lowercase-keyed dict."""
-    if extent is None:
-        return None
-    if isinstance(extent, dict):
-        _coord_keys = {"west", "south", "east", "north"}
-        return {k.lower(): float(v) for k, v in extent.items() if k.lower() in _coord_keys and v is not None}
-    # openeo_pg_parser_networkx BoundingBox pydantic model
-    return {
-        "west": float(extent.west),
-        "south": float(extent.south),
-        "east": float(extent.east),
-        "north": float(extent.north),
-    }
-
-
 def _temporal_to_list(extent: Any) -> list[str | None] | None:
-    """Normalise a TemporalInterval object or plain list to [start, end] strings."""
+    """Normalise a TemporalInterval object or plain list to [start, end] strings, in naive UTC."""
     if extent is None:
         return None
     items: list[Any]
@@ -632,32 +638,12 @@ def _temporal_to_list(extent: Any) -> list[str | None] | None:
             result.append(None)
         elif hasattr(v, "root"):
             # Date/DateTime wrapper — inner value is a pendulum DateTime
-            result.append(_strip_tz(v.root.isoformat()))
+            result.append(naive_utc(v.root.isoformat()))
         elif isinstance(v, str):
-            result.append(_strip_tz(v))
+            result.append(naive_utc(v))
         else:
-            result.append(_strip_tz(str(v)))
+            result.append(naive_utc(str(v)))
     return result
-
-
-def _spatial_extent_with_crs(extent: Any) -> dict[str, Any] | None:
-    """The bbox as `load_features` takes it: west/south/east/north, plus the CRS when declared.
-
-    A plain object passes through unchanged for `load_features` to validate, so a missing or
-    non-numeric coordinate is reported against `spatial_extent`. `load_collection` is registered
-    without a process spec, so any other value can arrive here too and is refused by name.
-    """
-    if extent is None or isinstance(extent, dict):
-        return extent
-    if not all(hasattr(extent, key) for key in ("west", "south", "east", "north")):
-        raise ValueError(f"load_collection: spatial_extent must be a bounding box object, got {type(extent).__name__}")
-    bbox: dict[str, Any] | None = _bbox_to_dict(extent)
-    if bbox is None:
-        return None
-    crs = getattr(extent, "crs", None)
-    if crs is not None:
-        bbox["crs"] = crs
-    return bbox
 
 
 def _load_vector_collection(id: str, artifact: Any, spatial_extent: Any, bands: Any) -> dict[str, Any]:
@@ -682,7 +668,7 @@ def _load_vector_collection(id: str, artifact: Any, spatial_extent: Any, bands: 
             detail=f"load_collection: '{id}' is a vector collection and has no bands; omit `bands`",
         )
     return load_feature_record(
-        id, artifact, spatial_extent=_spatial_extent_with_crs(spatial_extent), process="load_collection"
+        id, artifact, spatial_extent=spatial_extent_with_crs(spatial_extent), process="load_collection"
     )
 
 
@@ -701,24 +687,29 @@ def _load_collection_impl(
 
     record_source(id, artifact)
 
-    bbox = _bbox_to_dict(spatial_extent)
     t_extent = _temporal_to_list(temporal_extent)
 
     if t_extent is not None:
         start = t_extent[0] if len(t_extent) > 0 else None
         end = t_extent[1] if len(t_extent) > 1 else None
         try:
-            t_dim = get_time_dim(ds)
+            t_dim: str | None = get_time_dim(ds)
+        except ValueError:
+            t_dim = None  # no recognisable time dimension
+        # A time coordinate that is not an indexable dimension has nothing to select.
+        if t_dim is not None and t_dim in ds.indexes:
             # Keep a lazy handle to the original time coordinate; only materialise
             # it (in the empty-selection branch below) so valid requests don't pay
             # to load the full coordinate on every call.
             available_coord = ds[t_dim]
-            ds = ds.sel({t_dim: slice(start, end)})
-        except (ValueError, KeyError):
-            # ValueError: no recognisable time dimension
-            # KeyError: coordinate exists but is not an indexable dimension
-            pass
-        else:
+            try:
+                ds = ds.sel({t_dim: slice(start, end)})
+            except (ValueError, KeyError, TypeError) as exc:
+                # Loading every step instead would hand the caller values outside its interval.
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"load_collection: cannot select temporal_extent [{start}, {end}] in dataset '{id}': {exc}",
+                ) from None
             # An empty temporal selection would otherwise flow into downstream
             # reducers (reduce_dimension, aggregate_*) as a zero-length cube and
             # surface as a cryptic "ndim=0" / "zero-size array" / broadcast error.
@@ -733,20 +724,8 @@ def _load_collection_impl(
                     ),
                 )
 
-    if bbox is not None:
-        x_dim = next((d for d in ("x", "longitude") if d in ds.dims), None)
-        y_dim = next((d for d in ("y", "latitude") if d in ds.dims), None)
-        west, east = bbox.get("west"), bbox.get("east")
-        south, north = bbox.get("south"), bbox.get("north")
-        if x_dim and west is not None and east is not None:
-            ds = ds.sel({x_dim: slice(west, east)})
-        if y_dim and south is not None and north is not None:
-            coord = ds[y_dim].values
-            # Descending latitude axis (e.g. ERA5, WorldPop)
-            if len(coord) > 1 and coord[0] > coord[-1]:
-                ds = ds.sel({y_dim: slice(north, south)})
-            else:
-                ds = ds.sel({y_dim: slice(south, north)})
+    if spatial_extent is not None:
+        ds = select_spatial_extent(ds, spatial_extent, id)
 
     available_vars = list(ds.data_vars)
     if isinstance(bands, list) and bands:
@@ -904,16 +883,6 @@ def _artifact_store_path(artifact: Any) -> str:
     )
 
 
-def _strip_tz(value: str | None) -> str | None:
-    """Strip timezone suffix from an ISO datetime string for naive xarray coords."""
-    if value is None:
-        return None
-    for suffix in ("Z", "+00:00"):
-        if value.endswith(suffix):
-            return value[: -len(suffix)]
-    return value
-
-
 def _naive_temporal_scalar(value: Any) -> Any:
     """Convert a scalar openEO temporal argument to a timezone-naive string.
 
@@ -934,24 +903,17 @@ def _naive_temporal_scalar(value: Any) -> Any:
     faithful reading of a date-typed argument, and it behaves better as a slice bound:
     pandas partial-string indexing treats ``"2020-12-31"`` as the whole day, whereas
     ``"2020-12-31T00:00:00"`` would exclude everything after midnight on a sub-daily
-    series. Other wrappers keep their time component, minus the zone.
+    series. Other wrappers keep their time component, in naive UTC.
     """
     # A timezone-qualified ISO *string* reaches the process raw, because the pg-parser
     # only coerces plain forms like "1991-01-01" into a Date — "1991-01-01T00:00:00Z"
     # fails that validation and stays a string. It then fails just as hard, with
-    # "ValueError: Both dates must have the same UTC offset", so strip the offset here.
+    # "ValueError: Both dates must have the same UTC offset", so convert it to naive UTC here.
     # Narrow on purpose: the string must parse as ISO 8601 *and* carry an offset, so
     # ordinary string arguments ("MS", "1991", "07-01", "mm/d", "degC") are untouched,
     # as is a naive ISO string, which is returned unchanged rather than reformatted.
     if isinstance(value, str):
-        # Rewrite a trailing "Z" only. A blanket replace() would touch any "Z" in the
-        # string, which is harder to reason about than the one position ISO 8601 uses it in.
-        candidate = f"{value[:-1]}+00:00" if value.endswith("Z") else value
-        try:
-            parsed = datetime.datetime.fromisoformat(candidate)
-        except ValueError:
-            return value
-        return value if parsed.tzinfo is None else parsed.replace(tzinfo=None).isoformat()
+        return naive_utc(value)
 
     root = getattr(value, "root", None)
     # pendulum's DateTime subclasses datetime.date, so one check covers every scalar
@@ -964,7 +926,7 @@ def _naive_temporal_scalar(value: Any) -> Any:
     # process graph actually runs. After the first call this is a sys.modules lookup.
     from openeo_pg_parser_networkx.pg_schema import Date
 
-    text = _strip_tz(root.isoformat()) or ""
+    text = naive_utc(root.isoformat())
     if isinstance(value, Date):
         return text.split("T", 1)[0]
     return text

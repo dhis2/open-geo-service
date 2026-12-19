@@ -121,6 +121,7 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "DELETE /ingestions/jobs/{job_id}",
             "POST /sync/{dataset_id}",
             "POST /features/{collection_id}/refresh",
+            "POST /tables",
             "GET /datasets/{dataset_id}/access",
             "PUT /datasets/{dataset_id}/access",
             "DELETE /datasets/{dataset_id}",

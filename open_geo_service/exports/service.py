@@ -175,11 +175,14 @@ def with_result_period(data: Any, resolved: ResolvedExport) -> ResolvedExport:
     known only once the result is; the temporal and completeness checks then hold it to that.
     For checking and rendering only: the declared export, which a delivery compares, is unchanged.
     A result carrying no cadence is read from its axis spacing, as `check_data_cadence` does. A
-    single period has no spacing, and is refused rather than stored without a period type.
+    single period has no spacing, and is refused rather than stored without a period type. A
+    result with no time axis at all, from a source such as elevation, has no period to read.
     """
     from open_geo_service.shared.time import cadence_of, infer_cadence
 
     if not resolved.plugin.period_from_result or resolved.mapping.get("period_type") is not None:
+        return resolved
+    if not has_period_axis(data, resolved.mapping.get("period_field", "t")):
         return resolved
     cadence = cadence_of(data)
     if cadence is None:
@@ -400,6 +403,16 @@ def check_data_cadence(data: Any, resolved: ResolvedExport) -> None:
     raise ValueError(
         f"Export '{resolved.export_id}' emits {destination} periods but the result is spaced {source}: {reason}"
     )
+
+
+def has_period_axis(data: Any, period_field: str = "t") -> bool:
+    """Whether a result has a time axis: a coordinate of a cube, or a column of a table, named *period_field*."""
+    import pandas as pd
+    import xarray as xr
+
+    if isinstance(data, (xr.Dataset, xr.DataArray)):
+        return period_field in data.coords or period_field in data.dims
+    return isinstance(data, pd.DataFrame) and period_field in data.columns
 
 
 def _period_values(data: Any, period_field: str) -> Any:

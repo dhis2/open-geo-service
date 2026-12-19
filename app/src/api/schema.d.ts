@@ -1546,6 +1546,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save To Table
+         * @description Run a workflow once and save its values per feature to a table dataset, with no pipeline.
+         *
+         *     For values wanted once, or with no period, such as elevation at a set of stations; a
+         *     pipeline keeps a table up to date instead. The table dataset is created on the first save
+         *     and follows the `aggregation` schema, or `static_aggregation` for a result with no time
+         *     axis. A later save replaces the whole table, or with an interval, *start* and *end* or one
+         *     bound in the workflow's arguments, the stored rows of the interval's periods. Answers with
+         *     the dataset, as `GET /datasets/{id}`.
+         *
+         *     Pass ``Prefer: respond-async`` to queue it as a background job and get 202 with
+         *     ``Location: /ingestions/jobs/{id}`` under any mount prefix, as for ``POST /ingestions``.
+         *     Refused with 409 for a table another writer keeps (a pipeline or a data source) or an id
+         *     another kind of dataset holds, before anything runs, for a run that read a restricted
+         *     dataset, and for a save of periods a later computation has written since its run started;
+         *     with 400 for a request the workflow cannot run or the table cannot take.
+         */
+        post: operations["save_to_table_tables_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tables/{dataset_id}/data.parquet": {
         parameters: {
             query?: never;
@@ -1992,7 +2026,7 @@ export interface components {
             artifact_id?: string | null;
             /**
              * Changed
-             * @description Whether the input has been updated since the producing job read it. None when that cannot be told: the job did not record what it read, the input has no snapshots (a feature collection), or it is no longer published.
+             * @description Whether the input has been updated since the producing job read it: a feature collection by its version, a raster by its snapshot. None when that cannot be told: the job did not record what it read, or the input is no longer published.
              */
             changed?: boolean | null;
             /**
@@ -2130,12 +2164,19 @@ export interface components {
              * Producer Job Href
              * @description Relative API path of the producing job.
              */
-            producer_job_href: string;
+            producer_job_href?: string | null;
             /**
              * Producer Job Id
-             * @description Id of the openEO job whose save_result produced the dataset.
+             * @description Id of the openEO job whose save_result produced the dataset; None for a workflow run.
              */
-            producer_job_id: string;
+            producer_job_id?: string | null;
+            /**
+             * Producer Kind
+             * @description An openEO job, or a workflow run saved to a table dataset (`POST /tables`).
+             * @default openeo_job
+             * @enum {string}
+             */
+            producer_kind: "openeo_job" | "workflow_run";
         };
         /**
          * DatasetProvider
@@ -3993,6 +4034,34 @@ export interface components {
              * @description Identifier of the sync-created version when a new version was written.
              */
             sync_id?: string | null;
+        };
+        /**
+         * TableSave
+         * @description A workflow to run once, and the table dataset its values are saved to.
+         */
+        TableSave: {
+            /**
+             * Dataset Id
+             * @description Id of the table dataset the values are saved to, created on the first save.
+             */
+            dataset_id: string;
+            /**
+             * End
+             * @description Last period of the interval, with start.
+             */
+            end?: string | null;
+            /**
+             * Name
+             * @description Display name of the table dataset. Defaults to its id.
+             */
+            name?: string | null;
+            /**
+             * Start
+             * @description First period of the interval the workflow's temporal-interval parameter receives, named as the source names its periods (`2025-01`), as a date or as a timestamp. Leave start and end out for a source with no periods, to run the workflow over everything it reads, or when the workflow's arguments bind its interval, which is then the save's.
+             */
+            start?: string | null;
+            /** @description The workflow and its arguments, as a pipeline binds them. A feature collection is bound as `{"from_features": "<collection id>"}`. */
+            workflow: components["schemas"]["WorkflowReference"];
         };
         /** ValidationError */
         ValidationError: {
@@ -7302,6 +7371,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SyncDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_to_table_tables_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                prefer?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetDetailRecord"];
+                };
+            };
+            /** @description Queued; follow the Location header to the job. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -87,7 +87,8 @@ def _drawn_values(record: ArtifactRecord) -> tuple[str, dict[str, float], tuple[
     """The collection, the latest period's value per feature id, and the range over every period.
 
     As the map viewer first shows a table: its first collection, first value column and the first
-    value of each choice, in stored order. None when no row has a value.
+    value of each choice, in stored order; a table with no period column as one period. None when
+    no row has a value.
     """
     from open_geo_service.tables.store import read_rows, schema_of
 
@@ -97,7 +98,7 @@ def _drawn_values(record: ArtifactRecord) -> tuple[str, dict[str, float], tuple[
     feature_column = declared.represented_by("feature_id")
     period_column = declared.represented_by("period_start")
     value_column = declared.values[0]
-    assert collection_column and feature_column and period_column  # reports_on_features
+    assert collection_column and feature_column  # reports_on_features
     if frame.empty:
         return None
     # The collection, choices and period the map viewer opens on, from every row as it chooses
@@ -112,7 +113,7 @@ def _drawn_values(record: ArtifactRecord) -> tuple[str, dict[str, float], tuple[
     known = frame[frame[value_column].notna()]
     if known.empty:
         return None
-    latest = known[known[period_column] == frame[period_column].max()]
+    latest = known[known[period_column] == frame[period_column].max()] if period_column else known
     values = {
         str(feature): float(value) for feature, value in zip(latest[feature_column], latest[value_column], strict=True)
     }
@@ -122,10 +123,10 @@ def _drawn_values(record: ArtifactRecord) -> tuple[str, dict[str, float], tuple[
 def write_table_thumbnail(record: ArtifactRecord, *, keep_on_error: bool = True) -> Path | None:
     """Draw a table that reports on features to its thumbnail: its features coloured by value.
 
-    The latest period, coloured as `table_renders` says, over the feature collection's stored
-    geometry; a feature without a value is drawn in outline. Written to the same path as a
-    raster's, so the datasets page, `GET /datasets/{id}/thumbnail.png` and the STAC `thumbnail`
-    asset pick it up.
+    The latest period, or every value of a table with no period, coloured as `table_renders`
+    says, over the feature collection's stored geometry; a feature without a value is drawn in
+    outline. Written to the same path as a raster's, so the datasets page,
+    `GET /datasets/{id}/thumbnail.png` and the STAC `thumbnail` asset pick it up.
 
     A table with nothing its readers may see drawn (no values, or a collection they may not read)
     loses its thumbnail, since the old one shows what it no longer holds or may no longer show.
