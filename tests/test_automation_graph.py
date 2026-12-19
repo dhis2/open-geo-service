@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from open_geo_service.automation.graph import AutomationGraph
+from open_geo_service import config as api_config
+from open_geo_service.automation.graph import AutomationGraph, NodeStatus
 from open_geo_service.data_registry.recipes import Recipe
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.derivations import service as derivations
@@ -19,6 +22,7 @@ from open_geo_service.main import service
 from open_geo_service.openeo import job_store
 from open_geo_service.pipelines import store as pipeline_store
 from open_geo_service.pipelines.schemas import PipelineRecord, PipelineRun, PipelineSpec
+from open_geo_service.profiles.definitions import reset_profile_caches
 from open_geo_service.scheduler import service as scheduler_service
 from open_geo_service.scheduler.dispatcher import CheckOutcome
 from open_geo_service.scheduler.schemas import ScheduleListResponse, ScheduleStatus
@@ -304,8 +308,16 @@ def test_an_unscheduled_dataset_upstream_of_a_recipe_keeps_its_data_source(
     assert "source:chirps_anomaly" not in ids and "source:chirps_normal" not in ids
 
 
+@pytest.fixture
+def profile_caches() -> Iterator[None]:
+    """Forget the profiles a test defines, after it too, so they reach no later test."""
+    reset_profile_caches()
+    yield
+    reset_profile_caches()
+
+
 def test_a_pipeline_that_writes_a_table_ends_in_that_table_which_further_steps_read(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, profile_caches: None
 ) -> None:
     table = SimpleNamespace(
         **vars(_dataset("district_temperature", "District temperature", "Derived", "2026-01-01", "2026-10-15")),
@@ -338,6 +350,12 @@ def test_a_pipeline_that_writes_a_table_ends_in_that_table_which_further_steps_r
         ),
     ]
     monkeypatch.setattr(pipeline_store, "list_records", lambda: pipelines)
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "overview.yaml").write_text(
+        "id: overview\ntitle: Place overview\ncollection: districts\n"
+        "indicators:\n  - district_temperature\n  - station_rain\n"
+    )
+    monkeypatch.setattr(api_config, "_cache", {**api_config.get_config(), "plugins_dir": str(tmp_path)})
 
     graph = _graph(client)
     nodes = {node.id: node for node in graph.nodes}
@@ -353,6 +371,17 @@ def test_a_pipeline_that_writes_a_table_ends_in_that_table_which_further_steps_r
     assert ("workflow:pipeline:table-to-dhis2", "destination:pipeline:table-to-dhis2", "delivers") in edges
     assert (nodes["dataset:station_rain"].label, nodes["dataset:station_rain"].href) == ("Station rain", None)
 
+    # A profile follows the tables it reads, reads the collection it names, and updates its own table.
+    profile = {edge for edge in edges if "profile:overview" in edge}
+    assert profile == {
+        ("dataset:district_temperature", "profile:overview", "updates"),
+        ("dataset:station_rain", "profile:overview", "updates"),
+        ("features:districts", "profile:overview", "input"),  # named in its definition
+        ("profile:overview", "dataset:overview", "updates"),
+    }
+    assert nodes["profile:overview"].status == NodeStatus(state="waiting", label="Not built yet")
+    assert nodes["profile:overview"].href is None  # its table's page once it is built
+    assert nodes["dataset:overview"].label == "Place overview"
     # Each dataset box says what it holds, as the datasets page does.
-    held = ("dataset:district_temperature", "features:districts", "dataset:station_rain")
-    assert [nodes[node].item_type for node in held] == ["table", "feature", None]
+    held = ("dataset:district_temperature", "features:districts", "dataset:overview")
+    assert [nodes[node].item_type for node in held] == ["table", "feature", "table"]

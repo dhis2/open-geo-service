@@ -462,7 +462,7 @@ class FeatureDetail(BaseModel):
 
 
 class ArtifactProvenance(BaseModel):
-    """How an artifact was produced: by an openEO job, or by a workflow run saved once to a table.
+    """How an artifact was produced: by an openEO job, a workflow run saved once, or a profile's builder.
 
     Three identities stay distinct: ``producer_job_id`` names the job that produced the data,
     the record's ``artifact_id`` names the logical artifact, and ``output_snapshot_id`` names
@@ -470,16 +470,18 @@ class ArtifactProvenance(BaseModel):
     artifact's ``version`` stays None unless OGS deliberately releases it.
     """
 
-    producer_kind: Literal["openeo_job", "workflow_run"] = Field(
+    producer_kind: Literal["openeo_job", "workflow_run", "profile"] = Field(
         default="openeo_job",
         description=(
-            "What produced the artifact: an openEO job, or a workflow run saved once to a table dataset "
-            "(`POST /tables`), which no openEO job ran."
+            "What produced the artifact: an openEO job, a workflow run saved once to a table dataset "
+            "(`POST /tables`), which no openEO job ran, or a profile's builder."
         ),
     )
     producer_job_id: str | None = Field(
         default=None,
-        description="Id of the openEO job whose save_result produced the artifact; None for a workflow run.",
+        description=(
+            "Id of the openEO job whose save_result produced the artifact; None for a workflow run or a profile."
+        ),
     )
     output_snapshot_id: str | None = Field(
         default=None, description="Id of the Icechunk snapshot the producing job committed."
@@ -878,19 +880,30 @@ class DatasetInput(BaseModel):
             "record what it read, or the input is no longer published."
         ),
     )
+    note: str | None = Field(
+        default=None,
+        description=(
+            "What the producer noted on the input, such as a table left out of a profile because the "
+            "input has more than one row per feature and period."
+        ),
+    )
     href: str = Field(description="Relative API path of the input dataset.")
 
 
 class DatasetProvenance(BaseModel):
     """How a workflow-produced dataset was made. The production time is the dataset's `last_updated`."""
 
-    producer_kind: Literal["openeo_job", "workflow_run"] = Field(
+    producer_kind: Literal["openeo_job", "workflow_run", "profile"] = Field(
         default="openeo_job",
-        description="An openEO job, or a workflow run saved to a table dataset (`POST /tables`).",
+        description=(
+            "An openEO job, a workflow run saved to a table dataset (`POST /tables`), or a profile's builder."
+        ),
     )
     producer_job_id: str | None = Field(
         default=None,
-        description="Id of the openEO job whose save_result produced the dataset; None for a workflow run.",
+        description=(
+            "Id of the openEO job whose save_result produced the dataset; None for a workflow run or a profile."
+        ),
     )
     producer_job_href: str | None = Field(default=None, description="Relative API path of the producing job.")
     process_sha256: str | None = Field(default=None, description="Digest of the process graph the job ran.")

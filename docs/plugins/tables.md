@@ -97,7 +97,7 @@ which stored row a write replaces, and, where it matters, what a column represen
 feature and period, as described in [Table datasets](../reference/api.md#table-datasets); `static_aggregation` is the same without
 the period columns, for a value per feature that has no period, which `POST /tables` writes for a
 dataset with no time axis. The `table` pipeline destination writes `aggregation`, and a table dataset that names no
-schema gets it. A dataset keeps the schema of its first write: its record and its Parquet file's
+schema gets it. The built-in `profile` schema is what a [profile](../analysis/profiles.md) is built into. A dataset keeps the schema of its first write: its record and its Parquet file's
 metadata (`ogs:table_schema`) hold the schema's declaration, and its rows are read by that, so an
 edited schema file does not change how stored rows read. A later write takes up a new name or
 description, but is refused when the schema has changed its columns or key; give a changed

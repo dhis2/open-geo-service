@@ -281,7 +281,11 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
                 // The raster it was computed from and the feature collection it reports on.
                 inputs: [
                     { dataset_id: 'chirps3_monthly', href: '/datasets/chirps3_monthly' },
-                    { dataset_id: 'districts', href: '/datasets/districts' },
+                    {
+                        dataset_id: 'districts',
+                        href: '/datasets/districts',
+                        note: 'left out of the profile: it has no feature column',
+                    },
                 ],
             },
         },
@@ -326,6 +330,7 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(screen.getByText('Send to DHIS2 takes a table with one value per feature and period.')).toBeTruthy()
     expect(screen.getByText(/The pipeline that computes this table writes its rows/)).toBeTruthy()
     expect(screen.getByText('Not specified')).toBeTruthy()
+    expect(screen.getByText(/left out of the profile: it has no feature column/)).toBeTruthy()
     expect(
         await screen.findByText('Computed with openEO from chirps3_monthly, running aggregate_spatial.'),
     ).toBeTruthy()
@@ -354,10 +359,19 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(screen.queryByText('Send to DHIS2')).toBeNull()
     expect(screen.queryByText(/one value per feature and period/)).toBeNull()
 
+    const saved = api['GET /datasets/precip_districts']
+    // A profile's table holds several indicators per feature and period: it is not offered to DHIS2.
+    cleanup()
+    renderApp('/datasets/precip_districts', {
+        ...api,
+        'GET /datasets/precip_districts': { ...saved, provenance: { ...saved.provenance, producer_kind: 'profile' } },
+    })
+    expect(await screen.findByText('1,234')).toBeTruthy()
+    expect(screen.queryByText('Send to DHIS2')).toBeNull()
+
     // A table saved once from a workflow run, with no period: nothing updates it, and DHIS2,
     // which takes a value per period, is not offered.
     cleanup()
-    const saved = api['GET /datasets/precip_districts']
     renderApp('/datasets/precip_districts', {
         ...api,
         'GET /datasets/precip_districts': {

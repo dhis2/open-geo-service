@@ -208,6 +208,11 @@ async def _services() -> AsyncGenerator[None]:
 
     get_schema(DEFAULT_SCHEMA)  # reads every schema file, so a bad one is named on its own
     list_table_templates()
+    # So does a malformed profile definition, naming its file and line.
+    from open_geo_service.profiles import build as profiles
+    from open_geo_service.profiles.definitions import list_profiles
+
+    list_profiles()
     maintenance: asyncio.Task[None] | None = None
     pipeline_recovery: asyncio.Task[None] | None = None
     notification_replay: asyncio.Task[None] | None = None
@@ -310,6 +315,10 @@ async def _services() -> AsyncGenerator[None]:
     except Exception:
         logger.exception("Derived dataset reconciliation failed; continuing startup")
     try:
+        profiles.reconcile()
+    except Exception:
+        logger.exception("Profile rebuild failed; continuing startup")
+    try:
         webhook.replay()
     except Exception:
         logger.exception("Notification replay failed; continuing startup")
@@ -345,6 +354,9 @@ async def _services() -> AsyncGenerator[None]:
         job_service.set_event_consumer(None)
         pipeline_runner.set_event_consumer(None)
         openeo_service.set_event_consumer(None)
+        # After the consumers, so no update starts it again; what it has not begun is rebuilt at
+        # the next start.
+        profiles.stop_builder()
         # A job finishing from here on is reconciled at the next start.
         openeo_service.set_finished_listener(None)
         scheduler_service.shutdown()

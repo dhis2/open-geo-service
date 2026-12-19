@@ -1,0 +1,45 @@
+# The built-in profile schema: each indicator's values per feature, as a profile's builder writes them
+# from the table datasets the profile reads. See docs/analysis/profiles.md.
+- id: profile
+  name: Profile values per feature
+  description: Each indicator's values per feature and period, with its indicator's unit and period type.
+  columns:
+    - name: collection_id
+      type: string
+      nullable: false
+      description: Id of the feature collection the value is reported on; joins to its GeoParquet.
+    - name: collection_version
+      type: string
+      description: Version of the feature collection the value was computed for.
+    - name: feature_id
+      type: string
+      required: true
+      nullable: false
+      description: Id of the feature, its collection's identifier property; joins to the feature collection.
+    - name: indicator
+      type: string
+      required: true
+      nullable: false
+      description: Id of the indicator the row belongs to, as the profile's definition names it.
+    # Not the table's period: each indicator has the period type of the table it reads, and an indicator
+    # without one has no period.
+    - name: period
+      type: date
+      description: First day of the period the value is for, in its indicator's period type; empty for a value without one.
+    - name: value
+      type: double
+      description: The indicator's value for the feature and period.
+    # Not the table's unit: each indicator has the unit of the table it reads.
+    - name: indicator_unit
+      type: string
+      description: Unit of the value, which is its indicator's.
+    # Not the table's period type: each indicator has the period type of the table it reads.
+    - name: indicator_period_type
+      type: string
+      description: Period type of the indicator's values, such as monthly; empty for an indicator without periods.
+  key:
+    - collection_id
+    - collection_version
+    - feature_id
+    - indicator
+    - period

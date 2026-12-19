@@ -63,7 +63,7 @@ def write_arguments(
     return {
         "dataset_id": table.column("dataset_id")[0].as_py(),
         "collection_id": collection_id,
-        "rows": table.drop_columns(["written_at", "computed_at", "collection_version"]).to_pylist(),
+        "rows": table.drop_columns(["written_at", "computed_at", "collection_version"]),
         "schema": schema,
         "written_at": table.column("written_at")[0].as_py(),
         "dataset_name": name,

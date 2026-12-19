@@ -1126,6 +1126,7 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
                 "snapshot_id": read,
                 "current_snapshot_id": read,
                 "changed": False,
+                "note": None,
                 "href": f"/datasets/{source}",
             },
             {
@@ -1135,6 +1136,7 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
                 "snapshot_id": None,
                 "current_snapshot_id": None,
                 "changed": None,
+                "note": None,
                 "href": "/datasets/districts",
             },
         ],

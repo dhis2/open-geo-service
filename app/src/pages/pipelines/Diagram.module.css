@@ -150,7 +150,9 @@
 .canvas :global(.ag-node-features rect) {
     stroke-dasharray: 4 3;
 }
-.canvas :global(.ag-node-workflow rect) {
+/* A profile is built as a workflow runs, from the tables it reads. */
+.canvas :global(.ag-node-workflow rect),
+.canvas :global(.ag-node-profile rect) {
     fill: var(--colors-blue050);
     stroke: var(--colors-blue600);
 }

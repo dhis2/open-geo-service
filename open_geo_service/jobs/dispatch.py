@@ -1,6 +1,7 @@
 """Hand newly persisted events to each owner of what they mean.
 
 Derivation keeps derived datasets current, pipelines deliver datasets to their destinations,
+profiles are rebuilt from the tables they read,
 and the failure webhook posts changes in an automation's health. Each consumer is isolated: one that
 fails is logged and does not keep the events from the others, and every consumer recovers what
 it missed from the persisted log at startup.
@@ -20,10 +21,12 @@ def _consumers() -> list[tuple[str, Callable[[list[JobEvent]], None]]]:
     from open_geo_service.derivations import service as derivations
     from open_geo_service.notifications import webhook
     from open_geo_service.pipelines import runner
+    from open_geo_service.profiles import build as profiles
 
     return [
         ("Derived dataset refresh", derivations.consume),
         ("Pipeline dispatch", runner.consume),
+        ("Profile rebuild", profiles.consume),
         ("Failure notification", webhook.consume),
     ]
 

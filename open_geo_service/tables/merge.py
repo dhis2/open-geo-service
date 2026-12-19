@@ -78,7 +78,8 @@ def merge_rows(
     merge returns it as stale. When a period was last computed is its latest row's
     `computed_at`, or, for a period without rows, when a computation left it empty: *cleared*.
     The merge returns *cleared* updated. With *complete*, *new* is the whole table: every stored
-    or cleared period is complete, and a table without a period column is one period.
+    or cleared period is complete, and a table without a period column is one period; an empty
+    *new* then removes every stored row.
 
     Rows keep their stored place, a replaced one too, and new keys follow, before sorting by
     `row_order`, so ties in it keep a stable order and the same write merges to the same table.
@@ -125,14 +126,14 @@ def merge_rows(
     computed: datetime | None = new.column(COMPUTED_AT)[0].as_py() if new.num_rows else None
     stale: list[date] | None = None
     replacing: list[date] = []
-    if complete and period_column is None and new.num_rows:
+    if complete and period_column is None:
         latest = pc.max(stored.column(COMPUTED_AT)).as_py()
         if computed is not None and latest is not None and latest > computed:
             stale = []
             taken = pa.array(np.zeros(new.num_rows, dtype=bool))
         else:
             gone = ~is_matched
-    elif period_column and new.num_rows:
+    elif period_column and (new.num_rows or complete):
         starts = (
             sorted({*pc.unique(stored.column(period_column)).drop_null().to_pylist(), *emptied_at})
             if complete

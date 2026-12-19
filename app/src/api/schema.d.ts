@@ -2045,6 +2045,11 @@ export interface components {
              */
             href: string;
             /**
+             * Note
+             * @description What the producer noted on the input, such as a table left out of a profile because the input has more than one row per feature and period.
+             */
+            note?: string | null;
+            /**
              * Snapshot Id
              * @description Icechunk snapshot the producing job read.
              */
@@ -2167,16 +2172,16 @@ export interface components {
             producer_job_href?: string | null;
             /**
              * Producer Job Id
-             * @description Id of the openEO job whose save_result produced the dataset; None for a workflow run.
+             * @description Id of the openEO job whose save_result produced the dataset; None for a workflow run or a profile.
              */
             producer_job_id?: string | null;
             /**
              * Producer Kind
-             * @description An openEO job, or a workflow run saved to a table dataset (`POST /tables`).
+             * @description An openEO job, a workflow run saved to a table dataset (`POST /tables`), or a profile's builder.
              * @default openeo_job
              * @enum {string}
              */
-            producer_kind: "openeo_job" | "workflow_run";
+            producer_kind: "openeo_job" | "workflow_run" | "profile";
         };
         /**
          * DatasetProvider
@@ -2685,7 +2690,7 @@ export interface components {
         };
         /**
          * GraphNode
-         * @description One component: a data source, dataset, feature collection, workflow or destination.
+         * @description One component: a data source, dataset, feature collection, workflow, profile or destination.
          */
         GraphNode: {
             /**
@@ -2704,7 +2709,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "source" | "dataset" | "features" | "workflow" | "destination";
+            kind: "source" | "dataset" | "features" | "workflow" | "profile" | "destination";
             /**
              * Label
              * @description Display name.

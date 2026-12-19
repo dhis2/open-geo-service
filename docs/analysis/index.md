@@ -44,6 +44,15 @@ stay up to date or delivered to the systems that use them.
 
     [:octicons-arrow-right-24: Climate indices](climate-indices.md)
 
+-   :material-card-text-outline:{ .lg .middle } **Profiles per area**
+
+    ---
+
+    What each district is like and how it is changing: values from several tables side by
+    side for one place, set by configuration.
+
+    [:octicons-arrow-right-24: Profiles per area](profiles.md)
+
 </div>
 
 ## Ways in

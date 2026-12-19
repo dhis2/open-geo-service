@@ -725,6 +725,18 @@
       "title": "Href",
       "type": "string"
      },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What the producer noted on the input, such as a table left out of a profile because the input has more than one row per feature and period.",
+      "title": "Note"
+     },
      "snapshot_id": {
       "anyOf": [
        {
@@ -913,15 +925,16 @@
         "type": "null"
        }
       ],
-      "description": "Id of the openEO job whose save_result produced the dataset; None for a workflow run.",
+      "description": "Id of the openEO job whose save_result produced the dataset; None for a workflow run or a profile.",
       "title": "Producer Job Id"
      },
      "producer_kind": {
       "default": "openeo_job",
-      "description": "An openEO job, or a workflow run saved to a table dataset (`POST /tables`).",
+      "description": "An openEO job, a workflow run saved to a table dataset (`POST /tables`), or a profile's builder.",
       "enum": [
        "openeo_job",
-       "workflow_run"
+       "workflow_run",
+       "profile"
       ],
       "title": "Producer Kind",
       "type": "string"
@@ -1864,7 +1877,7 @@
     "type": "object"
    },
    "GraphNode": {
-    "description": "One component: a data source, dataset, feature collection, workflow or destination.",
+    "description": "One component: a data source, dataset, feature collection, workflow, profile or destination.",
     "properties": {
      "href": {
       "anyOf": [
@@ -1900,6 +1913,7 @@
        "dataset",
        "features",
        "workflow",
+       "profile",
        "destination"
       ],
       "title": "Kind",

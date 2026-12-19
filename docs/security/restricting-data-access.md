@@ -88,6 +88,9 @@ curl -X PUT https://geoservice.example.org/datasets/facility_cases/access \
   published to another dataset, or delivered through an export or a pipeline, for operators
   either. So a derived dataset whose `produced_by` recipe loads a restricted dataset fails on every
   sync, even when it is restricted to the same readers.
+- **It does not take back what was published.** A derived dataset or profile published before
+  the restriction keeps its values and readers; a profile is rebuilt without them. Restrict or
+  delete that dataset too when its values must not be read.
 - **It needs a way to sign in.** A restriction is refused without a token or OIDC provider for its
   readers, and an instance with restricted datasets will not start without one.
 - **Serve `catalog/` only through Open Geo Service** while any dataset is restricted, never from a

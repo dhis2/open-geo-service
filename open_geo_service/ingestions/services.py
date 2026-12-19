@@ -2994,8 +2994,9 @@ def _build_dataset_detail_record(dataset_id: str, artifacts: list[ArtifactRecord
 def recorded_inputs(record: ArtifactRecord) -> list[dict[str, str | None]]:
     """The inputs the producing job read, once each: their dataset, source, artifact and snapshot ids.
 
-    Only these ids leave the recorded execution evidence, so nothing else it may hold is
-    published. A collection the graph loaded more than once is listed once.
+    With the producer's note on the input, when it made one. Only these leave the recorded
+    execution evidence, so nothing else it may hold is published. A collection the graph loaded
+    more than once is listed once.
     """
     execution = record.provenance.execution if record.provenance is not None else None
     sources = execution.get("sources") if isinstance(execution, dict) else None
@@ -3003,7 +3004,8 @@ def recorded_inputs(record: ArtifactRecord) -> list[dict[str, str | None]]:
     for source in sources if isinstance(sources, list) else []:
         if not isinstance(source, dict) or not isinstance(source.get("collection_id"), str):
             continue
-        entry = {key: source.get(key) for key in ("collection_id", "source_dataset_id", "artifact_id", "snapshot_id")}
+        keys = ("collection_id", "source_dataset_id", "artifact_id", "snapshot_id", "note")
+        entry = {key: source.get(key) for key in keys}
         if entry not in inputs:
             inputs.append(entry)
     return inputs
@@ -3059,6 +3061,7 @@ def dataset_provenance(record: ArtifactRecord) -> DatasetProvenance | None:
                 snapshot_id=recorded["snapshot_id"],
                 current_snapshot_id=current_snapshot,
                 changed=changed,
+                note=recorded["note"],
                 href=f"/datasets/{_segment(dataset_id)}",
             )
         )

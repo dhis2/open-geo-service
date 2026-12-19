@@ -28,6 +28,7 @@ from open_geo_service.openeo.workflows import freeze_process_graph
 from open_geo_service.pipelines import store as pipeline_store
 from open_geo_service.pipelines import workflow
 from open_geo_service.pipelines.service import destination_plugins
+from open_geo_service.profiles import build as profile_build
 from open_geo_service.scheduler.service import get_scheduler_service
 from open_geo_service.shared.time import utc_now
 from open_geo_service.shared.urls import require_segment_safe_id
@@ -87,6 +88,7 @@ def delete_dataset(dataset_id: str) -> Deleted:
             held.callback(lock.release)
         removed, schedule = _forget(dataset_id)
         _reload_schedules(schedule)
+        profile_build.datasets_changed({dataset_id})
         try:
             return _remove_files(dataset_id, records=removed, schedule=schedule)
         except OSError as exc:

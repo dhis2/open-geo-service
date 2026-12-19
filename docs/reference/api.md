@@ -241,7 +241,8 @@ Worth knowing about a dataset record:
 
 `GET /datasets/{dataset_id}` adds `versions`, the versions held, each with its `format`
 (`icechunk`, `geoparquet` or `parquet`), coverage and request; and `provenance` for a dataset a
-workflow produced: the job, its process graph digest and the datasets it read. A record describes
+workflow or a profile produced: the job, its process graph digest and the datasets it read, each
+with a `note` when its producer made one, such as a table left out of a profile. A record describes
 the newest version, published or not; the published routes (`/stac`, `/features`, `/tables`)
 serve the newest published one, as does `main` in a raster's repository.
 
@@ -656,6 +657,13 @@ draws.
 
 Table schemas and table templates, for data that arrives already aggregated, are described in
 [Table plugins](../plugins/tables.md).
+
+## Profiles
+
+A profile bundles several table datasets into one table, for each feature of a collection. It
+is a table dataset with the profile's id, read as any table under `/tables`, each row with its
+indicator, period, value, and its indicator's unit and period type. Defining one is described in
+[Profiles per area](../analysis/profiles.md).
 
 ## STAC
 

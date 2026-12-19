@@ -304,8 +304,14 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
-    // DHIS2 takes a value per period, so a table with no period has nothing it can send.
-    const sendsToDhis2 = published && mayOperate && kind === 'table' && Boolean(dataset.period_type)
+    // DHIS2 takes one value per period, so neither a table with no period nor a profile's table,
+    // with several indicators per feature and period, has anything it can send.
+    const sendsToDhis2 =
+        published &&
+        mayOperate &&
+        kind === 'table' &&
+        Boolean(dataset.period_type) &&
+        dataset.provenance?.producer_kind !== 'profile'
     return (
         <Section title="Access">
             <LinkButtons>
@@ -385,9 +391,13 @@ function Provenance({ dataset }: { dataset: Dataset }) {
     const rows: [string, ReactNode][] = [
         ...inputs.map((input): [string, ReactNode] => [
             'Input',
-            <Link to={datasetPath(input.dataset_id)}>
-                {input.changed ? `${input.dataset_id} (updated since)` : input.dataset_id}
-            </Link>,
+            <>
+                <Link to={datasetPath(input.dataset_id)}>
+                    {input.changed ? `${input.dataset_id} (updated since)` : input.dataset_id}
+                </Link>
+                {/* What its producer noted, such as a table left out of a profile. */}
+                {input.note && <span className={styles.note}> {input.note}</span>}
+            </>,
         ]),
         processing?.process
             ? [
