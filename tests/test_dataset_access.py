@@ -105,7 +105,30 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
 ) -> None:
     if require_for_read:
         _turn_on(monkeypatch, require_for_read=True)
+
+    def portolan_link(caller: dict[str, str]) -> str | None:
+        links = client.get("/datasets/rain", headers={**caller, **JSON}).json()["links"]
+        return next((link["href"] for link in links if link["title"] == "Open in Portolan Browser"), None)
+
+    # Portolan Browser reads only what anyone may read, at the instance's public address.
+    assert portolan_link(OPERATOR) is None
+    monkeypatch.setenv("GEOSERVICE_BASE_URL", "https://geo.example.org/nepal")
+    assert portolan_link(OPERATOR) == (
+        None
+        if require_for_read
+        else "https://browser.portolan-sdi.org/#/external/geo.example.org/nepal/stac/rasters/rain/collection.json"
+    )
+    # An https page may not read plain http, except from the visitor's own machine.
+    monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://geo.example.org")
+    assert portolan_link(OPERATOR) is None
+    monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://localhost:8021")
+    assert portolan_link(OPERATOR) == (
+        None
+        if require_for_read
+        else "https://browser.portolan-sdi.org/#/external/http:/localhost:8021/stac/rasters/rain/collection.json"
+    )
     _restrict(client, "rain", ["token:notebook"])
+    assert portolan_link(ALICE) is None
     assert client.put("/datasets/rain/access", json={"mode": "unrestricted"}, headers=ALICE).status_code == 403
     assert client.get("/datasets/rain/access", headers=OPERATOR).json() == {
         "mode": "restricted",
