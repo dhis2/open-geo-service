@@ -174,7 +174,7 @@ A request that cannot run answers with a message that says why:
 | `404` | No data source with that id, or no extent configured |
 | `409` | The source cannot serve the requested range (no data, periods out of order or with gaps), another write of the same store is running, or a raster or vector data source shares its id with a table |
 | `502` | The data provider failed, could not be reached, or the instance lacks access to it |
-| `504` | The HTTP client reports that the provider did not answer in time. A remote Zarr read that runs past its overall five-minute limit is still a `500`: that limit raises the same error as GeoService's own locks, so it is not taken for the provider's |
+| `504` | The HTTP client reports that the provider did not answer in time. A remote Zarr read that runs past its overall five-minute limit is still a `500`: that limit raises the same error as Open Geo Service's own locks, so it is not taken for the provider's |
 | `503` | The server is a reader (`role: reader`), which refuses every write |
 
 A `502` covers these cases:
@@ -278,12 +278,12 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9000/datase
   next run.
 - **404** for an id with no dataset.
 - **503** when the dataset is deleted but some of its files could not be removed, as when the
-  bucket is unreachable. Deleting it again, or restarting GeoService, removes them; until then
+  bucket is unreachable. Deleting it again, or restarting Open Geo Service, removes them; until then
   nothing can be ingested under the id.
 
 What stays: the dataset's access restriction, so data ingested again under the same id is as
 restricted as before (lift it with `PUT /datasets/{dataset_id}/access`), and its dataset
-template, unless GeoService generated it for an openEO job's result.
+template, unless Open Geo Service generated it for an openEO job's result.
 
 ## Rasters: Icechunk repositories
 
@@ -325,10 +325,10 @@ variables. Its data at full resolution is level `0`, so its `xarray:open_kwargs`
 ### Versions, branches and rollback
 
 Writers commit to the `ingest` branch; readers open `main`, which publishing moves. Every reader
-opens it: STAC, openEO, and tools outside GeoService. `main` is the branch Icechunk
+opens it: STAC, openEO, and tools outside Open Geo Service. `main` is the branch Icechunk
 readers open by default, so GDAL, the Icechunk libraries and QGIS get the published version
 without being told a branch. Until a dataset is first published, `main` is the repository's
-initial, empty snapshot, and GeoService's own pages read `ingest` for it.
+initial, empty snapshot, and Open Geo Service's own pages read `ingest` for it.
 
 - **An ingest or sync** commits the periods it fetches to `ingest` in batches of the plugin's
   `commit_batch_size`, as one snapshot per run: later batches amend the run's first commit. When
