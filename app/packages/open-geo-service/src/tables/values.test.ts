@@ -1,16 +1,8 @@
 import { expect, test } from 'vitest'
-import type { Collection } from './catalog'
-import {
-    choicesOf,
-    classNames,
-    colorExpression,
-    columnMeanings,
-    isMappable,
-    onFirstCollection,
-    periodsOf,
-    valueRange,
-    valuesByFeature,
-} from './tables'
+import type { Collection } from '../stac'
+import { columnMeanings, isMappable } from './columns'
+import { choicesOf, classNames, colorExpression, periodsOf, valuesByFeature } from './values'
+import { tableMap } from './map'
 
 // A per-class table with its own column names, as a table template's schema may declare.
 const collection: Collection = {
@@ -83,15 +75,21 @@ test('finds the columns by what they represent, and the choices among the other 
 })
 
 test('colours the features of one period and class of the first collection, on a scale over every period', () => {
-    const meanings = columnMeanings(collection)
     // A row of another collection, left from before the template named this one, is not drawn.
-    const drawn = onFirstCollection(rows, meanings)
-    expect(drawn.collection).toBe('districts')
-    const selection = { value: 'share', choices: { landcover: 'forest' } }
-    const values = valuesByFeature(drawn.rows, meanings, { ...selection, period: '2026-01-01' })
-    expect([...values]).toEqual([['D1', 0.5]])
-    expect(valueRange(drawn.rows, selection)).toEqual([0.5, 0.6])
-    expect(colorExpression('code', values, (v) => `c${v}`, 'none')).toEqual([
+    const table = tableMap(collection, rows, new Map([['forest', 'Forest']]))
+    expect(table?.collection).toBe('districts')
+    // A slider over the periods, opening on the latest, and a dropdown for the class; one value
+    // column and one method offer no choice.
+    expect(table?.dimensions.map(({ key, steps, index }) => [key, steps, index])).toEqual([
+        ['period', ['2026-01-01', '2026-02-01'], 1],
+        ['choice:landcover', ['Forest', 'crops'], 0],
+    ])
+    const january = table!.dimensions.map((state) => ({ ...state, index: 0 }))
+    const { byFeature, range, legend } = table!.values(january)
+    expect([...byFeature]).toEqual([['D1', 0.5]])
+    expect(range).toEqual([0.5, 0.6])
+    expect(legend.colormap).toHaveLength(32)
+    expect(colorExpression('code', byFeature, (v) => `c${v}`, 'none')).toEqual([
         'match',
         ['to-string', ['get', 'code']],
         'D1',
@@ -99,6 +97,7 @@ test('colours the features of one period and class of the first collection, on a
         'none',
     ])
     expect(colorExpression('code', new Map(), String, 'none')).toBe('none')
+    expect(tableMap(collection, [])).toBeNull()
 })
 
 test('names the classes of a per-class table as the categorical raster it was computed from does', () => {

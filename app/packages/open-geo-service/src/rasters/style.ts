@@ -1,5 +1,5 @@
 import chroma from 'chroma-js'
-import type { ClassEntry, Collection } from './catalog'
+import type { ClassEntry, Collection } from '../stac'
 
 /** How a raster is drawn: its colours and value range, or its classes, and how its legend reads. */
 export type RasterStyle = {

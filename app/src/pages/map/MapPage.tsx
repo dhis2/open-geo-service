@@ -4,9 +4,14 @@ import type { Map as MapLibreMap } from 'maplibre-gl'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useExtent } from '../../api/queries'
-import { fetchCatalog, missingDatasetMessage, type CatalogEntry } from './catalog'
-import { formatLegendValue, legendGradient } from './colours'
-import { stepDisplay, type DimensionState } from './dimensions'
+import { fetchCatalog, missingDatasetMessage } from './catalog'
+import {
+    formatLegendValue,
+    legendGradient,
+    stepDisplay,
+    type CatalogEntry,
+    type DimensionState,
+} from '@dhis2/open-geo-service'
 import { clearDataset, createMap, MAP_UNAVAILABLE, showDataset, type Shown } from './layers'
 import styles from './MapPage.module.css'
 

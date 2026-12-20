@@ -1,4 +1,4 @@
-import type { Dimension } from './catalog'
+import type { Dimension } from '../stac'
 
 /** A generated run of steps, for an axis given as an extent and an ISO duration. */
 type GeneratedSteps = { start: string; count: number; inc?: number; calUnit?: 'M' | 'Y'; n?: number }

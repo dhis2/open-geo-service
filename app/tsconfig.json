@@ -15,5 +15,5 @@
         "noEmit": true,
         "types": ["vite/client", "vitest/globals", "node"]
     },
-    "include": ["src", "vite.config.ts", "zarrLayerNan.ts", "zarrLayerNan.test.ts"]
+    "include": ["src", "packages", "vite.config.ts", "zarrLayerNan.ts", "zarrLayerNan.test.ts"]
 }

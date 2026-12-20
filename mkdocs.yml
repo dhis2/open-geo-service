@@ -102,6 +102,7 @@ nav:
           - Using the web interface: interfaces/web-interface.md
           - STAC catalog: interfaces/stac-catalog.md
           - Accessing data: interfaces/accessing-data.md
+          - JavaScript library: interfaces/javascript.md
           - AI assistants (MCP): interfaces/mcp.md
       - Analysis:
           - Overview: analysis/index.md

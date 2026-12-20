@@ -1,0 +1,26 @@
+{
+    "name": "@dhis2/open-geo-service",
+    "private": true,
+    "version": "0.0.0",
+    "type": "module",
+    "description": "Read Open Geo Service's published catalog, rasters, tables and feature collections in the browser, and style them for a map.",
+    "license": "BSD-3-Clause",
+    "exports": {
+        ".": "./src/index.ts",
+        "./parquet": "./src/parquet.ts"
+    },
+    "dependencies": {
+        "@types/chroma-js": "^3.1.3",
+        "chroma-js": "^3.3.0",
+        "hyparquet": "^1.35.0",
+        "hyparquet-compressors": "^1.1.5"
+    },
+    "peerDependencies": {
+        "maplibre-gl": ">=5"
+    },
+    "peerDependenciesMeta": {
+        "maplibre-gl": {
+            "optional": true
+        }
+    }
+}

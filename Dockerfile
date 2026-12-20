@@ -2,6 +2,8 @@
 FROM node:22-slim AS app
 WORKDIR /src/app
 COPY app/package.json app/package-lock.json ./
+# The app's own packages (npm workspaces) must be in place for npm ci to link them.
+COPY app/packages/open-geo-service/package.json ./packages/open-geo-service/
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY app/ ./
 RUN npm run build
