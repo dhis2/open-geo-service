@@ -246,7 +246,7 @@ The map viewer renders **published** datasets directly in the browser; only publ
 appear here. It reads them from the instance's STAC catalog (`/stac/catalog.json` and the
 raster, vector and table catalogs it links), as any STAC client would, so what the map shows is what
 the catalog describes. A dataset anyone may read from the bucket, with `storage.public_url`
-set, is read from there, its collection and files alike, without GeoService
+set, is read from there, its collection and files alike, without Open Geo Service
 ([instance guide](../setup/instance-guide.md)). Rasters are read from their Icechunk repositories at the
 `main` branch, vector datasets from vector tiles, and table datasets from their Parquet file,
 read whole, their periods named from the period type in the collection. The browser reads a raster's chunks

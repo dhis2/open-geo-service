@@ -18,7 +18,7 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
 - **A local disk for `data_dir`.** It holds the records, job state, the download cache and
   `tmp/`. Network file storage such as EFS is not suitable.
 - **It serves the reads as well.** `catalog/` holds datasets that are not published, so the
-  bucket stays private and every read goes through GeoService, which reads from the bucket,
+  bucket stays private and every read goes through Open Geo Service, which reads from the bucket,
   unless public reads or reader credentials are on (below). Readers on other machines have no
   records to serve from yet. Size the machine and its outgoing traffic for the readers.
 - **Time to stop.** A stopping writer releases the lease only after its open requests have
@@ -79,7 +79,7 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](../reference/d
   two instances under different prefixes of one bucket can overwrite each other's statement, and
   bring back a read the other has just closed.
 - An AWS bucket policy holds at most 20 KB, enough for a few hundred published datasets. Past
-  that the statement is removed and every read goes through GeoService; the writer logs it.
+  that the statement is removed and every read goes through Open Geo Service; the writer logs it.
 - If the writer can neither write the policy nor remove its statement, for example after its
   credentials lost the policy permissions, the bucket may still let anyone read a dataset
   restricted since. Restricting a dataset then answers 503, the writer does not start, and a
@@ -102,10 +102,10 @@ unrestricted datasets straight from the bucket ([In an S3 bucket](../reference/d
 
 With `read_role` in the `storage` block, readers of a dataset
 that needs sign-in, a restricted dataset or any on an instance that requires sign-in for reads,
-read it from the bucket with temporary credentials GeoService issues them for its folder
+read it from the bucket with temporary credentials Open Geo Service issues them for its folder
 ([In an S3 bucket](../reference/data-folder-layout.md#in-an-s3-bucket)). GDAL and boto3 take the credential
-as below; GeoService's own clients, the Python client and the map viewer, still read through
-GeoService. Turn on public reads as well, for the datasets anyone may read: credentials are
+as below; Open Geo Service's own clients, the Python client and the map viewer, still read through
+Open Geo Service. Turn on public reads as well, for the datasets anyone may read: credentials are
 issued only for what needs sign-in.
 
 - On AWS, create a role for the readers, which the writer assumes and narrows to one dataset's
@@ -158,7 +158,7 @@ issued only for what needs sign-in.
   over HTTPS, or HTTP on `localhost`. GDAL keeps one credential for the whole process, so read
   one such dataset per process. Then read the file's `alternate.s3` address in the
   collection (`/vsis3/` in GDAL); the collection's `storage:schemes` says where the bucket is. Other
-  clients read the dataset through GeoService, which needs no credential.
+  clients read the dataset through Open Geo Service, which needs no credential.
 
 ## Browser clients
 
@@ -195,7 +195,7 @@ put a CDN in front and set `public_url` to the CDN's address. Three rules keep i
   credentials of its own (on CloudFront, no origin access control). The bucket policy then
   decides what the CDN can serve. A CDN with its own access to the bucket would serve unpublished
   and restricted datasets too.
-- **Keep what the bucket says, and nothing it does not.** GeoService stores each file it writes
+- **Keep what the bucket says, and nothing it does not.** Open Geo Service stores each file it writes
   with a `Cache-Control` header: revalidate for the catalog's documents and data files. Icechunk
   stores its objects with none, and its `repo` file, which says where each branch is, changes with
   every commit. So the CDN follows the object's `Cache-Control` and caches an object without one
@@ -250,7 +250,7 @@ After the writer's volume is lost, from the bucket and the latest snapshot:
 3. Copy `catalog/vectors/` and `catalog/tables/` under the bucket's prefix to another prefix,
    or note the time to find their bucket versions by. The writer can write before step 5: it
    recovers jobs at startup, and a schedule or a pipeline delivery can write to a table. A
-   table fed by a pipeline has no provider to fetch it from again. GeoService 0.2.0 and
+   table fed by a pipeline has no provider to fetch it from again. Open Geo Service 0.2.0 and
    earlier named a table's files by their rows' time, not by when they were written, so a late
    delivery's file can sort before the one it replaced, and the refusal in step 6 misses it.
    Before step 4, check every table dataset whose folder holds a Parquet file besides the one
