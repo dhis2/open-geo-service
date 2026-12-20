@@ -1,7 +1,7 @@
 import chroma from 'chroma-js'
-import { icechunkAsset } from '../assets'
-import type { ClassEntry, Collection } from '../stac'
-import { dimensionStates, type DimensionState } from './dimensions'
+import { icechunkAsset } from '../assets.js'
+import type { ClassEntry, Collection } from '../stac.js'
+import { dimensionStates, type DimensionState } from './dimensions.js'
 
 /**
  * How a raster is drawn: its colours over its value range, or one colour per class; its variable,

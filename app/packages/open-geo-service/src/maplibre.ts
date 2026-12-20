@@ -2,13 +2,13 @@
 // `@carbonplan/zarr-layer`, a MapLibre custom layer. Everything else in the package is the same
 // for any map library.
 import type { ExpressionSpecification } from 'maplibre-gl'
-import { styleAsset } from './assets'
-import { readJson } from './catalog'
-import type { GeoService } from './client'
-import { featureTiles } from './features'
-import type { DimensionState } from './rasters/dimensions'
-import { rasterStyle } from './rasters/style'
-import type { Collection } from './stac'
+import { styleAsset } from './assets.js'
+import { readJson } from './catalog.js'
+import type { GeoService } from './client.js'
+import { featureTiles } from './features.js'
+import type { DimensionState } from './rasters/dimensions.js'
+import { rasterStyle } from './rasters/style.js'
+import type { Collection } from './stac.js'
 
 /**
  * A MapLibre expression giving each feature the colour of its value, matched on the tiles'

@@ -1,5 +1,5 @@
-import { kindOf } from './assets'
-import type { CatalogEntry, Collection, Kind, StacLink } from './stac'
+import { kindOf } from './assets.js'
+import type { CatalogEntry, Collection, Kind, StacLink } from './stac.js'
 
 // Reading the STAC catalog GeoService publishes, and finding a collection's files.
 

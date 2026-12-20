@@ -1,12 +1,12 @@
-import { headersFor, readCatalog, readCollection, readDataset, type ReadOptions } from './catalog'
-import type { DimensionState } from './rasters/dimensions'
-import type { OpenedRaster } from './rasters/value'
-import { rasterSource } from './rasters/source'
-import { rasterStyle } from './rasters/style'
-import type { CatalogEntry, Collection } from './stac'
-import type { Row } from './tables/columns'
-import type { FeatureCollection } from './tables/export'
-import { tableStyle, type TableStyle } from './tables/style'
+import { headersFor, readCatalog, readCollection, readDataset, type ReadOptions } from './catalog.js'
+import type { DimensionState } from './rasters/dimensions.js'
+import type { OpenedRaster } from './rasters/value.js'
+import { rasterSource } from './rasters/source.js'
+import { rasterStyle } from './rasters/style.js'
+import type { CatalogEntry, Collection } from './stac.js'
+import type { Row } from './tables/columns.js'
+import type { FeatureCollection } from './tables/export.js'
+import { tableStyle, type TableStyle } from './tables/style.js'
 
 /**
  * An Open Geo Service instance, or a copy of its catalog, by its address: the instance's
@@ -53,13 +53,13 @@ export class GeoService {
      * first call, so an app that reads no rows never downloads it.
      */
     async rows(collection: Collection): Promise<Row[]> {
-        const { readRows } = await import('./tables/rows')
+        const { readRows } = await import('./tables/rows.js')
         return readRows(collection, this.#options())
     }
 
     /** A feature collection's features as GeoJSON, each with its bounding box as `bbox`. */
     async features(collection: Collection): Promise<FeatureCollection> {
-        const { readFeatures } = await import('./tables/rows')
+        const { readFeatures } = await import('./tables/rows.js')
         return readFeatures(collection, this.#options())
     }
 
@@ -85,7 +85,7 @@ export class GeoService {
         lonLat: [number, number],
         dimensions: DimensionState[] = rasterStyle(collection).dimensions,
     ): Promise<number | null> {
-        const { stepsIn, valueIn } = await import('./rasters/value')
+        const { stepsIn, valueIn } = await import('./rasters/value.js')
         let raster = await this.#raster(collection)
         let steps = stepsIn(raster, dimensions)
         if (!steps) {
@@ -102,7 +102,7 @@ export class GeoService {
     }
 
     async #raster(collection: Collection, reopen = false): Promise<OpenedRaster> {
-        const { openRaster } = await import('./rasters/value')
+        const { openRaster } = await import('./rasters/value.js')
         const key = rasterSource(collection).repository
         let raster = this.#rasters.get(key)
         if (!raster || reopen) {

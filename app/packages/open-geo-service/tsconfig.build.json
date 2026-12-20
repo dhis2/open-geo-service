@@ -1,0 +1,19 @@
+{
+    // The package as npm publishes it: JavaScript and type declarations in dist/, one file per
+    // module, so an app's bundler still loads the Parquet and Icechunk readers only when used.
+    "compilerOptions": {
+        "target": "ES2022",
+        "lib": ["ES2023", "DOM", "DOM.Iterable"],
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext",
+        "strict": true,
+        "noUncheckedIndexedAccess": true,
+        "skipLibCheck": true,
+        "declaration": true,
+        "rootDir": "src",
+        "outDir": "dist",
+        "types": []
+    },
+    "include": ["src"],
+    "exclude": ["src/**/*.test.ts", "src/test"]
+}

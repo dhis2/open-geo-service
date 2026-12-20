@@ -1,13 +1,32 @@
 {
     "name": "open-geo-service",
-    "private": true,
     "version": "0.0.0",
     "type": "module",
     "description": "Read Open Geo Service's published catalog, rasters, tables and feature collections in the browser, and style them for a map.",
     "license": "BSD-3-Clause",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/dhis2/open-geo-service.git",
+        "directory": "app/packages/open-geo-service"
+    },
+    "homepage": "https://open-geo-service.dhis2.org/interfaces/javascript/",
     "exports": {
-        ".": "./src/index.ts",
-        "./maplibre": "./src/maplibre.ts"
+        ".": {
+            "ogs-source": "./src/index.ts",
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./maplibre": {
+            "ogs-source": "./src/maplibre.ts",
+            "types": "./dist/maplibre.d.ts",
+            "default": "./dist/maplibre.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "tsc -p tsconfig.build.json"
     },
     "dependencies": {
         "@types/chroma-js": "^3.1.3",

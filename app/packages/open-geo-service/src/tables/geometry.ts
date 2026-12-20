@@ -1,4 +1,4 @@
-import type { Row } from './columns'
+import type { Row } from './columns.js'
 
 /** A GeoJSON geometry, as hyparquet decodes a GeoParquet one. */
 export type Geometry = { type: string; coordinates?: unknown; geometries?: unknown }

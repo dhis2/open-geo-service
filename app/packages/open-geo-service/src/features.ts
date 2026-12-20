@@ -1,5 +1,5 @@
-import { tilesAsset } from './assets'
-import type { Collection } from './stac'
+import { tilesAsset } from './assets.js'
+import type { Collection } from './stac.js'
 
 /** The tile property a feature collection's features are identified by: its key `feature_id` column. */
 export function featureIdProperty(features: Collection): string | undefined {

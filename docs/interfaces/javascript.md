@@ -4,7 +4,13 @@
 
 It computes nothing: it reads only the published catalog and the files the catalog names, so it works the same against an instance, a copy of its catalog in a bucket, or a restricted dataset the signed-in reader may open. It holds no UI components and draws nothing: it gives GeoJSON, colours, legends and where a raster's data is, for any map library to draw. What MapLibre GL takes in its own shapes is in a separate entry, `open-geo-service/maplibre`.
 
-The library is not on npm yet. It lives in the `app/packages/open-geo-service` folder of the repository, as an npm workspace of the web app, and is published once a second app uses it. Its functions may change until then.
+It is published to npm from Open Geo Service 0.3.0:
+
+```bash
+npm install open-geo-service
+```
+
+It has the same version as Open Geo Service, released with it, so version 0.3.0 reads what an Open Geo Service 0.3.0 instance publishes. Until 1.0, a minor version (0.4.0) may change its functions as well as the server.
 
 ## Reading data
 

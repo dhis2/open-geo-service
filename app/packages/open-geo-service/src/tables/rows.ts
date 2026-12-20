@@ -1,12 +1,12 @@
 import { parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
-import { parquetAsset } from '../assets'
-import { headersFor, ReadError, type ReadOptions } from '../catalog'
-import type { Collection } from '../stac'
-import type { Cell, Row, WithColumns } from './columns'
-import { featureCollection, type FeatureCollection } from './export'
-import { isGeometry } from './geometry'
-import { periodLabel } from './periods'
+import { parquetAsset } from '../assets.js'
+import { headersFor, ReadError, type ReadOptions } from '../catalog.js'
+import type { Collection } from '../stac.js'
+import type { Cell, Row, WithColumns } from './columns.js'
+import { featureCollection, type FeatureCollection } from './export.js'
+import { isGeometry } from './geometry.js'
+import { periodLabel } from './periods.js'
 
 /**
  * The rows of a table's or feature collection's Parquet file, read whole.

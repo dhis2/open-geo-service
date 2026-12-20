@@ -1,10 +1,10 @@
 import { HttpStorage, IcechunkStore } from 'icechunk-js'
 import * as zarr from 'zarrita'
-import { headersFor, type ReadOptions } from '../catalog'
-import type { Collection } from '../stac'
-import type { DimensionState } from './dimensions'
-import { rasterSource, stepIndices } from './source'
-import { rasterStyle } from './style'
+import { headersFor, type ReadOptions } from '../catalog.js'
+import type { Collection } from '../stac.js'
+import type { DimensionState } from './dimensions.js'
+import { rasterSource, stepIndices } from './source.js'
+import { rasterStyle } from './style.js'
 
 /** A raster's full-resolution array, opened once, and the affine placing its cells. */
 export type OpenedRaster = {

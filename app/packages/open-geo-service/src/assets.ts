@@ -1,4 +1,4 @@
-import type { Collection, Kind, StacAsset } from './stac'
+import type { Collection, Kind, StacAsset } from './stac.js'
 
 // A collection's files, found as any Portolan or STAC catalog describes them: by their media type
 // and role, never by the key a writer gave the asset.

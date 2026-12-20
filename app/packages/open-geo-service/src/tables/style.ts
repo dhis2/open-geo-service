@@ -1,8 +1,8 @@
-import type { DimensionState } from '../rasters/dimensions'
-import { valueScale, type LegendStyle } from '../rasters/style'
-import type { ReadOptions } from '../catalog'
-import type { Collection } from '../stac'
-import { columnMeanings, type Row } from './columns'
+import type { DimensionState } from '../rasters/dimensions.js'
+import { valueScale, type LegendStyle } from '../rasters/style.js'
+import type { ReadOptions } from '../catalog.js'
+import type { Collection } from '../stac.js'
+import { columnMeanings, type Row } from './columns.js'
 import {
     choicesOf,
     classNames,
@@ -13,7 +13,7 @@ import {
     sourceRasters,
     valueUnit,
     type Selection,
-} from './values'
+} from './values.js'
 
 /** What colouring a table's features for the steps chosen takes. */
 export type TableValues = {

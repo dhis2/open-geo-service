@@ -1,4 +1,4 @@
-name: Publish to PyPI
+name: Publish to PyPI and npm
 
 on:
   push:
@@ -29,3 +29,34 @@ jobs:
       - run: make build-openeo-editor
       - run: uv build --no-sources
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # The JavaScript library (app/packages/open-geo-service) has the same version, from the same tag,
+  # once the Python package is out. npm trusts this workflow in the `npm` environment, so no token
+  # is stored; a pre-release (0.3.0-alpha.1) goes to the `next` tag, not `latest`.
+  publish-npm:
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10.
+      - run: npm install -g npm@11
+      - name: Build the library at the release's version
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          npm pkg set version="${GITHUB_REF_NAME#v}" -w open-geo-service
+          npm run build -w open-geo-service
+      - name: Publish
+        working-directory: app
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            *-*) npm publish -w open-geo-service --tag next ;;
+            *) npm publish -w open-geo-service ;;
+          esac

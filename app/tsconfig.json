@@ -4,6 +4,7 @@
         "lib": ["ES2023", "DOM", "DOM.Iterable"],
         "module": "ESNext",
         "moduleResolution": "bundler",
+        "customConditions": ["ogs-source"],
         "jsx": "react-jsx",
         "strict": true,
         "noUncheckedIndexedAccess": true,
@@ -15,5 +16,6 @@
         "noEmit": true,
         "types": ["vite/client", "vitest/globals", "node"]
     },
-    "include": ["src", "packages", "vite.config.ts", "zarrLayerNan.ts", "zarrLayerNan.test.ts"]
+    "include": ["src", "packages", "vite.config.ts", "zarrLayerNan.ts", "zarrLayerNan.test.ts"],
+    "exclude": ["packages/*/dist"]
 }

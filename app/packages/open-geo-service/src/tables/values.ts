@@ -1,6 +1,6 @@
-import { readCollection, type ReadOptions } from '../catalog'
-import type { ClassEntry, Collection } from '../stac'
-import type { Cell, Meanings, Row } from './columns'
+import { readCollection, type ReadOptions } from '../catalog.js'
+import type { ClassEntry, Collection } from '../stac.js'
+import type { Cell, Meanings, Row } from './columns.js'
 
 // Drawing a table dataset's values over the feature collection it reports on (CLIM-2126), from
 // what its columns mean (`columnMeanings`).

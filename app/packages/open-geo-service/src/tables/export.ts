@@ -1,5 +1,5 @@
-import type { Cell, Row } from './columns'
-import { geometryOf, type Geometry } from './geometry'
+import type { Cell, Row } from './columns.js'
+import { geometryOf, type Geometry } from './geometry.js'
 
 /** A GeoJSON Feature (RFC 7946), with the bounding box GeoParquet gives it, if any. */
 export type Feature = {

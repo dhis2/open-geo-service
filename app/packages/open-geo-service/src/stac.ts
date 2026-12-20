@@ -1,4 +1,4 @@
-import type { TableColumn } from './tables/columns'
+import type { TableColumn } from './tables/columns.js'
 
 // The members of the STAC documents these functions read: those any catalog may hold, and the
 // `ogs:` fields Open Geo Service adds.

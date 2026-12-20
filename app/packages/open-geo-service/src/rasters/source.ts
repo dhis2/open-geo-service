@@ -1,6 +1,6 @@
-import { icechunkAsset } from '../assets'
-import type { Collection } from '../stac'
-import type { DimensionState } from './dimensions'
+import { icechunkAsset } from '../assets.js'
+import type { Collection } from '../stac.js'
+import type { DimensionState } from './dimensions.js'
 
 /**
  * Where a raster's data is: its Icechunk repository, and the branch to read, `main`, the version
