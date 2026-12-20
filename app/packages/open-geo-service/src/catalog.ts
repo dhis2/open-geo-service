@@ -4,11 +4,21 @@ import type { CatalogEntry, Collection, Kind, StacLink } from './stac'
 // Reading the STAC catalog GeoService publishes, and finding a collection's files.
 
 /**
- * How to read a restricted dataset: `headers` go with every request, such as the
- * `Authorization: Bearer <token>` an app signed in to GeoService holds. Without them, a request
+ * How to read a restricted dataset: `headers` go with every request to `origin` (to every request
+ * when no origin is given), such as the `Authorization: Bearer <token>` an app signed in to
+ * GeoService holds, and never to the other hosts a catalog names, such as a bucket holding its
+ * public files. Without them, a request
  * carries what the browser sends on its own, such as GeoService's session cookie on its own pages.
  */
-export type ReadOptions = { headers?: HeadersInit }
+export type ReadOptions = { headers?: HeadersInit; origin?: string }
+
+/** The headers to send with a request to `url`: none when it is not on `origin`. */
+export function headersFor(url: string, { headers, origin }: ReadOptions = {}): Record<string, string> {
+    if (!headers || (origin !== undefined && new URL(url).origin !== origin)) {
+        return {}
+    }
+    return Object.fromEntries(new Headers(headers))
+}
 
 /** What a collection needs for its files to be found: its assets and links, by href. */
 export type WithFiles = {
@@ -37,10 +47,8 @@ function withAbsoluteHrefs<T extends WithFiles>(collection: T, url: string): T {
 }
 
 /** The JSON document at `url`; ReadError when the server refuses. */
-export async function readJson<T>(url: string, { headers }: ReadOptions = {}): Promise<T> {
-    const response = await fetch(url, {
-        headers: { Accept: 'application/json', ...Object.fromEntries(new Headers(headers)) },
-    })
+export async function readJson<T>(url: string, options?: ReadOptions): Promise<T> {
+    const response = await fetch(url, { headers: { Accept: 'application/json', ...headersFor(url, options) } })
     if (!response.ok) {
         throw new ReadError(response.status)
     }

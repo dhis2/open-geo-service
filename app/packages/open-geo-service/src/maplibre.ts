@@ -34,7 +34,7 @@ export type FeatureStyle = { sources: Record<string, unknown>; layers: unknown[]
  * A feature collection's published style, with the attribution its licence requires, drawn from
  * its PMTiles archive: a `pmtiles://` source is pointed at the collection's `tiles` asset, so the
  * tiles are read from where the collection was. The map needs the `pmtiles` protocol registered.
- * `styleHref` names the style when the collection has no `style` asset. Read with `service`'s headers.
+ * `styleHref` names the style when the collection has no `style` asset. Read with the headers `service` sends to `href`.
  */
 export async function readFeatureStyle(
     service: GeoService,
@@ -51,7 +51,7 @@ export async function readFeatureStyle(
     }
     let style: FeatureStyle
     try {
-        style = await readJson<FeatureStyle>(href, { headers: service.headers })
+        style = await readJson<FeatureStyle>(href, { headers: service.headersFor(href) })
     } catch (error) {
         throw new Error(`Failed to load the style: ${(error as Error).message}`, { cause: error })
     }

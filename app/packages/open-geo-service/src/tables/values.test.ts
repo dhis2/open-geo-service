@@ -33,6 +33,7 @@ const rows = [
     row('D1', '2026-02-01', 10, 0.6),
     row('D1', '2026-01-01', 10, 0.5),
     row('D1', '2026-01-01', 20, 0.2),
+    row('D1', '2026-01-01', 30, 0.1),
     row('D2', '2026-01-01', 10, null),
     { ...row('D3', '2026-01-01', 10, 0.9), area: 'regions' },
 ]
@@ -48,7 +49,7 @@ test('finds the columns by what they represent, and the choices among the other 
     })
     expect(isMappableTable(collection)).toBe(true)
     // A choice is offered only when the rows hold more than one value of it.
-    expect(choicesOf(rows, meanings)).toEqual([{ column: 'landcover', values: [10, 20] }])
+    expect(choicesOf(rows, meanings)).toEqual([{ column: 'landcover', values: [10, 20, 30] }])
     expect(periodsOf(rows, meanings).map((p) => p.start)).toEqual(['2026-01-01', '2026-02-01'])
     // A table without a feature column cannot be drawn.
     const national: Collection = {
@@ -80,12 +81,20 @@ test('finds the columns by what they represent, and the choices among the other 
 })
 
 test('colours the features of one period and class of the first collection, on a scale over every period', async () => {
-    // The categorical raster the table was computed from names its classes; a code it does not
-    // name reads as the code.
+    // The categorical raster the table was computed from names its classes, by title or name; a
+    // code it does not name reads as the code.
     const landcover: Collection = {
         'cube:dimensions': {},
         'cube:variables': {},
-        assets: { icechunk: { href: 'repo', 'classification:classes': [{ value: 10, title: 'Forest' }] } },
+        assets: {
+            icechunk: {
+                href: 'repo',
+                'classification:classes': [
+                    { value: 10, title: 'Forest' },
+                    { value: 30, name: 'cropland' },
+                ],
+            },
+        },
     }
     const fetched = vi.fn((_url: string, _init?: RequestInit) =>
         Promise.resolve(new Response(JSON.stringify(landcover))),
@@ -100,7 +109,7 @@ test('colours the features of one period and class of the first collection, on a
     // column and one method offer no choice.
     expect(table?.dimensions.map(({ key, steps, index }) => [key, steps, index])).toEqual([
         ['period', ['2026-01-01', '2026-02-01'], 1],
-        ['choice:landcover', ['Forest', 20], 0],
+        ['choice:landcover', ['Forest', 20, 'cropland'], 0],
     ])
     const january = table!.dimensions.map((state) => ({ ...state, index: 0 }))
     const { byFeature, colourOf, range, legend } = table!.values(january)

@@ -1,7 +1,7 @@
 import { parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
 import { parquetAsset } from '../assets'
-import { ReadError, type ReadOptions } from '../catalog'
+import { headersFor, ReadError, type ReadOptions } from '../catalog'
 import type { Collection } from '../stac'
 import type { Cell, Row, WithColumns } from './columns'
 import { featureCollection, type FeatureCollection } from './export'
@@ -15,12 +15,12 @@ import { periodLabel } from './periods'
  * (`2026-01`, `2026-W01`), as Open Geo Service names it. The collection's hrefs are absolute, as
  * `readDataset` and `readCollection` give them.
  */
-export async function readRows(collection: Collection, { headers }: ReadOptions = {}): Promise<Row[]> {
+export async function readRows(collection: Collection, options?: ReadOptions): Promise<Row[]> {
     const href = parquetAsset(collection)?.href
     if (!href) {
         throw new Error('No Parquet file found in this collection.')
     }
-    const response = await fetch(href, { headers })
+    const response = await fetch(href, { headers: headersFor(href, options) })
     if (!response.ok) {
         throw new ReadError(response.status)
     }

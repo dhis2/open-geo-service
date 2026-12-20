@@ -1,4 +1,4 @@
-import { readCatalog, readCollection, readDataset, type ReadOptions } from './catalog'
+import { headersFor, readCatalog, readCollection, readDataset, type ReadOptions } from './catalog'
 import type { DimensionState } from './rasters/dimensions'
 import type { OpenedRaster } from './rasters/value'
 import { rasterSource } from './rasters/source'
@@ -11,8 +11,9 @@ import { tableStyle, type TableStyle } from './tables/style'
 /**
  * An Open Geo Service instance, or a copy of its catalog, by its address: the instance's
  * (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket. It reads only
- * the published catalog and the files the catalog names, sending `headers` with every request,
- * such as the `Authorization: Bearer <token>` of a signed-in reader.
+ * the published catalog and the files the catalog names, sending `headers`, such as the
+ * `Authorization: Bearer <token>` of a signed-in reader, with every request to the address's own
+ * origin and never to another host the catalog names.
  */
 export class GeoService {
     readonly address: string
@@ -20,17 +21,12 @@ export class GeoService {
     // Each raster's array, opened once per repository and set of headers.
     #rasters = new Map<string, Promise<OpenedRaster>>()
 
-    constructor(address: string, { headers }: ReadOptions = {}) {
+    constructor(address: string, { headers }: { headers?: HeadersInit } = {}) {
         this.address = address
         this.#headers = headers
     }
 
-    /** The headers sent with every request. */
-    get headers(): HeadersInit | undefined {
-        return this.#headers
-    }
-
-    /** Replaces the headers sent with every request, such as when a reader's token is renewed. */
+    /** Replaces the headers sent to the address's origin, such as when a reader's token is renewed. */
     setHeaders(headers: HeadersInit | undefined): void {
         this.#headers = headers
         this.#rasters.clear()
@@ -80,27 +76,46 @@ export class GeoService {
     /**
      * A raster's value at `[lon, lat]`, at the steps chosen on its other axes (`dimensions`, as
      * `rasterStyle` gives them; by default the latest time); null outside the raster and for a cell
-     * without a value. The first value of a raster opens its repository; each after reads one
-     * chunk. For rasters stored in longitude and latitude (EPSG:4326).
+     * without a value. The first value of a raster opens its repository, at its latest version;
+     * each after reads one chunk, until a step added since is asked for, which opens it again. For
+     * rasters stored in longitude and latitude (EPSG:4326).
      */
     async valueAt(
         collection: Collection,
         lonLat: [number, number],
         dimensions: DimensionState[] = rasterStyle(collection).dimensions,
     ): Promise<number | null> {
-        const { openRaster, valueIn } = await import('./rasters/value')
+        const { stepsIn, valueIn } = await import('./rasters/value')
+        let raster = await this.#raster(collection)
+        let steps = stepsIn(raster, dimensions)
+        if (!steps) {
+            // A step added since the repository was opened: open its latest snapshot.
+            raster = await this.#raster(collection, true)
+            steps = stepsIn(raster, dimensions)
+        }
+        return steps ? valueIn(raster, lonLat, steps) : null
+    }
+
+    /** The headers to send with a request to `url`: those given when it is on the address's origin, else none. */
+    headersFor(url: string): Record<string, string> {
+        return headersFor(url, this.#options())
+    }
+
+    async #raster(collection: Collection, reopen = false): Promise<OpenedRaster> {
+        const { openRaster } = await import('./rasters/value')
         const key = rasterSource(collection).repository
         let raster = this.#rasters.get(key)
-        if (!raster) {
-            raster = openRaster(collection, this.#options())
+        if (!raster || reopen) {
+            const opened = openRaster(collection, this.#options())
             // A failed open is not kept, so the next call tries again.
-            raster.catch(() => this.#rasters.delete(key))
-            this.#rasters.set(key, raster)
+            opened.catch(() => this.#rasters.get(key) === opened && this.#rasters.delete(key))
+            this.#rasters.set(key, opened)
+            raster = opened
         }
-        return valueIn(await raster, lonLat, dimensions)
+        return raster
     }
 
     #options(): ReadOptions {
-        return { headers: this.#headers }
+        return { headers: this.#headers, origin: new URL(this.address).origin }
     }
 }

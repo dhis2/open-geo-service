@@ -12,9 +12,11 @@ import { featureLabel, licenceOf, sourceOf } from './describe'
 import { formatLegendValue } from './legend'
 import {
     featureIdProperty,
+    parquetAsset,
     rasterSource,
     rasterStyle,
     ReadError,
+    styleAsset,
     type CatalogEntry,
     type Collection,
     type DimensionState,
@@ -310,7 +312,7 @@ async function featureStyle(collection: Collection, entry: CatalogEntry): Promis
     try {
         return await styleOf(collection, entry.id)
     } catch (error) {
-        const styleHref = collection.assets?.style?.href
+        const styleHref = styleAsset(collection)?.href
         if (!styleHref || isInstanceFile(styleHref, entry.href)) {
             throw error
         }
@@ -356,7 +358,7 @@ async function tableRows(collection: Collection, entry: CatalogEntry): Promise<R
     try {
         return await geoService().rows(collection)
     } catch (error) {
-        const href = collection.assets?.data?.href
+        const href = parquetAsset(collection)?.href
         if (!href || isInstanceFile(href, entry.href)) {
             throw error
         }
