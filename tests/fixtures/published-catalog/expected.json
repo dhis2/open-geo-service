@@ -1,5 +1,5 @@
 {
-  "_comment": "What the Python client and the JavaScript library read from these catalogs: both test suites assert it, so the two read alike (CLIM-2346). Each catalog's folder is served at its root and read from its address. A restricted file is refused without the token, and the token goes only to the instance: the instance's districts are a public file on the bucket, read without it.",
+  "_comment": "What the Python client and the JavaScript library read from these catalogs: both test suites assert it, so the two read alike. Each catalog's folder is served at its root and read from its address. A restricted file is refused without the token, and the token goes only to the instance: the instance's districts are a public file on the bucket, read without it.",
   "instance": {
     "root": "https://geoservice.example/nepal",
     "address": "https://geoservice.example/nepal",
@@ -93,10 +93,22 @@
         "title": "Rainfall by district",
         "href": "https://bucket.example/portolan/climate/rainfall/collection.json",
         "kind": "table"
+      },
+      {
+        "id": "stations",
+        "title": "Stations",
+        "href": "https://bucket.example/portolan/climate/stations/collection.json",
+        "kind": "table"
       }
     ],
     "rows": {
       "rainfall": {
+        "rainfall": [
+          120.5,
+          98.0
+        ]
+      },
+      "stations": {
         "rainfall": [
           120.5,
           98.0

@@ -47,6 +47,12 @@ def _handler(server: _CatalogServer) -> type[BaseHTTPRequestHandler]:
             host = self.headers.get("Host", "")
             authorization = self.headers.get("Authorization")
             server.requests.append((f"http://{host}{self.path}", authorization))
+            if self.path.startswith("/moved/"):
+                self.send_response(301)
+                self.send_header("Location", self.path.removeprefix("/moved"))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
             name, _, path = urlparse(self.path).path.lstrip("/").partition("/")
             file = FIXTURE / name / path
             catalog = EXPECTED.get(name, {})
@@ -141,6 +147,10 @@ def test_reads_the_published_catalog_as_the_javascript_library_does(catalog_serv
     assert len(reader.rows("rain_by_district")) == len(EXPECTED["instance"]["rows"]["rain_by_district"]["period"])
     with pytest.raises(LookupError, match='no published dataset "missing"'):
         reader.dataset("missing")
+    # A catalog whose address redirects; a dataset given by its entry in the listing.
+    moved = GeoService(catalog_server.local(EXPECTED["portolan"]["address"]).replace("/portolan/", "/moved/portolan/"))
+    rainfall = next(entry for entry in moved.datasets() if entry["id"] == "rainfall")
+    assert _plain(moved.rows(rainfall)["rainfall"].tolist()) == EXPECTED["portolan"]["rows"]["rainfall"]["rainfall"]
 
 
 def test_reading_data_without_its_extra_names_the_extra() -> None:
@@ -257,7 +267,14 @@ def test_context_manager_closes_http_session() -> None:
 def test_accepts_custom_timeout() -> None:
     with patch("open_geo_service.client.service.httpx.Client") as mock_cls:
         GeoService("http://localhost", timeout=60)
-    mock_cls.assert_called_once_with(timeout=60)
+    mock_cls.assert_called_once_with(timeout=60, follow_redirects=True)
+
+
+def test_the_address_defaults_to_geoservice_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GEOSERVICE_BASE_URL", raising=False)
+    assert GeoService().address == "http://127.0.0.1:9000"
+    monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://env-host:4321/")
+    assert GeoService().address == "http://env-host:4321"
 
 
 def test_strips_trailing_slash() -> None:

@@ -11,6 +11,11 @@
       "rel": "child",
       "href": "./elevation/collection.json",
       "title": "Elevation"
+    },
+    {
+      "rel": "child",
+      "href": "./stations/collection.json",
+      "title": "Stations"
     }
   ]
 }

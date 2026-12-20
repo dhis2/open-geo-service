@@ -21,15 +21,16 @@ def _assets(collection: dict[str, Any]) -> list[dict[str, Any]]:
     return [asset for asset in assets.values() if isinstance(asset, dict)] if isinstance(assets, dict) else []
 
 
-def _is_parquet(asset: dict[str, Any]) -> bool:
-    return bool(_PARQUET.search(str(asset.get("type", "")))) or str(asset.get("href", "")).endswith(".parquet")
+def _has_parquet_type(asset: dict[str, Any]) -> bool:
+    return bool(_PARQUET.search(str(asset.get("type") or "")))
 
 
 def parquet_asset(collection: dict[str, Any]) -> dict[str, Any] | None:
-    """A table's or feature collection's Parquet file: its data asset in Parquet."""
+    """A table's or feature collection's Parquet file: its data asset of a Parquet type, else any Parquet file."""
     assets = _assets(collection)
-    data = [asset for asset in assets if "data" in (asset.get("roles") or []) and _is_parquet(asset)]
-    return next(iter(data or [asset for asset in assets if _is_parquet(asset)]), None)
+    data = [asset for asset in assets if "data" in (asset.get("roles") or []) and _has_parquet_type(asset)]
+    named = [asset for asset in assets if _has_parquet_type(asset) or str(asset.get("href", "")).endswith(".parquet")]
+    return next(iter(data or named), None)
 
 
 def icechunk_asset(collection: dict[str, Any]) -> dict[str, Any] | None:
@@ -51,10 +52,11 @@ def kind_of(collection: dict[str, Any]) -> Kind | None:
     file and lists its columns but no geometry (STAC's ``table:primary_geometry``); otherwise,
     with a Parquet file, features, as Portolan counts any GeoParquet. None for anything else.
     """
-    if icechunk_asset(collection) or collection.get("cube:dimensions"):
+    # Present counts, even empty, as in JavaScript: an empty list of columns still makes a table.
+    if icechunk_asset(collection) or collection.get("cube:dimensions") is not None:
         return "raster"
     if not parquet_asset(collection):
         return None
-    if collection.get("table:columns") and not collection.get("table:primary_geometry"):
+    if collection.get("table:columns") is not None and not collection.get("table:primary_geometry"):
         return "table"
     return "vector"

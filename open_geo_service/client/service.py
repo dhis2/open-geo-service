@@ -111,7 +111,9 @@ class GeoService:
     ) -> None:
         self.address = (address or _default_address()).rstrip("/")
         self._headers = dict(headers or {})
-        self._http = httpx.Client(timeout=timeout)
+        # A catalog's address may redirect, such as from http to https; httpx drops the
+        # Authorization header on a redirect to another host, so the token rule holds.
+        self._http = httpx.Client(timeout=timeout, follow_redirects=True)
 
     def close(self) -> None:
         """Close the underlying HTTP connection."""
@@ -160,7 +162,12 @@ class GeoService:
         return with_absolute_hrefs(self._get_json(href), href)
 
     def _collection_of(self, dataset: str | dict[str, Any]) -> dict[str, Any]:
-        return self.dataset(dataset) if isinstance(dataset, str) else dataset
+        """A dataset's collection, from its id, its entry in ``datasets()``, or the collection itself."""
+        if isinstance(dataset, str):
+            return self.dataset(dataset)
+        if "assets" not in dataset and isinstance(dataset.get("href"), str):
+            return self.collection(dataset["href"])
+        return dataset
 
     def open_dataset(self, dataset: str | dict[str, Any]) -> xr.Dataset:
         """A raster, by its id or collection, opened lazily as an xarray Dataset from its Icechunk repository.

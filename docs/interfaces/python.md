@@ -24,7 +24,7 @@ It has the same version as Open Geo Service, so version 0.3.0 reads what an Open
 
 A `GeoService` is made from an address: the instance's (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket or another Portolan catalog. Without one, it takes `GEOSERVICE_BASE_URL`, else `http://127.0.0.1:9000`. It sends the headers it is given with every request to its address's origin, never to another host the catalog names ([Restricted datasets](#restricted-datasets)). A document or file the server refuses raises `httpx.HTTPStatusError` with the server's reason: 401 or 403 for a restricted dataset the reader may not open.
 
-A dataset is given by its id or by its collection, as `dataset` returns it.
+A dataset is given by its id, its entry in `datasets()`, or its collection, as `dataset` returns it.
 
 | Method | What it gives |
 | --- | --- |

@@ -284,6 +284,19 @@ dev = [
 root_package = "open_geo_service"
 include_external_packages = true
 
+# The client is the base install: with its extras, it runs without the server stack.
+[[tool.importlinter.contracts]]
+name = "The client reaches nothing of the server stack"
+type = "forbidden"
+source_modules = ["open_geo_service.client"]
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "open_geo_service.config",
+    "open_geo_service.main",
+    "open_geo_service.storage",
+]
+
 [[tool.importlinter.contracts]]
 name = "Only the storage package reaches the backends and Icechunk"
 type = "protected"
