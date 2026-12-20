@@ -1,6 +1,6 @@
 # JavaScript library
 
-`open-geo-service` reads what an instance publishes, in the browser: its STAC catalog, its tables and feature collections, and what drawing its rasters and tables on a map takes. GeoService's own map viewer is built on it, and other web apps can use it to show the same data the same way.
+`open-geo-service` reads what an instance publishes, in the browser: its STAC catalog, its tables and feature collections, and what drawing its rasters and tables on a map takes. Open Geo Service's own map viewer is built on it, and other web apps can use it to show the same data the same way.
 
 It reads only the published catalog and the files the catalog names, so it works the same against an instance, a copy of its catalog in a bucket, or a restricted dataset the signed-in reader may open. It calls no other API route, holds no UI components, and leaves drawing to the app: it gives MapLibre styles and expressions and zarr-layer options, not layers.
 
@@ -17,7 +17,7 @@ The library is not on npm yet. It lives in the `app/packages/open-geo-service` f
 | `readCatalog(address)` | Every published dataset: its id, title, collection address and kind (`raster`, `vector` or `table`). `address` is the instance's (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket. |
 | `readDataset(address, id)` | One dataset's STAC collection, found by its id, with its files' addresses made absolute. |
 | `readFeatures(collection)` | A feature collection's features as GeoJSON, each with its bounding box as `bbox`. |
-| `readRows(collection)` | A table's or feature collection's rows, each period named as GeoService names it. |
+| `readRows(collection)` | A table's or feature collection's rows, each period named as Open Geo Service names it. |
 | `rasterLayer(collection, states)` | What drawing a raster takes: its repository, and zarr-layer's options for the steps chosen ([Rasters](#rasters)). |
 | `readFeatureStyle(collection)` | A feature collection's published MapLibre style, its tiles pointed at the collection's PMTiles archive. |
 | `tableMap(collection, rows)` | A table on a map: its controls, and for the steps chosen each feature's value, colour and a legend ([Tables on a map](#tables-on-a-map)). |
@@ -34,11 +34,11 @@ Every function that reads takes `headers` in its last argument, sent with each r
 --8<-- "token.ts:example"
 ```
 
-GeoService takes the same tokens on its catalog's files as on its openEO API, so an app signed in with the openEO JavaScript client can pass that client's token. An app on another origin has to send a token this way: GeoService does not accept cookies across origins. On GeoService's own pages, the browser's session is enough. A raster's repository is opened by the app, so it passes the token to icechunk-js itself, as the example under [Rasters](#rasters) shows.
+Open Geo Service takes the same tokens on its catalog's files as on its openEO API, so an app signed in with the openEO JavaScript client can pass that client's token. An app on another origin has to send a token this way: Open Geo Service does not accept cookies across origins. On Open Geo Service's own pages, the browser's session is enough. A raster's repository is opened by the app, so it passes the token to icechunk-js itself, as the example under [Rasters](#rasters) shows.
 
 ## Rasters
 
-A raster is read from its Icechunk repository, named by the collection's `icechunk` asset. `rasterLayer` gives what drawing it takes; opening the repository and adding the layer is the app's part. With icechunk-js and `@carbonplan/zarr-layer`, as GeoService's map viewer draws it:
+A raster is read from its Icechunk repository, named by the collection's `icechunk` asset. `rasterLayer` gives what drawing it takes; opening the repository and adding the layer is the app's part. With icechunk-js and `@carbonplan/zarr-layer`, as Open Geo Service's map viewer draws it:
 
 ```ts
 --8<-- "raster.ts:example"
@@ -56,7 +56,7 @@ A table has no fixed schema: its collection's `table:columns` says what each col
 
 ## Building a viewer
 
-The functions the ones above are built from, for an app that shows more than they do, as GeoService's map viewer does.
+The functions the ones above are built from, for an app that shows more than they do, as Open Geo Service's map viewer does.
 
 | Function | What it gives |
 | --- | --- |
