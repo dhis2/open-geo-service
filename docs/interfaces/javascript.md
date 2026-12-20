@@ -2,15 +2,9 @@
 
 `open-geo-service` reads what an instance publishes into a web app: its catalog of datasets, the rows of its tables and feature collections, and what it takes to draw its tables and rasters on a map. Open Geo Service's own map viewer is built on it.
 
-It reads only the published catalog and the files the catalog names, so it works the same against an instance, a copy of its catalog in a bucket, or a restricted dataset the signed-in reader may open. It holds no UI components and draws nothing: it gives GeoJSON, colours, legends and where a raster's data is, for any map library to draw. What MapLibre GL takes in its own shapes is in a separate entry, `open-geo-service/maplibre`.
+It computes nothing: it reads only the published catalog and the files the catalog names, so it works the same against an instance, a copy of its catalog in a bucket, or a restricted dataset the signed-in reader may open. It holds no UI components and draws nothing: it gives GeoJSON, colours, legends and where a raster's data is, for any map library to draw. What MapLibre GL takes in its own shapes is in a separate entry, `open-geo-service/maplibre`.
 
 The library is not on npm yet. It lives in the `app/packages/open-geo-service` folder of the repository, as an npm workspace of the web app, and is published once a second app uses it. Its functions may change until then.
-
-It reads what is stored and computes nothing: it gives a raster's value at a point, while a time series or a statistic over an area comes from the instance's [openEO API](../analysis/openeo.md), for which there is the [openEO JavaScript client](https://openeo.org/documentation/1.0/javascript/): it lists collections and processes, builds process graphs and runs them as jobs. The two meet at the catalog: a result published as a dataset is read with this library like any other, and a collection from the openEO client is the same STAC document `dataset` gives.
-
-## Other catalogs
-
-It reads other [Portolan](https://portolan.dev) and STAC catalogs too, as far as they hold what it reads. It finds a dataset's files by their media type and role, not by the names a writer gives them, and walks a catalog's sub-catalogs, whatever their layout. Their GeoParquet features and Parquet rows, vector tiles and styles read as an instance's do. A Cloud-Optimized GeoTIFF is left out of `datasets()`: rasters are read from Icechunk repositories only. What a table's columns mean, which `tableStyle` and the period names rest on, is in fields only Open Geo Service writes (`ogs:represents`), so a table from another catalog reads as rows but cannot be coloured over its features.
 
 ## Reading data
 
