@@ -6,24 +6,68 @@ It reads only the published catalog and the files the catalog names, so it works
 
 The library is not on npm yet. It lives in the `app/packages/open-geo-service` folder of the repository, as an npm workspace of the web app, and is published once a second app uses it. Its functions may change until then.
 
-## Start here
+It reads what is stored and computes nothing. A raster's value at a point, a time series or a statistic over an area comes from the instance's [openEO API](../analysis/openeo.md), for which there is the [openEO JavaScript client](https://openeo.org/documentation/1.0/javascript/): it lists collections and processes, builds process graphs and runs them as jobs. The two meet at the catalog: a result published as a dataset is read and drawn with this library like any other, and a collection from the openEO client is the same STAC document `readDataset` gives.
+
+## Functions
 
 ```ts
 --8<-- "read.ts:example"
 ```
 
-| Function | What it gives |
-| --- | --- |
-| `readCatalog(address)` | Every published dataset: its id, title, collection address and kind (`raster`, `vector` or `table`). `address` is the instance's (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket. |
-| `readDataset(address, id)` | One dataset's STAC collection, found by its id, with its files' addresses made absolute. |
-| `readFeatures(collection)` | A feature collection's features as GeoJSON, each with its bounding box as `bbox`. |
-| `readRows(collection)` | A table's or feature collection's rows, each period named as Open Geo Service names it. |
-| `tableStyle(collection, rows)` | How to draw a table on a map: its controls, and for the steps chosen each feature's value, colour and a legend ([Tables on a map](#tables-on-a-map)). |
-| `rasterSource(collection)`, `rasterStyle(collection)` | Where a raster's data is (its Icechunk repository and branch), and its variable, colours, value range, nodata and CRS ([Rasters](#rasters)). |
+| Function | Import from | What it gives |
+| --- | --- | --- |
+| `applyFilter(rows, columns, filter)` | `open-geo-service` | The rows of the feature and period chosen; every row where none is chosen. |
+| `choicesOf(rows, meanings)` | `open-geo-service` | The choices a table's rows hold besides feature and period, such as its value columns or a class. |
+| `classColormap(classes, colours)` | `open-geo-service` | A colormap and value range that give each class code of a categorical raster its own colour. |
+| `classNames(rasters)` | `open-geo-service` | The class names of categorical rasters, by code. |
+| `collectionIdFromHref(href)` | `open-geo-service` | A dataset's id from its collection's address. |
+| `colorExpression(idProperty, values, color, fallback)` | `open-geo-service/maplibre` | A MapLibre expression giving each feature the colour of its value. |
+| `columnMeanings(collection)` | `open-geo-service` | A table's feature, period, value, unit and choice columns, found by what `table:columns` says they represent. |
+| `columnOrder(row, columns)` | `open-geo-service` | A row's columns in their display order. |
+| `dimensionStates(dimensions)` | `open-geo-service` | Each non-spatial axis of a collection's `cube:dimensions`, with its steps, whether it is a slider or a dropdown, and the step to start on. |
+| `featureCollection(rows, names)` | `open-geo-service` | Rows as a GeoJSON feature collection, with the columns named. |
+| `featureIdProperty(features)` | `open-geo-service` | The property a feature collection's features are identified by, in its tiles and its GeoParquet file. |
+| `featureLabel(properties)` | `open-geo-service` | The name a feature reads as. |
+| `featureTiles(features)` | `open-geo-service` | The address of a feature collection's vector tiles, a PMTiles archive. |
+| `filterChoices(rows, columns, byFeature)` | `open-geo-service` | The features and periods the rows hold. |
+| `formatLegendValue(value)` | `open-geo-service` | A number written for a legend. |
+| `geometryOf(row)` | `open-geo-service` | A row's geometry and bounding box. |
+| `heading(name, columns)` | `open-geo-service` | A column's heading: its name, and its unit where the collection declares one. |
+| `hiddenColumns(rows, columns)` | `open-geo-service` | The columns hidden by default: those the collection marks hidden, and those that tell no row from another. |
+| `isInstanceFile(fileHref, href)` | `open-geo-service` | Whether a file is the instance's copy rather than a bucket's. |
+| `isMappable(meanings)` | `open-geo-service` | Whether rows with these column meanings can be drawn on a map: each names a feature and a value. |
+| `isMappableTable(href)` | `open-geo-service` | The same for a table, read by its collection's address. |
+| `legendGradient(colormap)` | `open-geo-service` | A CSS gradient of a colormap. |
+| `licenceOf(collection)` | `open-geo-service` | The licence the data may be used under, with its address. |
+| `onFirstCollection(rows, meanings)` | `open-geo-service` | The feature collection the rows report on, and its rows. |
+| `parquetRows(bytes, collection)` | `open-geo-service/parquet` | Rows from a Parquet file already fetched. |
+| `periodLabel(day, periodType)` | `open-geo-service` | A period's name from its first day (`2026-01`, `2026-W01`), as Open Geo Service names it. |
+| `periodsOf(rows, meanings)` | `open-geo-service` | The periods the rows hold, in order, with their names. |
+| `rasterSource(collection)` | `open-geo-service` | Where a raster's data is: its Icechunk repository and the branch to read. |
+| `rasterStyle(collection)` | `open-geo-service` | A raster's variable, colours, value range, nodata and CRS. |
+| `readCatalog(address)` | `open-geo-service` | Every published dataset: its id, title, collection address and kind (`raster`, `vector` or `table`). `address` is the instance's (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket. |
+| `readCollection(href)` | `open-geo-service` | A STAC collection by its address, with its files' addresses made absolute. |
+| `readDataset(address, id)` | `open-geo-service` | One dataset's STAC collection, found by its id, with its files' addresses made absolute. |
+| `readFeatures(collection)` | `open-geo-service/parquet` | A feature collection's features as GeoJSON, each with its bounding box as `bbox`. |
+| `readFeatureStyle(collection)` | `open-geo-service/maplibre` | A feature collection's published MapLibre style, with the attribution its licence requires, its tiles pointed at the collection's PMTiles archive. |
+| `readRows(collection)` | `open-geo-service/parquet` | A table's or feature collection's rows, each period named as Open Geo Service names it. Given the instance's address for the collection as `instanceHref`, it reads the instance's copy when a bucket's copy refuses. |
+| `represented(columns, meaning)` | `open-geo-service` | The name of the column that represents a meaning, such as `feature_id`. |
+| `selectorOf(states)` | `open-geo-service/maplibre` | `@carbonplan/zarr-layer`'s selector for the steps chosen. |
+| `sourceOf(collection)` | `open-geo-service` | Who made the data. |
+| `sourceRasters(collection)` | `open-geo-service` | The rasters a table was computed from. |
+| `stepDisplay(state, index)` | `open-geo-service` | How one step of an axis reads (`2026-03`, `1–4`). |
+| `stepIndices(states)` | `open-geo-service` | The step chosen on each axis, by index. |
+| `tableStyle(collection, rows)` | `open-geo-service` | How to draw a table over its features: the choices its rows hold, as `dimensions`, and for the steps chosen each feature's value and colour, the value range, unit and a legend. |
+| `toCsv(rows, names, label)` | `open-geo-service` | Rows as the text of a CSV file. |
+| `toGeoJson(rows, names)` | `open-geo-service` | Rows as the text of a GeoJSON file. |
+| `valueRange(rows, selection)` | `open-geo-service` | The range of a value over every period. |
+| `valuesByFeature(rows, meanings, selection)` | `open-geo-service` | The values of one period and choice, by feature id. |
+| `valueScale(colours, range)` | `open-geo-service` | A continuous colour scale over a value range (chroma-js). |
+| `valueUnit(collection, rows, meanings, value)` | `open-geo-service` | A value column's unit. |
+| `withAbsoluteHrefs(collection, url)` | `open-geo-service` | A collection already fetched, with its files' and links' addresses made absolute. |
+| `zarrLayerOptions(collection, states)` | `open-geo-service/maplibre` | `@carbonplan/zarr-layer`'s options for a raster at the steps chosen. |
 
-`readRows` and `readFeatures` come from `open-geo-service/parquet`, so the Parquet reader loads only in apps or pages that read rows. A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
-
-It reads what is stored and computes nothing. A raster's value at a point, a time series or a statistic over an area comes from the instance's [openEO API](../analysis/openeo.md), for which there is the [openEO JavaScript client](https://openeo.org/documentation/1.0/javascript/): it lists collections and processes, builds process graphs and runs them as jobs. The two meet at the catalog: a result published as a dataset is read and drawn with this library like any other, and a collection from the openEO client is the same STAC document `readDataset` gives.
+The package has three entries. `open-geo-service/parquet` holds the Parquet reader, so it loads only in apps or pages that read rows; `open-geo-service/maplibre` holds what MapLibre GL takes in its own shapes. Every function that reads also takes `headers` in its last argument ([Restricted datasets](#restricted-datasets)). A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
 
 ## Restricted datasets
 
@@ -53,12 +97,6 @@ A raster is read from its Icechunk repository: `rasterSource` gives its address 
 
 `open-geo-service/maplibre` gives what MapLibre GL takes in its own shapes: an expression to colour features by, a feature collection's published style, and the options of `@carbonplan/zarr-layer`, a MapLibre custom layer that draws a raster on the GPU. Open Geo Service's map viewer draws with these.
 
-| Function | What it gives |
-| --- | --- |
-| `readFeatureStyle(collection)` | A feature collection's published MapLibre style, with the attribution its licence requires, its tiles pointed at the collection's PMTiles archive. |
-| `zarrLayerOptions(collection, states)` | zarr-layer's options for a raster at the steps chosen. |
-| `selectorOf(states)` | zarr-layer's selector for the steps chosen, when the reader picks another step. |
-
 A table over its features:
 
 ```ts
@@ -70,35 +108,6 @@ A raster, with icechunk-js and zarr-layer:
 ```ts
 --8<-- "raster.ts:example"
 ```
-
-## Building a viewer
-
-The functions the ones above are built from, for an app that shows more than they do, as Open Geo Service's map viewer does.
-
-| Function | What it gives |
-| --- | --- |
-| `readCollection(href)`, `withAbsoluteHrefs(collection, url)` | A STAC collection by its address, or one already fetched, with its assets' and links' addresses made absolute. |
-| `isMappableTable(href)` | Whether a table's rows can be drawn on a map: each names a feature, a period and a value. |
-| `collectionIdFromHref(href)` | A dataset's id from its collection's address. |
-| `sourceOf`, `licenceOf` | Who made the data, and the licence it may be used under. |
-| `isInstanceFile(fileHref, href)` | Whether a file is the instance's copy rather than a bucket's. `readRows` takes the instance's address for a collection as `instanceHref`, and reads the instance's copy when a bucket's copy refuses. |
-| `dimensionStates(collection['cube:dimensions'])` | Each non-spatial axis a reader steps through, with its steps, a slider or dropdown, and the step to start on. |
-| `stepDisplay(state, index)` | How one step reads (`2026-03`, `1–4`). |
-| `stepIndices(states)` | The step chosen on each axis, by index. |
-| `legendGradient(colormap)`, `formatLegendValue(value)` | A CSS gradient and the numbers for a legend. |
-| `featureIdProperty(features)` | The property a feature collection's features are identified by, in its tiles and its GeoParquet file. |
-| `featureTiles(features)` | The address of a feature collection's PMTiles archive. |
-| `featureLabel(properties)` | The name a feature reads as. |
-| `classNames(rasters)`, `sourceRasters(collection)` | The class names of the categorical rasters a table was computed from, for `tableStyle` to name a class by. |
-| `columnMeanings(collection)`, `represented(columns, meaning)` | A table's feature, period, value, unit and choice columns. |
-| `periodsOf`, `choicesOf`, `onFirstCollection` | The periods and choices a table's rows hold, and the feature collection they report on. |
-| `valuesByFeature`, `valueRange`, `valueUnit` | The values of one period and choice by feature, their range over every period, and their unit. |
-| `periodLabel(day, periodType)` | A period's name from its first day (`2026-01`, `2026-W01`). |
-| `hiddenColumns`, `columnOrder`, `heading` | Which columns a viewer shows by default, in what order, and their headings with units. |
-| `filterChoices`, `applyFilter` | The features and periods a table's rows hold, and the rows of the ones chosen. |
-| `geometryOf(row)` | A row's geometry and bounding box. |
-| `featureCollection(rows, names)`, `toGeoJson(rows, names)`, `toCsv(rows, names, label)` | Rows as GeoJSON, or as the text of a GeoJSON or CSV file, with the columns named. |
-| `parquetRows(bytes, collection)` | Rows from a Parquet file already fetched. |
 
 ## Dependencies
 
