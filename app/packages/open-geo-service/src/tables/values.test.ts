@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import type { Collection } from '../stac'
 import { columnMeanings, isMappable } from './columns'
-import { choicesOf, classNames, colorExpression, periodsOf, valuesByFeature } from './values'
+import { colorExpression } from '../maplibre'
+import { choicesOf, classNames, periodsOf, valuesByFeature } from './values'
 import { tableMap } from './map'
 
 // A per-class table with its own column names, as a table template's schema may declare.
@@ -85,9 +86,11 @@ test('colours the features of one period and class of the first collection, on a
         ['choice:landcover', ['Forest', 'crops'], 0],
     ])
     const january = table!.dimensions.map((state) => ({ ...state, index: 0 }))
-    const { byFeature, range, legend } = table!.values(january)
+    const { byFeature, colourOf, range, legend } = table!.values(january)
     expect([...byFeature]).toEqual([['D1', 0.5]])
     expect(range).toEqual([0.5, 0.6])
+    // D2's row has no value, so it gets no colour.
+    expect([colourOf('D1')?.startsWith('#'), colourOf('D2')]).toEqual([true, null])
     expect(legend.colormap).toHaveLength(32)
     expect(colorExpression('code', byFeature, (v) => `c${v}`, 'none')).toEqual([
         'match',

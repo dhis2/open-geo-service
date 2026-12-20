@@ -24,11 +24,11 @@ export {
     type LegendStyle,
     type RasterStyle,
 } from './rasters/style'
-export { rasterLayer, type RasterLayer } from './rasters/layer'
-export { featureIdProperty, readFeatureStyle, type FeatureStyle } from './features'
+export { rasterSource, stepIndices } from './rasters/source'
+export { featureIdProperty, featureTiles } from './features'
 export { tableMap, type TableMap, type TableValues } from './tables/map'
 export { applyFilter, filterChoices, type Filter, type FilterChoices } from './tables/filters'
-export { dimensionStates, selectorOf, stepDisplay, type DimensionState, type Steps } from './rasters/dimensions'
+export { dimensionStates, stepDisplay, type DimensionState, type Steps } from './rasters/dimensions'
 export {
     columnMeanings,
     isMappable,
@@ -47,7 +47,6 @@ export { geometryOf, type Geometry, type Placed } from './tables/geometry'
 export {
     choicesOf,
     classNames,
-    colorExpression,
     onFirstCollection,
     periodsOf,
     sourceRasters,

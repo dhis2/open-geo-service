@@ -20,6 +20,8 @@ export type TableValues = {
     range: [number, number]
     units: string
     colour: (value: number) => string
+    /** A feature's colour by its id, as a CSS colour; null for a feature without a value. */
+    colourOf: (featureId: string) => string | null
     legend: LegendStyle
 }
 
@@ -97,11 +99,17 @@ export function tableMap(collection: Collection, all: Row[], classNames = new Ma
             const range = valueRange(rows, selection) ?? [0, 1]
             const units = valueUnit(collection, rows, meanings, selection.value)
             const scale = valueScale(colours, range)
+            const byFeature = valuesByFeature(rows, meanings, selection)
+            const colour = (value: number) => scale(value).hex()
             return {
-                byFeature: valuesByFeature(rows, meanings, selection),
+                byFeature,
                 range,
                 units,
-                colour: (value) => scale(value).hex(),
+                colour,
+                colourOf: (featureId) => {
+                    const value = byFeature.get(featureId)
+                    return value === undefined ? null : colour(value)
+                },
                 legend: { colormap: scale.colors(32), clim: range, classes: [], classColours: [], units },
             }
         },

@@ -170,12 +170,3 @@ export function stepDisplay(state: Pick<DimensionState, 'key' | 'steps'>, i: num
     }
     return String(value)
 }
-
-/**
- * The selector that pins every axis to its chosen step, by index. ZarrLayer resolves a bare
- * value against the axis's coordinates first, and a CF time axis holds raw offsets that never
- * match a step (CLIM-1003), so the index is given outright.
- */
-export function selectorOf(states: DimensionState[]): Record<string, { selected: number; type: 'index' }> {
-    return Object.fromEntries(states.map((state) => [state.key, { selected: state.index, type: 'index' as const }]))
-}

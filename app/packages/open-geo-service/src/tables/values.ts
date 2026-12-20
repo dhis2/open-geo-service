@@ -1,4 +1,3 @@
-import type { ExpressionSpecification } from 'maplibre-gl'
 import { readCollection, type ReadOptions } from '../catalog'
 import type { ClassEntry, Collection } from '../stac'
 import type { Cell, Meanings, Row } from './columns'
@@ -83,23 +82,6 @@ export function valueRange(rows: Row[], selection: Selection): [number, number] 
         }
     }
     return lo <= hi ? [lo, hi] : null
-}
-
-/**
- * A MapLibre expression giving each feature the colour of its value, matched on the tiles'
- * identifier property, and `fallback` to a feature without one.
- */
-export function colorExpression(
-    idProperty: string,
-    values: Map<string, number>,
-    color: (value: number) => string,
-    fallback: string,
-): ExpressionSpecification | string {
-    if (values.size === 0) {
-        return fallback
-    }
-    const pairs = [...values].flatMap(([id, value]) => [id, color(value)])
-    return ['match', ['to-string', ['get', idProperty]], ...pairs, fallback] as ExpressionSpecification
 }
 
 /** The value column's unit: declared on the column, else the unit column of its rows. */

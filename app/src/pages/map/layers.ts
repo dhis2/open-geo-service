@@ -10,27 +10,31 @@ import { instanceUrl } from '../../app/config'
 import { fetchCollection, fetchInstanceCollection } from './catalog'
 import {
     classNames,
-    colorExpression,
     dimensionStates,
     featureIdProperty,
     featureLabel,
     formatLegendValue,
     isInstanceFile,
     licenceOf,
-    rasterLayer,
-    readFeatureStyle,
-    selectorOf,
+    rasterSource,
+    rasterStyle,
     sourceOf,
     sourceRasters,
     tableMap,
     type CatalogEntry,
     type Collection,
     type DimensionState,
-    type FeatureStyle,
     type Kind,
     type LegendStyle,
     type Row,
 } from 'open-geo-service'
+import {
+    colorExpression,
+    readFeatureStyle,
+    selectorOf,
+    zarrLayerOptions,
+    type FeatureStyle,
+} from 'open-geo-service/maplibre'
 
 setWorkerUrl(workerUrl)
 // A feature collection is drawn from its PMTiles archive (CLIM-1177): MapLibre reads the tiles
@@ -219,7 +223,8 @@ async function showRaster(
     superseded: () => boolean,
 ): Promise<Shown | null> {
     const dimensions = dimensionStates(collection['cube:dimensions'])
-    const { repository, branch, options, style } = rasterLayer(collection, dimensions)
+    const { repository, branch } = rasterSource(collection)
+    const style = rasterStyle(collection)
     // A raster is read from its Icechunk repository (CLIM-1580): the browser resolves chunks from
     // the manifests itself, so a bucket or CDN can serve the files too.
     let store: IcechunkStore
@@ -233,7 +238,7 @@ async function showRaster(
     }
     let layer: ZarrLayer
     try {
-        layer = new ZarrLayer({ id: RASTER_LAYER, store, opacity: 1, ...options })
+        layer = new ZarrLayer({ id: RASTER_LAYER, store, opacity: 1, ...zarrLayerOptions(collection, dimensions) })
         map.addLayer(layer)
         // Boundaries and labels stay above the data.
         for (const item of map.getStyle().layers) {
