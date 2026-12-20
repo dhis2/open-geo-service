@@ -1,20 +1,22 @@
 import { parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
-import { ReadError, type ReadOptions, type WithFiles } from '../catalog'
+import { parquetAsset } from '../assets'
+import { ReadError, type ReadOptions } from '../catalog'
+import type { Collection } from '../stac'
 import type { Cell, Row, WithColumns } from './columns'
 import { featureCollection, type FeatureCollection } from './export'
 import { isGeometry } from './geometry'
 import { periodLabel } from './periods'
 
 /**
- * The rows of a table's or feature collection's `data` asset, read whole from its Parquet file.
+ * The rows of a table's or feature collection's Parquet file, read whole.
  * Dates read as ISO days and times as ISO instants, a geometry as GeoJSON, and big integers as
  * numbers. Where the collection names a period type, each row gets its period's name as `period`
  * (`2026-01`, `2026-W01`), as Open Geo Service names it. The collection's hrefs are absolute, as
  * `readDataset` and `readCollection` give them.
  */
-export async function readRows(collection: WithColumns & WithFiles, { headers }: ReadOptions = {}): Promise<Row[]> {
-    const href = collection.assets?.data?.href
+export async function readRows(collection: Collection, { headers }: ReadOptions = {}): Promise<Row[]> {
+    const href = parquetAsset(collection)?.href
     if (!href) {
         throw new Error('No Parquet file found in this collection.')
     }
@@ -29,10 +31,7 @@ export async function readRows(collection: WithColumns & WithFiles, { headers }:
  * A feature collection's features as GeoJSON, read as `readRows` reads them: each feature's
  * geometry, its bounding box as `bbox`, and every other column as a property.
  */
-export async function readFeatures(
-    collection: WithColumns & WithFiles,
-    options?: ReadOptions,
-): Promise<FeatureCollection> {
+export async function readFeatures(collection: Collection, options?: ReadOptions): Promise<FeatureCollection> {
     const rows = await readRows(collection, options)
     return featureCollection(rows, Object.keys(rows[0] ?? {}))
 }

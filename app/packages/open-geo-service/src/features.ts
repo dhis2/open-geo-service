@@ -1,3 +1,4 @@
+import { tilesAsset } from './assets'
 import type { Collection } from './stac'
 
 /** The tile property a feature collection's features are identified by: its key `feature_id` column. */
@@ -9,5 +10,5 @@ export function featureIdProperty(features: Collection): string | undefined {
 
 /** A feature collection's vector tiles: the address of its PMTiles archive, if it has one. */
 export function featureTiles(features: Collection): string | undefined {
-    return features.assets?.tiles?.href
+    return tilesAsset(features)?.href
 }

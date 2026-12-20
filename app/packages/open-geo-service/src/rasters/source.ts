@@ -1,3 +1,4 @@
+import { icechunkAsset } from '../assets'
 import type { Collection } from '../stac'
 import type { DimensionState } from './dimensions'
 
@@ -7,7 +8,7 @@ import type { DimensionState } from './dimensions'
  * as icechunk-js, whose store zarrita reads. Throws when the collection has no Icechunk repository.
  */
 export function rasterSource(collection: Collection): { repository: string; branch: string } {
-    const repository = collection.assets?.icechunk?.href
+    const repository = icechunkAsset(collection)?.href
     if (!repository) {
         throw new Error('No Icechunk asset found in this collection.')
     }

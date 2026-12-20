@@ -205,7 +205,7 @@ export async function showDataset(
     if (entry.kind === 'table') {
         return showTable(map, collection, entry, catalog, superseded)
     }
-    return collection.assets?.data?.type === 'application/vnd.apache.parquet'
+    return entry.kind === 'vector'
         ? showFeatures(map, collection, entry, superseded)
         : showRaster(map, collection, entry.id, superseded)
 }

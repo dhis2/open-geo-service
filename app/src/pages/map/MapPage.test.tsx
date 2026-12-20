@@ -183,7 +183,7 @@ const chirps = {
     description: 'Monthly rainfall total over land.',
     license: 'CC-BY-4.0',
     keywords: ['zarr', 'stac', 'precip', 'CHIRPS v3'],
-    assets: { icechunk: { href: './icechunk/repo', roles: ['data'] } },
+    assets: { icechunk: { href: './icechunk/repo', type: 'application/vnd.zarr+icechunk', roles: ['data'] } },
     renders: {
         default: { colormap: { 0: '#ffffff', 255: '#0000ff' }, rescale: [[0, 499.7]], 'ogs:variable': 'precip' },
     },
@@ -267,7 +267,13 @@ test('draws each class of a categorical raster in its own colour, with a legend 
             ...chirps,
             id: 'rasters/landcover',
             'cube:dimensions': {},
-            assets: { icechunk: { href: './icechunk/repo', 'classification:classes': classes } },
+            assets: {
+                icechunk: {
+                    href: './icechunk/repo',
+                    type: 'application/vnd.zarr+icechunk',
+                    'classification:classes': classes,
+                },
+            },
         },
     })
     expect(await screen.findByText('Cropland')).toBeTruthy()
@@ -290,7 +296,7 @@ test("draws a feature collection with the instance's style when its collection h
         ],
         assets: {
             data: { href: './data.parquet', type: 'application/vnd.apache.parquet' },
-            tiles: { href: './tiles.pmtiles' },
+            tiles: { href: './tiles.pmtiles', type: 'application/vnd.pmtiles' },
         },
         'table:row_count': 77,
     }
@@ -303,7 +309,7 @@ test("draws a feature collection with the instance's style when its collection h
         },
         'GET /catalog/vectors/districts/collection.json': {
             ...districts,
-            assets: { ...districts.assets, style: { href: './style.json' } },
+            assets: { ...districts.assets, style: { href: './style.json', roles: ['style'] } },
         },
         'GET /catalog/vectors/districts/style.json': new Response(null, { status: 403 }),
         'GET /stac/vectors/districts/collection.json': districts,
@@ -368,7 +374,10 @@ test('choosing a dataset draws it, and choosing none takes it down', async () =>
 const districts = {
     'GET /stac/vectors/districts/collection.json': {
         id: 'vectors/districts',
-        assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
+        assets: {
+            tiles: { href: './tiles.pmtiles', type: 'application/vnd.pmtiles' },
+            style: { href: './style.json', roles: ['style'] },
+        },
         'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
     },
     'GET /stac/vectors/districts/style.json': {
@@ -387,6 +396,7 @@ test("colours a table's features by their value, and recolours them for the clas
         assets: {
             icechunk: {
                 href: './icechunk/repo',
+                type: 'application/vnd.zarr+icechunk',
                 'classification:classes': [
                     { value: 10, description: 'Cropland' },
                     { value: 12, description: 'Tree cover' },

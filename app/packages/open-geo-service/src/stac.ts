@@ -1,6 +1,7 @@
 import type { TableColumn } from './tables/columns'
 
-// The members of the STAC documents GeoService publishes that these functions read.
+// The members of the STAC documents these functions read: those any catalog may hold, and the
+// `ogs:` fields Open Geo Service adds.
 
 export type StacLink = { rel: string; href?: string; title?: string; type?: string }
 
@@ -42,6 +43,7 @@ export type Collection = {
     'cube:variables'?: Record<string, { unit?: string }>
     'proj:code'?: string
     'table:row_count'?: number
+    'table:primary_geometry'?: string
     /** What each column of a table or feature collection holds; `ogs:represents` says what it means. */
     'table:columns'?: TableColumn[]
 }

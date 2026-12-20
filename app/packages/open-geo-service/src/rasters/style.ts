@@ -1,4 +1,5 @@
 import chroma from 'chroma-js'
+import { icechunkAsset } from '../assets'
 import type { ClassEntry, Collection } from '../stac'
 import { dimensionStates, type DimensionState } from './dimensions'
 
@@ -50,7 +51,7 @@ function classColormap(classes: ClassEntry[], colours: string[]): { colormap: st
 /** A raster collection's style, from its `icechunk` asset and its default render. */
 export function rasterStyle(collection: Collection): RasterStyle {
     const render = collection.renders?.default ?? {}
-    const classes = collection.assets?.icechunk?.['classification:classes'] ?? []
+    const classes = icechunkAsset(collection)?.['classification:classes'] ?? []
     const colours = classColours(classes)
     const { colormap, clim } = classes.length
         ? classColormap(classes, colours)

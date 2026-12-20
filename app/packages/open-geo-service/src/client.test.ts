@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, onTestFinished, test, vi } from 'vitest'
-import { GeoService, rasterStyle } from '.'
+import { featureTiles, GeoService, rasterStyle } from '.'
 
 const INSTANCE = 'https://geoservice.example/nepal'
 
@@ -71,4 +71,73 @@ test('reads datasets, features and raster values from an instance, sending its h
     expect(sent.slice(before).map(([url, authorization]) => [url.startsWith(repository), authorization])).toEqual(
         Array(sent.length - before).fill([true, 'Bearer renewed']),
     )
+})
+
+test('lists and reads any Portolan catalog by its files, whatever its layout and asset keys', async () => {
+    const parquet = readFileSync('src/test/districts.parquet')
+    const BUCKET = 'https://bucket.example/portolan'
+    const documents: Record<string, unknown> = {
+        [`${BUCKET}/catalog.json`]: {
+            type: 'Catalog',
+            links: [
+                { rel: 'child', href: './districts/collection.json', title: 'Districts' },
+                { rel: 'child', href: './climate/catalog.json' },
+            ],
+        },
+        [`${BUCKET}/districts/collection.json`]: {
+            type: 'Collection',
+            'table:primary_geometry': 'geometry',
+            assets: {
+                'districts.parquet': {
+                    href: './districts.parquet',
+                    type: 'application/vnd.apache.parquet',
+                    roles: ['data'],
+                },
+                'districts.pmtiles': {
+                    href: './districts.pmtiles',
+                    type: 'application/vnd.pmtiles',
+                    roles: ['visual'],
+                },
+            },
+        },
+        [`${BUCKET}/climate/catalog.json`]: {
+            type: 'Catalog',
+            links: [
+                { rel: 'child', href: './rainfall/collection.json', title: 'Rainfall by district' },
+                { rel: 'child', href: './elevation/collection.json', title: 'Elevation' },
+            ],
+        },
+        [`${BUCKET}/climate/rainfall/collection.json`]: {
+            type: 'Collection',
+            'table:columns': [{ name: 'district' }, { name: 'rainfall' }],
+            assets: { rows: { href: './rainfall.parquet', type: 'application/vnd.apache.parquet', roles: ['data'] } },
+        },
+        // A Cloud-Optimized GeoTIFF holds nothing these functions read, so it is not listed.
+        [`${BUCKET}/climate/elevation/collection.json`]: {
+            type: 'Collection',
+            assets: { dem: { href: './dem.tif', type: 'image/tiff; application=geotiff', roles: ['data'] } },
+        },
+    }
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) =>
+            url.endsWith('.parquet') ? new Response(parquet) : Response.json(documents[url]),
+        ),
+    )
+    onTestFinished(() => void vi.unstubAllGlobals())
+    const service = new GeoService(`${BUCKET}/catalog.json`)
+
+    expect(await service.datasets()).toEqual([
+        { id: 'districts', title: 'Districts', href: `${BUCKET}/districts/collection.json`, kind: 'vector' },
+        {
+            id: 'rainfall',
+            title: 'Rainfall by district',
+            href: `${BUCKET}/climate/rainfall/collection.json`,
+            kind: 'table',
+        },
+    ])
+    const districts = await service.dataset('districts')
+    expect(featureTiles(districts)).toBe(`${BUCKET}/districts/districts.pmtiles`)
+    const features = await service.features(districts)
+    expect(features.features[0]).toMatchObject({ type: 'Feature', geometry: { type: expect.any(String) } })
 })

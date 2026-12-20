@@ -1,3 +1,4 @@
+import { kindOf } from './assets'
 import type { CatalogEntry, Collection, Kind, StacLink } from './stac'
 
 // Reading the STAC catalog GeoService publishes, and finding a collection's files.
@@ -54,7 +55,8 @@ export async function readCollection<T extends WithFiles>(url: string, options?:
     return withAbsoluteHrefs(await readJson<T>(url, options), url)
 }
 
-// The root links one catalog per kind, and a collection's kind is the catalog that lists it.
+// A catalog that names a kind, as Open Geo Service's `rasters`, `vectors` and `tables` catalogs do,
+// gives it to every collection it lists, so they need not be read to be listed.
 const CATALOG_KINDS: Record<string, Kind> = { rasters: 'raster', vectors: 'vector', tables: 'table' }
 
 // Every href is resolved against the document it is in: a written catalog names its children
@@ -65,9 +67,12 @@ function childLinks(document: { links?: StacLink[] }, url: string): { href: stri
         .map((link) => ({ href: new URL(link.href ?? '', url).href, title: link.title }))
 }
 
+type CatalogDocument = { type?: string; id?: string; links?: StacLink[] }
+
 /**
  * The dataset id of a collection, from its address `.../<id>/collection.json`: the folder a
- * collection is written in. A collection's own `id` also names its kind (`rasters/<id>`).
+ * collection is written in. An Open Geo Service collection's own `id` also names its kind
+ * (`rasters/<id>`).
  */
 function collectionIdFromHref(href: string): string {
     const segments = new URL(href).pathname.split('/').filter(Boolean)
@@ -90,26 +95,53 @@ function catalogUrl(address: string): string {
 }
 
 /**
- * Every published dataset, from the catalog of the instance at `address`
- * (`https://example.org/geoservice`), or from the catalog `address` names, such as a copy in a
- * bucket; ReadError when the root or a kind's catalog refuses.
+ * Every dataset in the catalog at `address` (as `catalogUrl` finds it) and the catalogs under it:
+ * an Open Geo Service instance's, or any Portolan or STAC catalog, such as a copy in a bucket.
+ * A collection's kind is the one its catalog names, else read from its files (`kindOf`); one that
+ * cannot be read, or holds nothing these functions read, is left out. ReadError when a catalog
+ * refuses.
  */
 export async function readCatalog(address: string, options?: ReadOptions): Promise<CatalogEntry[]> {
+    const seen = new Set<string>()
+    const entry = (href: string, title: string | undefined, kind: Kind): CatalogEntry => {
+        const id = collectionIdFromHref(href)
+        return { id, title: title ?? id, href, kind }
+    }
+    const walk = async (url: string, document: CatalogDocument, named?: Kind): Promise<CatalogEntry[]> => {
+        const kind = CATALOG_KINDS[document.id ?? ''] ?? named
+        const children = await Promise.all(
+            childLinks(document, url).map(async (child): Promise<CatalogEntry[]> => {
+                if (seen.has(child.href)) {
+                    return []
+                }
+                seen.add(child.href)
+                // A collection is named collection.json, so one in a kind's catalog is listed unread.
+                if (kind && child.href.endsWith('/collection.json')) {
+                    return [entry(child.href, child.title, kind)]
+                }
+                const read = await readJson<CatalogDocument & Collection>(child.href, options).catch(
+                    (error: unknown) => {
+                        if (child.href.endsWith('/collection.json')) {
+                            return null
+                        }
+                        throw error
+                    },
+                )
+                if (!read) {
+                    return []
+                }
+                if (read.type !== 'Collection') {
+                    return walk(child.href, read, kind)
+                }
+                const found = kind ?? kindOf(read)
+                return found ? [entry(child.href, child.title ?? read.title, found)] : []
+            }),
+        )
+        return children.flat()
+    }
     const root = catalogUrl(address)
-    const catalogs = await Promise.all(
-        childLinks(await readJson(root, options), root).map(async (link) => {
-            const catalog = await readJson<{ id?: string; links?: StacLink[] }>(link.href, options)
-            const kind = CATALOG_KINDS[catalog.id ?? '']
-            if (!kind) {
-                return []
-            }
-            return childLinks(catalog, link.href).map((child) => {
-                const id = collectionIdFromHref(child.href)
-                return { id, title: child.title ?? id, href: child.href, kind }
-            })
-        }),
-    )
-    return catalogs.flat().filter((entry) => entry.id)
+    seen.add(root)
+    return (await walk(root, await readJson<CatalogDocument>(root, options))).filter((item) => item.id)
 }
 
 /**

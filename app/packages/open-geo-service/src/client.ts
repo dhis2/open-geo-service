@@ -1,6 +1,7 @@
 import { readCatalog, readCollection, readDataset, type ReadOptions } from './catalog'
 import type { DimensionState } from './rasters/dimensions'
 import type { OpenedRaster } from './rasters/value'
+import { rasterSource } from './rasters/source'
 import { rasterStyle } from './rasters/style'
 import type { CatalogEntry, Collection } from './stac'
 import type { Row } from './tables/columns'
@@ -88,7 +89,7 @@ export class GeoService {
         dimensions: DimensionState[] = rasterStyle(collection).dimensions,
     ): Promise<number | null> {
         const { openRaster, valueIn } = await import('./rasters/value')
-        const key = collection.assets?.icechunk?.href ?? ''
+        const key = rasterSource(collection).repository
         let raster = this.#rasters.get(key)
         if (!raster) {
             raster = openRaster(collection, this.#options())

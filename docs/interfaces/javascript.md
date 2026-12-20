@@ -8,17 +8,21 @@ The library is not on npm yet. It lives in the `app/packages/open-geo-service` f
 
 It reads what is stored and computes nothing: it gives a raster's value at a point, while a time series or a statistic over an area comes from the instance's [openEO API](../analysis/openeo.md), for which there is the [openEO JavaScript client](https://openeo.org/documentation/1.0/javascript/): it lists collections and processes, builds process graphs and runs them as jobs. The two meet at the catalog: a result published as a dataset is read with this library like any other, and a collection from the openEO client is the same STAC document `dataset` gives.
 
+## Other catalogs
+
+It reads other [Portolan](https://portolan.dev) and STAC catalogs too, as far as they hold what it reads. It finds a dataset's files by their media type and role, not by the names a writer gives them, and walks a catalog's sub-catalogs, whatever their layout. Their GeoParquet features and Parquet rows, vector tiles and styles read as an instance's do. A Cloud-Optimized GeoTIFF is left out of `datasets()`: rasters are read from Icechunk repositories only. What a table's columns mean, which `tableStyle` and the period names rest on, is in fields only Open Geo Service writes (`ogs:represents`), so a table from another catalog reads as rows but cannot be coloured over its features.
+
 ## Reading data
 
 ```ts
 --8<-- "read.ts:example"
 ```
 
-A `GeoService` is made from an address: the instance's (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket. It reads only the published catalog and the files the catalog names, and sends the headers it is given with every request ([Restricted datasets](#restricted-datasets)). A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
+A `GeoService` is made from an address: the instance's (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket or another Portolan catalog. It reads only the published catalog and the files the catalog names, and sends the headers it is given with every request ([Restricted datasets](#restricted-datasets)). A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
 
 | Method | What it gives |
 | --- | --- |
-| `datasets()` | Every published dataset: its id, title, collection address and kind (`raster`, `vector` or `table`). |
+| `datasets()` | Every dataset in the catalog and the catalogs under it: its id, title, collection address and kind (`raster`, `vector` or `table`). A collection's kind is the one its catalog names, as an instance's catalogs do, else told from its files: an Icechunk repository or data cube is a raster, a Parquet file whose collection lists its columns but no geometry a table, any other Parquet file features. |
 | `dataset(id)` | One dataset's STAC collection, found by its id. |
 | `collection(href)` | A STAC collection by its address, such as a dataset's `href`, with its files' addresses made absolute. |
 | `rows(collection)` | A table's or feature collection's rows: dates as ISO days, a geometry as GeoJSON, and each period's name as `period` (`2026-01`, `2026-W01`), as Open Geo Service names it. The Parquet reader loads on the first call, so an app that reads no rows never downloads it. |

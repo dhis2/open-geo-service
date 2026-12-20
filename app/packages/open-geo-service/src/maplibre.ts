@@ -2,6 +2,7 @@
 // `@carbonplan/zarr-layer`, a MapLibre custom layer. Everything else in the package is the same
 // for any map library.
 import type { ExpressionSpecification } from 'maplibre-gl'
+import { styleAsset } from './assets'
 import { readJson } from './catalog'
 import type { GeoService } from './client'
 import { featureTiles } from './features'
@@ -44,7 +45,7 @@ export async function readFeatureStyle(
     if (!tiles) {
         throw new Error('This vector dataset has no vector tiles. Refresh it to build them.')
     }
-    const href = collection.assets?.style?.href ?? styleHref
+    const href = styleAsset(collection)?.href ?? styleHref
     if (!href) {
         throw new Error('This vector dataset has no style.')
     }
