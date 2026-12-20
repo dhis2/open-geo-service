@@ -11,6 +11,7 @@ import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  (register
 import yaml
 from fastapi.testclient import TestClient
 
+from open_geo_service import config as api_config
 from open_geo_service import storage
 from open_geo_service.data_registry import recipes
 from open_geo_service.data_registry.services import datasets as registry_datasets
@@ -214,3 +215,23 @@ def test_a_delete_stopped_part_way_is_finished_at_the_next_start(
     assert client.delete("/datasets/rain").status_code == 404
     store_records([*ingestion_services._load_records(), rain])  # pyright: ignore[reportPrivateUsage]
     assert "rain" in _listed(client)
+
+
+@pytest.mark.parametrize("plugins_dir", [None, "plugins"], ids=["no plugins_dir", "no rasters folder"])
+def test_a_dataset_deletes_on_an_instance_without_a_template_folder(
+    client: TestClient, precip_districts: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, plugins_dir: str | None
+) -> None:
+    # Such an instance has no generated template to remove, so nothing stops the delete finishing.
+    config = {key: value for key, value in api_config.get_config().items() if key != "plugins_dir"}
+    if plugins_dir:
+        (tmp_path / plugins_dir / "tables").mkdir(parents=True)
+        config["plugins_dir"] = plugins_dir
+    monkeypatch.setattr(api_config, "get_config", lambda: config)
+    monkeypatch.setattr(api_config, "get_config_path", lambda: tmp_path / "geoservice.yaml")
+
+    assert client.delete("/datasets/precip_districts").status_code == 204
+    assert client.get("/datasets/precip_districts").status_code == 404
+    precip_districts_again = table_store.write_rows(
+        dataset_id="precip_districts", collection_id="districts", rows=[_row("D1", 1.0)], period_type="monthly"
+    )
+    assert precip_districts_again.dataset_id == "precip_districts"

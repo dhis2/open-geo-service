@@ -278,9 +278,13 @@ GENERATED = "generated"
 def remove_generated_template(dataset_id: str) -> bool:
     """Remove *dataset_id*'s template if GeoService generated it (`GENERATED`); True when one was removed.
 
-    One written by hand, or before generated templates were marked, stays.
+    One written by hand, or before generated templates were marked, stays. An instance without a
+    template folder has none to remove.
     """
-    path = get_instance_datasets_dir() / f"{dataset_id}.yaml"
+    try:
+        path = get_instance_datasets_dir() / f"{dataset_id}.yaml"
+    except ValueError:
+        return False
     try:
         parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, NotADirectoryError):
