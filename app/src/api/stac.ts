@@ -35,6 +35,14 @@ export type StacCollection = {
     'table:row_count'?: number
 }
 
+/**
+ * This instance, read through its published catalog as any other app reads it. On the
+ * instance's own pages the browser's session goes with each request, so no headers are needed.
+ */
+export function geoService(): GeoService {
+    return new GeoService(new URL(instanceUrl('/stac/catalog.json'), window.location.href).href)
+}
+
 /** A STAC document by its address on the instance (`/stac/catalog.json`), and that address. */
 async function stacDocument<T>(path: string): Promise<{ url: string; document: T }> {
     const url = new URL(instanceUrl(path), window.location.origin).href
@@ -66,6 +74,18 @@ function collectionQuery(path: string | undefined) {
 /** A published dataset's STAC collection (`path`, the dataset's `stac` link). */
 export function useStacCollection(path: string | undefined) {
     return useQuery({ ...collectionQuery(path), select: ({ document }) => document })
+}
+
+/**
+ * A published dataset's STAC collection with its assets' and links' hrefs absolute, so its files
+ * can be read where the collection names them.
+ */
+export function useStacCollectionFiles(path: string | undefined) {
+    return useQuery({
+        queryKey: ['stac-files', path],
+        enabled: path !== undefined,
+        queryFn: () => geoService().collection(new URL(instanceUrl(path ?? ''), window.location.origin).href),
+    })
 }
 
 /**

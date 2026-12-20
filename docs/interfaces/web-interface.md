@@ -10,6 +10,7 @@ which answers JSON.
 | -------------- | --------- | ---------------------------------------------------------------------------------- |
 | Overview       | `/app/`   | Instance overview, the datasets it holds, the data sources and workflows it offers |
 | **Map viewer** | `/app/map` | View published datasets on an interactive map                                    |
+| **Table viewer** | `/app/table` | List the stored rows of a published table or feature collection                |
 | openEO editor  | `/openeo/` | The openEO Web Editor, served by the instance and connected to it                 |
 | API docs       | `/docs`   | Interactive Swagger documentation for the REST API                                 |
 
@@ -188,7 +189,8 @@ restarting Open Geo Service. If a change cannot be applied, the page shows why.
 Selecting a dataset opens its page: a larger preview, the full description, and everything
 known about it — variable, units, period, coverage, resolution and bounding box; source,
 licence, providers and how it is made (fetched, or produced by a named workflow); publication
-and update status; colour scale; and its version history. Links lead to the map viewer, the
+and update status; colour scale; and its version history. Links lead to the map viewer
+(**View as map**), the table viewer for a table or feature collection (**View as table**), the
 Zarr store, the STAC collection and the JSON metadata.
 
 The dataset's metadata is at `/datasets/{dataset_id}`.
@@ -288,11 +290,45 @@ branch moves, on every open.
 The viewer sits under the same header and navigation as the other pages. To link to one
 dataset, use `/app/map?dataset={dataset_id}`: the viewer opens with that dataset selected, and
 choosing another dataset updates the address, so what is in the address bar can always be
-shared. A dataset page's **Open in map viewer** button uses the same link. The address `/map`
+shared. A dataset page's **View as map** button uses the same link. The address `/map`
 leads here too.
 
 If a dataset doesn't show up, confirm it was ingested with **Publish** enabled — only
 published datasets are listed.
+
+---
+
+## The table viewer (`/app/table`)
+
+The table viewer lists the stored rows of a **published** table dataset or feature collection.
+The browser reads the dataset's Parquet file where its STAC collection names it, as the map viewer
+and any other client of the catalog do, with the reader's own access, so a restricted dataset
+shows its rows to a signed-in reader who may read it. The table draws only the
+rows in view, so a table of tens of thousands of rows scrolls freely, and a column heading sorts
+by that column. A value column is headed by its unit, numbers are right-aligned, a table's period
+is named beside its first day (`2026-01`), and a feature's geometry is shown as its type.
+
+Some columns are hidden until **Show all columns** is ticked: the columns that describe a value
+rather than tell rows apart, such as a feature's name, the value's unit and coverage, and when a
+row was written; a column that holds one value in every row, or none, such as the collection a
+table reports on or a reducer column the table does not use; and each period's first day, which
+`period` names. This follows what the table's STAC collection says each column is, and the rows it
+holds, not its name, so it works for any table schema, and a table holding both `mean` and `sum`
+rows keeps its reducer column.
+
+A table can be narrowed to one **Feature**, all its periods, or one **Period**, all its features,
+or both; features are offered by the names their collection gives them. It shows the rows as
+stored; it does not group or compute.
+
+**Download CSV** saves what the table shows: the rows chosen, in the order they are sorted, with
+the columns shown under their headings, such as `value (mm)`. A feature collection also offers
+**Download GeoJSON**, with each feature's geometry and its shown columns as properties; a
+GeoParquet bounding box column becomes each feature's GeoJSON `bbox`. For every
+column of a table, or a range of periods, use the dataset's rows API or its Parquet file.
+
+As in the map viewer, `/app/table?dataset={dataset_id}` opens it on one dataset, and choosing
+another updates the address; `&feature={feature_id}` and `&period={period}` (`2026-01`) open it
+narrowed. A dataset page's **View as table** button links to the dataset.
 
 ---
 

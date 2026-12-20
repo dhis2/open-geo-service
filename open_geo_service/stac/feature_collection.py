@@ -13,8 +13,8 @@ import pystac
 from fastapi import HTTPException
 
 from open_geo_service import storage
+from open_geo_service.features import providers, tiles
 from open_geo_service.features import templates as feature_templates
-from open_geo_service.features import tiles
 from open_geo_service.ingestions.schemas import ArtifactRecord, FeatureDetail
 from open_geo_service.shared import geoparquet
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
@@ -79,7 +79,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     # it was last synced from it.
     collection.extra_fields["updated"] = document_parts._stac_datetime(artifact.created_at)
 
-    _apply_table_extension(collection, artifact, detail)
+    _apply_table_extension(collection, artifact, detail, source_dataset)
     _add_feature_collection_links(
         collection,
         dataset_id=dataset_id,
@@ -175,14 +175,17 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     return payload
 
 
-def _apply_table_extension(collection: pystac.Collection, artifact: ArtifactRecord, detail: "FeatureDetail") -> None:
+def _apply_table_extension(
+    collection: pystac.Collection, artifact: ArtifactRecord, detail: "FeatureDetail", source_dataset: dict[str, Any]
+) -> None:
     """Declare the table extension and fill it from the record and the stored file.
 
     `row_count`, `primary_geometry` and `primary_key`, the identifier column a table's feature
     column joins to, are record facts — counted when the collection was
     written, so they need no file read. `columns` is a footer read, because the record
     deliberately does not duplicate the file's schema: `FeatureDetail` holds what a collection
-    must *remember*, and the columns are something the file already states.
+    must *remember*, and the columns are something the file already states. Their descriptions
+    come from the provider that wrote the file, which knows what each property means.
     """
     collection.stac_extensions.append(document_parts.TABLE_EXTENSION)
     collection.extra_fields["table:row_count"] = detail.feature_count
@@ -191,6 +194,11 @@ def _apply_table_extension(collection: pystac.Collection, artifact: ArtifactReco
     collection.extra_fields["table:primary_geometry"] = detail.primary_geometry
     collection.extra_fields["table:primary_key"] = [detail.id_property]
     columns = _stored_table_columns(artifact, detail)
+    descriptions = providers.column_descriptions(detail.provider, source_dataset.get("params") or {})
+    for column in columns:
+        description = descriptions.get(str(column["name"]))
+        if description:
+            column["description"] = description
     if columns:
         collection.extra_fields["table:columns"] = columns
 

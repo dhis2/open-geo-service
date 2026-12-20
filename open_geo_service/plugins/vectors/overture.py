@@ -87,7 +87,46 @@ _NAMES_COLUMN = "names"
 ANY_COUNTRY = "any"
 
 
-@feature_provider("overture")
+# What each property means, from Overture's schema
+# (https://docs.overturemaps.org/schema/reference/divisions/division_area/). `id` and `name` mean
+# the same in every theme; the rest only for the type they are written for.
+_COMMON_COLUMNS = {
+    "id": "Overture's feature ID, a GERS ID when the feature is part of the Global Entity Reference System.",
+    "name": "Primary name of the feature, Overture's names.primary.",
+}
+_TYPE_COLUMNS: dict[str, dict[str, str]] = {
+    "division_area": {
+        "geometry": "Area of the division: a polygon or multipolygon.",
+        "subtype": (
+            "Category of the division, from largest to smallest: country, dependency (dependent on a parent "
+            "country, e.g. Puerto Rico), macroregion (a bundle of regions), region (state or province, the "
+            "largest sub-country unit in most countries), macrocounty (a bundle of counties), county (the "
+            "largest unit below a region in most countries), localadmin, locality (a populated place), "
+            "borough, macrohood, neighborhood, microhood."
+        ),
+        "class": (
+            "land: the area does not extend beyond the coastline. maritime: it extends beyond the coastline, "
+            "in most cases to the division's territorial sea."
+        ),
+        "country": "ISO 3166-1 alpha-2 code of the country the division belongs to.",
+        "region": "ISO 3166-2 code of the principal subdivision the division belongs to.",
+        "admin_level": (
+            "Position of the division in its country's administrative hierarchy, from 0 to 16: lower numbers "
+            "are higher units. Set for subtypes from country to county."
+        ),
+    },
+}
+
+
+def _column_descriptions(params: Mapping[str, Any]) -> dict[str, str]:
+    """Describe the properties a template's `params` make this provider write."""
+    theme = str(params.get("theme") or DEFAULT_THEME)
+    type_ = params.get("type")
+    resolved = str(type_) if type_ else _THEME_DEFAULT_TYPE.get(theme, "")
+    return {**_COMMON_COLUMNS, **_TYPE_COLUMNS.get(resolved, {})}
+
+
+@feature_provider("overture", columns=_column_descriptions)
 def overture_features(
     *,
     release: str | None = None,

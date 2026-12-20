@@ -1,7 +1,7 @@
 # open-geo-service
 
 Read Open Geo Service's published catalog, rasters, tables and feature collections in the
-browser or Node, and style them for a map. Open Geo Service's map viewer is built on it.
+browser or Node, and style them for a map. Open Geo Service's map and table viewers are built on it.
 
 ```bash
 npm install open-geo-service

@@ -33,11 +33,11 @@ FIRST = datetime(2026, 3, 1, tzinfo=UTC)
 LATER = datetime(2026, 4, 1, tzinfo=UTC)
 
 
-def _box(code: str, west: float, south: float) -> dict[str, Any]:
+def _box(code: str, west: float, south: float, **properties: Any) -> dict[str, Any]:
     east, north = west + 1, south + 1
     return {
         "type": "Feature",
-        "properties": {"orgUnitCode": code},
+        "properties": {"orgUnitCode": code, **properties},
         "geometry": {
             "type": "Polygon",
             "coordinates": [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
@@ -58,7 +58,7 @@ def _parquet(path: Path) -> pq.ParquetFile:
 def stores(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str) -> Path:
     """Temporary feature, table and record stores, with a registered 'districts' collection."""
     monkeypatch.setattr(api_config, "get_data_root", lambda: tmp_path)
-    _register_districts(_box("D1", 30, -2), _box("D2", 31, -1))
+    _register_districts(_box("D1", 30, -2, name="Bo"), _box("D2", 31, -1))
     return layout.kind_root(layout.Kind.TABLE)
 
 
@@ -463,6 +463,7 @@ def test_checking_rows_returns_the_table_a_write_would_append_and_writes_nothing
         "collection_version": registered_collections()["districts"].created_at.isoformat(),
         "dataset_id": "precip_districts",
         "feature_id": "D1",
+        "feature_name": "Bo",
         "period_start": date(2026, 1, 1),
         "value": 12.5,
         "coverage": 1.0,
@@ -645,7 +646,7 @@ def test_a_dry_run_send_checks_without_writing_and_a_refusal_is_a_rejected_repor
     assert not stores.exists()
 
     # The collection loses a feature between render and delivery: the writer refuses, and says why.
-    monkeypatch.setattr(store, "_collection_feature_ids", lambda collection_id: {"D1"})
+    monkeypatch.setattr(store, "_collection_features", lambda collection_id: {"D1": None})
     report = plugin.send(rendered.content, "tables")
     assert report.outcome == "rejected" and report.imported == 0 and report.ignored == 2
     assert report.message is not None and "feature 'D2' is not in feature collection" in report.message
@@ -1159,11 +1160,12 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
 
     assert client.post("/ingestions", json={"dataset_id": "district_rainfall"}).status_code == 200
     rows = client.get("/tables/district_rainfall/rows").json()["items"]
-    assert [(row["feature_id"], row["period"], row["value"], row["unit"]) for row in rows] == [
-        ("D1", "2026-01", 120.5, "mm"),
-        ("D1", "2026-02", None, "mm"),
-        ("D2", "2026-01", 98.0, "mm"),
-        ("D2", "2026-02", 80.0, "mm"),
+    # The CSV names features by id only; each is stored with its name in the collection, if it has one.
+    assert [(row["feature_id"], row["feature_name"], row["period"], row["value"], row["unit"]) for row in rows] == [
+        ("D1", "Bo", "2026-01", 120.5, "mm"),
+        ("D1", "Bo", "2026-02", None, "mm"),
+        ("D2", None, "2026-01", 98.0, "mm"),
+        ("D2", None, "2026-02", 80.0, "mm"),
     ]
     # The source withdraws D2's February value: ingesting February again removes it and keeps January.
     source = plugins_dir / "rainfall.csv"

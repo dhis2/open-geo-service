@@ -26,6 +26,16 @@
       required: true
       nullable: false
       description: First day of the period the value is for.
+    - name: value
+      type: double
+      required: true
+      description: The value, empty when the feature has no valid data for the period.
+    - name: unit
+      type: string
+      description: Unit of the value.
+    - name: coverage
+      type: double
+      description: Fraction of the feature, from 0 to 1, with valid data behind the value.
     - name: class
       type: string
       description: Category a per-class value belongs to, empty for a value without one.
@@ -35,16 +45,6 @@
     - name: weights
       type: string
       description: Dataset the values were weighted by, e.g. population, empty for unweighted ones.
-    - name: value
-      type: double
-      required: true
-      description: The value, empty when the feature has no valid data for the period.
-    - name: coverage
-      type: double
-      description: Fraction of the feature, from 0 to 1, with valid data behind the value.
-    - name: unit
-      type: string
-      description: Unit of the value.
     - name: reference_time
       type: timestamp
       description: When the forecast the value comes from was issued.

@@ -33,7 +33,7 @@ export async function readRows(collection: Collection, options?: ReadOptions): P
  */
 export async function readFeatures(collection: Collection, options?: ReadOptions): Promise<FeatureCollection> {
     const rows = await readRows(collection, options)
-    return featureCollection(rows, Object.keys(rows[0] ?? {}))
+    return featureCollection(rows)
 }
 
 async function parquetRows(file: ArrayBuffer, collection: WithColumns): Promise<Row[]> {

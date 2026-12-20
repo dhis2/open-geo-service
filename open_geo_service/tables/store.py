@@ -357,6 +357,7 @@ def check_rows(
       `created_at`. *collection_version* is the version the rows were computed for, when known;
       rows for an earlier one are refused, since writing them would drop the current version's rows.
     - `feature` must be a feature of the registered *collection_id*, which a schema with a feature column requires.
+    - `feature_name`, left empty, is filled with the feature's name in the collection, when it has one.
     - `period` is stored as the first day of the period that contains it (`start_of_period`). A
       dataset has one period type, the first written; a *period_type* that differs is refused,
       None keeps it. The table carries it as Parquet metadata (`PERIOD_TYPE_KEY`).
@@ -382,14 +383,14 @@ def check_rows(
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):
         fixed[dataset_column] = dataset_id
-    feature_ids: set[str] | None = None
+    features: dict[str, str | None] | None = None
     if collection_column := declared.represented_by("collection_id"):
         if collection_id is None:
             raise ValueError(f"table schema '{declared.id}' reports on features; name their feature collection")
         require_segment_safe_id(collection_id, "feature collection id")
         fixed[collection_column] = collection_id
         collection = _collection(collection_id)
-        feature_ids = _collection_feature_ids(collection)
+        features = _collection_features(collection)
         if version_column := declared.represented_by("collection_version"):
             fixed[version_column] = _current_version(collection_id, collection, collection_version)
     elif collection_id is not None:
@@ -400,6 +401,7 @@ def check_rows(
     elif period_type is not None:
         raise ValueError(f"table schema '{declared.id}' has no period column, so it has no period type")
     feature_column, unit_column = declared.represented_by("feature_id"), declared.represented_by("unit")
+    name_column = declared.represented_by("feature_name")
     unit = existing.units if existing else None
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
     computed = _utc(computed_at, "computed_at") if computed_at is not None else None
@@ -407,10 +409,13 @@ def check_rows(
     seen: set[tuple[Any, ...]] = set()
     for index, row in enumerate(rows):
         clean = _validated_row(row, index=index, schema=declared, fixed=fixed)
-        if feature_ids is not None and feature_column and clean[feature_column] not in feature_ids:
-            raise ValueError(
-                f"row {index}: feature '{clean[feature_column]}' is not in feature collection '{collection_id}'"
-            )
+        if features is not None and feature_column:
+            if clean[feature_column] not in features:
+                raise ValueError(
+                    f"row {index}: feature '{clean[feature_column]}' is not in feature collection '{collection_id}'"
+                )
+            if name_column and clean[name_column] is None:
+                clean[name_column] = features[clean[feature_column]]
         if period_column:
             clean[period_column] = start_of_period(clean[period_column], period_type)
         if unit_column and clean.get(unit_column) is not None:
@@ -720,15 +725,15 @@ def _current_version(collection_id: str, record: ArtifactRecord, computed_for: s
     return current
 
 
-def _collection_feature_ids(record: ArtifactRecord) -> set[str]:
-    """The feature ids of a registered collection, its `id_property` values."""
+def _collection_features(record: ArtifactRecord) -> dict[str, str | None]:
+    """Each feature of a registered collection, by its `id_property` value, with its name or None."""
     from open_geo_service.features import store as feature_store
 
     assert record.features is not None  # checked by `_collection`
     id_property = record.features.id_property
     return {
-        str(row[id_property])
-        for row in feature_store.read_feature_columns(record, [id_property])
+        str(row[id_property]): feature_store.display_name(row)
+        for row in feature_store.read_feature_columns(record, [id_property, *feature_store.NAME_COLUMNS])
         if row.get(id_property) is not None
     }
 

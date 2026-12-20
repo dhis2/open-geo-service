@@ -77,13 +77,37 @@ def isolated_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 @pytest.fixture
 def districts(monkeypatch: pytest.MonkeyPatch) -> ArtifactRecord:
-    """A real GeoParquet on disk, registered the way a provider run registers one."""
+    """A real GeoParquet on disk, registered as an upload is: with no provider."""
     from open_geo_service.features import services as feature_services
 
     record = feature_services.refresh_feature_collection(
         template={"id": "districts", "name": "District boundaries", "id_property": "orgUnitCode"},
         features=_collection_payload(),
     )
+    monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
+    return record
+
+
+@pytest.fixture
+def provided_districts(monkeypatch: pytest.MonkeyPatch) -> ArtifactRecord:
+    """The same collection written by a provider run, whose provider describes `level` in the words of
+    the template's `params`, and `orgUnitCode` not at all."""
+    from open_geo_service.features import providers as feature_providers
+    from open_geo_service.features import services as feature_services
+
+    provider = feature_providers.feature_provider(
+        "boundaries", columns=lambda params: {"level": f"Level in the {params['hierarchy']} hierarchy."}
+    )(lambda **_: _collection_payload())
+    template = {
+        "id": "districts",
+        "name": "District boundaries",
+        "id_property": "orgUnitCode",
+        "provider": "boundaries",
+        "params": {"hierarchy": "health"},
+    }
+    monkeypatch.setattr(feature_providers, "load_feature_providers", lambda: {"boundaries": provider})
+    monkeypatch.setattr(feature_services.feature_templates, "get_feature_template", lambda _: template)
+    record = feature_services.refresh_feature_collection_from_provider("districts")
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
     return record
 
@@ -134,7 +158,7 @@ def test_a_published_feature_collection_appears_in_the_stac_catalogue(
 
 
 def test_the_collection_declares_the_table_extension_from_the_stored_data(
-    client: TestClient, districts: ArtifactRecord
+    client: TestClient, provided_districts: ArtifactRecord, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
@@ -147,7 +171,16 @@ def test_the_collection_declares_the_table_extension_from_the_stored_data(
     # The identifier property, which a table's feature column joins to, whatever it is called.
     assert doc["table:primary_key"] == ["orgUnitCode"]
     assert by_name["level"] == "int64"
+    # Described by the provider that wrote the file; a column it does not describe gets no description.
+    descriptions = {column["name"]: column.get("description") for column in doc["table:columns"]}
+    assert descriptions["level"] == "Level in the health hierarchy."
+    assert descriptions["orgUnitCode"] is None
     assert "geometry" in by_name
+    # A describer that fails costs the columns their descriptions, never the document.
+    _declare_template(monkeypatch, {"id": "districts", "provider": "boundaries", "params": {}})
+    failed = client.get("/stac/vectors/districts/collection.json")
+    assert failed.status_code == 200
+    assert not [column for column in failed.json()["table:columns"] if "description" in column]
 
 
 def test_the_covering_bbox_column_is_not_advertised_as_data(client: TestClient, districts: ArtifactRecord) -> None:

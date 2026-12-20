@@ -18,6 +18,7 @@ const SECTIONS = [
     { to: '/workflows', label: 'Workflows' },
     { to: '/processes', label: 'Processes' },
     { to: '/map', label: 'Map viewer' },
+    { to: '/table', label: 'Table viewer' },
 ]
 
 /**
@@ -28,8 +29,8 @@ export function Layout() {
     // The catalog's title is the instance's name, as STAC readers see it.
     const name = useCatalog().data?.title ?? 'GeoService'
     const { pathname } = useLocation()
-    // The map fills the page below the header, without scrolling; at `/map/` too, the same page.
-    const fill = pathname.replace(/\/$/, '') === '/map'
+    // The map and table viewers fill the page below the header, without scrolling; at `/map/` too.
+    const fill = ['/map', '/table'].includes(pathname.replace(/\/$/, ''))
     return (
         <div className={fill ? `${styles.frame} ${styles.fill}` : styles.frame}>
             <header className={styles.header}>
