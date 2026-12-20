@@ -7,7 +7,6 @@
     "license": "BSD-3-Clause",
     "exports": {
         ".": "./src/index.ts",
-        "./parquet": "./src/parquet.ts",
         "./maplibre": "./src/maplibre.ts"
     },
     "dependencies": {

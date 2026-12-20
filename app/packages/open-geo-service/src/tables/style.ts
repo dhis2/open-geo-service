@@ -1,13 +1,16 @@
 import type { DimensionState } from '../rasters/dimensions'
 import { valueScale, type LegendStyle } from '../rasters/style'
+import type { ReadOptions } from '../catalog'
 import type { Collection } from '../stac'
 import { columnMeanings, type Row } from './columns'
 import {
     choicesOf,
+    classNames,
     onFirstCollection,
     periodsOf,
     valueRange,
     valuesByFeature,
+    sourceRasters,
     valueUnit,
     type Selection,
 } from './values'
@@ -35,16 +38,17 @@ export type TableStyle = {
 }
 
 /**
- * How to draw a table on a map: each feature coloured by its value for one period, with a slider over the
- * periods (none for a table with no period, whose values are drawn as one period) and a dropdown
- * for each other choice its rows hold (the value column, a class). A class code reads as its name
- * in `classNames` (`classNames(await sourceRasters(collection))`). Null when no row can be drawn.
+ * How to draw a table over the features it reports on: each feature coloured by its value for one
+ * period, with a slider over the periods (none for a table with no period, whose values are drawn
+ * as one period) and a dropdown for each other choice its rows hold (the value column, a class).
+ * A class reads by its name, from the rasters the table was computed from, which are read only
+ * for a table with a choice. Null when no row can be drawn.
  */
-export function tableStyle(
+export async function tableStyle(
     collection: Collection,
     all: Row[],
-    classNames = new Map<string, string>(),
-): TableStyle | null {
+    options?: ReadOptions,
+): Promise<TableStyle | null> {
     const meanings = columnMeanings(collection)
     const { collection: reportsOn, rows } = onFirstCollection(all, meanings)
     if (!rows.length || reportsOn === null) {
@@ -53,6 +57,7 @@ export function tableStyle(
     const periods = periodsOf(rows, meanings)
     const values = meanings.values
     const choices = choicesOf(rows, meanings)
+    const names = choices.length ? classNames(await sourceRasters(collection, options)) : new Map<string, string>()
     const dropdown = (key: string, label: string, steps: (string | number)[]): DimensionState => ({
         key,
         label,
@@ -79,7 +84,9 @@ export function tableStyle(
             dropdown(
                 `choice:${choice.column}`,
                 columnLabel(choice.column),
-                choice.values.map((v) => (v === null ? '(none)' : (classNames.get(String(v)) ?? v))),
+                choice.values.map((v) =>
+                    v === null ? '(none)' : (names.get(String(v)) ?? (typeof v === 'number' ? v : String(v))),
+                ),
             ),
         ),
     ]

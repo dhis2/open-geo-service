@@ -17,22 +17,17 @@ export type TableColumn = {
     'ogs:period_type'?: string
 }
 
-/** A collection's columns, absent from a collection that does not list them. */
-export type Columns = TableColumn[] | undefined
-
 /** Anything that lists its columns as a STAC collection does, such as a table's collection. */
 export type WithColumns = { 'table:columns'?: TableColumn[] }
 
 /** One row, by column name. */
-export type Row = Record<string, string | number | null | undefined>
+export type Row = Record<string, Cell | undefined>
 
-/** One value of a row. */
-export type Cell = string | number | null
-
-/** The name of the column that represents *meaning*, such as `feature_id`; undefined where none does. */
-export function represented(columns: Columns, meaning: string): string | undefined {
-    return columns?.find((column) => column['ogs:represents'] === meaning)?.name
-}
+/**
+ * One value of a row: a number, text, a boolean or null; a GeoJSON geometry for a geometry column;
+ * or a struct or list, such as a GeoParquet bounding box, as an object or array.
+ */
+export type Cell = string | number | boolean | null | object
 
 /** The columns a table's rows are read by: those that place a row, its values and its choices. */
 export type Meanings = {
@@ -70,9 +65,11 @@ export function columnMeanings(collection: WithColumns): Meanings {
 }
 
 /**
- * A table can be drawn when its rows name a feature of a collection and a value: in a period
- * where it has a period column, else as one period (elevation per station, say).
+ * Whether a table can be drawn over the features it reports on: its rows name a feature of a
+ * collection and a value, in a period where it has a period column, else as one period
+ * (elevation per station, say).
  */
-export function isMappable(meanings: Meanings): boolean {
+export function isMappableTable(collection: WithColumns): boolean {
+    const meanings = columnMeanings(collection)
     return Boolean(meanings.feature_id && meanings.collection_id && meanings.values.length)
 }

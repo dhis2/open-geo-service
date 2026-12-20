@@ -1,4 +1,3 @@
-import { columnMeanings, isMappable } from './tables/columns'
 import type { CatalogEntry, Collection, Kind, StacLink } from './stac'
 
 // Reading the STAC catalog GeoService publishes, and finding a collection's files.
@@ -27,7 +26,7 @@ export class ReadError extends Error {
 }
 
 /** A collection with its assets' and links' hrefs made absolute, against the URL it was read from. */
-export function withAbsoluteHrefs<T extends WithFiles>(collection: T, url: string): T {
+function withAbsoluteHrefs<T extends WithFiles>(collection: T, url: string): T {
     const absolute = <I extends { href?: string }>(item: I): I =>
         item.href ? { ...item, href: new URL(item.href, url).href } : item
     const assets = Object.fromEntries(
@@ -47,18 +46,12 @@ export async function readJson<T>(url: string, { headers }: ReadOptions = {}): P
     return (await response.json()) as T
 }
 
-/** The collection at `url`, with absolute hrefs; ReadError when the server refuses. */
+/**
+ * The STAC collection at `url`, such as a catalog entry's `href`, with its assets' and links'
+ * hrefs made absolute; ReadError when the server refuses.
+ */
 export async function readCollection<T extends WithFiles>(url: string, options?: ReadOptions): Promise<T> {
     return withAbsoluteHrefs(await readJson<T>(url, options), url)
-}
-
-/**
- * Whether `fileHref` is a file of the collection GeoService serves at `href`, rather than of a
- * copy elsewhere, such as a bucket. Decided by path, not origin: a proxy can serve the bucket on
- * GeoService's origin.
- */
-export function isInstanceFile(fileHref: string, href: string): boolean {
-    return fileHref.startsWith(new URL('.', href).href)
 }
 
 // The root links one catalog per kind, and a collection's kind is the catalog that lists it.
@@ -76,7 +69,7 @@ function childLinks(document: { links?: StacLink[] }, url: string): { href: stri
  * The dataset id of a collection, from its address `.../<id>/collection.json`: the folder a
  * collection is written in. A collection's own `id` also names its kind (`rasters/<id>`).
  */
-export function collectionIdFromHref(href: string): string {
+function collectionIdFromHref(href: string): string {
     const segments = new URL(href).pathname.split('/').filter(Boolean)
     if (segments.at(-1) === 'collection.json') {
         segments.pop()
@@ -129,43 +122,4 @@ export async function readDataset(address: string, id: string, options?: ReadOpt
         throw new Error(`The catalog lists no published dataset "${id}".`)
     }
     return readCollection<Collection>(entry.href, options)
-}
-
-/**
- * Whether a table's rows can be drawn on a map: each names a feature of a collection, a period
- * and a value. A restricted table counts, as a restricted raster is listed and says so when chosen.
- */
-export async function isMappableTable(href: string, options?: ReadOptions): Promise<boolean> {
-    try {
-        return isMappable(columnMeanings(await readJson<Collection>(href, options)))
-    } catch (error) {
-        return error instanceof ReadError && (error.status === 401 || error.status === 403)
-    }
-}
-
-/** Who made the data; the instance is listed too, as its processor and host. */
-export function sourceOf(collection: Collection): string {
-    const all = collection.providers ?? []
-    const producers = all.filter((p) => p.roles?.includes('producer'))
-    return [...new Set((producers.length ? producers : all).map((p) => p.name).filter(Boolean))].join(', ') || '—'
-}
-
-/**
- * The licence a reader may use the data under. `other` is what an undeclared licence publishes,
- * so it reads "not declared" rather than like the name of a licence.
- */
-export function licenceOf(collection: Collection): { label: string; href?: string } {
-    const link = (collection.links ?? []).find((item) => item.rel === 'license')
-    const licence = collection.license
-    const label = !licence || licence === 'other' ? (link?.title ?? 'not declared') : licence
-    return { label, href: link?.href }
-}
-
-/** How a feature reads: its `name` property, else its first text property. */
-export function featureLabel(properties: Record<string, unknown>): string {
-    if (properties.name) {
-        return String(properties.name)
-    }
-    const text = Object.values(properties).find((value) => typeof value === 'string' && value)
-    return typeof text === 'string' ? text : ''
 }

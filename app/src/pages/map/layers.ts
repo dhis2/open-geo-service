@@ -7,20 +7,14 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { Protocol as PMTilesProtocol } from 'pmtiles'
 import { ApiError } from '../../api/client'
 import { instanceUrl } from '../../app/config'
-import { fetchCollection, fetchInstanceCollection } from './catalog'
+import { fetchCollection, fetchInstanceCollection, geoService, isInstanceFile } from './catalog'
+import { featureLabel, licenceOf, sourceOf } from './describe'
+import { formatLegendValue } from './legend'
 import {
-    classNames,
-    dimensionStates,
     featureIdProperty,
-    featureLabel,
-    formatLegendValue,
-    isInstanceFile,
-    licenceOf,
     rasterSource,
     rasterStyle,
-    sourceOf,
-    sourceRasters,
-    tableStyle,
+    ReadError,
     type CatalogEntry,
     type Collection,
     type DimensionState,
@@ -153,7 +147,7 @@ export type Shown = {
 
 /** Whether a read was refused: the catalogs list a restricted dataset to everyone, but only its readers may open it. */
 function restricted(error: unknown): boolean {
-    return error instanceof ApiError && (error.status === 401 || error.status === 403)
+    return (error instanceof ApiError || error instanceof ReadError) && (error.status === 401 || error.status === 403)
 }
 
 /** Takes down whatever dataset the map shows: its raster or its features and their popup. */
@@ -222,9 +216,9 @@ async function showRaster(
     datasetId: string,
     superseded: () => boolean,
 ): Promise<Shown | null> {
-    const dimensions = dimensionStates(collection['cube:dimensions'])
     const { repository, branch } = rasterSource(collection)
     const style = rasterStyle(collection)
+    const { dimensions } = style
     // A raster is read from its Icechunk repository (CLIM-1580): the browser resolves chunks from
     // the manifests itself, so a bucket or CDN can serve the files too.
     let store: IcechunkStore
@@ -328,7 +322,7 @@ async function featureStyle(collection: Collection, entry: CatalogEntry): Promis
 // relatively; this instance serves it, with the attribution an open licence such as ODbL
 // requires, so a collection is never drawn without it.
 function styleOf(collection: Collection, datasetId: string): Promise<FeatureStyle> {
-    return readFeatureStyle(collection, {
+    return readFeatureStyle(geoService(), collection, {
         styleHref: instanceUrl(`/features/${encodeURIComponent(datasetId)}/styles/default.json`),
     })
 }
@@ -359,9 +353,15 @@ const NO_VALUE_COLOUR = 'rgba(0, 0, 0, 0)'
  * a feature collection's style is (`featureStyle`).
  */
 async function tableRows(collection: Collection, entry: CatalogEntry): Promise<Row[]> {
-    // Loaded only when a table is drawn: the Parquet reader and its codecs, which nothing else needs.
-    const { readRows } = await import('open-geo-service/parquet')
-    return readRows(collection, { instanceHref: entry.href })
+    try {
+        return await geoService().rows(collection)
+    } catch (error) {
+        const href = collection.assets?.data?.href
+        if (!href || isInstanceFile(href, entry.href)) {
+            throw error
+        }
+        return geoService().rows(await fetchInstanceCollection(entry.href))
+    }
 }
 
 /**
@@ -384,7 +384,7 @@ async function showTable(
     } catch (error) {
         throw new Error(`Failed to load the table's rows: ${(error as Error).message}`, { cause: error })
     }
-    const names = classNames(await sourceRasters(collection))
+    const style = await geoService().tableStyle(collection, all)
     if (superseded()) {
         return null
     }
@@ -394,7 +394,6 @@ async function showTable(
         description: collection.description ?? '',
         licence: licenceOf(collection),
     }
-    const style = tableStyle(collection, all, names)
     if (!style) {
         return { ...base, units: '', dimensions: [], status: 'This table has no rows to draw yet.' }
     }

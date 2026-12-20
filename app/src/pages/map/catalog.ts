@@ -1,13 +1,8 @@
 import { ApiError } from '../../api/client'
 import { instanceUrl } from '../../app/config'
-import {
-    isMappableTable,
-    readCatalog,
-    withAbsoluteHrefs,
-    type CatalogEntry,
-    type Collection,
-    type StacLink,
-} from 'open-geo-service'
+import { GeoService, isMappableTable, ReadError, type CatalogEntry, type Collection } from 'open-geo-service'
+
+type StacLink = { rel?: string; href?: string }
 
 export async function fetchJson<T>(url: string): Promise<T> {
     const response = await fetch(url, { headers: { Accept: 'application/json' } })
@@ -18,16 +13,34 @@ export async function fetchJson<T>(url: string): Promise<T> {
 }
 
 /**
+ * This instance, read through its published catalog, as any other app reads it. The browser's
+ * session goes with each request on the instance's own pages, so no headers are needed.
+ */
+export function geoService(): GeoService {
+    return new GeoService(new URL(instanceUrl('/stac/catalog.json'), window.location.href).href)
+}
+
+/**
  * Every dataset the map can show, from the STAC catalog GeoService writes (CLIM-2129): the one
  * any other client reads, so the map works from a copy of the catalog too. A table is listed
  * only when its rows can be drawn (`isMappableTable`).
  */
 export async function fetchCatalog(): Promise<CatalogEntry[]> {
-    const entries = await readCatalog(new URL(instanceUrl('/stac/catalog.json'), window.location.href).href)
-    const drawable = await Promise.all(
-        entries.map(async (entry) => entry.kind !== 'table' || (await isMappableTable(entry.href))),
-    )
+    const entries = await geoService().datasets()
+    const drawable = await Promise.all(entries.map((entry) => entry.kind !== 'table' || drawableTable(entry.href)))
     return entries.filter((_, i) => drawable[i])
+}
+
+/**
+ * Whether the table at `href` can be drawn. A restricted table counts, as a restricted raster is
+ * listed and says so when chosen.
+ */
+async function drawableTable(href: string): Promise<boolean> {
+    try {
+        return isMappableTable(await geoService().collection(href))
+    } catch (error) {
+        return error instanceof ReadError && (error.status === 401 || error.status === 403)
+    }
 }
 
 /**
@@ -57,7 +70,7 @@ export async function fetchCollection(datasetId: string, href: string): Promise<
     const url = await collectionUrl(datasetId, href)
     if (url !== href) {
         try {
-            return withAbsoluteHrefs(await fetchJson<Collection>(url), url)
+            return await geoService().collection(url)
         } catch {
             // Read from GeoService below.
         }
@@ -66,8 +79,17 @@ export async function fetchCollection(datasetId: string, href: string): Promise<
 }
 
 /** The collection as GeoService serves it at `href`, never the bucket's copy. */
-export async function fetchInstanceCollection(href: string): Promise<Collection> {
-    return withAbsoluteHrefs(await fetchJson<Collection>(href), href)
+export function fetchInstanceCollection(href: string): Promise<Collection> {
+    return geoService().collection(href)
+}
+
+/**
+ * Whether `fileHref` is a file of the collection Open Geo Service serves at `href`, rather than of
+ * a copy elsewhere, such as a bucket. Decided by path, not origin: a proxy can serve the bucket on
+ * the instance's origin.
+ */
+export function isInstanceFile(fileHref: string, href: string): boolean {
+    return fileHref.startsWith(new URL('.', href).href)
 }
 
 /**

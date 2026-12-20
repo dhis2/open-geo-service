@@ -1,9 +1,12 @@
-import { expect, test } from 'vitest'
-import type { Collection } from '../stac'
-import { columnMeanings, isMappable } from './columns'
+import { afterEach, expect, test, vi } from 'vitest'
+import { GeoService, isMappableTable, type Collection } from '..'
 import { colorExpression } from '../maplibre'
-import { choicesOf, classNames, periodsOf, valuesByFeature } from './values'
-import { tableStyle } from './style'
+import { columnMeanings } from './columns'
+import { choicesOf, periodsOf, valuesByFeature } from './values'
+
+afterEach(() => {
+    vi.unstubAllGlobals()
+})
 
 // A per-class table with its own column names, as a table template's schema may declare.
 const collection: Collection = {
@@ -16,8 +19,9 @@ const collection: Collection = {
         { name: 'share', 'ogs:represents': 'value' },
         { name: 'written_at' },
     ],
+    links: [{ rel: 'derived_from', href: 'https://geoservice.example/stac/rasters/landcover/collection.json' }],
 }
-const row = (district: string, month: string, landcover: string, share: number | null) => ({
+const row = (district: string, month: string, landcover: number, share: number | null) => ({
     area: 'districts',
     district,
     month,
@@ -26,11 +30,11 @@ const row = (district: string, month: string, landcover: string, share: number |
     share,
 })
 const rows = [
-    row('D1', '2026-02-01', 'forest', 0.6),
-    row('D1', '2026-01-01', 'forest', 0.5),
-    row('D1', '2026-01-01', 'crops', 0.2),
-    row('D2', '2026-01-01', 'forest', null),
-    { ...row('D3', '2026-01-01', 'forest', 0.9), area: 'regions' },
+    row('D1', '2026-02-01', 10, 0.6),
+    row('D1', '2026-01-01', 10, 0.5),
+    row('D1', '2026-01-01', 20, 0.2),
+    row('D2', '2026-01-01', 10, null),
+    { ...row('D3', '2026-01-01', 10, 0.9), area: 'regions' },
 ]
 
 test('finds the columns by what they represent, and the choices among the other key columns', () => {
@@ -42,9 +46,9 @@ test('finds the columns by what they represent, and the choices among the other 
         values: ['share'],
         choices: ['landcover', 'method'],
     })
-    expect(isMappable(meanings)).toBe(true)
+    expect(isMappableTable(collection)).toBe(true)
     // A choice is offered only when the rows hold more than one value of it.
-    expect(choicesOf(rows, meanings)).toEqual([{ column: 'landcover', values: ['forest', 'crops'] }])
+    expect(choicesOf(rows, meanings)).toEqual([{ column: 'landcover', values: [10, 20] }])
     expect(periodsOf(rows, meanings).map((p) => p.start)).toEqual(['2026-01-01', '2026-02-01'])
     // A table without a feature column cannot be drawn.
     const national: Collection = {
@@ -53,7 +57,7 @@ test('finds the columns by what they represent, and the choices among the other 
             { name: 'total', 'ogs:represents': 'value' },
         ],
     }
-    expect(isMappable(columnMeanings(national))).toBe(false)
+    expect(isMappableTable(national)).toBe(false)
     // One without a period, such as elevation per station, is drawn as one period: every row's value.
     const heights: Collection = {
         'table:columns': [
@@ -63,7 +67,7 @@ test('finds the columns by what they represent, and the choices among the other 
         ],
     }
     const static_ = columnMeanings(heights)
-    expect(isMappable(static_)).toBe(true)
+    expect(isMappableTable(heights)).toBe(true)
     const stations = [
         { collection_id: 'stations', feature_id: 'S1', value: 1224 },
         { collection_id: 'stations', feature_id: 'S2', value: 4.7 },
@@ -75,15 +79,28 @@ test('finds the columns by what they represent, and the choices among the other 
     ])
 })
 
-test('colours the features of one period and class of the first collection, on a scale over every period', () => {
+test('colours the features of one period and class of the first collection, on a scale over every period', async () => {
+    // The categorical raster the table was computed from names its classes; a code it does not
+    // name reads as the code.
+    const landcover: Collection = {
+        'cube:dimensions': {},
+        'cube:variables': {},
+        assets: { icechunk: { href: 'repo', 'classification:classes': [{ value: 10, title: 'Forest' }] } },
+    }
+    const fetched = vi.fn((_url: string, _init?: RequestInit) =>
+        Promise.resolve(new Response(JSON.stringify(landcover))),
+    )
+    vi.stubGlobal('fetch', fetched)
     // A row of another collection, left from before the template named this one, is not drawn.
-    const table = tableStyle(collection, rows, new Map([['forest', 'Forest']]))
+    const service = new GeoService('https://geoservice.example', { headers: { Authorization: 'Bearer t' } })
+    const table = await service.tableStyle(collection, rows)
+    expect(new Headers(fetched.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe('Bearer t')
     expect(table?.collection).toBe('districts')
     // A slider over the periods, opening on the latest, and a dropdown for the class; one value
     // column and one method offer no choice.
     expect(table?.dimensions.map(({ key, steps, index }) => [key, steps, index])).toEqual([
         ['period', ['2026-01-01', '2026-02-01'], 1],
-        ['choice:landcover', ['Forest', 'crops'], 0],
+        ['choice:landcover', ['Forest', 20], 0],
     ])
     const january = table!.dimensions.map((state) => ({ ...state, index: 0 }))
     const { byFeature, colourOf, range, legend } = table!.values(january)
@@ -100,23 +117,5 @@ test('colours the features of one period and class of the first collection, on a
         'none',
     ])
     expect(colorExpression('code', new Map(), String, 'none')).toBe('none')
-    expect(tableStyle(collection, [])).toBeNull()
-})
-
-test('names the classes of a per-class table as the categorical raster it was computed from does', () => {
-    const landcover: Collection = {
-        assets: {
-            icechunk: {
-                href: 'x',
-                'classification:classes': [
-                    { value: 10, title: 'Cropland, rainfed' },
-                    { value: 20, name: 'Irrigated' },
-                ],
-            },
-        },
-    }
-    expect([...classNames([{ assets: {} }, landcover])]).toEqual([
-        ['10', 'Cropland, rainfed'],
-        ['20', 'Irrigated'],
-    ])
+    expect(await service.tableStyle(collection, [])).toBeNull()
 })

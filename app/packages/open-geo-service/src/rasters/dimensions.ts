@@ -6,7 +6,10 @@ type GeneratedSteps = { start: string; count: number; inc?: number; calUnit?: 'M
 /** The steps along one axis: explicit `values`, or generated from its extent and step. */
 export type Steps = (string | number)[] | GeneratedSteps
 
-/** One non-spatial axis the reader steps through, and the step chosen on it. */
+/**
+ * One non-spatial axis a reader steps through, such as time: its `steps`, whether a slider or a
+ * dropdown suits it, how many steps it has and the one chosen (`index`, at first the latest time).
+ */
 export type DimensionState = {
     key: string
     label: string
@@ -158,8 +161,11 @@ function stepLabelAt(steps: Steps, i: number): string | number {
     return inc < 86_400_000 ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10)
 }
 
-/** How one step reads. Integer age bands read as ranges: 0, 1–4, …, 90+. */
-export function stepDisplay(state: Pick<DimensionState, 'key' | 'steps'>, i: number): string {
+/**
+ * How step `i` of an axis reads, for a slider's or dropdown's label: `2026-03`, a date, a class.
+ * Integer age bands read as ranges: 0, 1–4, …, 90+.
+ */
+export function stepLabel(state: Pick<DimensionState, 'key' | 'steps'>, i: number): string {
     const value = stepLabelAt(state.steps, i)
     if (state.key === 'age_group' && Array.isArray(state.steps) && typeof value === 'number') {
         const next = state.steps[i + 1]

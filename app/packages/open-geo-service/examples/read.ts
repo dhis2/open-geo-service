@@ -1,16 +1,15 @@
 // Examples on the JavaScript library page, included from here so the type check covers them.
 // --8<-- [start:example]
-import { readCatalog, readDataset } from 'open-geo-service'
-import { readFeatures, readRows } from 'open-geo-service/parquet'
+import { GeoService } from 'open-geo-service'
 
-const instance = 'https://geoservice.example.org'
+const service = new GeoService('https://geoservice.example.org')
 
 // Every published dataset: [{ id: 'districts', title: 'Districts', href: '…/collection.json', kind: 'vector' }, …]
-const datasets = await readCatalog(instance)
+const datasets = await service.datasets()
 
 // A feature collection's features as GeoJSON, and a table's rows.
-const districts = await readFeatures(await readDataset(instance, 'districts'))
-const rainfall = await readRows(await readDataset(instance, 'district_rainfall'))
+const districts = await service.features(await service.dataset('districts'))
+const rainfall = await service.rows(await service.dataset('district_rainfall'))
 // --8<-- [end:example]
 
 console.log(datasets, districts, rainfall)

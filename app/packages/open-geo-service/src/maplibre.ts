@@ -2,7 +2,8 @@
 // `@carbonplan/zarr-layer`, a MapLibre custom layer. Everything else in the package is the same
 // for any map library.
 import type { ExpressionSpecification } from 'maplibre-gl'
-import { readJson, type ReadOptions } from './catalog'
+import { readJson } from './catalog'
+import type { GeoService } from './client'
 import { featureTiles } from './features'
 import type { DimensionState } from './rasters/dimensions'
 import { rasterStyle } from './rasters/style'
@@ -32,11 +33,12 @@ export type FeatureStyle = { sources: Record<string, unknown>; layers: unknown[]
  * A feature collection's published style, with the attribution its licence requires, drawn from
  * its PMTiles archive: a `pmtiles://` source is pointed at the collection's `tiles` asset, so the
  * tiles are read from where the collection was. The map needs the `pmtiles` protocol registered.
- * `styleHref` names the style when the collection has no `style` asset.
+ * `styleHref` names the style when the collection has no `style` asset. Read with `service`'s headers.
  */
 export async function readFeatureStyle(
+    service: GeoService,
     collection: Collection,
-    { styleHref, headers }: ReadOptions & { styleHref?: string } = {},
+    { styleHref }: { styleHref?: string } = {},
 ): Promise<FeatureStyle> {
     const tiles = featureTiles(collection)
     if (!tiles) {
@@ -48,7 +50,7 @@ export async function readFeatureStyle(
     }
     let style: FeatureStyle
     try {
-        style = await readJson<FeatureStyle>(href, { headers })
+        style = await readJson<FeatureStyle>(href, { headers: service.headers })
     } catch (error) {
         throw new Error(`Failed to load the style: ${(error as Error).message}`, { cause: error })
     }

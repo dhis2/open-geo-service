@@ -6,12 +6,13 @@ declare const headers: Record<string, string>
 
 // --8<-- [start:example]
 import { ZarrLayer } from '@carbonplan/zarr-layer'
-import { dimensionStates, rasterSource, readDataset } from 'open-geo-service'
+import { GeoService, rasterSource, rasterStyle } from 'open-geo-service'
 import { selectorOf, zarrLayerOptions } from 'open-geo-service/maplibre'
 import { HttpStorage, IcechunkStore } from 'icechunk-js'
 
-const collection = await readDataset(instance, 'chirps3_precipitation_daily')
-const dimensions = dimensionStates(collection['cube:dimensions'])
+const service = new GeoService(instance)
+const collection = await service.dataset('chirps3_precipitation_daily')
+const { dimensions } = rasterStyle(collection)
 const { repository, branch } = rasterSource(collection)
 // For a restricted raster, open the repository with the reader's token:
 // IcechunkStore.open(new HttpStorage(repository, { headers }), { branch })

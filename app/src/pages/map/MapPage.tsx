@@ -5,13 +5,8 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useExtent } from '../../api/queries'
 import { fetchCatalog, missingDatasetMessage } from './catalog'
-import {
-    formatLegendValue,
-    legendGradient,
-    stepDisplay,
-    type CatalogEntry,
-    type DimensionState,
-} from 'open-geo-service'
+import { stepLabel, type CatalogEntry, type DimensionState } from 'open-geo-service'
+import { formatLegendValue, legendGradient } from './legend'
 import { clearDataset, createMap, MAP_UNAVAILABLE, showDataset, type Shown } from './layers'
 import styles from './MapPage.module.css'
 
@@ -278,7 +273,7 @@ function DimensionControl({
             </div>
             {state.control === 'slider' ? (
                 <>
-                    <div className={styles.stepValue}>{stepDisplay(state, state.index)}</div>
+                    <div className={styles.stepValue}>{stepLabel(state, state.index)}</div>
                     <input
                         id={id}
                         type="range"
@@ -297,7 +292,7 @@ function DimensionControl({
                 >
                     {Array.from({ length: state.count }, (_, i) => (
                         <option key={i} value={i}>
-                            {stepDisplay(state, i)}
+                            {stepLabel(state, i)}
                         </option>
                     ))}
                 </select>

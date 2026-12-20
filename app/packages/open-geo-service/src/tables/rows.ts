@@ -1,75 +1,51 @@
 import { parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
-import { isInstanceFile, readCollection, ReadError, type ReadOptions, type WithFiles } from '../catalog'
-import type { Row, WithColumns } from './columns'
+import { ReadError, type ReadOptions, type WithFiles } from '../catalog'
+import type { Cell, Row, WithColumns } from './columns'
 import { featureCollection, type FeatureCollection } from './export'
-import { geometries, type Geometry, type Placed } from './geometry'
+import { isGeometry } from './geometry'
 import { periodLabel } from './periods'
 
 /**
- * The rows of a table's or feature collection's `data` asset, read from its Parquet file. The
- * collection's hrefs are absolute, as `readCollection` gives them. When it was read from a copy
- * elsewhere, such as a bucket, and that copy refuses, the rows are read from GeoService's own
- * copy of the collection at `instanceHref`: a new public grant on a bucket can take minutes to apply.
+ * The rows of a table's or feature collection's `data` asset, read whole from its Parquet file.
+ * Dates read as ISO days and times as ISO instants, a geometry as GeoJSON, and big integers as
+ * numbers. Where the collection names a period type, each row gets its period's name as `period`
+ * (`2026-01`, `2026-W01`), as Open Geo Service names it. The collection's hrefs are absolute, as
+ * `readDataset` and `readCollection` give them.
  */
-export async function readRows(
-    collection: WithColumns & WithFiles,
-    { instanceHref, headers }: ReadOptions & { instanceHref?: string } = {},
-): Promise<Row[]> {
+export async function readRows(collection: WithColumns & WithFiles, { headers }: ReadOptions = {}): Promise<Row[]> {
     const href = collection.assets?.data?.href
     if (!href) {
         throw new Error('No Parquet file found in this collection.')
     }
-    try {
-        const response = await fetch(href, { headers })
-        if (!response.ok) {
-            throw new ReadError(response.status)
-        }
-        return await parquetRows(await response.arrayBuffer(), collection)
-    } catch (error) {
-        if (!instanceHref || isInstanceFile(href, instanceHref)) {
-            throw error
-        }
-        return readRows(await readCollection<WithColumns & WithFiles>(instanceHref, { headers }), { headers })
+    const response = await fetch(href, { headers })
+    if (!response.ok) {
+        throw new ReadError(response.status)
     }
+    return parquetRows(await response.arrayBuffer(), collection)
 }
 
 /**
- * A feature collection's features as GeoJSON, read from its GeoParquet file as `readRows` reads
- * it: each feature's geometry, its bounding box as `bbox`, and every other column as a property.
+ * A feature collection's features as GeoJSON, read as `readRows` reads them: each feature's
+ * geometry, its bounding box as `bbox`, and every other column as a property.
  */
 export async function readFeatures(
     collection: WithColumns & WithFiles,
-    options?: ReadOptions & { instanceHref?: string },
+    options?: ReadOptions,
 ): Promise<FeatureCollection> {
     const rows = await readRows(collection, options)
     return featureCollection(rows, Object.keys(rows[0] ?? {}))
 }
 
-/**
- * A table's rows read from its Parquet file, as the rows route gives them: dates as ISO days,
- * times as ISO instants, and each row's `period` named from the period type its collection gives,
- * so a table draws from its catalog files alone, as rasters and feature collections do.
- */
-export async function parquetRows(file: ArrayBuffer, collection: WithColumns): Promise<Row[]> {
+async function parquetRows(file: ArrayBuffer, collection: WithColumns): Promise<Row[]> {
     const columns = collection['table:columns'] ?? []
     const types = new Map(columns.map((column) => [column.name, column.type ?? '']))
     const period = columns.find((column) => column['ogs:represents'] === 'period_start')
     const read = await parquetReadObjects({ file, compressors })
     return read.map((stored) => {
         const row: Row = {}
-        let box: Placed['bbox']
         for (const [name, value] of Object.entries(stored)) {
             row[name] = cell(value, types.get(name) ?? '')
-            if (isGeometry(value) && !geometries.has(row)) {
-                geometries.set(row, { column: name, geometry: value })
-            } else if (!box && isBox(value)) {
-                box = { column: name, box: [value.xmin, value.ymin, value.xmax, value.ymax].map(Number) }
-            }
-        }
-        const placed = geometries.get(row)
-        if (placed && box) {
-            placed.bbox = box
         }
         const start = period ? row[period.name] : null
         if (typeof start === 'string') {
@@ -79,46 +55,30 @@ export async function parquetRows(file: ArrayBuffer, collection: WithColumns): P
     })
 }
 
-function cell(value: unknown, type: string): string | number | null {
+function cell(value: unknown, type: string): Cell {
     if (value === null || value === undefined) {
         return null
-    }
-    if (typeof value === 'bigint') {
-        return Number(value)
     }
     if (value instanceof Date) {
         return type.startsWith('date') ? value.toISOString().slice(0, 10) : value.toISOString()
     }
-    // hyparquet decodes a GeoParquet geometry to GeoJSON; a row names it by its type.
-    if (isGeometry(value)) {
-        return value.type
+    return numbers(value) as Cell
+}
+
+// Big integers as numbers, inside structs and lists too, so a row is plain JSON. A geometry is
+// GeoJSON already, and copying its coordinates would cost more than the read.
+function numbers(value: unknown): unknown {
+    if (typeof value === 'bigint') {
+        return Number(value)
     }
-    if (typeof value === 'number' || typeof value === 'string') {
+    if (isGeometry(value)) {
         return value
     }
-    // A struct or list, such as a GeoParquet bounding box, as JSON rather than "[object Object]".
-    return typeof value === 'object'
-        ? JSON.stringify(value, (_, item: unknown) => (typeof item === 'bigint' ? Number(item) : item))
-        : String(value)
-}
-
-// A GeoParquet 1.1 bounding box covering: a struct of these four numbers, whatever its column is called.
-function isBox(value: unknown): value is Record<'xmin' | 'ymin' | 'xmax' | 'ymax', number | bigint> {
-    return (
-        typeof value === 'object' &&
-        value !== null &&
-        ['xmin', 'ymin', 'xmax', 'ymax'].every((key) => {
-            const part = (value as Record<string, unknown>)[key]
-            return typeof part === 'number' || typeof part === 'bigint'
-        })
-    )
-}
-
-function isGeometry(value: unknown): value is Geometry {
-    return (
-        typeof value === 'object' &&
-        value !== null &&
-        typeof (value as { type?: unknown }).type === 'string' &&
-        ('coordinates' in value || 'geometries' in value)
-    )
+    if (Array.isArray(value)) {
+        return value.map(numbers)
+    }
+    if (typeof value === 'object' && value !== null && !(value instanceof Date)) {
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, numbers(item)]))
+    }
+    return value
 }

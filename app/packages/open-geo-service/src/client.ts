@@ -1,0 +1,76 @@
+import { readCatalog, readCollection, readDataset, type ReadOptions } from './catalog'
+import type { CatalogEntry, Collection } from './stac'
+import type { Row } from './tables/columns'
+import type { FeatureCollection } from './tables/export'
+import { tableStyle, type TableStyle } from './tables/style'
+
+/**
+ * An Open Geo Service instance, or a copy of its catalog, by its address: the instance's
+ * (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket. It reads only
+ * the published catalog and the files the catalog names, sending `headers` with every request,
+ * such as the `Authorization: Bearer <token>` of a signed-in reader.
+ */
+export class GeoService {
+    readonly address: string
+    #headers: HeadersInit | undefined
+
+    constructor(address: string, { headers }: ReadOptions = {}) {
+        this.address = address
+        this.#headers = headers
+    }
+
+    /** The headers sent with every request. */
+    get headers(): HeadersInit | undefined {
+        return this.#headers
+    }
+
+    /** Replaces the headers sent with every request, such as when a reader's token is renewed. */
+    setHeaders(headers: HeadersInit | undefined): void {
+        this.#headers = headers
+    }
+
+    /** Every published dataset: its id, title, collection address and kind. */
+    datasets(): Promise<CatalogEntry[]> {
+        return readCatalog(this.address, this.#options())
+    }
+
+    /** One published dataset's STAC collection, by its id; an Error when the catalog does not list it. */
+    dataset(id: string): Promise<Collection> {
+        return readDataset(this.address, id, this.#options())
+    }
+
+    /** The STAC collection at `href`, such as a catalog entry's, with its files' addresses made absolute. */
+    collection(href: string): Promise<Collection> {
+        return readCollection<Collection>(href, this.#options())
+    }
+
+    /**
+     * A table's or feature collection's rows, read whole from its Parquet file: dates as ISO days,
+     * a geometry as GeoJSON, and each period's name as `period`. The Parquet reader loads on the
+     * first call, so an app that reads no rows never downloads it.
+     */
+    async rows(collection: Collection): Promise<Row[]> {
+        const { readRows } = await import('./tables/rows')
+        return readRows(collection, this.#options())
+    }
+
+    /** A feature collection's features as GeoJSON, each with its bounding box as `bbox`. */
+    async features(collection: Collection): Promise<FeatureCollection> {
+        const { readFeatures } = await import('./tables/rows')
+        return readFeatures(collection, this.#options())
+    }
+
+    /**
+     * How to draw a table over the features it reports on, from its rows: the choices they hold
+     * as `dimensions`, and through `values(dimensions)` each feature's value and colour and a
+     * legend. A class reads by its name, from the rasters the table was computed from. Null when
+     * no row can be drawn.
+     */
+    tableStyle(collection: Collection, rows: Row[]): Promise<TableStyle | null> {
+        return tableStyle(collection, rows, this.#options())
+    }
+
+    #options(): ReadOptions {
+        return { headers: this.#headers }
+    }
+}

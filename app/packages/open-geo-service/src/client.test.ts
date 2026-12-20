@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { expect, onTestFinished, test, vi } from 'vitest'
-import { readCatalog, readDataset } from './catalog'
-import { readFeatures } from './tables/rows'
+import { GeoService } from '.'
 
 const INSTANCE = 'https://geoservice.example/nepal'
 
-test('reads a dataset by its id from an instance, sending the headers given with every request', async () => {
+test('reads a dataset by its id from an instance, sending its headers with every request', async () => {
     const parquet = readFileSync('src/test/districts.parquet')
     const documents: Record<string, unknown> = {
         [`${INSTANCE}/stac/catalog.json`]: { links: [{ rel: 'child', href: './vectors/catalog.json' }] },
@@ -24,12 +23,12 @@ test('reads a dataset by its id from an instance, sending the headers given with
     })
     vi.stubGlobal('fetch', fetch)
     onTestFinished(() => void vi.unstubAllGlobals())
-    const headers = { Authorization: 'Bearer reader-token' }
+    const service = new GeoService(INSTANCE, { headers: { Authorization: 'Bearer reader-token' } })
 
     // An instance's address finds its catalog under it, a deployment prefix included.
-    const [entry] = await readCatalog(INSTANCE, { headers })
+    const [entry] = await service.datasets()
     expect(entry).toMatchObject({ id: 'districts', title: 'Districts', kind: 'vector' })
-    const features = await readFeatures(await readDataset(INSTANCE, 'districts', { headers }), { headers })
+    const features = await service.features(await service.dataset('districts'))
     expect(features.features.length).toBeGreaterThan(0)
     expect(features.features[0]).toMatchObject({
         type: 'Feature',
@@ -38,5 +37,8 @@ test('reads a dataset by its id from an instance, sending the headers given with
     })
     expect(sent.at(-1)?.[0]).toBe(`${INSTANCE}/stac/vectors/districts/districts.parquet`)
     expect(sent.map(([, authorization]) => authorization)).toEqual(Array(6).fill('Bearer reader-token'))
-    await expect(readDataset(INSTANCE, 'missing')).rejects.toThrow('no published dataset "missing"')
+    // Renewed headers go with every request after.
+    service.setHeaders({ Authorization: 'Bearer renewed' })
+    await expect(service.dataset('missing')).rejects.toThrow('no published dataset "missing"')
+    expect(sent.at(-1)?.[1]).toBe('Bearer renewed')
 })
