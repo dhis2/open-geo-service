@@ -26,7 +26,7 @@ export {
 } from './rasters/style'
 export { rasterSource, stepIndices } from './rasters/source'
 export { featureIdProperty, featureTiles } from './features'
-export { tableMap, type TableMap, type TableValues } from './tables/map'
+export { tableStyle, type TableStyle, type TableValues } from './tables/style'
 export { applyFilter, filterChoices, type Filter, type FilterChoices } from './tables/filters'
 export { dimensionStates, stepDisplay, type DimensionState, type Steps } from './rasters/dimensions'
 export {

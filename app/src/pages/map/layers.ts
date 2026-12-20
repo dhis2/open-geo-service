@@ -20,7 +20,7 @@ import {
     rasterStyle,
     sourceOf,
     sourceRasters,
-    tableMap,
+    tableStyle,
     type CatalogEntry,
     type Collection,
     type DimensionState,
@@ -394,13 +394,13 @@ async function showTable(
         description: collection.description ?? '',
         licence: licenceOf(collection),
     }
-    const table = tableMap(collection, all, names)
-    if (!table) {
+    const style = tableStyle(collection, all, names)
+    if (!style) {
         return { ...base, units: '', dimensions: [], status: 'This table has no rows to draw yet.' }
     }
-    const { dimensions } = table
+    const { dimensions } = style
     const paint = (states: DimensionState[], idProperty: string): Pick<Shown, 'units' | 'legend'> => {
-        const { byFeature, units, colour, legend } = table.values(states)
+        const { byFeature, units, colour, legend } = style.values(states)
         // An open popup names a value of the selection before.
         closePopups()
         if (map.getLayer('features-fill')) {
@@ -430,7 +430,7 @@ async function showTable(
         return { units, legend }
     }
 
-    const idProperty = await showTableFeatures(map, catalog, table.collection, superseded)
+    const idProperty = await showTableFeatures(map, catalog, style.collection, superseded)
     if (!idProperty) {
         return null
     }

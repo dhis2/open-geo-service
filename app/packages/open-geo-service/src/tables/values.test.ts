@@ -3,7 +3,7 @@ import type { Collection } from '../stac'
 import { columnMeanings, isMappable } from './columns'
 import { colorExpression } from '../maplibre'
 import { choicesOf, classNames, periodsOf, valuesByFeature } from './values'
-import { tableMap } from './map'
+import { tableStyle } from './style'
 
 // A per-class table with its own column names, as a table template's schema may declare.
 const collection: Collection = {
@@ -77,7 +77,7 @@ test('finds the columns by what they represent, and the choices among the other 
 
 test('colours the features of one period and class of the first collection, on a scale over every period', () => {
     // A row of another collection, left from before the template named this one, is not drawn.
-    const table = tableMap(collection, rows, new Map([['forest', 'Forest']]))
+    const table = tableStyle(collection, rows, new Map([['forest', 'Forest']]))
     expect(table?.collection).toBe('districts')
     // A slider over the periods, opening on the latest, and a dropdown for the class; one value
     // column and one method offer no choice.
@@ -100,7 +100,7 @@ test('colours the features of one period and class of the first collection, on a
         'none',
     ])
     expect(colorExpression('code', new Map(), String, 'none')).toBe('none')
-    expect(tableMap(collection, [])).toBeNull()
+    expect(tableStyle(collection, [])).toBeNull()
 })
 
 test('names the classes of a per-class table as the categorical raster it was computed from does', () => {

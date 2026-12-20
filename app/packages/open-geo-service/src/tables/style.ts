@@ -25,8 +25,8 @@ export type TableValues = {
     legend: LegendStyle
 }
 
-/** A table drawn over the feature collection its rows report on. */
-export type TableMap = {
+/** How a table colours the feature collection its rows report on. */
+export type TableStyle = {
     /** The id of the feature collection the rows report on. */
     collection: string
     /** The controls a reader steps through: a period slider, and a dropdown per other choice. */
@@ -35,12 +35,16 @@ export type TableMap = {
 }
 
 /**
- * A table on a map: each feature coloured by its value for one period, with a slider over the
+ * How to draw a table on a map: each feature coloured by its value for one period, with a slider over the
  * periods (none for a table with no period, whose values are drawn as one period) and a dropdown
  * for each other choice its rows hold (the value column, a class). A class code reads as its name
  * in `classNames` (`classNames(await sourceRasters(collection))`). Null when no row can be drawn.
  */
-export function tableMap(collection: Collection, all: Row[], classNames = new Map<string, string>()): TableMap | null {
+export function tableStyle(
+    collection: Collection,
+    all: Row[],
+    classNames = new Map<string, string>(),
+): TableStyle | null {
     const meanings = columnMeanings(collection)
     const { collection: reportsOn, rows } = onFirstCollection(all, meanings)
     if (!rows.length || reportsOn === null) {

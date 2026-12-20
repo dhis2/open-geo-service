@@ -18,7 +18,7 @@ The library is not on npm yet. It lives in the `app/packages/open-geo-service` f
 | `readDataset(address, id)` | One dataset's STAC collection, found by its id, with its files' addresses made absolute. |
 | `readFeatures(collection)` | A feature collection's features as GeoJSON, each with its bounding box as `bbox`. |
 | `readRows(collection)` | A table's or feature collection's rows, each period named as Open Geo Service names it. |
-| `tableMap(collection, rows)` | A table on a map: its controls, and for the steps chosen each feature's value, colour and a legend ([Tables on a map](#tables-on-a-map)). |
+| `tableStyle(collection, rows)` | How to draw a table on a map: its controls, and for the steps chosen each feature's value, colour and a legend ([Tables on a map](#tables-on-a-map)). |
 | `rasterSource(collection)`, `rasterStyle(collection)` | Where a raster's data is (its Icechunk repository and branch), and its variable, colours, value range, nodata and CRS ([Rasters](#rasters)). |
 
 `readRows` and `readFeatures` come from `open-geo-service/parquet`, so the Parquet reader loads only in apps or pages that read rows. A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
@@ -43,7 +43,7 @@ A table has no fixed schema: its collection's `table:columns` says what each col
 --8<-- "table-features.ts:example"
 ```
 
-`tableMap` gives the controls a reader steps through as `dimensions`: a period slider opening on the latest period (none for a table with no period), and a dropdown for each other choice the rows hold, such as the value column or a class. Pass them, with the steps chosen, to `values`, which gives each feature's colour (`colourOf`), its value (`byFeature`) and a legend. A large feature collection draws faster from its vector tiles, a PMTiles archive (`featureTiles`), which MapLibre GL, deck.gl and OpenLayers can read.
+`tableStyle` gives the controls a reader steps through as `dimensions`: a period slider opening on the latest period (none for a table with no period), and a dropdown for each other choice the rows hold, such as the value column or a class. Pass them, with the steps chosen, to `values`, which gives each feature's colour (`colourOf`), its value (`byFeature`) and a legend. A large feature collection draws faster from its vector tiles, a PMTiles archive (`featureTiles`), which MapLibre GL, deck.gl and OpenLayers can read.
 
 ## Rasters
 
@@ -89,7 +89,7 @@ The functions the ones above are built from, for an app that shows more than the
 | `featureIdProperty(features)` | The property a feature collection's features are identified by, in its tiles and its GeoParquet file. |
 | `featureTiles(features)` | The address of a feature collection's PMTiles archive. |
 | `featureLabel(properties)` | The name a feature reads as. |
-| `classNames(rasters)`, `sourceRasters(collection)` | The class names of the categorical rasters a table was computed from, for `tableMap` to name a class by. |
+| `classNames(rasters)`, `sourceRasters(collection)` | The class names of the categorical rasters a table was computed from, for `tableStyle` to name a class by. |
 | `columnMeanings(collection)`, `represented(columns, meaning)` | A table's feature, period, value, unit and choice columns. |
 | `periodsOf`, `choicesOf`, `onFirstCollection` | The periods and choices a table's rows hold, and the feature collection they report on. |
 | `valuesByFeature`, `valueRange`, `valueUnit` | The values of one period and choice by feature, their range over every period, and their unit. |
