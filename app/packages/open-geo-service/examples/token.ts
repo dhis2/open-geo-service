@@ -1,5 +1,5 @@
-import { readCatalog, readDataset } from '@dhis2/open-geo-service'
-import { readRows } from '@dhis2/open-geo-service/parquet'
+import { readCatalog, readDataset } from 'open-geo-service'
+import { readRows } from 'open-geo-service/parquet'
 
 declare const instance: string
 declare const token: string

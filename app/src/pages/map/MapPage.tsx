@@ -11,7 +11,7 @@ import {
     stepDisplay,
     type CatalogEntry,
     type DimensionState,
-} from '@dhis2/open-geo-service'
+} from 'open-geo-service'
 import { clearDataset, createMap, MAP_UNAVAILABLE, showDataset, type Shown } from './layers'
 import styles from './MapPage.module.css'
 

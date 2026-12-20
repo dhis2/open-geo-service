@@ -1,4 +1,4 @@
-# @dhis2/open-geo-service
+# open-geo-service
 
 Read Open Geo Service's published catalog, rasters, tables and feature collections in the
 browser, and style them for a map. GeoService's map viewer is built on it.

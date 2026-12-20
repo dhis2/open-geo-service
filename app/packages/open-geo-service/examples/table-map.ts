@@ -4,8 +4,8 @@ declare const map: Map
 declare const instance: string
 
 // --8<-- [start:example]
-import { colorExpression, featureIdProperty, readDataset, readFeatureStyle, tableMap } from '@dhis2/open-geo-service'
-import { readRows } from '@dhis2/open-geo-service/parquet'
+import { colorExpression, featureIdProperty, readDataset, readFeatureStyle, tableMap } from 'open-geo-service'
+import { readRows } from 'open-geo-service/parquet'
 
 const collection = await readDataset(instance, 'district_rainfall')
 const table = tableMap(collection, await readRows(collection))

@@ -1,6 +1,6 @@
 # JavaScript library
 
-`@dhis2/open-geo-service` reads what an instance publishes, in the browser: its STAC catalog, its tables and feature collections, and what drawing its rasters and tables on a map takes. GeoService's own map viewer is built on it, and other web apps can use it to show the same data the same way.
+`open-geo-service` reads what an instance publishes, in the browser: its STAC catalog, its tables and feature collections, and what drawing its rasters and tables on a map takes. GeoService's own map viewer is built on it, and other web apps can use it to show the same data the same way.
 
 It reads only the published catalog and the files the catalog names, so it works the same against an instance, a copy of its catalog in a bucket, or a restricted dataset the signed-in reader may open. It calls no other API route, holds no UI components, and leaves drawing to the app: it gives MapLibre styles and expressions and zarr-layer options, not layers.
 
@@ -22,7 +22,7 @@ The library is not on npm yet. It lives in the `app/packages/open-geo-service` f
 | `readFeatureStyle(collection)` | A feature collection's published MapLibre style, its tiles pointed at the collection's PMTiles archive. |
 | `tableMap(collection, rows)` | A table on a map: its controls, and for the steps chosen each feature's value, colour and a legend ([Tables on a map](#tables-on-a-map)). |
 
-`readRows` and `readFeatures` come from `@dhis2/open-geo-service/parquet`, so the Parquet reader loads only in apps or pages that read rows. A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
+`readRows` and `readFeatures` come from `open-geo-service/parquet`, so the Parquet reader loads only in apps or pages that read rows. A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
 
 It reads what is stored and computes nothing. A raster's value at a point, a time series or a statistic over an area comes from the instance's [openEO API](../analysis/openeo.md), for which there is the [openEO JavaScript client](https://openeo.org/documentation/1.0/javascript/): it lists collections and processes, builds process graphs and runs them as jobs. The two meet at the catalog: a result published as a dataset is read and drawn with this library like any other, and a collection from the openEO client is the same STAC document `readDataset` gives.
 

@@ -1,5 +1,5 @@
 {
-    "name": "@dhis2/open-geo-service",
+    "name": "open-geo-service",
     "private": true,
     "version": "0.0.0",
     "type": "module",

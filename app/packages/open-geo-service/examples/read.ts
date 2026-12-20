@@ -1,7 +1,7 @@
 // Examples on the JavaScript library page, included from here so the type check covers them.
 // --8<-- [start:example]
-import { readCatalog, readDataset } from '@dhis2/open-geo-service'
-import { readFeatures, readRows } from '@dhis2/open-geo-service/parquet'
+import { readCatalog, readDataset } from 'open-geo-service'
+import { readFeatures, readRows } from 'open-geo-service/parquet'
 
 const instance = 'https://geoservice.example.org'
 

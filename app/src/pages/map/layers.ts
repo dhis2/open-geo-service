@@ -30,7 +30,7 @@ import {
     type Kind,
     type LegendStyle,
     type Row,
-} from '@dhis2/open-geo-service'
+} from 'open-geo-service'
 
 setWorkerUrl(workerUrl)
 // A feature collection is drawn from its PMTiles archive (CLIM-1177): MapLibre reads the tiles
@@ -355,7 +355,7 @@ const NO_VALUE_COLOUR = 'rgba(0, 0, 0, 0)'
  */
 async function tableRows(collection: Collection, entry: CatalogEntry): Promise<Row[]> {
     // Loaded only when a table is drawn: the Parquet reader and its codecs, which nothing else needs.
-    const { readRows } = await import('@dhis2/open-geo-service/parquet')
+    const { readRows } = await import('open-geo-service/parquet')
     return readRows(collection, { instanceHref: entry.href })
 }
 

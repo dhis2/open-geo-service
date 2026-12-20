@@ -6,7 +6,7 @@ declare const headers: Record<string, string>
 
 // --8<-- [start:example]
 import { ZarrLayer } from '@carbonplan/zarr-layer'
-import { dimensionStates, rasterLayer, readDataset, selectorOf } from '@dhis2/open-geo-service'
+import { dimensionStates, rasterLayer, readDataset, selectorOf } from 'open-geo-service'
 import { HttpStorage, IcechunkStore } from 'icechunk-js'
 
 const collection = await readDataset(instance, 'chirps3_precipitation_daily')

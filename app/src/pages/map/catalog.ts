@@ -7,7 +7,7 @@ import {
     type CatalogEntry,
     type Collection,
     type StacLink,
-} from '@dhis2/open-geo-service'
+} from 'open-geo-service'
 
 export async function fetchJson<T>(url: string): Promise<T> {
     const response = await fetch(url, { headers: { Accept: 'application/json' } })
