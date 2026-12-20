@@ -1,0 +1,21 @@
+{
+  "type": "Collection",
+  "id": "rainfall",
+  "table:columns": [
+    {
+      "name": "district"
+    },
+    {
+      "name": "rainfall"
+    }
+  ],
+  "assets": {
+    "rows": {
+      "href": "./rainfall.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ]
+    }
+  }
+}

@@ -14,11 +14,12 @@ Each instance is configured for a specific country or region: it scopes all data
 
 ```bash
 pip install open-geo-service            # client only — talk to an instance over HTTP
-pip install open-geo-service[xarray]    # + open published datasets as xarray
+pip install open-geo-service[xarray]    # + open published rasters as xarray
+pip install open-geo-service[tables]    # + read published tables and feature collections as (Geo)DataFrames
 pip install open-geo-service[dhis2]     # + DHIS2 Web API client
 ```
 
-The client, `[xarray]` and `[dhis2]` extras install with `pip` on any platform.
+The client, `[xarray]`, `[tables]` and `[dhis2]` extras install with `pip` on any platform.
 
 > **Running a server?** Don't `pip install` the `[server]` extra — it depends on a package with an upstream version pin (`geojson-pydantic`) that needs a dependency **override** to resolve, which `uv` applies but `pip` cannot. Run an instance with **uv** or **Docker** instead — see [Run a server](#run-a-server), the [quick start](https://open-geo-service.dhis2.org/setup/quick-start/) (try it locally), and the [instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/) (operational deployments), which give you a ready-to-use `pyproject.toml` with the required override.
 
@@ -28,8 +29,9 @@ The client, `[xarray]` and `[dhis2]` extras install with `pip` on any platform.
 from open_geo_service import GeoService
 
 service = GeoService("https://my-instance.example.org")
-datasets = service.datasets()  # discover published collections
-ds = service.open_dataset(datasets[0]["id"])  # open as xarray (needs the [xarray] extra)
+datasets = service.datasets()  # every published dataset, with its kind
+rain = service.open_dataset("chirps3_precipitation_daily")  # a raster as xarray (needs the [xarray] extra)
+rows = service.rows("cover_by_district")  # a table as a DataFrame (needs the [tables] extra)
 ```
 
 ## Run a server
@@ -46,7 +48,7 @@ uv run uvicorn open_geo_service.main:service --reload
 - [Quick start](https://open-geo-service.dhis2.org/setup/quick-start/) — try it locally and ingest data
 - [Instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/) — run a service for your country (recommended)
 - [Using the web interface](https://open-geo-service.dhis2.org/interfaces/web-interface/) — manage ingestion, sync, and the map viewer
-- [Accessing data](https://open-geo-service.dhis2.org/interfaces/accessing-data/) — the Python client, STAC, and xarray
+- [Accessing data](https://open-geo-service.dhis2.org/interfaces/accessing-data/) — the STAC catalog, the [Python client](https://open-geo-service.dhis2.org/interfaces/python/) and the [JavaScript library](https://open-geo-service.dhis2.org/interfaces/javascript/)
 - [openEO](https://open-geo-service.dhis2.org/analysis/openeo/) — process graphs, workflows, and exports
 - [API reference](https://open-geo-service.dhis2.org/reference/api/)
 - [Roadmap](https://open-geo-service.dhis2.org/about/roadmap/) · [Team](https://open-geo-service.dhis2.org/about/team/)

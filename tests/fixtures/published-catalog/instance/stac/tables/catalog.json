@@ -1,0 +1,11 @@
+{
+  "type": "Catalog",
+  "id": "tables",
+  "links": [
+    {
+      "rel": "child",
+      "href": "./rain_by_district/collection.json",
+      "title": "Rain by district"
+    }
+  ]
+}

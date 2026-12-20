@@ -1,6 +1,6 @@
 # JavaScript library
 
-`open-geo-service` reads what an instance publishes into a web app: its catalog of datasets, the rows of its tables and feature collections, and what it takes to draw its tables and rasters on a map. Open Geo Service's own map viewer is built on it.
+`open-geo-service` reads what an instance publishes into a web app: its catalog of datasets, the rows of its tables and feature collections, and what it takes to draw its tables and rasters on a map. Open Geo Service's own map viewer is built on it. The [Python client](python.md) reads the same way, with the same method names.
 
 It computes nothing: it reads only the published catalog and the files the catalog names, so it works the same against an instance, a copy of its catalog in a bucket, or a restricted dataset the signed-in reader may open. It holds no UI components and draws nothing: it gives GeoJSON, colours, legends and where a raster's data is, for any map library to draw. What MapLibre GL takes in its own shapes is in a separate entry, `open-geo-service/maplibre`.
 

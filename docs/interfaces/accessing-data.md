@@ -35,98 +35,14 @@ collection, with everything needed to open it:
 }
 ```
 
-The Python client below opens it; so do the Icechunk libraries in Python and JavaScript.
+Any Icechunk library opens it, in Python or JavaScript.
 
-## The Python client
+## Clients
 
-`open_geo_service` ships a lightweight `GeoService` client. The base install
-needs only `httpx` and `pystac`; opening datasets as xarray adds the `xarray` extra:
+Two clients read the catalog and the files it names, the same way and with the same method names:
 
-```bash
-pip install open-geo-service            # client only — talk to an instance over HTTP
-pip install open-geo-service[xarray]    # + open published datasets as xarray
-```
-
-```python
-from open_geo_service import GeoService
-
-service = GeoService("http://127.0.0.1:9000")
-
-# Discover published datasets (STAC catalog)
-for link in service.datasets():
-    print(link["id"], "—", link["title"])
-
-# List the processes and reusable workflows the instance exposes
-service.processes()  # standard openEO processes
-service.workflows()  # stored workflows / UDPs (e.g. aggregate_to_dhis2_json)
-
-# Run a process graph synchronously. JSON results (e.g. a DHIS2 dataValueSet) come
-# back as a dict; file results (CSV, GeoJSON, GeoTIFF) come back as bytes.
-data_value_set = service.execute(
-    {
-        "agg": {
-            "process_id": "aggregate_to_dhis2_json",
-            "arguments": {
-                "dataset_id": "era5land_temperature_monthly",
-                "temporal_extent": ["2025-01-01", "2025-12-31"],
-                "geometries": {"type": "FeatureCollection", "features": [...]},  # your org units
-                "export": "temperature-monthly",  # the id of a pipeline that delivers to DHIS2
-                "method": "mean",
-            },
-            "result": True,
-        }
-    }
-)
-```
-
-## Opening a dataset with xarray
-
-`open_dataset` opens the Icechunk repository advertised in the dataset's STAC collection and returns a lazy `xarray.Dataset` (requires the `xarray` extra):
-
-```python
-from open_geo_service import GeoService
-
-service = GeoService("http://127.0.0.1:9000")
-
-datasets = service.datasets()
-ds = service.open_dataset(datasets[0]["id"])  # open whichever dataset is published first
-print(ds)
-```
-
-The `base_url` defaults to the `GEOSERVICE_BASE_URL` environment variable (falling back to `http://127.0.0.1:9000`), so module-level functions work without any argument when the env var is set:
-
-```python
-from open_geo_service.client import list_datasets, open_dataset  # reads GEOSERVICE_BASE_URL
-
-dataset_id = list_datasets()[0]["id"]
-ds = open_dataset(dataset_id)
-```
-
-A raster dataset has `x` and `y` spatial dimensions and a data variable named after its variable (e.g. `precip` for CHIRPS, `t2m` for ERA5-Land temperature). A time series also has a `t` dimension (time); a dataset with no time axis, such as elevation, does not, so skip the time selections below for it.
-
-Select the first time step:
-
-```python
-snapshot = ds.isel(t=0)
-print(snapshot)
-```
-
-Select a spatial point by sampling the centre of the domain:
-
-```python
-variable = list(ds.data_vars)[0]  # precip, t2m, tp, or pop_total depending on the dataset
-centre_y = ds.y.mean().item()
-centre_x = ds.x.mean().item()
-point = ds.sel(y=centre_y, x=centre_x, method="nearest")
-print(point[variable].values)
-```
-
-Compute the spatial mean over the first 10 time steps (slicing first avoids reading the full dataset over HTTP):
-
-```python
-spatial_mean = ds[variable].isel(t=slice(10)).mean(dim=["y", "x"])
-print(spatial_mean.to_dataframe())
-```
+- The [Python client](python.md): rasters as xarray, tables and feature collections as pandas and GeoPandas frames, and process graphs run on the instance.
+- The [JavaScript library](javascript.md): rows, features and raster values in a web app, and what drawing them on a map takes.
 
 ## What's next
 

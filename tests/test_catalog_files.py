@@ -939,10 +939,10 @@ def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> N
 
     client = _service_on_app(TestClient(service))
 
-    assert [link["id"] for link in client.datasets()] == [
-        "rasters/rain",
-        "tables/rain_districts",
-        "vectors/districts",
+    assert [(entry["id"], entry["kind"]) for entry in client.datasets()] == [
+        ("rain", "raster"),
+        ("rain_districts", "table"),
+        ("districts", "vector"),
     ]
 
 

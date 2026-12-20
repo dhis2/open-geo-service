@@ -1,0 +1,15 @@
+{
+  "type": "Catalog",
+  "id": "portolan",
+  "links": [
+    {
+      "rel": "child",
+      "href": "./districts/collection.json",
+      "title": "Districts"
+    },
+    {
+      "rel": "child",
+      "href": "./climate/catalog.json"
+    }
+  ]
+}

@@ -1,45 +1,159 @@
+import json
+import math
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from open_geo_service.client import (
-    _FALLBACK_BASE_URL,
-    GeoService,
-    _id_from_href,
-    list_datasets,
-    open_dataset,
-)
+from open_geo_service.client import GeoService
+
+# ── the published catalog both clients read (CLIM-2346) ────────────────────────
+
+FIXTURE = Path(__file__).parent / "fixtures" / "published-catalog"
+EXPECTED: dict[str, Any] = json.loads((FIXTURE / "expected.json").read_text())
 
 
-def _make_catalog(hrefs: list[str]) -> dict:
-    return {
-        "links": [{"rel": "child", "href": href, "title": href.split("/")[-1]} for href in hrefs]
-        + [{"rel": "root", "href": "http://localhost/stac/catalog.json"}]
+class _CatalogServer:
+    """Serves each catalog of the fixture at its own origin, as an instance and a bucket are.
+
+    The instance at ``127.0.0.1``, the Portolan catalog at ``localhost``: two origins, so a token
+    sent to the wrong one shows. Addresses in the documents are rewritten to these, a restricted
+    file is refused without the token, and every request is recorded with its Authorization.
+    """
+
+    def __init__(self, port: int) -> None:
+        self.roots = {
+            "instance": f"http://127.0.0.1:{port}/instance",
+            "portolan": f"http://localhost:{port}/portolan",
+        }
+        self.requests: list[tuple[str, str | None]] = []
+
+    def local(self, text: str) -> str:
+        for name, root in self.roots.items():
+            text = text.replace(EXPECTED[name]["root"], root)
+        return text
+
+
+def _handler(server: _CatalogServer) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            host = self.headers.get("Host", "")
+            authorization = self.headers.get("Authorization")
+            server.requests.append((f"http://{host}{self.path}", authorization))
+            name, _, path = urlparse(self.path).path.lstrip("/").partition("/")
+            file = FIXTURE / name / path
+            catalog = EXPECTED.get(name, {})
+            if path in catalog.get("restricted", []) and authorization != catalog.get("token"):
+                return self._send(401, b'{"detail": "Sign in to read this dataset"}', "application/json")
+            if not file.is_file():
+                return self._send(404, b"", "text/plain")
+            body = file.read_bytes()
+            if file.suffix == ".json":
+                return self._send(200, server.local(body.decode()).encode(), "application/json")
+            first, _, last = self.headers.get("Range", "").removeprefix("bytes=").partition("-")
+            if first:
+                end = min(int(last) + 1 if last else len(body), len(body))
+                content_range = f"bytes {first}-{end - 1}/{len(body)}"
+                return self._send(206, body[int(first) : end], "application/octet-stream", content_range)
+            return self._send(200, body, "application/octet-stream")
+
+        def _send(self, status: int, body: bytes, content_type: str, content_range: str | None = None) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            if content_range:
+                self.send_header("Content-Range", content_range)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the name the base class gives it
+            pass
+
+    return Handler
+
+
+@pytest.fixture
+def catalog_server() -> Iterator[_CatalogServer]:
+    http = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    served = _CatalogServer(http.server_address[1])
+    http.RequestHandlerClass = _handler(served)
+    thread = threading.Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    yield served
+    http.shutdown()
+    http.server_close()
+
+
+def _plain(values: Any) -> list[Any]:
+    """A column as JSON reads it: NaN and NA as None."""
+    return [None if value is None or (isinstance(value, float) and math.isnan(value)) else value for value in values]
+
+
+def test_reads_the_published_catalog_as_the_javascript_library_does(catalog_server: _CatalogServer) -> None:
+    """The fixture `client.test.ts` reads too: the same datasets, values, rows and features."""
+    pytest.importorskip("xarray")
+    pytest.importorskip("geopandas")
+    for name in ("instance", "portolan"):
+        expected = EXPECTED[name]
+        token = expected.get("token")
+        service = GeoService(
+            catalog_server.local(expected["address"]), headers={"Authorization": token} if token else None
+        )
+
+        assert service.datasets() == json.loads(catalog_server.local(json.dumps(expected["datasets"])))
+        for dataset_id, points in expected.get("values", {}).items():
+            with service.open_dataset(dataset_id) as raster:
+                variable = raster[next(iter(raster.data_vars))]
+                for point in points:
+                    lon, lat = point["lon_lat"]
+                    cell = variable.isel(t=point.get("step", -1)).sel(x=lon, y=lat, method="nearest")
+                    assert _plain([float(cell)]) == [point["value"]], (dataset_id, point)
+        for dataset_id, columns in expected["rows"].items():
+            rows = service.rows(dataset_id)
+            for column, values in columns.items():
+                assert _plain(rows[column].tolist()) == values, (dataset_id, column)
+        for dataset_id, columns in expected["features"].items():
+            features = service.features(dataset_id)
+            assert features.geometry.notna().all()
+            for column, values in columns.items():
+                assert features[column].tolist() == values
+
+    # The token went with every request to the instance, and never to the bucket.
+    instance, bucket = catalog_server.roots["instance"], catalog_server.roots["portolan"]
+    assert {auth for url, auth in catalog_server.requests if url.startswith(instance)} == {
+        EXPECTED["instance"]["token"]
     }
+    assert {auth for url, auth in catalog_server.requests if url.startswith(bucket)} == {None}
+    # Without it, a restricted dataset is refused, with the server's reason.
+    reader = GeoService(catalog_server.local(EXPECTED["instance"]["address"]))
+    with pytest.raises(httpx.HTTPStatusError, match="Sign in to read this dataset") as refused:
+        reader.rows("rain_by_district")
+    assert refused.value.response.status_code == 401
+    # Renewed headers replace the old.
+    reader.set_headers({"Authorization": EXPECTED["instance"]["token"]})
+    assert len(reader.rows("rain_by_district")) == len(EXPECTED["instance"]["rows"]["rain_by_district"]["period"])
+    with pytest.raises(LookupError, match='no published dataset "missing"'):
+        reader.dataset("missing")
 
 
-ROOT = "http://localhost/stac/catalog.json"
-RASTERS = "http://localhost/stac/rasters/catalog.json"
+def test_reading_data_without_its_extra_names_the_extra() -> None:
+    from open_geo_service.client import rasters, tables
+
+    with patch("importlib.util.find_spec", return_value=None):
+        with pytest.raises(ModuleNotFoundError, match=r"open-geo-service\[xarray\]"):
+            rasters.open_icechunk("http://localhost/data.icechunk/", {}, {})
+        with pytest.raises(ModuleNotFoundError, match=r"open-geo-service\[tables\]"):
+            tables.read_rows(b"", {})
 
 
-def _catalog_at(documents: dict[str, dict]) -> Any:
-    """A `get` that answers each catalog URL with its document, as the root and a sub-catalog."""
-    return lambda url, **_: _make_response(documents[url])
-
-
-def _one_raster(href: str = "http://localhost/stac/rasters/chirps3_precipitation_daily_rwa/collection.json") -> Any:
-    return _catalog_at({ROOT: _make_catalog([RASTERS]), RASTERS: _make_catalog([href])})
-
-
-OPEN_KWARGS = {"zarr_format": 3, "consolidated": False}
-
-
-def _make_collection(href: str) -> dict:
-    return {"assets": {"icechunk": {"href": href, "xarray:open_kwargs": OPEN_KWARGS}}}
+# ── the openEO calls ───────────────────────────────────────────────────────────
 
 
 def _make_response(
@@ -58,110 +172,6 @@ def _make_response(
     return resp
 
 
-# ── _id_from_href ──────────────────────────────────────────────────────────────
-
-
-def test_id_from_href_is_the_collections_path_in_the_catalog() -> None:
-    assert (
-        _id_from_href("http://localhost/stac/rasters/chirps3_daily_rwa/collection.json") == "rasters/chirps3_daily_rwa"
-    )
-    assert _id_from_href("http://localhost/stac/vectors/ds/collection.json?foo=bar#section") == "vectors/ds"
-    assert _id_from_href("http://localhost/stac/tables/ds/collection.json/") == "tables/ds"
-    assert _id_from_href(RASTERS) == "rasters"
-
-
-# ── module-level list_datasets ─────────────────────────────────────────────────
-
-
-def test_list_datasets_returns_the_collections_of_every_sub_catalog() -> None:
-    with patch("open_geo_service.client.httpx.get", side_effect=_one_raster()) as mock_get:
-        result = list_datasets("http://localhost")
-
-    assert [call.args[0] for call in mock_get.call_args_list] == [ROOT, RASTERS]
-    assert [(link["rel"], link["id"]) for link in result] == [("child", "rasters/chirps3_precipitation_daily_rwa")]
-
-
-def test_list_datasets_returns_empty_for_no_children() -> None:
-    catalog = {"links": [{"rel": "root", "href": "http://localhost/stac/catalog.json"}]}
-    with patch("open_geo_service.client.httpx.get", return_value=_make_response(catalog)):
-        result = list_datasets("http://localhost")
-
-    assert result == []
-
-
-def test_list_datasets_raises_on_http_error() -> None:
-    with patch("open_geo_service.client.httpx.get") as mock_get:
-        mock_get.return_value.raise_for_status.side_effect = httpx.HTTPStatusError(
-            "404", request=MagicMock(), response=MagicMock()
-        )
-        with pytest.raises(httpx.HTTPStatusError):
-            list_datasets("http://localhost")
-
-
-# ── module-level open_dataset ──────────────────────────────────────────────────
-
-
-def test_open_dataset_opens_the_repository_the_collection_names() -> None:
-    """The written catalog names the repository relative to the collection."""
-    collection = _make_collection("./data.icechunk/")
-    with (
-        patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)),
-        patch("open_geo_service.client._open_icechunk") as opened,
-    ):
-        open_dataset("chirps3_precipitation_daily_rwa", base_url="http://localhost")
-
-    opened.assert_called_once_with(
-        "http://localhost/stac/rasters/chirps3_precipitation_daily_rwa/data.icechunk/",
-        OPEN_KWARGS,
-    )
-
-
-def test_open_dataset_raises_on_http_error() -> None:
-    with patch("open_geo_service.client.httpx.get") as mock_get:
-        mock_get.return_value.raise_for_status.side_effect = httpx.HTTPStatusError(
-            "404", request=MagicMock(), response=MagicMock()
-        )
-        with pytest.raises(httpx.HTTPStatusError):
-            open_dataset("nonexistent", base_url="http://localhost")
-
-
-def test_open_dataset_uses_default_base_url() -> None:
-    collection = _make_collection("http://localhost/stac/rasters/any_dataset/data.icechunk/")
-    with patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)) as mock_get:
-        with patch("open_geo_service.client._open_icechunk"):
-            open_dataset("any_dataset")
-
-    # A bare id is a raster's, the only kind that opens as xarray.
-    mock_get.assert_called_once_with(f"{_FALLBACK_BASE_URL}/stac/rasters/any_dataset/collection.json", timeout=30)
-
-
-def test_open_dataset_uses_env_var_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arbitrary host:port — the point is that the env var is honored verbatim,
-    # independent of the default base URL or port.
-    monkeypatch.setenv("GEOSERVICE_BASE_URL", "http://env-host:4321")
-    collection = _make_collection("http://localhost/stac/rasters/any_dataset/data.icechunk/")
-    with patch("open_geo_service.client.httpx.get", return_value=_make_response(collection)) as mock_get:
-        with patch("open_geo_service.client._open_icechunk"):
-            open_dataset("any_dataset")
-
-    mock_get.assert_called_once_with("http://env-host:4321/stac/rasters/any_dataset/collection.json", timeout=30)
-
-
-# ── lazy xarray import ─────────────────────────────────────────────────────────
-
-
-def test_open_icechunk_without_xarray_raises_helpful_error() -> None:
-    from open_geo_service.client import _open_icechunk
-
-    # Simulate xarray not being installed (the base client has no xarray).
-    with patch("open_geo_service.client.importlib.util.find_spec", return_value=None):
-        with pytest.raises(ModuleNotFoundError, match=r"open-geo-service\[xarray\]"):
-            _open_icechunk("http://localhost/stac/rasters/x/data.icechunk/", {})
-
-
-# ── GeoService class ───────────────────────────────────────────────────────
-
-
 def _make_service(base_url: str = "http://localhost") -> tuple[GeoService, MagicMock]:
     """Return a GeoService with a mocked internal httpx.Client."""
     service = GeoService(base_url)
@@ -170,36 +180,13 @@ def _make_service(base_url: str = "http://localhost") -> tuple[GeoService, Magic
     return service, mock_http
 
 
-def test_datasets_uses_persistent_http_session() -> None:
-    service, mock_http = _make_service()
-    mock_http.get.side_effect = _one_raster()
-
-    result = service.datasets()
-
-    assert [call.args[0] for call in mock_http.get.call_args_list] == [ROOT, RASTERS]
-    assert [link["id"] for link in result] == ["rasters/chirps3_precipitation_daily_rwa"]
-
-
-def test_open_dataset_uses_persistent_http_session() -> None:
-    service, mock_http = _make_service()
-    mock_http.get.return_value = _make_response(_make_collection("http://localhost/stac/rasters/rwa/data.icechunk/"))
-
-    with patch("open_geo_service.client._open_icechunk") as opened:
-        service.open_dataset("chirps3_precipitation_daily_rwa")
-
-    opened.assert_called_once_with("http://localhost/stac/rasters/rwa/data.icechunk/", OPEN_KWARGS)
-    mock_http.get.assert_called_once_with(
-        "http://localhost/stac/rasters/chirps3_precipitation_daily_rwa/collection.json"
-    )
-
-
 def test_processes_returns_process_list() -> None:
     service, mock_http = _make_service()
     mock_http.get.return_value = _make_response({"processes": [{"id": "mean"}, {"id": "sum"}], "links": []})
 
     result = service.processes()
 
-    mock_http.get.assert_called_once_with("http://localhost/processes")
+    mock_http.get.assert_called_once_with("http://localhost/processes", headers={})
     assert [p["id"] for p in result] == ["mean", "sum"]
 
 
@@ -209,7 +196,7 @@ def test_workflows_returns_workflow_list() -> None:
 
     result = service.workflows()
 
-    mock_http.get.assert_called_once_with("http://localhost/process_graphs")
+    mock_http.get.assert_called_once_with("http://localhost/process_graphs", headers={})
     assert result[0]["id"] == "aggregate_to_dhis2_json"
 
 
@@ -268,16 +255,16 @@ def test_context_manager_closes_http_session() -> None:
 
 
 def test_accepts_custom_timeout() -> None:
-    with patch("open_geo_service.client.httpx.Client") as mock_cls:
+    with patch("open_geo_service.client.service.httpx.Client") as mock_cls:
         GeoService("http://localhost", timeout=60)
     mock_cls.assert_called_once_with(timeout=60)
 
 
 def test_strips_trailing_slash() -> None:
     service, mock_http = _make_service("http://localhost/")
-    mock_http.get.return_value = _make_response(_make_catalog([]))
-    service.datasets()
-    mock_http.get.assert_called_once_with("http://localhost/stac/catalog.json")
+    mock_http.get.return_value = _make_response({"processes": []})
+    service.processes()
+    mock_http.get.assert_called_once_with("http://localhost/processes", headers={})
 
 
 # ── error detail (CLIM-1140) ───────────────────────────────────────────────────
@@ -335,11 +322,6 @@ def test_an_unknown_collection_names_what_was_missing(client: TestClient) -> Non
     assert "POST http://testserver/result" in str(raised.value)
 
 
-def test_open_dataset_names_the_missing_collection(client: TestClient) -> None:
-    with pytest.raises(httpx.HTTPStatusError, match="rasters/missing/collection.json"):
-        _service_on_app(client).open_dataset("missing")
-
-
 def test_an_openeo_error_message_reaches_the_caller() -> None:
     service = _service_replying(400, json={"code": "ProcessGraphInvalid", "message": "Node 'x' has no process_id"})
 
@@ -368,11 +350,3 @@ def test_an_empty_error_body_still_raises_the_status() -> None:
         service.datasets()
 
     assert raised.value.response.status_code == 500
-
-
-def test_the_module_level_functions_keep_the_detail_too() -> None:
-    request = httpx.Request("GET", "http://localhost/stac/catalog.json")
-    response = httpx.Response(503, json={"detail": "Catalog is rebuilding"}, request=request)
-    with patch("open_geo_service.client.httpx.get", return_value=response):
-        with pytest.raises(httpx.HTTPStatusError, match="Catalog is rebuilding"):
-            list_datasets("http://localhost")

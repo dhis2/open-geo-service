@@ -1,0 +1,60 @@
+"""A collection's files, found as any Portolan or STAC catalog describes them.
+
+By media type and role, never by the key a writer gave the asset; the JavaScript library's
+`assets.ts` decides the same way, and the shared fixture tests (`tests/fixtures/published-catalog`)
+hold both to it.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Literal
+
+Kind = Literal["raster", "vector", "table"]
+
+_PARQUET = re.compile("parquet", re.IGNORECASE)
+_ICECHUNK = "application/vnd.zarr+icechunk"
+
+
+def _assets(collection: dict[str, Any]) -> list[dict[str, Any]]:
+    assets = collection.get("assets")
+    return [asset for asset in assets.values() if isinstance(asset, dict)] if isinstance(assets, dict) else []
+
+
+def _is_parquet(asset: dict[str, Any]) -> bool:
+    return bool(_PARQUET.search(str(asset.get("type", "")))) or str(asset.get("href", "")).endswith(".parquet")
+
+
+def parquet_asset(collection: dict[str, Any]) -> dict[str, Any] | None:
+    """A table's or feature collection's Parquet file: its data asset in Parquet."""
+    assets = _assets(collection)
+    data = [asset for asset in assets if "data" in (asset.get("roles") or []) and _is_parquet(asset)]
+    return next(iter(data or [asset for asset in assets if _is_parquet(asset)]), None)
+
+
+def icechunk_asset(collection: dict[str, Any]) -> dict[str, Any] | None:
+    """A raster's Icechunk repository."""
+    return next(
+        (
+            asset
+            for asset in _assets(collection)
+            if asset.get("type") == _ICECHUNK or re.search(r"\.icechunk/?$", str(asset.get("href", "")))
+        ),
+        None,
+    )
+
+
+def kind_of(collection: dict[str, Any]) -> Kind | None:
+    """What a collection holds, from its files.
+
+    A raster when it has a data cube or an Icechunk repository; a table when it has a Parquet
+    file and lists its columns but no geometry (STAC's ``table:primary_geometry``); otherwise,
+    with a Parquet file, features, as Portolan counts any GeoParquet. None for anything else.
+    """
+    if icechunk_asset(collection) or collection.get("cube:dimensions"):
+        return "raster"
+    if not parquet_asset(collection):
+        return None
+    if collection.get("table:columns") and not collection.get("table:primary_geometry"):
+        return "table"
+    return "vector"

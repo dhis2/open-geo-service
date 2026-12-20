@@ -1,0 +1,42 @@
+{
+  "type": "Collection",
+  "id": "rasters/rain",
+  "title": "Rain",
+  "assets": {
+    "data": {
+      "href": "./data.icechunk/",
+      "type": "application/vnd.zarr+icechunk",
+      "roles": [
+        "data"
+      ],
+      "xarray:open_kwargs": {
+        "zarr_format": 3,
+        "consolidated": false
+      }
+    }
+  },
+  "cube:variables": {
+    "precip": {
+      "dimensions": [
+        "t",
+        "y",
+        "x"
+      ],
+      "type": "data"
+    }
+  },
+  "cube:dimensions": {
+    "t": {
+      "type": "temporal",
+      "values": [
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z"
+      ]
+    }
+  },
+  "renders": {
+    "default": {
+      "nodata": 5
+    }
+  }
+}

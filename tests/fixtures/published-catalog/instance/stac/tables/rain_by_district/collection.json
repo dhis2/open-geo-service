@@ -1,0 +1,40 @@
+{
+  "type": "Collection",
+  "id": "tables/rain_by_district",
+  "title": "Rain by district",
+  "table:columns": [
+    {
+      "name": "collection_id",
+      "type": "string",
+      "ogs:represents": "collection_id",
+      "ogs:key": true
+    },
+    {
+      "name": "feature_id",
+      "type": "string",
+      "ogs:represents": "feature_id",
+      "ogs:key": true
+    },
+    {
+      "name": "period_start",
+      "type": "date",
+      "ogs:represents": "period_start",
+      "ogs:period_type": "monthly",
+      "ogs:key": true
+    },
+    {
+      "name": "value",
+      "type": "double",
+      "ogs:represents": "value"
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "./rain_by_district.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ]
+    }
+  }
+}

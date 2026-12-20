@@ -13,12 +13,14 @@ Key concepts:
 - **Extent** — a single named spatial bounding box configured at instance setup time (`id`, `bbox`, optional `country_code`). Exposed at `GET /extent`.
 - **Data folder** — datasets in `<data_dir>/catalog/<kind>/<id>/`, GeoService's own state beside `catalog/`; every path is built in `storage/layout.py` (`docs/reference/data-folder-layout.md`).
 - **GeoZarr stores** — datasets are stored as chunked Zarr v3 archives with GeoZarr spatial attributes. Flat stores for small extents; multiscale pyramids for large ones. Each is an Icechunk repository, served as files over HTTP with no specialised server middleware.
+- **Clients** — the Python `GeoService` (`open_geo_service/client/`, the base install on PyPI) and the JavaScript library (`app/packages/open-geo-service/`, on npm) read the published catalog alike, with the same method names. A change to how one reads (finding files, kinds, rows, headers) changes the other in the same PR; both suites assert `tests/fixtures/published-catalog/expected.json`.
 - **Feature collections** — vector datasets (org unit polygons, facility points) stored as GeoParquet under `<data_dir>/catalog/vectors/<id>/`, tracked by the same `ArtifactRecord` as rasters and discriminated by `itemType: "feature"`. A record is what makes a collection exist: the listing reads records, never the filesystem, so the store directory is not an inbox.
 
 ## Repository layout
 
 ```
 open_geo_service/
+  client/           # the Python GeoService client, for readers of a published catalog
   data_manager/     # download and zarr build (downloader.py)
   data_accessor/    # open zarr / netcdf for read (accessor.py)
   data_registry/    # raster dataset template loading
