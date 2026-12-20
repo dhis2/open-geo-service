@@ -16,6 +16,11 @@ updates:
     groups:
       uv-minor-and-patch:
         update-types: [minor, patch]
+    # Dependabot widens a deliberate upper bound; keep xarray below 2026.12 until xvec handles a
+    # named GeoSeries index there (xarray-contrib/xvec#161), as pyproject.toml says.
+    ignore:
+      - dependency-name: xarray
+        versions: [">=2026.12"]
 
   - package-ecosystem: github-actions
     directory: /
