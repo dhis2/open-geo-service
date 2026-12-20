@@ -1,4 +1,7 @@
 import { readCatalog, readCollection, readDataset, type ReadOptions } from './catalog'
+import type { DimensionState } from './rasters/dimensions'
+import type { OpenedRaster } from './rasters/value'
+import { rasterStyle } from './rasters/style'
 import type { CatalogEntry, Collection } from './stac'
 import type { Row } from './tables/columns'
 import type { FeatureCollection } from './tables/export'
@@ -13,6 +16,8 @@ import { tableStyle, type TableStyle } from './tables/style'
 export class GeoService {
     readonly address: string
     #headers: HeadersInit | undefined
+    // Each raster's array, opened once per repository and set of headers.
+    #rasters = new Map<string, Promise<OpenedRaster>>()
 
     constructor(address: string, { headers }: ReadOptions = {}) {
         this.address = address
@@ -27,6 +32,7 @@ export class GeoService {
     /** Replaces the headers sent with every request, such as when a reader's token is renewed. */
     setHeaders(headers: HeadersInit | undefined): void {
         this.#headers = headers
+        this.#rasters.clear()
     }
 
     /** Every published dataset: its id, title, collection address and kind. */
@@ -68,6 +74,29 @@ export class GeoService {
      */
     tableStyle(collection: Collection, rows: Row[]): Promise<TableStyle | null> {
         return tableStyle(collection, rows, this.#options())
+    }
+
+    /**
+     * A raster's value at `[lon, lat]`, at the steps chosen on its other axes (`dimensions`, as
+     * `rasterStyle` gives them; by default the latest time); null outside the raster and for a cell
+     * without a value. The first value of a raster opens its repository; each after reads one
+     * chunk. For rasters stored in longitude and latitude (EPSG:4326).
+     */
+    async valueAt(
+        collection: Collection,
+        lonLat: [number, number],
+        dimensions: DimensionState[] = rasterStyle(collection).dimensions,
+    ): Promise<number | null> {
+        const { openRaster, valueIn } = await import('./rasters/value')
+        const key = collection.assets?.icechunk?.href ?? ''
+        let raster = this.#rasters.get(key)
+        if (!raster) {
+            raster = openRaster(collection, this.#options())
+            // A failed open is not kept, so the next call tries again.
+            raster.catch(() => this.#rasters.delete(key))
+            this.#rasters.set(key, raster)
+        }
+        return valueIn(await raster, lonLat, dimensions)
     }
 
     #options(): ReadOptions {
