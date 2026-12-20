@@ -85,10 +85,24 @@ export function collectionIdFromHref(href: string): string {
 }
 
 /**
- * Every published dataset, from the catalog at `root` (`<instance>/stac/catalog.json`, or a copy
- * of it in a bucket); ReadError when the root or a kind's catalog refuses.
+ * Where an instance's catalog is: `address` itself when it names a JSON document (a catalog, or a
+ * copy of one in a bucket), else `stac/catalog.json` under it, an instance's address.
  */
-export async function readCatalog(root: string, options?: ReadOptions): Promise<CatalogEntry[]> {
+function catalogUrl(address: string): string {
+    const url = new URL(address, globalThis.location?.href)
+    if (url.pathname.endsWith('.json')) {
+        return url.href
+    }
+    return new URL('stac/catalog.json', url.href.endsWith('/') ? url.href : `${url.href}/`).href
+}
+
+/**
+ * Every published dataset, from the catalog of the instance at `address`
+ * (`https://example.org/geoservice`), or from the catalog `address` names, such as a copy in a
+ * bucket; ReadError when the root or a kind's catalog refuses.
+ */
+export async function readCatalog(address: string, options?: ReadOptions): Promise<CatalogEntry[]> {
+    const root = catalogUrl(address)
     const catalogs = await Promise.all(
         childLinks(await readJson(root, options), root).map(async (link) => {
             const catalog = await readJson<{ id?: string; links?: StacLink[] }>(link.href, options)
@@ -103,6 +117,18 @@ export async function readCatalog(root: string, options?: ReadOptions): Promise<
         }),
     )
     return catalogs.flat().filter((entry) => entry.id)
+}
+
+/**
+ * One published dataset's STAC collection, with absolute hrefs, found by its id in the catalog at
+ * `address` (as `readCatalog` takes it); an Error when the catalog does not list it.
+ */
+export async function readDataset(address: string, id: string, options?: ReadOptions): Promise<Collection> {
+    const entry = (await readCatalog(address, options)).find((item) => item.id === id)
+    if (!entry) {
+        throw new Error(`The catalog lists no published dataset "${id}".`)
+    }
+    return readCollection<Collection>(entry.href, options)
 }
 
 /**

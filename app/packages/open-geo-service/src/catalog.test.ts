@@ -1,17 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { expect, onTestFinished, test, vi } from 'vitest'
-import { readCatalog } from './catalog'
-import { readRows } from './tables/rows'
+import { readCatalog, readDataset } from './catalog'
+import { readFeatures } from './tables/rows'
 
-const ROOT = 'https://geoservice.example/stac/catalog.json'
+const INSTANCE = 'https://geoservice.example/nepal'
 
-test('sends the headers given with every request, to read a restricted dataset', async () => {
+test('reads a dataset by its id from an instance, sending the headers given with every request', async () => {
     const parquet = readFileSync('src/test/districts.parquet')
     const documents: Record<string, unknown> = {
-        [ROOT]: { links: [{ rel: 'child', href: './vectors/catalog.json' }] },
-        'https://geoservice.example/stac/vectors/catalog.json': {
+        [`${INSTANCE}/stac/catalog.json`]: { links: [{ rel: 'child', href: './vectors/catalog.json' }] },
+        [`${INSTANCE}/stac/vectors/catalog.json`]: {
             id: 'vectors',
             links: [{ rel: 'child', href: './districts/collection.json', title: 'Districts' }],
+        },
+        [`${INSTANCE}/stac/vectors/districts/collection.json`]: {
+            assets: { data: { href: './districts.parquet', type: 'application/vnd.apache.parquet' } },
         },
     }
     const sent: [string, string | null][] = []
@@ -23,12 +26,17 @@ test('sends the headers given with every request, to read a restricted dataset',
     onTestFinished(() => void vi.unstubAllGlobals())
     const headers = { Authorization: 'Bearer reader-token' }
 
-    const [entry] = await readCatalog(ROOT, { headers })
+    // An instance's address finds its catalog under it, a deployment prefix included.
+    const [entry] = await readCatalog(INSTANCE, { headers })
     expect(entry).toMatchObject({ id: 'districts', title: 'Districts', kind: 'vector' })
-    const rows = await readRows(
-        { assets: { data: { href: 'https://geoservice.example/stac/vectors/districts/districts.parquet' } } },
-        { headers },
-    )
-    expect(rows.length).toBeGreaterThan(0)
-    expect(sent.map(([, authorization]) => authorization)).toEqual(Array(3).fill('Bearer reader-token'))
+    const features = await readFeatures(await readDataset(INSTANCE, 'districts', { headers }), { headers })
+    expect(features.features.length).toBeGreaterThan(0)
+    expect(features.features[0]).toMatchObject({
+        type: 'Feature',
+        geometry: { type: expect.any(String) },
+        bbox: expect.any(Array),
+    })
+    expect(sent.at(-1)?.[0]).toBe(`${INSTANCE}/stac/vectors/districts/districts.parquet`)
+    expect(sent.map(([, authorization]) => authorization)).toEqual(Array(6).fill('Bearer reader-token'))
+    await expect(readDataset(INSTANCE, 'missing')).rejects.toThrow('no published dataset "missing"')
 })

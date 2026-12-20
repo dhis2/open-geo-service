@@ -6,6 +6,7 @@ export {
     isMappableTable,
     licenceOf,
     readCatalog,
+    readDataset,
     readCollection,
     ReadError,
     type ReadOptions,
@@ -40,7 +41,7 @@ export {
     type WithColumns,
 } from './tables/columns'
 export { columnOrder, heading, hiddenColumns } from './tables/display'
-export { toCsv, toGeoJson } from './tables/export'
+export { featureCollection, toCsv, toGeoJson, type Feature, type FeatureCollection } from './tables/export'
 export { periodLabel } from './tables/periods'
 export { geometryOf, type Geometry, type Placed } from './tables/geometry'
 export {

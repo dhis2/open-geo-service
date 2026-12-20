@@ -1,0 +1,26 @@
+import type { Map } from 'maplibre-gl'
+
+declare const map: Map
+declare const instance: string
+declare const headers: Record<string, string>
+
+// --8<-- [start:example]
+import { ZarrLayer } from '@carbonplan/zarr-layer'
+import { dimensionStates, rasterLayer, readDataset, selectorOf } from '@dhis2/open-geo-service'
+import { HttpStorage, IcechunkStore } from 'icechunk-js'
+
+const collection = await readDataset(instance, 'chirps3_precipitation_daily')
+const dimensions = dimensionStates(collection['cube:dimensions'])
+const { repository, branch, options, style } = rasterLayer(collection, dimensions)
+// For a restricted raster, open the repository with the reader's token:
+// IcechunkStore.open(new HttpStorage(repository, { headers }), { branch })
+const store = await IcechunkStore.open(repository, { branch })
+const layer = new ZarrLayer({ id: 'raster', store, ...options })
+map.addLayer(layer)
+
+// When the reader picks another step, such as the first day:
+dimensions[0]!.index = 0
+await layer.setSelector(selectorOf(dimensions))
+// --8<-- [end:example]
+
+console.log(style, new HttpStorage(repository, { headers }))

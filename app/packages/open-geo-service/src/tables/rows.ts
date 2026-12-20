@@ -2,6 +2,7 @@ import { parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
 import { isInstanceFile, readCollection, ReadError, type ReadOptions, type WithFiles } from '../catalog'
 import type { Row, WithColumns } from './columns'
+import { featureCollection, type FeatureCollection } from './export'
 import { geometries, type Geometry, type Placed } from './geometry'
 import { periodLabel } from './periods'
 
@@ -31,6 +32,18 @@ export async function readRows(
         }
         return readRows(await readCollection<WithColumns & WithFiles>(instanceHref, { headers }), { headers })
     }
+}
+
+/**
+ * A feature collection's features as GeoJSON, read from its GeoParquet file as `readRows` reads
+ * it: each feature's geometry, its bounding box as `bbox`, and every other column as a property.
+ */
+export async function readFeatures(
+    collection: WithColumns & WithFiles,
+    options?: ReadOptions & { instanceHref?: string },
+): Promise<FeatureCollection> {
+    const rows = await readRows(collection, options)
+    return featureCollection(rows, Object.keys(rows[0] ?? {}))
 }
 
 /**
