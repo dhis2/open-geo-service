@@ -85,7 +85,21 @@ export class GeoService {
         lonLat: [number, number],
         dimensions: DimensionState[] = rasterStyle(collection).dimensions,
     ): Promise<number | null> {
-        const { stepsIn, valueIn } = await import('./rasters/value.js')
+        const [value = null] = await this.valuesAt(collection, [lonLat], dimensions)
+        return value
+    }
+
+    /**
+     * A raster's values at many points, in their order, as `valueAt` gives each: such as one
+     * period's value at every facility. Each chunk holding a point is read once, so the points of
+     * a country stored in one chunk per step take one read.
+     */
+    async valuesAt(
+        collection: Collection,
+        points: [number, number][],
+        dimensions: DimensionState[] = rasterStyle(collection).dimensions,
+    ): Promise<(number | null)[]> {
+        const { stepsIn, valuesIn } = await import('./rasters/value.js')
         let raster = await this.#raster(collection)
         let steps = stepsIn(raster, dimensions)
         if (!steps) {
@@ -93,7 +107,7 @@ export class GeoService {
             raster = await this.#raster(collection, true)
             steps = stepsIn(raster, dimensions)
         }
-        return steps ? valueIn(raster, lonLat, steps) : null
+        return steps ? valuesIn(raster, points, steps) : points.map(() => null)
     }
 
     /** The headers to send with a request to `url`: those given when it is on the address's origin, else none. */

@@ -28,6 +28,7 @@ A `GeoService` is made from an address: the instance's (`https://example.org/geo
 | `rows(collection)` | A table's or feature collection's rows: dates as ISO days, a geometry as GeoJSON, and each period's name as `period` (`2026-01`, `2026-W01`), as Open Geo Service names it. The Parquet reader loads on the first call, so an app that reads no rows never downloads it. |
 | `features(collection)` | A feature collection's features as GeoJSON, each with its bounding box as `bbox`. |
 | `valueAt(collection, [lon, lat], dimensions)` | A raster's value at a point, at the steps chosen on its other axes (by default the latest time); null outside the raster and where it has no value ([Rasters](#rasters)). |
+| `valuesAt(collection, points, dimensions)` | A raster's values at many `[lon, lat]` points, in their order, as `valueAt` gives each, such as one period's value at every health facility. Each chunk holding a point is read once ([Rasters](#rasters)). |
 | `tableStyle(collection, rows)` | How to draw a table over its features: the choices its rows hold as `dimensions`, and through `values(dimensions)` each feature's value and colour and a legend ([Tables on a map](#tables-on-a-map)). |
 | `setHeaders(headers)` | Replaces the headers sent with every request, such as when a token is renewed. |
 | `headersFor(url)` | The headers to send with a request to `url`: those given when it is on the address's origin, else none. For the requests an app makes itself, such as a map library's for tiles. |
@@ -91,6 +92,8 @@ A raster's value at a point is one call:
 
 It reads the full-resolution cell holding the point from the raster's Icechunk repository: the first value opens the repository, in a few small requests, and each value after reads one chunk, so a value under the reader's pointer comes back at once. A step added since, such as the month a sync wrote, opens the repository again. It reads rasters stored in longitude and latitude (EPSG:4326), as every built-in data source writes them.
 
+`valuesAt` reads a value at many points at once, in their order: one period's value at every facility in a country, say. Points in the same chunk share one read of it, and a store holds one step per chunk, so a country's points at one step take one read in a flat store and a few in a pyramid.
+
 To draw a raster, an app opens its repository itself: `rasterSource` gives its address and the branch to read, which an Icechunk reader opens, such as icechunk-js, whose store zarrita and other Zarr libraries read. `rasterStyle` gives how the instance colours it and its `dimensions`, and `stepIndices` the step chosen on each, which picks the 2-D slice to draw.
 
 ## With MapLibre GL
@@ -111,4 +114,4 @@ A raster, with icechunk-js and zarr-layer:
 
 ## Dependencies
 
-It depends on [hyparquet](https://github.com/hyparam/hyparquet) for Parquet, [icechunk-js](https://github.com/EarthyScience/icechunk-js) and [zarrita](https://zarrita.dev) for raster values, and [chroma-js](https://gka.github.io/chroma.js/) for colour scales. The Parquet and raster readers load on the first `rows` or `valueAt` call. MapLibre GL is an optional peer dependency, for the types of `open-geo-service/maplibre`; the rest of the package does not use it.
+It depends on [hyparquet](https://github.com/hyparam/hyparquet) for Parquet, [icechunk-js](https://github.com/EarthyScience/icechunk-js) and [zarrita](https://zarrita.dev) for raster values, and [chroma-js](https://gka.github.io/chroma.js/) for colour scales. The Parquet and raster readers load on the first `rows`, `valueAt` or `valuesAt` call. MapLibre GL is an optional peer dependency, for the types of `open-geo-service/maplibre`; the rest of the package does not use it.

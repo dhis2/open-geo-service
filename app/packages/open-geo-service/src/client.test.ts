@@ -70,6 +70,16 @@ test('reads datasets, features and raster values from an instance, sending its h
     expect(await service.valueAt(rain, [9, 1])).toBeNull()
     expect(await service.valueAt(rain, [Number.NaN, 1])).toBeNull()
     expect(sent.length - opened).toBe(1)
+    // Many points at once, in their order, with one read of the chunk holding them.
+    const read = sent.length
+    const points: [number, number][] = [
+        [11.5, 1.5],
+        [13.9, 0.1],
+        [9, 1],
+        [10, 3],
+    ]
+    expect(await service.valuesAt(rain, points)).toEqual([17, null, null, 12])
+    expect(sent.length - read).toBe(1)
     expect(await service.valueAt(rain, [11.5, 1.5], month(2))).toBeNull()
     expect(sent.slice(opened + 1).filter(([url]) => url.endsWith('/repo')).length).toBe(1)
     expect(

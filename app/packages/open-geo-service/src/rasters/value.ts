@@ -8,7 +8,7 @@ import { rasterStyle } from './style.js'
 
 /** A raster's full-resolution array, opened once, and the affine placing its cells. */
 export type OpenedRaster = {
-    array: zarr.Array<zarr.DataType, zarr.Readable>
+    array: zarr.Array<zarr.NumberDataType | zarr.BigintDataType, zarr.Readable>
     transform: number[]
 }
 
@@ -33,6 +33,9 @@ export async function openRaster(collection: Collection, options?: ReadOptions):
         throw new Error('This raster has no spatial:transform to place its cells.')
     }
     const array = await zarr.open(level.resolve(variable), { kind: 'array' })
+    if (!array.is('number') && !array.is('bigint')) {
+        throw new Error(`A value can be read only from a numeric raster; this one holds ${array.dtype}.`)
+    }
     return { array, transform: transform as number[] }
 }
 
@@ -49,29 +52,59 @@ export function stepsIn({ array }: OpenedRaster, dimensions: DimensionState[]): 
 }
 
 /**
- * The value of the cell holding `[lon, lat]` at `steps` (as `stepsIn` gives them); null outside
- * the grid, and for a cell without a value (NaN, or the array's fill value). Reads one chunk.
+ * The value of the cell holding each `[lon, lat]` at `steps` (as `stepsIn` gives them), in the
+ * points' order; null outside the grid, and for a cell without a value (NaN, or the array's fill
+ * value). Points in the same chunk share one read of it, so each chunk holding a point is read once.
  */
-export async function valueIn(
+export async function valuesIn(
     { array, transform }: OpenedRaster,
-    [lon, lat]: [number, number],
+    points: [number, number][],
     steps: number[],
-): Promise<number | null> {
+): Promise<(number | null)[]> {
     const [stepX = 0, , originX = 0, , stepY = 0, originY = 0] = transform
-    // A point on a cell's edge belongs to the cell after it, whatever the float error in the affine.
-    const column = Math.floor((lon - originX) / stepX + 1e-9)
-    const row = Math.floor((lat - originY) / stepY + 1e-9)
     const [height = 0, width = 0] = array.shape.slice(-2)
-    if (
-        !Number.isFinite(column) ||
-        !Number.isFinite(row) ||
-        column < 0 ||
-        row < 0 ||
-        column >= width ||
-        row >= height
-    ) {
-        return null
-    }
-    const value = Number(await zarr.get(array, [...steps, row, column]))
-    return Number.isNaN(value) || value === Number(array.fillValue) ? null : value
+    const [chunkRows = height, chunkColumns = width] = array.chunks.slice(-2)
+    // The cells to read, grouped by the chunk holding them.
+    const byChunk = new Map<string, { row: number; column: number; point: number }[]>()
+    points.forEach(([lon, lat], point) => {
+        // A point on a cell's edge belongs to the cell after it, whatever the float error in the affine.
+        const column = Math.floor((lon - originX) / stepX + 1e-9)
+        const row = Math.floor((lat - originY) / stepY + 1e-9)
+        if (
+            Number.isFinite(column) &&
+            Number.isFinite(row) &&
+            column >= 0 &&
+            row >= 0 &&
+            column < width &&
+            row < height
+        ) {
+            const key = `${Math.floor(row / chunkRows)}/${Math.floor(column / chunkColumns)}`
+            const cells = byChunk.get(key)
+            if (cells) cells.push({ row, column, point })
+            else byChunk.set(key, [{ row, column, point }])
+        }
+    })
+    const values: (number | null)[] = points.map(() => null)
+    await Promise.all(
+        [...byChunk.values()].map(async (cells) => {
+            // The box around a chunk's cells lies inside that chunk, so reading it reads the chunk once.
+            let top = Infinity
+            let left = Infinity
+            let bottom = -Infinity
+            let right = -Infinity
+            for (const { row, column } of cells) {
+                top = Math.min(top, row)
+                left = Math.min(left, column)
+                bottom = Math.max(bottom, row)
+                right = Math.max(right, column)
+            }
+            const box = await zarr.get(array, [...steps, zarr.slice(top, bottom + 1), zarr.slice(left, right + 1)])
+            const [rowStride = 0, columnStride = 0] = box.stride.slice(-2)
+            for (const { row, column, point } of cells) {
+                const value = Number(box.data[(row - top) * rowStride + (column - left) * columnStride])
+                values[point] = Number.isNaN(value) || value === Number(array.fillValue) ? null : value
+            }
+        }),
+    )
+    return values
 }
