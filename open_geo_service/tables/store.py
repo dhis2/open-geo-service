@@ -548,6 +548,21 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
 
 
+def distinct_values(record: ArtifactRecord, columns: Collection[str]) -> dict[str, list[Any]]:
+    """The values each of *columns* holds in the dataset's file, without nulls, in sorted order.
+
+    For a STAC collection's dimensions: few distinct values each, such as reducers or classes.
+    """
+    import pyarrow.parquet as pq
+
+    found: dict[str, set[Any]] = {name: set() for name in columns}
+    for path in record.asset_paths if columns else []:
+        table = pq.read_table(storage.key(path), columns=list(columns), filesystem=storage.parquet_filesystem())
+        for name in columns:
+            found[name].update(table.column(name).drop_null().unique().to_pylist())
+    return {name: sorted(values) for name, values in found.items()}
+
+
 def _replaced_starts(
     stored: pa.Table | None,
     cleared: Collection[date],

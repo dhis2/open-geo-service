@@ -49,13 +49,9 @@ export function dimensionStates(dimensions: Record<string, Dimension> | undefine
 /**
  * A slider for a continuous or evenly spaced axis (temporal, or an ordinal axis with a regular
  * numeric `step` such as day-of-year); a dropdown for a categorical or irregular one (sex, the
- * irregular age bands). An explicit `ogs:control` on the dimension overrides this.
+ * irregular age bands).
  */
 function controlFor(dim: Dimension): 'slider' | 'dropdown' {
-    const hint = dim['ogs:control']
-    if (hint === 'slider' || hint === 'dropdown') {
-        return hint
-    }
     return dim.type === 'temporal' || typeof dim.step === 'number' ? 'slider' : 'dropdown'
 }
 

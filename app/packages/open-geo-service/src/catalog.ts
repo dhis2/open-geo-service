@@ -78,12 +78,12 @@ function childLinks(document: { links?: StacLink[] }, url: string): { href: stri
 type CatalogDocument = { type?: string; id?: string; links?: StacLink[] }
 
 /**
- * The dataset id of a collection, from its address `.../<id>/collection.json`: the folder a
- * collection is written in. An Open Geo Service collection's own `id` also names its kind
- * (`rasters/<id>`).
+ * The dataset id of a collection, from its address `.../<id>/collection.json`, absolute or
+ * relative: the folder a collection is written in. An Open Geo Service collection's own `id` also
+ * names its kind (`rasters/<id>`).
  */
-function collectionIdFromHref(href: string): string {
-    const segments = new URL(href).pathname.split('/').filter(Boolean)
+export function collectionIdFromHref(href: string): string {
+    const segments = new URL(href, 'file:///').pathname.split('/').filter(Boolean)
     if (segments.at(-1) === 'collection.json') {
         segments.pop()
     }

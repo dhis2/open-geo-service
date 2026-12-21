@@ -1,6 +1,12 @@
-// A table has no fixed schema, so nothing here reads a column by name: each column of a table's
-// STAC collection says what it represents (`ogs:represents`) and whether it is a key column
-// (`ogs:key`), and a feature collection marks its identifier column as representing `feature_id`.
+import { collectionIdFromHref } from '../catalog.js'
+import type { Dimension, StacLink } from '../stac.js'
+
+// A table has no fixed schema, so nothing here reads a column by name. A table's STAC collection
+// says what each column is in standard fields: its key columns are its datacube dimensions (the
+// feature column a `geometry` dimension, the period column, `table:primary_datetime`, a `temporal`
+// one, and each other key column that holds a value an axis listing its values) and its value
+// columns its `data` variables. The feature collection its rows report on is the one it links as
+// `derived_from` whose id one of those axes lists: that axis is the rows' collection column.
 
 /** One column of a table or feature collection, as its STAC collection's `table:columns` lists it. */
 export type TableColumn = {
@@ -8,15 +14,17 @@ export type TableColumn = {
     type?: string
     description?: string
     unit?: string
-    /** What the column means, such as `feature_id`, `period_start` or `value`. */
-    'ogs:represents'?: string
-    'ogs:key'?: boolean
-    /** On the column of each period's first day: the dataset's period type. */
-    'ogs:period_type'?: string
 }
 
-/** Anything that lists its columns as a STAC collection does, such as a table's collection. */
-export type WithColumns = { 'table:columns'?: TableColumn[] }
+/** Anything that describes its columns as a STAC collection does, such as a table's collection. */
+export type WithColumns = {
+    'table:columns'?: TableColumn[]
+    'table:primary_key'?: string[]
+    'table:primary_datetime'?: string
+    'cube:dimensions'?: Record<string, Dimension>
+    'cube:variables'?: Record<string, { type?: string; unit?: string }>
+    links?: StacLink[]
+}
 
 /** One row, by column name. */
 export type Row = Record<string, Cell | undefined>
@@ -32,31 +40,46 @@ export type Meanings = {
     feature_id?: string
     collection_id?: string
     period_start?: string
-    unit?: string
+    /** The period type its temporal dimension's step names, such as `monthly`, to name the periods by. */
+    period_type?: string
     /** The value columns. */
     values: string[]
     /** The key columns a reader picks one value of, such as a class. */
     choices: string[]
 }
 
-// Key columns that place a row rather than tell its values apart: one feature of one collection
-// in one period. Every other key column with more than one value is a choice, such as a class.
-const PLACING = new Set(['collection_id', 'collection_version', 'feature_id', 'period_start', 'dataset_id'])
-const NAMED = new Set(['feature_id', 'collection_id', 'period_start', 'unit'])
+// The period types a temporal step names, as Open Geo Service writes them (`P7D`, not `P1W`).
+const PERIOD_TYPES: Record<string, string> = {
+    P1D: 'daily',
+    P7D: 'weekly',
+    P1M: 'monthly',
+    P3M: 'quarterly',
+    P1Y: 'yearly',
+}
 
-/** What a table's columns represent, from its STAC collection. */
+/** What a table's columns are, from its STAC collection. */
 export function columnMeanings(collection: WithColumns): Meanings {
+    const linked = new Set(
+        (collection.links ?? [])
+            .filter((link) => link.rel === 'derived_from' && link.href)
+            .map((link) => collectionIdFromHref(link.href ?? '')),
+    )
     const meanings: Meanings = { values: [], choices: [] }
-    for (const column of collection['table:columns'] ?? []) {
-        const meaning = column['ogs:represents']
-        if (meaning === 'value') {
-            meanings.values.push(column.name)
-        } else if (meaning && NAMED.has(meaning)) {
-            const key = meaning as 'feature_id' | 'collection_id' | 'period_start' | 'unit'
-            meanings[key] ??= column.name
+    for (const [name, dimension] of Object.entries(collection['cube:dimensions'] ?? {})) {
+        if (dimension.type === 'geometry') {
+            meanings.feature_id ??= name
+        } else if (dimension.type === 'temporal') {
+            meanings.period_start ??= collection['table:primary_datetime'] ?? name
+            meanings.period_type = PERIOD_TYPES[String(dimension.step)]
+        } else if (!meanings.collection_id && dimension.values?.some((value) => linked.has(String(value)))) {
+            meanings.collection_id = name
+        } else {
+            meanings.choices.push(name)
         }
-        if (column['ogs:key'] && !PLACING.has(meaning ?? '')) {
-            meanings.choices.push(column.name)
+    }
+    for (const [name, variable] of Object.entries(collection['cube:variables'] ?? {})) {
+        if (variable.type === 'data') {
+            meanings.values.push(name)
         }
     }
     return meanings

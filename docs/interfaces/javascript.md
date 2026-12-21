@@ -74,7 +74,7 @@ Open Geo Service takes the same tokens on its catalog's files as on its openEO A
 
 ## Tables on a map
 
-A table has no fixed schema: its collection's `table:columns` says what each column represents (a feature, a period, a value, a unit), and `tableStyle` finds the columns by that meaning, never by name. A table is drawn over the feature collection its rows report on, each feature coloured by its value. With any map library:
+A table has no fixed schema: its collection says what each column is in standard STAC fields (its datacube dimensions and variables, and `table:primary_datetime`), and `tableStyle` finds the columns by those, never by name. A table is drawn over the feature collection its rows report on, each feature coloured by its value. With any map library:
 
 ```ts
 --8<-- "table-features.ts:example"

@@ -64,7 +64,9 @@ export function rasterStyle(collection: Collection): RasterStyle {
               // No rescale until the dataset has a declared or measured range.
               clim: render.rescale?.[0] ?? ([0, 100] as [number, number]),
           }
-    const variable = render['ogs:variable'] ?? Object.keys(collection['cube:variables'] ?? {})[0] ?? 'data'
+    // The collection's one `data` variable: a raster store holds one, beside helpers such as its CRS.
+    const variables = Object.entries(collection['cube:variables'] ?? {})
+    const variable = (variables.find(([, entry]) => entry.type === 'data') ?? variables[0])?.[0] ?? 'data'
     // CRS84 in any of its spellings is geographic WGS84, given as a code ZarrLayer knows. Any other
     // code it cannot resolve falls back to the store's own `proj:wkt2` (shared/crs.py).
     let crs = collection['proj:code'] ?? 'EPSG:4326'

@@ -1,6 +1,7 @@
 """The STAC collection of a table dataset.
 
-Its rows in one Parquet file, its columns described with the table extension.
+Its rows in one Parquet file, its columns described with the table extension, and what each
+column is with the datacube extension (`table_cube`).
 """
 
 from __future__ import annotations
@@ -8,7 +9,6 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 
 import pystac
-from pystac.extensions.table import TableExtension
 
 from open_geo_service import storage
 from open_geo_service.ingestions.schemas import ArtifactRecord
@@ -23,13 +23,16 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
     """Build the STAC collection for a table dataset: its rows in one Parquet file.
 
     A table document, as for a feature collection, with no geometry: `table:columns` from the
-    table's schema, each with its description and the value columns with their unit, and the file
-    itself as the `data` asset. The spatial extent is the bounds of the feature collections the
-    values are reported on, and the temporal one the first and last period, as the schema's columns
-    represent them. Its licence, providers and `via` links are its template's, for a table from a
-    data source, or its sources' for a computed table (`tables.sources`), whose `derived_from`
-    links name those sources.
+    table's schema, each with its description and the value columns with their unit, its key as
+    `table:primary_key`, its period column as `table:primary_datetime`, its columns as a datacube's
+    dimensions and variables (`table_cube`), and the file itself as the `data` asset. The spatial
+    extent is the bounds of the feature collections the values are reported on, and the temporal
+    one the first and last period, as the schema's columns represent them. Its licence, providers
+    and `via` links are its template's, for a table from a data source, or its sources' for a
+    computed table (`tables.sources`). Its `derived_from` links name those sources and the feature
+    collections its rows report on.
     """
+    from open_geo_service.stac.table_cube import table_cube
     from open_geo_service.tables import display as table_display
     from open_geo_service.tables import store as table_store
     from open_geo_service.tables.sources import table_sources
@@ -51,11 +54,16 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
     # When a value last changed: the record is replaced on every write that changes one.
     collection.extra_fields["updated"] = document_parts._stac_datetime(artifact.created_at)
     collection.stac_extensions.append(document_parts.PORTOLAN_SCHEMA)
-    table = TableExtension.ext(collection, add_if_missing=True)
-    table.row_count = summary.row_count
-    columns = _table_dataset_columns(artifact)
-    if columns:
-        collection.extra_fields["table:columns"] = columns
+    collection.stac_extensions += [document_parts.TABLE_EXTENSION, document_parts.DATACUBE_EXTENSION]
+    declared = table_store.schema_of(artifact)
+    collection.extra_fields["table:row_count"] = summary.row_count
+    collection.extra_fields["table:columns"] = _table_dataset_columns(artifact)
+    collection.extra_fields["table:primary_key"] = list(declared.key)
+    if period := declared.represented_by("period_start"):
+        collection.extra_fields["table:primary_datetime"] = period
+    dimensions, variables = table_cube(artifact, declared, summary.first_period, summary.last_period)
+    collection.extra_fields["cube:dimensions"] = dimensions
+    collection.extra_fields["cube:variables"] = variables
     # How a table that reports on features is drawn, decided once for every client (tables.display).
     renders = table_display.table_renders(artifact)
     if renders is not None:
@@ -67,7 +75,7 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
     # One link per licence: values computed from several sources are bound by each.
     for href, title in sources.license_links():
         collection.add_link(pystac.Link(rel="license", target=href, media_type="text/html", title=title))
-    for link in provenance._derived_from(artifact, where):
+    for link in [*provenance._derived_from(artifact, where), *_reported_on(artifact, summary.collection_ids, where)]:
         collection.add_link(
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )
@@ -119,27 +127,29 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
     return payload
 
 
-COLUMN_REPRESENTS = "ogs:represents"
-"""What a `table:columns` entry holds, as its table schema says: `feature_id`, `period_start`, `value`, …
+def _reported_on(artifact: ArtifactRecord, collection_ids: list[str], where: stac_links.Links) -> list[dict[str, str]]:
+    """A `derived_from` link to each published feature collection the rows report on that no input link names.
 
-The table extension says nothing about what a column means, and a table has no fixed schema, so a
-client reads this rather than guessing from column names (docs/reference/api.md)."""
+    A table from a template has no inputs, but its rows still join to their feature collection,
+    which a client finds by this link and the value of the table's collection dimension.
+    """
+    from open_geo_service.ingestions import services as ingestion_services
 
-
-COLUMN_PERIOD_TYPE = "ogs:period_type"
-"""On the column holding each period's first day: the dataset's period type, so a client reading the
-Parquet file names the periods as the rows route does (`2026-01`, `2026-W01`)."""
-
-
-COLUMN_KEY = "ogs:key"
-"""True on each `table:columns` entry that is part of the key: the columns that tell rows apart."""
+    computed_from = {str(recorded["collection_id"]) for recorded in ingestion_services.recorded_inputs(artifact)}
+    return [
+        {
+            "rel": "derived_from",
+            "href": where.document(stac_links.collection(layout.Kind.VECTOR, collection_id)),
+            "type": "application/json",
+            "title": collection_id,
+        }
+        for collection_id in collection_ids
+        if collection_id not in computed_from and ingestion_services.stac_eligible_artifact(collection_id) is not None
+    ]
 
 
 def _table_dataset_columns(artifact: ArtifactRecord) -> list[dict[str, object]]:
-    """`table:columns` for a table dataset: each column its schema declares, with its type, description and unit.
-
-    Each declared column also says what it represents and whether it is a key column.
-    """
+    """`table:columns` for a table dataset: each column its schema declares, with its type, description and unit."""
     from open_geo_service.tables.schemas import STORE_COLUMNS
     from open_geo_service.tables.store import schema_of, unit_of
 
@@ -153,15 +163,9 @@ def _table_dataset_columns(artifact: ArtifactRecord) -> list[dict[str, object]]:
         unit = unit_of(artifact, field.name)
         if description:
             column["description"] = description
-        # The table extension defines no unit field, and its column schema admits further ones.
+        # Common metadata's `unit`, which the table extension admits on a column.
         if unit:
             column["unit"] = unit
-        if described is not None and described.represents:
-            column[COLUMN_REPRESENTS] = described.represents
-            if described.represents == "period_start" and artifact.period_type:
-                column[COLUMN_PERIOD_TYPE] = artifact.period_type
-        if field.name in declared.key:
-            column[COLUMN_KEY] = True
         columns.append(column)
     return columns
 

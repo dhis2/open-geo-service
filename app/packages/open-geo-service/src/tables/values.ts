@@ -84,14 +84,13 @@ export function valueRange(rows: Row[], selection: Selection): [number, number] 
     return lo <= hi ? [lo, hi] : null
 }
 
-/** The value column's unit: declared on the column, else the unit column of its rows. */
-export function valueUnit(collection: Collection, rows: Row[], meanings: Meanings, value: string): string {
-    const declared = collection['table:columns']?.find((column) => column.name === value)?.unit
-    if (declared) {
-        return declared
-    }
-    const row = meanings.unit ? rows.find((r) => r[meanings.unit ?? ''] != null && r[value] != null) : undefined
-    return row ? String(row[meanings.unit ?? '']) : ''
+/** The value column's unit, as its datacube variable or its column gives it; a table has one per value column. */
+export function valueUnit(collection: Collection, value: string): string {
+    return (
+        collection['cube:variables']?.[value]?.unit ??
+        collection['table:columns']?.find((column) => column.name === value)?.unit ??
+        ''
+    )
 }
 
 /**

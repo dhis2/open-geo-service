@@ -644,11 +644,23 @@ latest rows, or `producer_kind: "workflow_run"` for a save. A feature collection
 `changed` once a newer version of the collection is registered: a facility added or moved is not
 in the table until it is saved again, or the pipeline runs again.
 
-A published table is a STAC collection with `table:columns` (each column's name, type and
-description, what it represents as `ogs:represents`, and `ogs:key: true` on key columns), the
-period type on the `period_start` column (`ogs:period_type: monthly`), so periods can be named from
-the file alone, `table:row_count`, a temporal extent from the first to the last `period_start`, and the Parquet
-file as its `data` asset. It links the datasets it was computed from as `derived_from`. A table of
+A published table is a STAC collection with `table:columns` (each column's name, type,
+description and, for a value, unit), `table:row_count`, a temporal extent from the first to the
+last `period_start`, and the Parquet file as its `data` asset. What each column is, standard fields
+say, so a client needs no column names:
+
+- `table:primary_key` lists the key columns, and `table:primary_datetime` names the period column.
+- `cube:dimensions` has the key columns as the axes of a datacube: the feature column a `geometry`
+  dimension with the bounding box of its features, the period column a `temporal` one, and each
+  other key column that holds a value (the feature collection, the reducer, a class) a dimension
+  listing its values. The temporal dimension's `step` names the periods: `P1M` is monthly
+  (`2026-01`), `P7D` weekly, `P3M` quarterly and `P1Y` yearly; dekads, which have no duration,
+  list their first days as `values`.
+- `cube:variables` has the value columns as `data` variables, with their unit, and every other
+  column as an `auxiliary` one.
+
+The table's feature column joins to the `table:primary_key` of the feature collection it links as
+`derived_from`, and the feature collection is the value its collection dimension lists. It links the datasets it was computed from as `derived_from`. A table of
 one value per feature, in one period where it has periods, also has `renders.default`, its colours,
 and a `thumbnail` of its latest period (a table with no period, such as elevation per station, is
 drawn as one period), drawn only while every reader of the table may read the feature collection it
@@ -682,8 +694,8 @@ extensions and assets it declares:
 
 | | Raster | Feature collection or table |
 | --- | --- | --- |
-| Extensions | `datacube`, `zarr`, `projection` | `table` (and `projection` for a feature collection) |
-| Describes the data with | `cube:dimensions`, `cube:variables` | `table:row_count`, `table:columns`, and `table:primary_geometry` for a feature collection |
+| Extensions | `datacube`, `zarr`, `projection` | `table`, and `datacube` for a table or `projection` for a feature collection |
+| Describes the data with | `cube:dimensions`, `cube:variables` | `table:row_count`, `table:columns`, `table:primary_key`, and `table:primary_geometry` for a feature collection or `cube:dimensions` and `cube:variables` for a table |
 | Data asset | `icechunk`, `application/vnd.zarr+icechunk` | `data`, `application/vnd.apache.parquet` |
 
 All carry the same envelope: the licence, a `license` link when it is a URL rather than an SPDX
@@ -693,8 +705,8 @@ Worth knowing about a feature collection's document:
 
 - **`table:primary_geometry` names a column, not a geometry type.** One column can hold points and
   polygons together, as an organisation unit hierarchy does.
-- **Its identifier column is marked** in `table:columns` with `ogs:represents: feature_id` and
-  `ogs:key: true`, so a table's feature column joins to it without knowing its name.
+- **Its identifier column is its `table:primary_key`**, so a table's feature column joins to it
+  without knowing its name.
 - **It declares no temporal extent** (`[[null, null]]`): static geometry has no time axis.
 - **Its last provider is this instance**, with the `processor` and `host` roles: it clipped the
   source to its extent and serves the copy. The template's providers come first.
