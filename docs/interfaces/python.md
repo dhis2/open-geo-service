@@ -28,7 +28,7 @@ A dataset is given by its id, its entry in `datasets()`, or its collection, as `
 
 | Method | What it gives |
 | --- | --- |
-| `datasets()` | Every dataset in the catalog and the catalogs under it: its `id`, `title`, collection address `href` and `kind` (`raster`, `vector` or `table`). A collection's kind is the one its catalog names, as an instance's catalogs do, else told from its files: an Icechunk repository or data cube is a raster, a Parquet file whose collection lists its columns but no geometry a table, any other Parquet file features. |
+| `datasets()` | Every dataset in the catalog and the catalogs under it: its `id`, `title`, collection address `href` and `kind` (`raster`, `vector` or `table`). A collection's kind is the one its catalog names, as an instance's catalogs do, else told from its files: an Icechunk repository is a raster; a Parquet file whose collection lists its columns but no geometry is a table, even though a table describes its key columns as a data cube's dimensions; any other data cube is a raster, even with a Parquet file beside it; and any other Parquet file is features. |
 | `dataset(id)` | One dataset's STAC collection, found by its id. |
 | `collection(href)` | A STAC collection by its address, such as a dataset's `href`, with its files' addresses made absolute. |
 | `open_dataset(dataset)` | A raster as a lazy xarray `Dataset`, from its Icechunk repository, at the version the instance serves ([Rasters](#rasters)). |

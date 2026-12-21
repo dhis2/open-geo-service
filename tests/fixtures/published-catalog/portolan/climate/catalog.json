@@ -16,6 +16,11 @@
       "rel": "child",
       "href": "./stations/collection.json",
       "title": "Stations"
+    },
+    {
+      "rel": "child",
+      "href": "./temperature/collection.json",
+      "title": "Temperature"
     }
   ]
 }

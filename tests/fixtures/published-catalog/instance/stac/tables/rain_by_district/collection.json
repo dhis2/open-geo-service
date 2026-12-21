@@ -67,9 +67,10 @@
   },
   "links": [
     {
-      "rel": "derived_from",
+      "rel": "related",
       "href": "../../vectors/districts/collection.json",
-      "type": "application/json"
+      "type": "application/json",
+      "title": "districts"
     }
   ],
   "assets": {
