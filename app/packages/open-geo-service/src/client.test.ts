@@ -130,12 +130,24 @@ test('lists and reads any Portolan catalog by its files, whatever its layout and
             links: [
                 { rel: 'child', href: './rainfall/collection.json', title: 'Rainfall by district' },
                 { rel: 'child', href: './elevation/collection.json', title: 'Elevation' },
+                { rel: 'child', href: './temperature/collection.json', title: 'Temperature' },
             ],
         },
         [`${BUCKET}/climate/rainfall/collection.json`]: {
             type: 'Collection',
             'table:columns': [{ name: 'district' }, { name: 'rainfall' }],
+            // Its key columns as a data cube's dimensions, as Open Geo Service describes a table: still a table.
+            'cube:dimensions': { district: { type: 'geometry', bbox: [10, 0, 14, 3] } },
             assets: { rows: { href: './rainfall.parquet', type: 'application/vnd.apache.parquet', roles: ['data'] } },
+        },
+        // A data cube in Zarr, its items listed in Parquet: still a raster.
+        [`${BUCKET}/climate/temperature/collection.json`]: {
+            type: 'Collection',
+            'cube:dimensions': { t: { type: 'temporal', extent: ['2026-01-01T00:00:00Z', null] } },
+            assets: {
+                items: { href: './items.parquet', type: 'application/vnd.apache.parquet' },
+                zarr: { href: './temperature.zarr', type: 'application/vnd.zarr', roles: ['data'] },
+            },
         },
         // A Cloud-Optimized GeoTIFF holds nothing these functions read, so it is not listed.
         [`${BUCKET}/climate/elevation/collection.json`]: {
@@ -159,6 +171,12 @@ test('lists and reads any Portolan catalog by its files, whatever its layout and
             title: 'Rainfall by district',
             href: `${BUCKET}/climate/rainfall/collection.json`,
             kind: 'table',
+        },
+        {
+            id: 'temperature',
+            title: 'Temperature',
+            href: `${BUCKET}/climate/temperature/collection.json`,
+            kind: 'raster',
         },
     ])
     const districts = await service.dataset('districts')

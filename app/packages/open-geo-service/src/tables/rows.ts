@@ -3,7 +3,7 @@ import { compressors } from 'hyparquet-compressors'
 import { parquetAsset } from '../assets.js'
 import { headersFor, ReadError, type ReadOptions } from '../catalog.js'
 import type { Collection } from '../stac.js'
-import type { Cell, Row, WithColumns } from './columns.js'
+import { columnMeanings, type Cell, type Row, type WithColumns } from './columns.js'
 import { featureCollection, type FeatureCollection } from './export.js'
 import { isGeometry } from './geometry.js'
 import { periodLabel } from './periods.js'
@@ -39,16 +39,16 @@ export async function readFeatures(collection: Collection, options?: ReadOptions
 async function parquetRows(file: ArrayBuffer, collection: WithColumns): Promise<Row[]> {
     const columns = collection['table:columns'] ?? []
     const types = new Map(columns.map((column) => [column.name, column.type ?? '']))
-    const period = columns.find((column) => column['ogs:represents'] === 'period_start')
+    const { period_start: period, period_type: periodType } = columnMeanings(collection)
     const read = await parquetReadObjects({ file, compressors })
     return read.map((stored) => {
         const row: Row = {}
         for (const [name, value] of Object.entries(stored)) {
             row[name] = cell(value, types.get(name) ?? '')
         }
-        const start = period ? row[period.name] : null
+        const start = period ? row[period] : null
         if (typeof start === 'string') {
-            row.period = periodLabel(start, period?.['ogs:period_type'])
+            row.period = periodLabel(start, periodType)
         }
         return row
     })

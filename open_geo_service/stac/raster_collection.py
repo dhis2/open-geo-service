@@ -612,12 +612,11 @@ def _build_renders(artifact: ArtifactRecord, source_dataset: dict[str, Any]) -> 
         "title": artifact.dataset_name,
         "assets": ["icechunk"],
         "colormap": {str(i): color for i, color in enumerate(colormap_stops(colormap))},
-        "ogs:variable": artifact.variable,
     }
     if isinstance(colormap, str):
         render["colormap_name"] = colormap
     # The one hint that needs data, so the only one left out without it: until a range is
-    # declared or measured, the colormap, nodata and variable still hold.
+    # declared or measured, the colormap and nodata still hold.
     value_range = display_range(display, artifact.statistics)
     if value_range is not None:
         render["rescale"] = [list(value_range)]

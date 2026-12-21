@@ -35,7 +35,7 @@ from .conftest import store_records, stub_records
 DATACUBE_FIELDS = ("cube:dimensions", "cube:variables")
 ZARR_EXTENSION = "https://stac-extensions.github.io/zarr/v1.1.0/schema.json"
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
-TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.2.0/schema.json"
+TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.3.0/schema.json"
 
 
 def _feature(code: str, level: int, geometry: dict[str, Any]) -> dict[str, Any]:
@@ -145,8 +145,7 @@ def test_the_collection_declares_the_table_extension_from_the_stored_data(
     by_name = {column["name"]: column["type"] for column in doc["table:columns"]}
     assert by_name["orgUnitCode"] == "string"
     # The identifier property, which a table's feature column joins to, whatever it is called.
-    marked = [column for column in doc["table:columns"] if "ogs:represents" in column or "ogs:key" in column]
-    assert marked == [{"name": "orgUnitCode", "type": "string", "ogs:represents": "feature_id", "ogs:key": True}]
+    assert doc["table:primary_key"] == ["orgUnitCode"]
     assert by_name["level"] == "int64"
     assert "geometry" in by_name
 

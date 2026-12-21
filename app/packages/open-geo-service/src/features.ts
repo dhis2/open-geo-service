@@ -1,11 +1,10 @@
 import { tilesAsset } from './assets.js'
 import type { Collection } from './stac.js'
 
-/** The tile property a feature collection's features are identified by: its key `feature_id` column. */
+/** The tile property a feature collection's features are identified by: its one-column `table:primary_key`. */
 export function featureIdProperty(features: Collection): string | undefined {
-    return (features['table:columns'] ?? []).find(
-        (column) => column['ogs:represents'] === 'feature_id' && column['ogs:key'],
-    )?.name
+    const key = features['table:primary_key'] ?? []
+    return key.length === 1 ? key[0] : undefined
 }
 
 /** A feature collection's vector tiles: the address of its PMTiles archive, if it has one. */

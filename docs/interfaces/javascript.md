@@ -22,7 +22,7 @@ A `GeoService` is made from an address: the instance's (`https://example.org/geo
 
 | Method | What it gives |
 | --- | --- |
-| `datasets()` | Every dataset in the catalog and the catalogs under it: its id, title, collection address and kind (`raster`, `vector` or `table`). A collection's kind is the one its catalog names, as an instance's catalogs do, else told from its files: an Icechunk repository or data cube is a raster, a Parquet file whose collection lists its columns but no geometry a table, any other Parquet file features. |
+| `datasets()` | Every dataset in the catalog and the catalogs under it: its id, title, collection address and kind (`raster`, `vector` or `table`). A collection's kind is the one its catalog names, as an instance's catalogs do, else told from its files: an Icechunk repository is a raster; a Parquet file whose collection lists its columns but no geometry is a table, even though a table describes its key columns as a data cube's dimensions; any other data cube is a raster, even with a Parquet file beside it; and any other Parquet file is features. |
 | `dataset(id)` | One dataset's STAC collection, found by its id. |
 | `collection(href)` | A STAC collection by its address, such as a dataset's `href`, with its files' addresses made absolute. |
 | `rows(collection)` | A table's or feature collection's rows: dates as ISO days, a geometry as GeoJSON, and each period's name as `period` (`2026-01`, `2026-W01`), as Open Geo Service names it. The Parquet reader loads on the first call, so an app that reads no rows never downloads it. |
@@ -74,7 +74,7 @@ Open Geo Service takes the same tokens on its catalog's files as on its openEO A
 
 ## Tables on a map
 
-A table has no fixed schema: its collection's `table:columns` says what each column represents (a feature, a period, a value, a unit), and `tableStyle` finds the columns by that meaning, never by name. A table is drawn over the feature collection its rows report on, each feature coloured by its value. With any map library:
+A table has no fixed schema: its collection says what each column is in standard STAC fields (its datacube dimensions and variables, and `table:primary_datetime`), and `tableStyle` finds the columns by those, never by name. A table is drawn over the feature collection its rows report on, which it links as `related`, each feature coloured by its value. With any map library:
 
 ```ts
 --8<-- "table-features.ts:example"

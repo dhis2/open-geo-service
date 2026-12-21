@@ -218,10 +218,10 @@ def _links(kind: layout.Kind, dataset_id: str) -> dict[str, str]:
 
 
 def _raster_variable(collection: dict[str, Any]) -> tuple[str, str | None]:
-    """The variable a raster collection renders, and its unit."""
+    """The variable a raster collection renders, its one `data` variable, and its unit."""
     variables: dict[str, Any] = collection.get("cube:variables") or {}
-    render = (collection.get("renders") or {}).get("default") or {}
-    variable = render.get("ogs:variable") or next(iter(variables), "")
+    data = [name for name, variable in variables.items() if variable.get("type") == "data"]
+    variable = next(iter(data or variables), "")
     return variable, (variables.get(variable) or {}).get("unit")
 
 

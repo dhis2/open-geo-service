@@ -108,7 +108,7 @@ export async function tableStyle(
         values: (states) => {
             const selection = selectionOf(states)
             const range = valueRange(rows, selection) ?? [0, 1]
-            const units = valueUnit(collection, rows, meanings, selection.value)
+            const units = valueUnit(collection, selection.value)
             const scale = valueScale(colours, range)
             const byFeature = valuesByFeature(rows, meanings, selection)
             const colour = (value: number) => scale(value).hex()

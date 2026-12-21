@@ -1,3 +1,4 @@
+import { kindOf } from '../assets.js'
 import { readCollection, type ReadOptions } from '../catalog.js'
 import type { ClassEntry, Collection } from '../stac.js'
 import type { Cell, Meanings, Row } from './columns.js'
@@ -84,14 +85,13 @@ export function valueRange(rows: Row[], selection: Selection): [number, number] 
     return lo <= hi ? [lo, hi] : null
 }
 
-/** The value column's unit: declared on the column, else the unit column of its rows. */
-export function valueUnit(collection: Collection, rows: Row[], meanings: Meanings, value: string): string {
-    const declared = collection['table:columns']?.find((column) => column.name === value)?.unit
-    if (declared) {
-        return declared
-    }
-    const row = meanings.unit ? rows.find((r) => r[meanings.unit ?? ''] != null && r[value] != null) : undefined
-    return row ? String(row[meanings.unit ?? '']) : ''
+/** The value column's unit, as its datacube variable or its column gives it; a table has one per value column. */
+export function valueUnit(collection: Collection, value: string): string {
+    return (
+        collection['cube:variables']?.[value]?.unit ??
+        collection['table:columns']?.find((column) => column.name === value)?.unit ??
+        ''
+    )
 }
 
 /**
@@ -110,13 +110,11 @@ export function classNames(rasters: Collection[]): Map<string, string> {
     return names
 }
 
-/** The rasters a table was computed from, its `derived_from` links that lead to a datacube; one that cannot be read is left out. */
+/** The rasters a table was computed from, its `derived_from` links that lead to one (`kindOf`); one that cannot be read is left out. */
 export async function sourceRasters(collection: Collection, options?: ReadOptions): Promise<Collection[]> {
     const links = (collection.links ?? []).filter((link) => link.rel === 'derived_from' && link.href)
     const read = await Promise.all(
         links.map((link) => readCollection<Collection>(link.href ?? '', options).catch(() => null)),
     )
-    return read.filter((raster): raster is Collection =>
-        Boolean(raster?.['cube:dimensions'] && raster['cube:variables']),
-    )
+    return read.filter((raster): raster is Collection => raster !== null && kindOf(raster) === 'raster')
 }

@@ -144,35 +144,40 @@ const catalog = {
     },
     // Restricted: listed, as a restricted raster is, and says so when chosen.
     'GET /stac/tables/hidden/collection.json': new Response(null, { status: 401 }),
-    // A per-class table, with its own column names: each says what it represents.
+    // A per-class table with its own column names, its key columns described as datacube dimensions.
     'GET /stac/tables/cover_by_district/collection.json': {
         id: 'tables/cover_by_district',
         description: 'Share of each district under each land cover class.',
         providers: [{ name: 'Test GeoService', roles: ['producer'] }],
         renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
-        links: [{ rel: 'derived_from', href: '../../rasters/landcover/collection.json' }],
-        'table:columns': [
-            { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
-            { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
-            {
-                name: 'month',
-                type: 'date32[day]',
-                'ogs:represents': 'period_start',
-                'ogs:key': true,
-                'ogs:period_type': 'monthly',
-            },
-            { name: 'class', type: 'int64', 'ogs:key': true },
-            { name: 'share', 'ogs:represents': 'value', unit: '%' },
+        links: [
+            { rel: 'derived_from', href: '../../rasters/landcover/collection.json' },
+            { rel: 'derived_from', href: '../../vectors/districts/collection.json' },
+            { rel: 'related', href: '../../vectors/districts/collection.json' },
         ],
+        'table:columns': [
+            { name: 'area' },
+            { name: 'district' },
+            { name: 'month', type: 'date32[day]' },
+            { name: 'class', type: 'int64' },
+            { name: 'share', unit: '%' },
+        ],
+        'table:primary_key': ['area', 'district', 'month', 'class'],
+        'table:primary_datetime': 'month',
+        'cube:dimensions': {
+            district: { type: 'geometry', bbox: [80, 26, 88, 30] },
+            month: { type: 'temporal', extent: ['2024-01-01T00:00:00Z', '2024-02-01T00:00:00Z'], step: 'P1M' },
+            area: { type: 'other', values: ['districts'] },
+            class: { type: 'other', values: [10, 12] },
+        },
+        'cube:variables': { share: { type: 'data', unit: '%' } },
         assets: { data: { href: './data.parquet', type: 'application/vnd.apache.parquet' } },
     },
     // Without a feature column there is nothing to draw it over, so it is not listed.
     'GET /stac/tables/national/collection.json': {
         id: 'tables/national',
-        'table:columns': [
-            { name: 'month', 'ogs:represents': 'period_start' },
-            { name: 'total', 'ogs:represents': 'value' },
-        ],
+        'cube:dimensions': { month: { type: 'temporal', extent: ['2024-01-01T00:00:00Z', null], step: 'P1M' } },
+        'cube:variables': { total: { type: 'data' } },
     },
     'GET /extent': { id: 'npl', name: 'Nepal', bbox: [80, 26, 88, 30] },
 }
@@ -185,9 +190,9 @@ const chirps = {
     keywords: ['zarr', 'stac', 'precip', 'CHIRPS v3'],
     assets: { icechunk: { href: './icechunk/repo', type: 'application/vnd.zarr+icechunk', roles: ['data'] } },
     renders: {
-        default: { colormap: { 0: '#ffffff', 255: '#0000ff' }, rescale: [[0, 499.7]], 'ogs:variable': 'precip' },
+        default: { colormap: { 0: '#ffffff', 255: '#0000ff' }, rescale: [[0, 499.7]] },
     },
-    'cube:variables': { precip: { unit: 'mm' } },
+    'cube:variables': { precip: { type: 'data', unit: 'mm' } },
     'cube:dimensions': {
         x: { type: 'spatial' },
         y: { type: 'spatial' },
@@ -378,7 +383,7 @@ const districts = {
             tiles: { href: './tiles.pmtiles', type: 'application/vnd.pmtiles' },
             style: { href: './style.json', roles: ['style'] },
         },
-        'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
+        'table:primary_key': ['code'],
     },
     'GET /stac/vectors/districts/style.json': {
         sources: { features: { type: 'vector', url: 'pmtiles://x' } },
@@ -469,11 +474,12 @@ test("colours a table's features by their value, and recolours them for the clas
         'GET /stac/tables/heights/collection.json': {
             id: 'tables/heights',
             renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
-            'table:columns': [
-                { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
-                { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
-                { name: 'height', 'ogs:represents': 'value', unit: 'm' },
-            ],
+            links: [{ rel: 'related', href: '../../vectors/districts/collection.json' }],
+            'cube:dimensions': {
+                district: { type: 'geometry', bbox: [80, 26, 88, 30] },
+                area: { type: 'other', values: ['districts'] },
+            },
+            'cube:variables': { height: { type: 'data', unit: 'm' } },
             assets: { data: { href: './data.parquet', type: 'application/vnd.apache.parquet' } },
         },
         'GET /stac/tables/heights/data.parquet': () =>
