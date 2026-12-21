@@ -100,7 +100,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
                     "Every feature with all its properties, in one GeoParquet file; table:columns describes them."
                 ),
                 roles=["data"],
-                extra_fields=file_fields.file_size(data_path) if storage.exists(data_path) else None,
+                extra_fields=file_fields.file_fields(data_path) if storage.exists(data_path) else None,
             ),
         )
     # Vector tiles for display, when the refresh built them, and the style the viewer draws them
@@ -116,7 +116,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
                 title="Vector tiles (PMTiles)",
                 description="The features as vector tiles in one PMTiles archive, for drawing on a map.",
                 roles=["visual"],
-                extra_fields=file_fields.file_size(tiles_path),
+                extra_fields=file_fields.file_fields(tiles_path),
             ),
         )
         style_href = where.style(layout.Kind.VECTOR, dataset_id)

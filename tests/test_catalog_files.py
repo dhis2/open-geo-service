@@ -7,6 +7,7 @@ rather than the `client` fixture writing it before a `/stac` request.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import re
@@ -237,6 +238,13 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     (source,) = json.loads((districts / "styles" / "default.json").read_text())["sources"].values()
     tiles_name = source["url"].removeprefix(f"pmtiles://{PUBLIC}/stac/vectors/districts/")
     assert tiles_name.endswith(".pmtiles") and (districts / tiles_name).is_file(), source["url"]
+    # Each file's size and checksum are of the bytes written, the style's too.
+    for key, asset in _documents(catalog)["vectors/districts/collection.json"]["assets"].items():
+        written = (districts / asset["href"]).read_bytes()
+        assert asset["file:size"] == len(written), key
+        assert asset["file:checksum"] == "1220" + hashlib.sha256(written).hexdigest(), key
+    for path in catalog.rglob("README.md"):
+        assert "[AGENTS.md](./AGENTS.md)" in path.read_text(), path
     for path in catalog.rglob("*.md"):
         # Prose names only this instance as a provider, as in the JSON; a code example reads the
         # published URL, as it runs anywhere.

@@ -546,13 +546,12 @@ def test_an_unknown_collection_has_no_readme(client: TestClient) -> None:
         assert response.json()["detail"] == f"No file 'vectors/nothing_here/{name}' in the catalog"
 
 
-def test_a_feature_collections_data_files_carry_their_size_but_are_not_hashed(
+def test_a_feature_collections_files_carry_the_size_and_checksum_of_the_bytes_served(
     client: TestClient, districts: ArtifactRecord, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Hashing on request would read every GeoParquet and PMTiles file on a cold cache; only thumbnails are hashed."""
+    """A file is hashed once, not on every catalog rewrite."""
     import hashlib
-
-    from open_geo_service.storage import layout
+    from urllib.parse import urljoin
 
     hashed: list[int] = []
     sha256 = hashlib.sha256
@@ -563,16 +562,20 @@ def test_a_feature_collections_data_files_carry_their_size_but_are_not_hashed(
 
     monkeypatch.setattr(file_fields.hashlib, "sha256", counting_sha256)
     monkeypatch.setattr(file_fields, "_CHECKSUMS", {})
-    layout.thumbnail(layout.Kind.VECTOR, "districts").unlink(missing_ok=True)
+    url = "http://testserver/stac/vectors/districts/collection.json"
 
-    doc = client.get("/stac/vectors/districts/collection.json").json()
-    data = Path(str(districts.path))
-
-    assert doc["assets"]["data"]["file:size"] == data.stat().st_size
-    assert all("file:checksum" not in doc["assets"][key] for key in ("data", "tiles") if key in doc["assets"])
-    assert hashed == []
+    doc = client.get(url).json()
+    assert set(doc["assets"]) == {"data", "thumbnail"}  # tiles and style in test_catalog_files
+    for key, asset in doc["assets"].items():
+        served = client.get(urljoin(url, asset["href"])).content
+        assert asset["file:size"] == len(served), key
+        assert asset["file:checksum"] == "1220" + sha256(served).hexdigest(), key
     assert "https://stac-extensions.github.io/file/v2.1.0/schema.json" in doc["stac_extensions"]
     assert "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json" in doc["stac_extensions"]
+
+    hashed.clear()
+    client.get(url)
+    assert hashed == []
 
 
 def test_a_collection_with_no_file_left_does_not_declare_the_file_extension(

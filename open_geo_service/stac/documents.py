@@ -36,6 +36,7 @@ def catalog_readme(where: stac_links.Links) -> str:
         "GeoParquet, and tables as Parquet.",
         "",
         "Each collection declares its own licence in its STAC document, and its providers where they are known.",
+        f"{_AGENTS} says how to read each kind of collection from code.",
         "",
     ]
     artifacts = services._eligible_artifacts_by_dataset()
@@ -51,9 +52,19 @@ def subcatalog_readme(kind: layout.Kind, where: stac_links.Links) -> str:
     """What one sub-catalog holds: its collections."""
     artifacts = services.published_of_kind_or_404(kind)
     title, description = services.SUBCATALOGS[kind]
-    lines = [f"# {title}", "", f"{description} Part of the {_instance_name()} catalog.", "", "## Collections", ""]
+    lines = [
+        f"# {title}",
+        "",
+        f"{description} Part of the {_instance_name()} catalog. {_AGENTS} says how to read them from code.",
+        "",
+        "## Collections",
+        "",
+    ]
     return "\n".join([*lines, *_collection_list(kind, artifacts, where)]) + "\n"
 
+
+_AGENTS = "[AGENTS.md](./AGENTS.md)"
+"""The link from a README to the AGENTS.md beside it, which every README carries."""
 
 _RESTRICTED = " (restricted: sign in as one of its readers)"
 """Marks a listed dataset only its readers may read."""
@@ -160,7 +171,7 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
         if temporal.start and temporal.end:
             period = f"{artifact.period_type.capitalize()} data" if artifact.period_type else "Data"
             lines.append(f"- {period} from {temporal.start} to {temporal.end}.")
-        lines.append("- A Zarr v3 store with GeoZarr metadata; its `AGENTS.md` link says how to open it.")
+        lines.append(f"- A Zarr v3 store with GeoZarr metadata; {_AGENTS} says how to open it.")
     elif artifact.features is not None:
         detail = artifact.features
         try:
@@ -171,6 +182,7 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
             f"- {detail.feature_count} features, geometry types: {types}.",
             f"- Identifier property: `{detail.id_property}`.",
             f"- Stored in {detail.crs}.",
+            f"- One GeoParquet file; {_AGENTS} says how to read it with DuckDB or GeoPandas.",
         ]
     return "\n".join(lines) + "\n"
 
@@ -362,7 +374,12 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
 
     route = f"/tables/{path_segment(dataset_id)}/data.parquet"
     data = _data_file(where, dataset_id, artifact, route)
-    lines += ["", "## Data", "", f"One Parquet file, {data}, of {declared.holds(artifact.period_type)}."]
+    lines += [
+        "",
+        "## Data",
+        "",
+        f"One Parquet file, {data}, of {declared.holds(artifact.period_type)}. {_AGENTS} says how to read it.",
+    ]
     lines.append("")
     if summary.first_period is not None and summary.last_period is not None:
         period = f"{artifact.period_type.capitalize()} periods" if artifact.period_type else "Periods"
