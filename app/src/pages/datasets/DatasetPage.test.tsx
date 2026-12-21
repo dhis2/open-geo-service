@@ -94,16 +94,11 @@ const derivedTable = {
 test('describes a raster dataset with what its template adds, and syncs it as a job', async () => {
     const requests = renderApp('/datasets/chirps3_monthly', {
         ...raster,
-        // Derived datasets are found by the `derived_from` links in the published collections,
-        // which may name the source in the bucket while its own link is on the instance.
+        // Derived datasets are found by the `source_for` links in the dataset's own collection.
         'GET /datasets': { items: [chirps, derivedTable] },
-        'GET /stac/tables/precip_districts/collection.json': {
-            links: [
-                {
-                    rel: 'derived_from',
-                    href: 'https://bucket.example.org/catalog/rasters/chirps3_monthly/collection.json',
-                },
-            ],
+        'GET /stac/rasters/chirps3_monthly/collection.json': {
+            ...raster['GET /stac/rasters/chirps3_monthly/collection.json'],
+            links: [{ rel: 'source_for', href: '../../tables/precip_districts/collection.json' }],
         },
         'GET /schedules': noSchedules,
         'POST /sync/chirps3_monthly': new Response(JSON.stringify({ status: 'accepted', message: 'Sync queued' }), {

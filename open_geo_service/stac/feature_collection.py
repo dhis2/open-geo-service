@@ -260,7 +260,7 @@ def _add_feature_collection_links(
             collection.add_link(
                 pystac.Link(rel="canonical", target=href, media_type="application/json", title="Source STAC collection")
             )
-    for link in document_parts._document_links():
+    for link in [*provenance._source_for(dataset_id, where), *document_parts._document_links()]:
         collection.add_link(
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )

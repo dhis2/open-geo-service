@@ -200,8 +200,8 @@ The dataset's metadata is at `/datasets/{dataset_id}`.
 
 #### Derived datasets
 
-A published dataset's page lists the published datasets derived from it, by the `derived_from`
-links in their STAC collections: a table a pipeline computed from a raster, a normal or anomaly
+A published dataset's page lists the published datasets derived from it, by the `source_for`
+links in its STAC collection: a table a pipeline computed from a raster, a normal or anomaly
 computed from it, or a table computed over a feature collection.
 
 A raster's page also offers to create a pipeline from it. A feature collection is a pipeline's

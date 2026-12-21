@@ -18,7 +18,8 @@ from open_geo_service.storage import layout
 logger = logging.getLogger(__name__)
 
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
-_KIND_SEGMENTS = {kind.value for kind in layout.Kind}
+# The kinds openEO serves as collections; a link to a table keeps its STAC address.
+_KIND_SEGMENTS = {layout.Kind.RASTER.value, layout.Kind.VECTOR.value}
 
 _GEOJSON_GEOMETRY_TYPES = (
     "Point",
@@ -62,8 +63,9 @@ def _normalize_cube_dimensions(collection: dict[str, Any]) -> dict[str, Any]:
 def _rewrite_collection_links(collection: dict[str, Any], artifact: ArtifactRecord, request: Request) -> dict[str, Any]:
     """Point every link to a STAC collection at its openEO copy, and make every link absolute.
 
-    The collection's own `self` link and the `derived_from` links to its inputs alike, so an
-    openEO user following either stays in openEO. The STAC document's relative links
+    The collection's own `self` link and the `derived_from` and `source_for` links alike, so an
+    openEO user following one stays in openEO. A table is not an openEO collection, so a link to
+    one keeps its STAC address. The STAC document's relative links
     (`./README.md`) resolve against its own URL, which this copy is not served from, so they are
     resolved there before the document moves.
     """
@@ -147,16 +149,18 @@ def list_collections(request: Request) -> dict[str, Any]:
     """Return the openEO /collections response (openEO + STAC compatible)."""
     eligible = _eligible_artifacts_by_dataset()
     collections = []
-    for dataset_id, artifact in eligible.items():
-        try:
-            collections.append(_openeo_collection(dataset_id, artifact, request))
-        except HTTPException as exc:
-            logger.warning(
-                "Skipping collection '%s' from openEO listing: %s",
-                dataset_id,
-                exc.detail,
-            )
-            continue
+    # One reading of the published records for every document, as each links to the others.
+    with ingestion_services.reading_published_records():
+        for dataset_id, artifact in eligible.items():
+            try:
+                collections.append(_openeo_collection(dataset_id, artifact, request))
+            except HTTPException as exc:
+                logger.warning(
+                    "Skipping collection '%s' from openEO listing: %s",
+                    dataset_id,
+                    exc.detail,
+                )
+                continue
 
     base_url = absolute_base(request)
     return {
@@ -176,4 +180,5 @@ def get_collection(dataset_id: str, request: Request) -> dict[str, Any]:
     artifact = ingestion_services.openeo_collection_artifact(dataset_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Collection '{dataset_id}' not found")
-    return _openeo_collection(dataset_id, artifact, request)
+    with ingestion_services.reading_published_records():
+        return _openeo_collection(dataset_id, artifact, request)

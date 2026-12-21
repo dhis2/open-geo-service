@@ -55,11 +55,15 @@ def subcatalog_readme(kind: layout.Kind, where: stac_links.Links) -> str:
     return "\n".join([*lines, *_collection_list(kind, artifacts, where)]) + "\n"
 
 
+_RESTRICTED = " (restricted: sign in as one of its readers)"
+"""Marks a listed dataset only its readers may read."""
+
+
 def _collection_list(kind: layout.Kind, artifacts: dict[str, ArtifactRecord], where: stac_links.Links) -> list[str]:
     restricted = access.restricted_datasets()
     return [
         f"- [{artifact.dataset_name}]({where.document(stac_links.collection(kind, dataset_id))})"
-        + (" (restricted: sign in as one of its readers)" if dataset_id in restricted else "")
+        + (_RESTRICTED if dataset_id in restricted else "")
         for dataset_id, artifact in artifacts.items()
         if layout.kind_of(artifact.format) is kind
     ]
@@ -146,6 +150,7 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
     if artifact.version is not None:
         lines.append(f"- Version: {artifact.version.value} ({artifact.version.authority})")
     lines.append(f"- Last refreshed: {artifact.created_at.isoformat()}")
+    lines += _computed_from_this(dataset_id, where)
     lines += ["", "## Data", ""]
     if raster:
         units = template.get("units")
@@ -261,6 +266,7 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.
     ]
     lines += [
         f"The licence, providers and extent are in the STAC collection: {_collection_document(where, artifact)}",
+        *_computed_from_this(dataset_id, where),
         "",
     ]
     return "\n".join(lines)
@@ -304,9 +310,22 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
             f"copy, with the bounds in {units}.",
             "",
             f"The licence, providers and extent are in the STAC collection: {_collection_document(where, artifact)}",
+            *_computed_from_this(dataset_id, where),
             "",
         ]
     )
+
+
+def _computed_from_this(dataset_id: str, where: stac_links.Links) -> list[str]:
+    """A section listing the published datasets computed from this one, as its `source_for` links name them."""
+    restricted = access.restricted_datasets()
+    published = ingestion_services.stac_eligible_artifacts_by_dataset()
+    listed = [
+        f"- [{published[link['title']].dataset_name}]({link['href']})"
+        + (_RESTRICTED if link["title"] in restricted else "")
+        for link in provenance._source_for(dataset_id, where)
+    ]
+    return ["", "## Computed from this dataset", "", *listed] if listed else []
 
 
 def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str, Any], where: stac_links.Links) -> str:
@@ -333,8 +352,10 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
             lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
     lines += ["", "## Provenance", ""]
     lines += _providers(template, artifact, where)
+    restricted = access.restricted_datasets()
     for link in provenance._derived_from(artifact, where):
-        lines.append(f"- Computed from: [{link['title']}]({link['href']})")
+        marker = _RESTRICTED if link["title"] in restricted else ""
+        lines.append(f"- Computed from: [{link['title']}]({link['href']}){marker}")
     for source_url in provenance._source_pages(dataset_id, template):
         lines.append(f"- Source: {source_url}")
     lines.append(f"- Last updated: {artifact.created_at.isoformat()}")

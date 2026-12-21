@@ -19,7 +19,7 @@ from open_geo_service import config as api_config
 from open_geo_service import restrictions
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
-from open_geo_service.ingestions.schemas import ArtifactRecord
+from open_geo_service.ingestions.schemas import ArtifactProvenance, ArtifactRecord
 from open_geo_service.jobs import store as jobs_store
 from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.main import service
@@ -183,7 +183,21 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
     _restrict(client, "rain_later", ["token:notebook"])
     assert client.get("/datasets/rain_later", headers={**BOB, **JSON}).status_code == 403
 
+    # The public regions links to nothing restricted yet, so it declares no sign-in.
+    if not require_for_read:
+        assert "auth:schemes" not in client.get("/stac/vectors/regions/collection.json", headers=BOB).json()
+
+    # Computed from the public regions, so regions links to it as well.
+    derived = rain.model_copy(
+        update={"provenance": ArtifactProvenance(execution={"sources": [{"collection_id": "regions"}]})}
+    )
+    others = [record for record in ingestion_services._load_records() if record.artifact_id != rain.artifact_id]
+    store_records([*others, derived])
+
     # The written catalog lists it, and marks what reaches it as needing sign-in.
+    inputs = client.get("/stac/vectors/regions/collection.json", headers=BOB).json()
+    [source_for] = [link for link in inputs["links"] if link["rel"] == "source_for"]
+    assert source_for["href"] == "../../rasters/rain/collection.json" and source_for["auth:refs"]
     catalog = layout.catalog_root()
     rasters = json.loads((catalog / "rasters" / "catalog.json").read_text())
     child = next(link for link in rasters["links"] if link["href"] == "./rain/collection.json")
@@ -191,6 +205,20 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
     assert "(restricted: sign in" in (catalog / "rasters" / "README.md").read_text()
     collection = json.loads((catalog / "rasters" / "rain" / "collection.json").read_text())
     assert all(asset["auth:refs"] for asset in collection["assets"].values())
+    assert "(restricted: sign in" in (catalog / "vectors" / "regions" / "README.md").read_text()
+    # A table computed from it says so where it names its inputs.
+    from open_geo_service.tables import store as table_store
+
+    row = {"feature_id": "WEST", "period_start": "2025-01-01", "value": 1.0, "reducer": "mean"}
+    table_store.write_rows(
+        dataset_id="rain_regions",
+        collection_id="regions",
+        rows=[row],
+        period_type="monthly",
+        provenance=ArtifactProvenance(execution={"sources": [{"collection_id": "rain"}]}),
+    )
+    readme = client.get("/stac/tables/rain_regions/README.md", headers=BOB).text
+    assert "Computed from: [rain](../../rasters/rain/collection.json) (restricted: sign in" in readme
     if not require_for_read:
         vectors = json.loads((catalog / "vectors" / "catalog.json").read_text())
         assert not any("auth:refs" in link for link in vectors["links"])

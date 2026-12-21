@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
 import { useDatasets } from '../../api/queries'
-import { useDerivedFrom, useStacCollection, useStacProcessing, useStacThumbnail } from '../../api/stac'
+import { stacKey, useSourceFor, useStacCollection, useStacProcessing, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
@@ -260,19 +260,16 @@ function Refresh({ dataset, template }: { dataset: Dataset; template: Template |
 
 const KINDS = { raster: 'Raster', vector: 'Vector', table: 'Table' }
 
-/** The published datasets computed from this one, by the `derived_from` links in their STAC collections. */
+/** The published datasets computed from this one, by the `source_for` links in its STAC collection. */
 function Derived({ dataset }: { dataset: Dataset }) {
-    const others = (useDatasets().data?.items ?? []).flatMap((item) => {
-        const path = stacPath(item)
-        return path && item.dataset_id !== dataset.dataset_id ? [{ item, path }] : []
-    })
-    const derived = useDerivedFrom(
-        stacPath(dataset),
-        others.map((other) => other.path),
-    )
-    const rows = others
-        .filter((_, index) => derived[index])
-        .map(({ item }): [string, ReactNode] => [
+    const derived = new Set(useSourceFor(stacPath(dataset)).data ?? [])
+    const items = useDatasets().data?.items ?? []
+    const rows = items
+        .filter((item) => {
+            const path = stacPath(item)
+            return path !== undefined && derived.has(stacKey(path))
+        })
+        .map((item): [string, ReactNode] => [
             KINDS[datasetKind(item.itemType)],
             <Link to={datasetPath(item.dataset_id)}>{item.dataset_name || item.dataset_id}</Link>,
         ])
