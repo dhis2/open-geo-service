@@ -69,6 +69,18 @@ export function useStacCollection(path: string | undefined) {
 }
 
 /**
+ * A published dataset's STAC collection with its assets' and links' hrefs absolute, so its files
+ * can be read where the collection names them.
+ */
+export function useStacCollectionFiles(path: string | undefined) {
+    return useQuery({
+        queryKey: ['stac-files', path],
+        enabled: path !== undefined,
+        queryFn: () => geoService().collection(new URL(instanceUrl(path ?? ''), window.location.origin).href),
+    })
+}
+
+/**
  * The address of a published dataset's thumbnail, from its STAC collection. The asset's href is
  * relative to the collection, so it is resolved against the collection's address.
  */

@@ -405,8 +405,14 @@ def test_rows_that_are_all_geometryless_fail_rather_than_returning_empty(stub_re
 # --- registration and the plugin seam ----------------------------------------------------------
 
 
-def test_the_provider_is_discovered_built_in() -> None:
+def test_the_provider_is_discovered_built_in_and_describes_what_its_theme_writes() -> None:
     assert feature_providers.get_feature_provider("overture") is not None
+
+    divisions = feature_providers.column_descriptions("overture", {})
+    assert {"id", "name", "subtype", "class", "country", "region", "admin_level"} <= set(divisions)
+    # A building's subtype is its use, not a division's level: left undescribed rather than wrong.
+    buildings = feature_providers.column_descriptions("overture", {"theme": "buildings"})
+    assert set(buildings) == {"id", "name"}
 
 
 def test_the_release_is_passed_through_as_given(stub_reader: Any) -> None:

@@ -224,7 +224,6 @@ class TableExportPlugin(BaseExportPlugin):
         import pyarrow.parquet as pq
 
         from open_geo_service.exports.service import has_period_axis
-        from open_geo_service.features.services import feature_names
         from open_geo_service.plugins.processes.aggregate_spatial_classes import REDUCERS as CLASS_REDUCERS
         from open_geo_service.shared.time import cadence_of
         from open_geo_service.tables import store
@@ -243,12 +242,10 @@ class TableExportPlugin(BaseExportPlugin):
         # its own unit, when it has one.
         unit = _attr(data, "units") if reducer in CLASS_REDUCERS else mapping.get("unit")
         id_field, value_field = _fields(frame, periodic=periodic)
-        names = feature_names(mapping["collection_id"])
         records = frame.to_dict(orient="records")
         rows = [
             {
                 "feature_id": str(record[id_field]),
-                "feature_name": names.get(str(record[id_field])),
                 **({"period_start": _period(record[_PERIOD_FIELD])} if periodic else {}),
                 "class": str(record[_CLASS_FIELD]) if _CLASS_FIELD in record else None,
                 "value": _value(record[value_field]),

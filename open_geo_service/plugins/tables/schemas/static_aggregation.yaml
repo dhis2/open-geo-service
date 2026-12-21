@@ -22,6 +22,16 @@
       type: string
       nullable: false
       description: Id of this table dataset.
+    - name: value
+      type: double
+      required: true
+      description: The value, empty when the feature has no valid data.
+    - name: unit
+      type: string
+      description: Unit of the value.
+    - name: coverage
+      type: double
+      description: Fraction of the feature, from 0 to 1, with valid data behind the value.
     - name: class
       type: string
       description: Category a per-class value belongs to, empty for a value without one.
@@ -31,16 +41,6 @@
     - name: weights
       type: string
       description: Dataset the values were weighted by, e.g. population, empty for unweighted ones.
-    - name: value
-      type: double
-      required: true
-      description: The value, empty when the feature has no valid data.
-    - name: coverage
-      type: double
-      description: Fraction of the feature, from 0 to 1, with valid data behind the value.
-    - name: unit
-      type: string
-      description: Unit of the value.
     - name: collection_version
       type: string
       description: Version of the feature collection the value was computed for.

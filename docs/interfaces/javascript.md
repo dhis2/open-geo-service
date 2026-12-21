@@ -1,6 +1,6 @@
 # JavaScript library
 
-`open-geo-service` reads what an instance publishes into a web app: its catalog of datasets, the rows of its tables and feature collections, and what it takes to draw its tables and rasters on a map. Open Geo Service's own map viewer is built on it. The [Python client](python.md) reads the same way, with the same method names.
+`open-geo-service` reads what an instance publishes into a web app: its catalog of datasets, the rows of its tables and feature collections, and what it takes to draw its tables and rasters on a map. Open Geo Service's own map and table viewers are built on it. The [Python client](python.md) reads the same way, with the same method names.
 
 It computes nothing: it reads only the published catalog and the files the catalog names, so it works the same against an instance, a copy of its catalog in a bucket, or a restricted dataset the signed-in reader may open. It holds no UI components and draws nothing: it gives GeoJSON, colours, legends and where a raster's data is, for any map library to draw. What MapLibre GL takes in its own shapes is in a separate entry, `open-geo-service/maplibre`.
 
@@ -39,6 +39,7 @@ These read nothing: they work out from a collection what an app needs to draw it
 
 | Function | What it gives |
 | --- | --- |
+| `featureCollection(rows)` | Rows, such as `rows` gives them, as GeoJSON: each row's geometry, its bounding box as `bbox` and its other columns as properties. For rows an app has filtered or sorted itself; `features` reads them straight from a collection. |
 | `featureIdProperty(collection)` | The property a feature collection's features are identified by, in its GeoParquet file and its vector tiles: a table names its features by it. |
 | `featureTiles(collection)` | The address of a feature collection's vector tiles, a PMTiles archive, which MapLibre GL, deck.gl and OpenLayers can read. |
 | `isMappableTable(collection)` | Whether a table can be drawn over the features it reports on: its rows name a feature and a value. |

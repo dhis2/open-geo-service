@@ -12,15 +12,18 @@ export type Feature = {
 export type FeatureCollection = { type: 'FeatureCollection'; features: Feature[] }
 
 /**
- * The rows as a GeoJSON FeatureCollection: each row's geometry, its bounding box as the feature's
- * `bbox` where the row has one, and the columns `names` gives as properties.
+ * Rows, such as `rows` gives them, as a GeoJSON FeatureCollection: each row's geometry, its
+ * GeoParquet bounding box as the feature's `bbox` where it has one, and its other columns as
+ * properties, or only those `names` lists.
  */
-export function featureCollection(rows: Row[], names: string[]): FeatureCollection {
+export function featureCollection(rows: Row[], names?: string[]): FeatureCollection {
     const features = rows.map((row) => {
         const found = geometryOf(row)
         const placing = [found?.column, found?.bbox?.column]
         const properties = Object.fromEntries(
-            names.filter((name) => !placing.includes(name)).map((name) => [name, row[name] ?? null]),
+            (names ?? Object.keys(row))
+                .filter((name) => !placing.includes(name))
+                .map((name) => [name, row[name] ?? null]),
         )
         const bbox = found?.bbox ? { bbox: found.bbox.box } : {}
         return { type: 'Feature' as const, ...bbox, geometry: found?.geometry ?? null, properties }

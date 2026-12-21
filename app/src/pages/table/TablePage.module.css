@@ -1,0 +1,74 @@
+/* The table fills the space beside the rail and below the header, as the map viewer does. */
+.container {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+}
+.bar {
+    display: flex;
+    align-items: center;
+    gap: var(--spacers-dp12);
+    padding: var(--spacers-dp12) var(--spacers-dp16);
+    border-bottom: 1px solid var(--colors-grey300);
+    background: var(--colors-white);
+}
+.filters {
+    display: flex;
+    align-items: center;
+    gap: var(--spacers-dp12);
+    padding: var(--spacers-dp8) var(--spacers-dp16);
+    border-bottom: 1px solid var(--colors-grey300);
+    background: var(--colors-grey050);
+}
+.showAll {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    font-size: 13px;
+}
+.showAll + .count {
+    margin-left: var(--spacers-dp16);
+}
+.count {
+    margin-left: auto;
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.bar label,
+.filters > label:not(.showAll) {
+    color: var(--colors-grey700);
+    font-size: 13px;
+    font-weight: 600;
+}
+.bar select,
+.filters select {
+    min-width: 220px;
+    padding: 6px 10px;
+    border: 1px solid var(--colors-grey400);
+    border-radius: 5px;
+    background: var(--colors-white);
+    color: var(--colors-grey900);
+}
+.status,
+.note {
+    margin: var(--spacers-dp16);
+    color: var(--colors-grey700);
+}
+/* HighTable fills a flex column and scrolls inside it, both ways. */
+.rows {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+}
+
+/* Outranks HighTable's left-aligned cells; headings stay left, beside their controls. */
+.rows td.number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
