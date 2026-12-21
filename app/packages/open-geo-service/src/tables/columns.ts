@@ -1,12 +1,10 @@
 import { collectionIdFromHref } from '../catalog.js'
 import type { Dimension, StacLink } from '../stac.js'
 
-// A table has no fixed schema, so nothing here reads a column by name. A table's STAC collection
-// says what each column is in standard fields: its key columns are its datacube dimensions (the
-// feature column a `geometry` dimension, the period column, `table:primary_datetime`, a `temporal`
-// one, and each other key column that holds a value an axis listing its values) and its value
-// columns its `data` variables. The feature collection its rows report on is the one it links as
-// `derived_from` whose id one of those axes lists: that axis is the rows' collection column.
+// A table has no fixed schema, so nothing here reads a column by name: what each column is comes
+// from the standard fields of the table's STAC collection, as docs/reference/api.md (Table
+// datasets) describes. The feature collection its rows report on is the one it links as `related`
+// whose id one of its dimensions lists: that dimension is the rows' collection column.
 
 /** One column of a table or feature collection, as its STAC collection's `table:columns` lists it. */
 export type TableColumn = {
@@ -61,7 +59,7 @@ const PERIOD_TYPES: Record<string, string> = {
 export function columnMeanings(collection: WithColumns): Meanings {
     const linked = new Set(
         (collection.links ?? [])
-            .filter((link) => link.rel === 'derived_from' && link.href)
+            .filter((link) => link.rel === 'related' && link.href)
             .map((link) => collectionIdFromHref(link.href ?? '')),
     )
     const meanings: Meanings = { values: [], choices: [] }

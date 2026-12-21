@@ -212,11 +212,15 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert [link["href"] for link in links if link["rel"] == "derived_from"] == [
         "../../vectors/districts/collection.json",
     ]
-    # Rows not computed from their features, as a template's, still link the collection they report on.
+    # The feature collection the rows report on is `related`, whether or not they were computed from
+    # it; rows not computed from their features, as a template's, name no input.
+    assert [link["href"] for link in links if link["rel"] == "related"] == ["../../vectors/districts/collection.json"]
     _computed("precip", dataset_id="precip_rows")
     reported = client.get("/stac/tables/precip_rows/collection.json").json()["links"]
-    assert [(link["href"], link["title"]) for link in reported if link["rel"] == "derived_from"] == [
-        ("../../vectors/districts/collection.json", "districts"),
+    assert [
+        (link["rel"], link["href"], link["title"]) for link in reported if link["rel"] in {"related", "derived_from"}
+    ] == [
+        ("related", "../../vectors/districts/collection.json", "districts"),
     ]
     assert [link["href"] for link in links if link["rel"] == "via"] == [PRECIP["source_url"]]
     assert {link["rel"] for link in links} >= {"root", "parent", "describedby", "agents"}

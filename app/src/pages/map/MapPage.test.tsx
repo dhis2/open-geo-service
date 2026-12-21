@@ -153,6 +153,7 @@ const catalog = {
         links: [
             { rel: 'derived_from', href: '../../rasters/landcover/collection.json' },
             { rel: 'derived_from', href: '../../vectors/districts/collection.json' },
+            { rel: 'related', href: '../../vectors/districts/collection.json' },
         ],
         'table:columns': [
             { name: 'area' },
@@ -473,7 +474,7 @@ test("colours a table's features by their value, and recolours them for the clas
         'GET /stac/tables/heights/collection.json': {
             id: 'tables/heights',
             renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
-            links: [{ rel: 'derived_from', href: '../../vectors/districts/collection.json' }],
+            links: [{ rel: 'related', href: '../../vectors/districts/collection.json' }],
             'cube:dimensions': {
                 district: { type: 'geometry', bbox: [80, 26, 88, 30] },
                 area: { type: 'other', values: ['districts'] },

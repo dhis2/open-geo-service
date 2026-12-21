@@ -22,15 +22,9 @@ from open_geo_service.storage import layout
 def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: stac_links.Links) -> dict[str, object]:
     """Build the STAC collection for a table dataset: its rows in one Parquet file.
 
-    A table document, as for a feature collection, with no geometry: `table:columns` from the
-    table's schema, each with its description and the value columns with their unit, its key as
-    `table:primary_key`, its period column as `table:primary_datetime`, its columns as a datacube's
-    dimensions and variables (`table_cube`), and the file itself as the `data` asset. The spatial
-    extent is the bounds of the feature collections the values are reported on, and the temporal
-    one the first and last period, as the schema's columns represent them. Its licence, providers
-    and `via` links are its template's, for a table from a data source, or its sources' for a
-    computed table (`tables.sources`). Its `derived_from` links name those sources and the feature
-    collections its rows report on.
+    What each field holds is described in docs/reference/api.md (Table datasets). Its licence,
+    providers and `via` links are its template's, for a table from a data source, or its sources'
+    for a computed table (`tables.sources`).
     """
     from open_geo_service.stac.table_cube import table_cube
     from open_geo_service.tables import display as table_display
@@ -75,7 +69,7 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
     # One link per licence: values computed from several sources are bound by each.
     for href, title in sources.license_links():
         collection.add_link(pystac.Link(rel="license", target=href, media_type="text/html", title=title))
-    for link in [*provenance._derived_from(artifact, where), *_reported_on(artifact, summary.collection_ids, where)]:
+    for link in [*provenance._derived_from(artifact, where), *_reported_on(summary.collection_ids, where)]:
         collection.add_link(
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )
@@ -127,24 +121,24 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
     return payload
 
 
-def _reported_on(artifact: ArtifactRecord, collection_ids: list[str], where: stac_links.Links) -> list[dict[str, str]]:
-    """A `derived_from` link to each published feature collection the rows report on that no input link names.
+def _reported_on(collection_ids: list[str], where: stac_links.Links) -> list[dict[str, str]]:
+    """A `related` link to each published feature collection the rows report on.
 
-    A table from a template has no inputs, but its rows still join to their feature collection,
-    which a client finds by this link and the value of the table's collection dimension.
+    Whether or not the table was computed from it: `derived_from` names only what a table was
+    computed from, so this link is how a client finds the feature collection, as the value of the
+    table's dimension that lists its id.
     """
     from open_geo_service.ingestions import services as ingestion_services
 
-    computed_from = {str(recorded["collection_id"]) for recorded in ingestion_services.recorded_inputs(artifact)}
     return [
         {
-            "rel": "derived_from",
+            "rel": "related",
             "href": where.document(stac_links.collection(layout.Kind.VECTOR, collection_id)),
             "type": "application/json",
             "title": collection_id,
         }
         for collection_id in collection_ids
-        if collection_id not in computed_from and ingestion_services.stac_eligible_artifact(collection_id) is not None
+        if ingestion_services.stac_eligible_artifact(collection_id) is not None
     ]
 
 

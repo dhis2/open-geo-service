@@ -11,12 +11,16 @@ afterEach(() => {
 // A per-class table with its own column names, as a table template's schema may declare, described
 // in standard fields: its key columns as datacube dimensions, its value column a `data` variable.
 const collection: Collection = {
-    'table:columns': ['area', 'district', 'month', 'landcover', 'method', 'share', 'written_at'].map((name) => ({
-        name,
-    })),
-    'table:primary_key': ['area', 'district', 'month', 'landcover', 'method'],
+    'table:columns': ['weights', 'area', 'district', 'month', 'landcover', 'method', 'share', 'written_at'].map(
+        (name) => ({
+            name,
+        }),
+    ),
+    'table:primary_key': ['weights', 'area', 'district', 'month', 'landcover', 'method'],
     'table:primary_datetime': 'month',
     'cube:dimensions': {
+        // The dataset the values were weighted by: an input, but not the features they report on.
+        weights: { type: 'other', values: ['population'] },
         district: { type: 'geometry', bbox: [30, -2, 32, 0] },
         month: { type: 'temporal', extent: ['2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z'], step: 'P1M' },
         area: { type: 'other', values: ['districts', 'regions'] },
@@ -26,7 +30,9 @@ const collection: Collection = {
     'cube:variables': { share: { type: 'data' }, written_at: { type: 'auxiliary' } },
     links: [
         { rel: 'derived_from', href: 'https://geoservice.example/stac/rasters/landcover/collection.json' },
+        { rel: 'derived_from', href: 'https://geoservice.example/stac/rasters/population/collection.json' },
         { rel: 'derived_from', href: '../../vectors/districts/collection.json' },
+        { rel: 'related', href: '../../vectors/districts/collection.json' },
     ],
 }
 const row = (district: string, month: string, landcover: number, share: number | null) => ({
@@ -48,14 +54,15 @@ const rows = [
 
 test('finds the columns by what they represent, and the choices among the other key columns', () => {
     const meanings = columnMeanings(collection)
-    // The collection column is the axis that lists the feature collection the table links.
+    // The collection column is the axis that lists the feature collection the table links as
+    // `related`, not one listing another of its inputs.
     expect(meanings).toEqual({
         collection_id: 'area',
         feature_id: 'district',
         period_start: 'month',
         period_type: 'monthly',
         values: ['share'],
-        choices: ['landcover', 'method'],
+        choices: ['weights', 'landcover', 'method'],
     })
     expect(isMappableTable(collection)).toBe(true)
     // A choice is offered only when the rows hold more than one value of it.
@@ -74,7 +81,7 @@ test('finds the columns by what they represent, and the choices among the other 
             collection_id: { type: 'other', values: ['stations'] },
         },
         'cube:variables': { value: { type: 'data' } },
-        links: [{ rel: 'derived_from', href: '../../vectors/stations/collection.json' }],
+        links: [{ rel: 'related', href: '../../vectors/stations/collection.json' }],
     }
     const static_ = columnMeanings(heights)
     expect(isMappableTable(heights)).toBe(true)

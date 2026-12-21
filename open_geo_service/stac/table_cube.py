@@ -1,11 +1,6 @@
 """A table dataset's columns as a datacube: its key columns the dimensions, its other columns the variables.
 
-A table holds one row per key, so its key columns are the axes of a cube: the feature column a
-`geometry` dimension, the period column a `temporal` one, and every other key column that holds a
-value (the feature collection, a reducer, a class) a dimension listing its values. The value
-columns are the cube's `data` variables and every other column an `auxiliary` one. With the table
-extension's `table:primary_key` and `table:primary_datetime`, a client reads what each column is
-from standard fields (docs/reference/api.md, Table datasets).
+The mapping is described in docs/reference/api.md (Table datasets).
 """
 
 from __future__ import annotations
