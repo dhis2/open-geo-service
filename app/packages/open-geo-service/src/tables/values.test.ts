@@ -143,4 +143,41 @@ test('colours the features of one period and class of the first collection, on a
     ])
     expect(colorExpression('code', new Map(), String, 'none')).toBe('none')
     expect(await service.tableStyle(collection, [])).toBeNull()
+
+    // A dekadal table, described as the server writes one: no ISO step names a dekad, so the
+    // temporal dimension lists the first days, and each period is named by its first day.
+    const dekadal: Collection = {
+        'table:primary_datetime': 'period_start',
+        'cube:dimensions': {
+            feature_id: { type: 'geometry', bbox: [30, -2, 32, 0] },
+            period_start: {
+                type: 'temporal',
+                extent: ['2026-01-01T00:00:00Z', '2026-01-11T00:00:00Z'],
+                step: null,
+                values: ['2026-01-01T00:00:00Z', '2026-01-11T00:00:00Z'],
+            },
+            collection_id: { type: 'other', values: ['districts'] },
+        },
+        'cube:variables': { value: { type: 'data' } },
+        links: [{ rel: 'related', href: '../../vectors/districts/collection.json' }],
+    }
+    expect(columnMeanings(dekadal).period_type).toBeUndefined()
+    const dekad = (feature_id: string, period_start: string, value: number) => ({
+        collection_id: 'districts',
+        feature_id,
+        period_start,
+        period: period_start,
+        value,
+    })
+    const dekads = await service.tableStyle(dekadal, [
+        dekad('D1', '2026-01-11', 12),
+        dekad('D1', '2026-01-01', 30),
+        dekad('D2', '2026-01-01', 4),
+    ])
+    expect(dekads?.dimensions.map(({ key, steps }) => [key, steps])).toEqual([['period', ['2026-01-01', '2026-01-11']]])
+    const first = dekads!.dimensions.map((state) => ({ ...state, index: 0 }))
+    expect([...dekads!.values(first).byFeature]).toEqual([
+        ['D1', 30],
+        ['D2', 4],
+    ])
 })

@@ -242,6 +242,9 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     # A table's example reads the file beside it, and says what its path is relative to.
     agents = (catalog / "tables" / "rain_districts" / "AGENTS.md").read_text()
     assert 'pd.read_parquet("./' in agents and catalog_files.RELATIVE_PATHS_NOTE in agents
+    # No field of our own in anything written: the documents, the stores' metadata, the Parquet
+    # footers and the records all use standard or plain names (CLIM-2356).
+    assert [path for path in data.rglob("*") if path.is_file() and b"ogs:" in path.read_bytes()] == []
 
 
 def test_a_write_is_in_the_files_before_it_returns_and_an_unpublished_folder_has_no_collection(

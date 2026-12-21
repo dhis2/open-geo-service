@@ -45,3 +45,5 @@ def test_the_api_reports_each_process_s_origin(client: TestClient, monkeypatch: 
         "wind_speed": "earthkit",
     }
     assert client.get("/processes/wind_speed").json()["origin"] == "earthkit"
+    # A field of the back-end's own, which openEO allows, with no prefix of ours (CLIM-2356).
+    assert "ogs:" not in client.get("/processes").text + client.get("/processes/wind_speed").text
