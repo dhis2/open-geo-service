@@ -18,7 +18,7 @@ It has the same version as Open Geo Service, released with it, so version 0.3.0 
 --8<-- "read.ts:example"
 ```
 
-A `GeoService` is made from an address: the instance's (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket or another Portolan catalog. It reads only the published catalog and the files the catalog names, and sends the headers it is given with every request to its address's origin, never to another host the catalog names ([Restricted datasets](#restricted-datasets)). A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
+A `GeoService` is made from an address: the instance's (`https://example.org/geoservice`) or a catalog's, such as a copy in a bucket or another Portolan catalog; in a browser it may be relative to the page. It reads only the published catalog and the files the catalog names, and sends the headers it is given with every request to its address's origin, never to another host the catalog names ([Restricted datasets](#restricted-datasets)). A document or file the server refuses throws `ReadError`, whose `status` is the HTTP status: 401 or 403 for a restricted dataset the reader may not open.
 
 | Method | What it gives |
 | --- | --- |
@@ -30,7 +30,7 @@ A `GeoService` is made from an address: the instance's (`https://example.org/geo
 | `valueAt(collection, [lon, lat], dimensions)` | A raster's value at a point, at the steps chosen on its other axes (by default the latest time); null outside the raster and where it has no value ([Rasters](#rasters)). |
 | `valuesAt(collection, points, dimensions)` | A raster's values at many `[lon, lat]` points, in their order, as `valueAt` gives each, such as one period's value at every health facility. Each chunk holding a point is read once ([Rasters](#rasters)). |
 | `tableStyle(collection, rows)` | How to draw a table over its features: the choices its rows hold as `dimensions`, and through `values(dimensions)` each feature's value and colour and a legend ([Tables on a map](#tables-on-a-map)). |
-| `setHeaders(headers)` | Replaces the headers sent with every request, such as when a token is renewed. |
+| `setHeaders(headers)` | Replaces the headers sent to the address's origin, such as when a token is renewed. |
 | `headersFor(url)` | The headers to send with a request to `url`: those given when it is on the address's origin, else none. For the requests an app makes itself, such as a map library's for tiles. |
 
 ## Functions

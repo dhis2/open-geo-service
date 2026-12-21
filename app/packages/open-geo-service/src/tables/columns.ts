@@ -11,7 +11,6 @@ export type TableColumn = {
     /** What the column means, such as `feature_id`, `period_start` or `value`. */
     'ogs:represents'?: string
     'ogs:key'?: boolean
-    /** How a viewer shows the column by default, where its schema says. */
     /** On the column of each period's first day: the dataset's period type. */
     'ogs:period_type'?: string
 }

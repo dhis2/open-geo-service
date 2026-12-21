@@ -22,7 +22,8 @@ export class GeoService {
     #rasters = new Map<string, Promise<OpenedRaster>>()
 
     constructor(address: string, { headers }: { headers?: HeadersInit } = {}) {
-        this.address = address
+        // A relative address, such as an app's own `/geoservice`, is read against the page's.
+        this.address = new URL(address, globalThis.location?.href).href
         this.#headers = headers
     }
 

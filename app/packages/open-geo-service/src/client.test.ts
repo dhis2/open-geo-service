@@ -44,7 +44,10 @@ test('reads datasets, features and raster values from an instance, sending its h
     })
     vi.stubGlobal('fetch', fetch)
     onTestFinished(() => void vi.unstubAllGlobals())
-    const service = new GeoService(INSTANCE, { headers: { Authorization: 'Bearer reader-token' } })
+    // An app served from the instance names it by a path, read against the page's address.
+    vi.stubGlobal('location', { href: 'https://geoservice.example/apps/map/' })
+    const service = new GeoService('/nepal', { headers: { Authorization: 'Bearer reader-token' } })
+    expect(service.address).toBe(INSTANCE)
 
     // An instance's address finds its catalog under it, a deployment prefix included.
     const [entry] = await service.datasets()
