@@ -102,7 +102,7 @@ def test_a_write_stopped_between_file_and_record_is_removed_at_the_writers_next_
 
     # The first half of each write, the file, with no record after it: what a process stopped
     # between the two leaves. Made to look newer than the files the records name: no file time is read.
-    stopped_vector, _count, _geometry = feature_store.write_feature_collection(
+    stopped_vector, _count, _geometry, _checksum = feature_store.write_feature_collection(
         dataset_id="districts",
         features={"type": "FeatureCollection", "features": [_box("D2")]},
         id_property="orgUnitCode",
@@ -114,7 +114,7 @@ def test_a_write_stopped_between_file_and_record_is_removed_at_the_writers_next_
         os.utime(path, (time.time() - 86400, time.time() - 86400))
     # A first write stopped the same way, in a folder no record names at all: left, as the
     # records may be what is missing.
-    unrecorded, _count, _geometry = feature_store.write_feature_collection(
+    unrecorded, _count, _geometry, _checksum = feature_store.write_feature_collection(
         dataset_id="regions",
         features={"type": "FeatureCollection", "features": [_box("R1")]},
         id_property="orgUnitCode",

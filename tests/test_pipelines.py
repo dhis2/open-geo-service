@@ -3245,7 +3245,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
             for ou, name, geometry in zip(_OU, ("Bo", "Bombali"), geometries, strict=True)
         ],
     }
-    path, _count, geometry_column = feature_store.write_feature_collection(
+    path, _count, geometry_column, _checksum = feature_store.write_feature_collection(
         dataset_id="districts", features=collection, id_property="code"
     )
     ingestion_services.create_feature_artifact(

@@ -65,7 +65,7 @@ def stores(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str
 def _register_districts(*features: dict[str, Any]) -> str:
     """Register a version of the 'districts' collection, and return the version."""
     collection = {"type": "FeatureCollection", "features": list(features)}
-    path, _count, geometry = feature_store.write_feature_collection(
+    path, _count, geometry, _checksum = feature_store.write_feature_collection(
         dataset_id="districts", features=collection, id_property="orgUnitCode"
     )
     record = ingestion_services.create_feature_artifact(
@@ -738,7 +738,7 @@ def test_load_table_reads_the_current_values_as_a_cube() -> None:
     from open_geo_service.plugins.processes.load_features import load_feature_record
     from open_geo_service.shared.provenance import capture_execution
 
-    path, _count, geometry = feature_store.write_feature_collection(
+    path, _count, geometry, _checksum = feature_store.write_feature_collection(
         dataset_id="regions", features=collection, id_property="orgUnitCode"
     )
     ingestion_services.create_feature_artifact(

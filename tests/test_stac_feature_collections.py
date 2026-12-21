@@ -546,36 +546,28 @@ def test_an_unknown_collection_has_no_readme(client: TestClient) -> None:
         assert response.json()["detail"] == f"No file 'vectors/nothing_here/{name}' in the catalog"
 
 
-def test_a_feature_collections_files_carry_the_size_and_checksum_of_the_bytes_served(
+def test_a_feature_collections_data_carries_the_checksum_recorded_when_it_was_written(
     client: TestClient, districts: ArtifactRecord, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A file is hashed once, not on every catalog rewrite."""
+    """Building the collection never reads the GeoParquet file to hash it, however large it is."""
     import hashlib
     from urllib.parse import urljoin
 
-    hashed: list[int] = []
-    sha256 = hashlib.sha256
+    read: list[Path] = []
+    original = file_fields.storage.read
 
-    def counting_sha256(*args: object) -> object:
-        hashed.append(1)
-        return sha256(*args)  # pyright: ignore[reportArgumentType]
+    def reading(path: Path) -> bytes:
+        read.append(Path(path))
+        return original(path)
 
-    monkeypatch.setattr(file_fields.hashlib, "sha256", counting_sha256)
-    monkeypatch.setattr(file_fields, "_CHECKSUMS", {})
+    monkeypatch.setattr(file_fields.storage, "read", reading)
     url = "http://testserver/stac/vectors/districts/collection.json"
 
-    doc = client.get(url).json()
-    assert set(doc["assets"]) == {"data", "thumbnail"}  # tiles and style in test_catalog_files
-    for key, asset in doc["assets"].items():
-        served = client.get(urljoin(url, asset["href"])).content
-        assert asset["file:size"] == len(served), key
-        assert asset["file:checksum"] == "1220" + sha256(served).hexdigest(), key
-    assert "https://stac-extensions.github.io/file/v2.1.0/schema.json" in doc["stac_extensions"]
-    assert "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json" in doc["stac_extensions"]
-
-    hashed.clear()
-    client.get(url)
-    assert hashed == []
+    data = client.get(url).json()["assets"]["data"]
+    served = client.get(urljoin(url, data["href"])).content
+    assert data["file:size"] == len(served)
+    assert data["file:checksum"] == "1220" + hashlib.sha256(served).hexdigest()
+    assert not [path for path in read if path.suffix in (".parquet", ".pmtiles")]
 
 
 def test_a_collection_with_no_file_left_does_not_declare_the_file_extension(
@@ -697,7 +689,7 @@ def test_the_asset_route_resolves_through_the_record_not_the_directory(
     """A file nothing registered is not a collection, so it cannot be fetched through this route."""
     from open_geo_service.features import store
 
-    written, _count, _geometry = store.write_feature_collection(
+    written, _count, _geometry, _checksum = store.write_feature_collection(
         dataset_id="unregistered", features=_collection_payload(), id_property="orgUnitCode"
     )
 

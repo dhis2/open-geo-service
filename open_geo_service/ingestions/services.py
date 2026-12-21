@@ -728,6 +728,8 @@ def create_feature_artifact(
     publish: bool = True,
     replaced_files: Sequence[ReplacedFile] = (),
     content_sha256: str | None = None,
+    data_checksum: str | None = None,
+    tiles_checksum: str | None = None,
 ) -> ArtifactRecord:
     """Register one already-written feature collection as a managed dataset.
 
@@ -769,6 +771,8 @@ def create_feature_artifact(
 
     `replaced_files` are the files the new record lists as replaced (`shared.versions`), and
     `content_sha256` is the refresh's digest of what it wrote (`FeatureDetail.content_sha256`).
+    `data_checksum` and `tiles_checksum` are the multihashes of the file and its tile archive,
+    taken as they were written.
     """
     dataset_id = _require_template_str(template, "id")
     dataset_name = _require_template_str(template, "name")
@@ -812,6 +816,8 @@ def create_feature_artifact(
             crs=stored_crs,
             provider=provider,
             content_sha256=content_sha256,
+            data_checksum=data_checksum,
+            tiles_checksum=tiles_checksum,
         ),
         replaced_files=list(replaced_files),
     )

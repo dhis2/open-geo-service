@@ -674,7 +674,8 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
             template=lakes, features={"type": "FeatureCollection", "features": [_box("L1")]}
         )
     assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
-    # Nor to its style before that is written: a new collection's first write comes before its tiles.
+    # Nor to its style: a new collection's first write has its tiles and style, so until a write
+    # with its style succeeds, the style is read through GeoService too.
     write = catalog_files.portolan.write
 
     def without_its_style(documents: dict[str, Any], prior_keys: Any, sink: Any) -> None:
@@ -689,7 +690,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
             features={"type": "FeatureCollection", "features": [_box("V1")]},
         )
     assets = TestClient(service).get("/collections/rivers").json()["assets"]
-    assert assets["data"]["href"].startswith(f"{catalog}/vectors/rivers/")
+    assert assets["data"]["href"].startswith(f"{PUBLIC}/stac/vectors/rivers/")
     assert assets["style"]["href"] == f"{PUBLIC}/features/rivers/styles/default.json"
     with monkeypatch.context() as patched:
         patched.setattr(catalog_files.documents, "collection_readme", fail)

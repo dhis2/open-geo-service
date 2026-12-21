@@ -388,6 +388,21 @@ class FeatureDetail(BaseModel):
             "collection's version, its `created_at`, changes only when its content does."
         ),
     )
+    data_checksum: str | None = Field(
+        default=None,
+        description=(
+            "sha256 multihash of the stored GeoParquet file, taken as it was written. The catalog "
+            "publishes it as the data asset's `file:checksum`, so no catalog write or request "
+            "reads the file to hash it. None for a collection written before it was recorded."
+        ),
+    )
+    tiles_checksum: str | None = Field(
+        default=None,
+        description=(
+            "sha256 multihash of the collection's PMTiles archive, taken as it was written, for "
+            "the tiles asset's `file:checksum`. None when no archive was built."
+        ),
+    )
 
     @field_validator("provider")
     @classmethod
