@@ -1,0 +1,26 @@
+{
+  "type": "Catalog",
+  "id": "climate",
+  "links": [
+    {
+      "rel": "child",
+      "href": "./rainfall/collection.json",
+      "title": "Rainfall by district"
+    },
+    {
+      "rel": "child",
+      "href": "./elevation/collection.json",
+      "title": "Elevation"
+    },
+    {
+      "rel": "child",
+      "href": "./stations/collection.json",
+      "title": "Stations"
+    },
+    {
+      "rel": "child",
+      "href": "./temperature/collection.json",
+      "title": "Temperature"
+    }
+  ]
+}
