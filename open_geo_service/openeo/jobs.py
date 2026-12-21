@@ -78,7 +78,7 @@ from open_geo_service.shared.cancellation import (
     enter_publication,
     raise_if_cancelled,
 )
-from open_geo_service.shared.cf import is_temperature_like
+from open_geo_service.shared.cf import is_temperature_like, store_attrs_from_template
 from open_geo_service.shared.compute import get_job_slots, max_concurrent_jobs, max_jobs_per_principal
 from open_geo_service.shared.display import display_midpoint, display_range, range_spec
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
@@ -1917,11 +1917,13 @@ def _write_managed_zarr(
                     changes=changes,
                 ),
             )
+        # The template's licence and attribution at the store's root, as an ingested store has.
+        result = _strip_non_serializable_attrs(ds).assign_attrs(store_attrs_from_template(template))
         try:
             if changes is not None:
                 assert period_type is not None  # checked by _plan_merge
                 snapshot_id = downloader.merge_into_icechunk_store(
-                    _strip_non_serializable_attrs(ds),
+                    result,
                     store_path,
                     x_dim,
                     y_dim,
@@ -1936,7 +1938,7 @@ def _write_managed_zarr(
                 )
             else:
                 snapshot_id = downloader.write_to_icechunk_store(
-                    _strip_non_serializable_attrs(ds),
+                    result,
                     store_path,
                     x_dim,
                     y_dim,
