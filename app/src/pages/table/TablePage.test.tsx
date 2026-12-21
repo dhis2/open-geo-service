@@ -34,7 +34,7 @@ function downloads(): Map<string, Blob> {
 // The map viewer's per-class table, described in standard fields: its key columns as datacube
 // dimensions, its value column a `data` variable, and the feature collection its rows report on.
 const coverByDistrict = {
-    links: [{ rel: 'derived_from', href: '../../vectors/districts/collection.json' }],
+    links: [{ rel: 'related', href: '../../vectors/districts/collection.json' }],
     'table:columns': [
         { name: 'area' },
         { name: 'district' },
