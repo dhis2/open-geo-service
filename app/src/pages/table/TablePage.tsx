@@ -83,14 +83,14 @@ function Rows({ id, collection, byFeature }: { id: string; collection: Collectio
     const period = params.get('period') ?? ''
     const rows = useRows(collection)
     const all = useMemo(() => rows.data ?? [], [rows.data])
-    const options = useMemo(() => filterChoices(all, columns, byFeature), [all, columns, byFeature])
+    const options = useMemo(() => filterChoices(all, collection, byFeature), [all, collection, byFeature])
     const featureNames = useFeatureNames(options.features.length ? options.collection : null)
-    const shown = useMemo(() => applyFilter(all, columns, { feature, period }), [all, columns, feature, period])
+    const shown = useMemo(() => applyFilter(all, collection, { feature, period }), [all, collection, feature, period])
     // Over every row, not the rows shown, so columns do not come and go as the reader narrows.
-    const byDefault = useMemo(() => hiddenColumns(all, columns), [all, columns])
+    const byDefault = useMemo(() => hiddenColumns(all, collection), [all, collection])
     const [showAll, setShowAll] = useState(false)
     const hidden = useMemo(() => new Set(showAll ? [] : byDefault), [showAll, byDefault])
-    const names = useMemo(() => shownColumns(shown, columns, hidden), [shown, columns, hidden])
+    const names = useMemo(() => shownColumns(shown, collection, hidden), [shown, collection, hidden])
     const data = useFrame(shown, names)
     const [orderBy, setOrderBy] = useState<OrderBy>([])
     // What the table shows, in its order, as a file named after the dataset and the choices made.

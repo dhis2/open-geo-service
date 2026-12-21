@@ -1,33 +1,34 @@
-import { featureCollection, type Row, type TableColumn } from 'open-geo-service'
+import { columnMeanings, featureCollection, type Collection, type Row, type TableColumn } from 'open-geo-service'
 
 // What the table viewer shows of a dataset's rows: which columns, in what order, the reader's
-// filter, and the rows as a file. Columns are found by what the collection says they represent,
-// never by name, since schemas come from plugins too.
+// filter, and the rows as a file. Columns are found by what the collection says they are, in
+// standard STAC fields, never by name, since schemas come from plugins too.
 
 type Columns = TableColumn[] | undefined
 
 /** The name of the column that represents *meaning*, such as `feature_id`; undefined where none does. */
-function represented(columns: Columns, meaning: string): string | undefined {
-    return columns?.find((column) => column['ogs:represents'] === meaning)?.name
+function represented(
+    collection: Collection,
+    meaning: 'feature_id' | 'collection_id' | 'period_start',
+): string | undefined {
+    return columnMeanings(collection)[meaning]
 }
 
 /**
  * The columns of `rows` hidden by default, in the columns' order, decided by what the collection
  * says of each column and by the rows, never by column names, since schemas come from plugins too.
- * A column its collection marks `hidden` is hidden, and one marked `shown` never is. Otherwise a
- * column holding one value in every row, or none, tells no row from another, unless there is a
- * single row; and a period's first day is named in `period`.
+ * A column that describes a value rather than telling rows apart, an `auxiliary` variable in
+ * `cube:variables` such as a unit or when a row was written, is hidden. So is a column holding one
+ * value in every row, or none, which tells no row from another, unless there is a single row; and
+ * a period's first day, which is named in `period`.
  */
-export function hiddenColumns(rows: Row[], columns: Columns): string[] {
-    const display = new Map((columns ?? []).map((column) => [column.name, column['ogs:display']]))
-    const start = 'period' in (rows[0] ?? {}) ? represented(columns, 'period_start') : undefined
-    return columnOrder(rows[0] ?? {}, columns).filter((name) => {
+export function hiddenColumns(rows: Row[], collection: Collection): string[] {
+    const variables = collection['cube:variables'] ?? {}
+    const start = 'period' in (rows[0] ?? {}) ? represented(collection, 'period_start') : undefined
+    return columnOrder(rows[0] ?? {}, collection).filter((name) => {
         const first = rows[0]?.[name] ?? null
-        if (display.get(name) === 'shown') {
-            return false
-        }
         return (
-            display.get(name) === 'hidden' ||
+            variables[name]?.type === 'auxiliary' ||
             name === start ||
             (rows.length > 1 && rows.every((row) => (row[name] ?? null) === first))
         )
@@ -38,12 +39,12 @@ export function hiddenColumns(rows: Row[], columns: Columns): string[] {
  * The columns in the file's order, with the period's name (`2026-01`, added by `rows`)
  * beside the stored first day it is named from.
  */
-export function columnOrder(row: Row, columns: Columns): string[] {
+export function columnOrder(row: Row, collection: Collection): string[] {
     const names = Object.keys(row).filter((name) => name !== 'period')
     if (!('period' in row)) {
         return names
     }
-    const start = represented(columns, 'period_start')
+    const start = represented(collection, 'period_start')
     const at = start ? names.indexOf(start) : -1
     names.splice(at + 1, 0, 'period')
     return names
@@ -65,10 +66,10 @@ export type FilterChoices = { collection: string | null; features: string[]; per
  * The features and periods the rows hold. A feature collection lists one feature per row, so
  * only a table (`byFeature`) is narrowed by feature; a table without a period column has no periods.
  */
-export function filterChoices(rows: Row[], columns: Columns, byFeature: boolean): FilterChoices {
-    const feature = byFeature ? represented(columns, 'feature_id') : undefined
-    const collection = represented(columns, 'collection_id')
-    const start = represented(columns, 'period_start')
+export function filterChoices(rows: Row[], from: Collection, byFeature: boolean): FilterChoices {
+    const feature = byFeature ? represented(from, 'feature_id') : undefined
+    const collection = represented(from, 'collection_id')
+    const start = represented(from, 'period_start')
     const features = feature ? [...new Set(rows.map((row) => String(row[feature] ?? '')))].filter(Boolean) : []
     const periods = new Map<string, string>()
     if (start) {
@@ -86,8 +87,8 @@ export function filterChoices(rows: Row[], columns: Columns, byFeature: boolean)
 }
 
 /** The rows of the feature and period chosen; every row where none is. */
-export function applyFilter(rows: Row[], columns: Columns, filter: Filter): Row[] {
-    const feature = represented(columns, 'feature_id')
+export function applyFilter(rows: Row[], collection: Collection, filter: Filter): Row[] {
+    const feature = represented(collection, 'feature_id')
     if (!filter.feature && !filter.period) {
         return rows
     }

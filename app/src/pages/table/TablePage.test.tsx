@@ -31,6 +31,28 @@ function downloads(): Map<string, Blob> {
     return saved
 }
 
+// The map viewer's per-class table, described in standard fields: its key columns as datacube
+// dimensions, its value column a `data` variable, and the feature collection its rows report on.
+const coverByDistrict = {
+    links: [{ rel: 'derived_from', href: '../../vectors/districts/collection.json' }],
+    'table:columns': [
+        { name: 'area' },
+        { name: 'district' },
+        { name: 'month', type: 'date32[day]' },
+        { name: 'class', type: 'int64' },
+        { name: 'share', unit: '%' },
+    ],
+    'table:primary_key': ['area', 'district', 'month', 'class'],
+    'table:primary_datetime': 'month',
+    'cube:dimensions': {
+        district: { type: 'geometry', bbox: [-12, 7, -11, 8] },
+        month: { type: 'temporal', extent: ['2024-01-01T00:00:00Z', '2024-02-01T00:00:00Z'], step: 'P1M' },
+        area: { type: 'other', values: ['districts'] },
+        class: { type: 'other', values: [10, 12] },
+    },
+    'cube:variables': { share: { type: 'data', unit: '%' } },
+}
+
 test("lists a published table's rows from its file, and sorts them by a column", async () => {
     // The map viewer's per-class fixture, as GeoService writes it (zstd): shares of 20, 60, 80 and 30 %.
     const file = readFileSync('src/test/cover_by_district.parquet')
@@ -47,19 +69,7 @@ test("lists a published table's rows from its file, and sorts them by a column",
         'GET /stac/tables/cover_by_district/collection.json': {
             // The rows are read from the collection's data asset, named relative to it.
             assets: { data: { href: './20260901T075803Z-1.parquet' } },
-            'table:columns': [
-                { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
-                { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
-                {
-                    name: 'month',
-                    type: 'date32[day]',
-                    'ogs:represents': 'period_start',
-                    'ogs:key': true,
-                    'ogs:period_type': 'monthly',
-                },
-                { name: 'class', type: 'int64', 'ogs:key': true },
-                { name: 'share', 'ogs:represents': 'value', unit: '%' },
-            ],
+            ...coverByDistrict,
         },
         'GET /stac/tables/cover_by_district/20260901T075803Z-1.parquet': () => new Response(file),
         'GET /features/districts/names': { names: { D1: 'Bo', D2: 'Kenema' } },
@@ -153,14 +163,11 @@ test('opens narrowed to the feature and period its address names', async () => {
         'GET /datasets': { items: [dataset('cover_by_district', 'table', true)] },
         'GET /stac/tables/cover_by_district/collection.json': {
             assets: { data: { href: './20260901T075803Z-1.parquet' } },
-            // What a schema says of a column wins over what the rows say.
-            'table:columns': [
-                { name: 'area', 'ogs:represents': 'collection_id', 'ogs:display': 'shown' },
-                { name: 'district', 'ogs:represents': 'feature_id' },
-                { name: 'class', type: 'int64', 'ogs:display': 'hidden' },
-                { name: 'month', type: 'date32[day]', 'ogs:represents': 'period_start', 'ogs:period_type': 'monthly' },
-                { name: 'share', 'ogs:represents': 'value', unit: '%' },
-            ],
+            // What the collection says of a column wins over what the rows say: `class` holds two
+            // values, but as an auxiliary variable it describes a value rather than telling rows apart.
+            ...coverByDistrict,
+            'cube:dimensions': { ...coverByDistrict['cube:dimensions'], class: undefined },
+            'cube:variables': { ...coverByDistrict['cube:variables'], class: { type: 'auxiliary' } },
         },
         'GET /stac/tables/cover_by_district/20260901T075803Z-1.parquet': () => new Response(file),
     })
@@ -174,7 +181,7 @@ test('opens narrowed to the feature and period its address names', async () => {
             within(grid)
                 .getAllByRole('columnheader')
                 .map((header) => header.firstChild?.textContent),
-        ).toEqual(['area', 'district', 'period', 'share (%)']),
+        ).toEqual(['district', 'period', 'share (%)']),
     )
 })
 

@@ -21,8 +21,8 @@ export function useRows(collection: Collection) {
 }
 
 /** The columns of `rows` shown, in order: every column but the `hidden` ones. */
-export function shownColumns(rows: Row[], columns: TableColumn[] | undefined, hidden: Set<string>): string[] {
-    return columnOrder(rows[0] ?? {}, columns).filter((name) => !hidden.has(name))
+export function shownColumns(rows: Row[], collection: Collection, hidden: Set<string>): string[] {
+    return columnOrder(rows[0] ?? {}, collection).filter((name) => !hidden.has(name))
 }
 
 /**
