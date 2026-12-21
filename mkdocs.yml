@@ -58,6 +58,10 @@ markdown_extensions:
   - admonition
   - pymdownx.details
   - pymdownx.superfences
+  # The JavaScript library page includes its examples from files the app's type check covers.
+  - pymdownx.snippets:
+      base_path: [app/packages/open-geo-service/examples]
+      check_paths: true
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
@@ -102,6 +106,7 @@ nav:
           - Using the web interface: interfaces/web-interface.md
           - STAC catalog: interfaces/stac-catalog.md
           - Accessing data: interfaces/accessing-data.md
+          - JavaScript library: interfaces/javascript.md
           - AI assistants (MCP): interfaces/mcp.md
       - Analysis:
           - Overview: analysis/index.md

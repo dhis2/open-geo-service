@@ -1,7 +1,12 @@
 import chroma from 'chroma-js'
-import type { ClassEntry, Collection } from './catalog'
+import { icechunkAsset } from '../assets.js'
+import type { ClassEntry, Collection } from '../stac.js'
+import { dimensionStates, type DimensionState } from './dimensions.js'
 
-/** How a raster is drawn: its colours and value range, or its classes, and how its legend reads. */
+/**
+ * How a raster is drawn: its colours over its value range, or one colour per class; its variable,
+ * units, nodata value and CRS; and the axes a reader steps through, such as time.
+ */
 export type RasterStyle = {
     colormap: string[]
     clim: [number, number]
@@ -11,6 +16,7 @@ export type RasterStyle = {
     units: string
     fillValue: number | null
     crs: string
+    dimensions: DimensionState[]
 }
 
 // A class without a `color_hint` takes the next colour of a categorical palette, so neighbouring
@@ -29,10 +35,7 @@ function classColours(classes: ClassEntry[]): string[] {
  * colormap with linear filtering, and a centre is where a colour is exact, so no code is blended
  * with its neighbour. An integer between two codes is no class and takes the colour below it.
  */
-export function classColormap(
-    classes: ClassEntry[],
-    colours: string[],
-): { colormap: string[]; clim: [number, number] } {
+function classColormap(classes: ClassEntry[], colours: string[]): { colormap: string[]; clim: [number, number] } {
     const byValue = new Map(classes.map((c, i) => [c.value, colours[i] ?? '#999999']))
     const lo = Math.min(...byValue.keys())
     const hi = Math.max(...byValue.keys())
@@ -48,7 +51,7 @@ export function classColormap(
 /** A raster collection's style, from its `icechunk` asset and its default render. */
 export function rasterStyle(collection: Collection): RasterStyle {
     const render = collection.renders?.default ?? {}
-    const classes = collection.assets?.icechunk?.['classification:classes'] ?? []
+    const classes = icechunkAsset(collection)?.['classification:classes'] ?? []
     const colours = classColours(classes)
     const { colormap, clim } = classes.length
         ? classColormap(classes, colours)
@@ -82,6 +85,7 @@ export function rasterStyle(collection: Collection): RasterStyle {
         units: collection['cube:variables']?.[variable]?.unit ?? '',
         fillValue: render.nodata ?? null,
         crs,
+        dimensions: dimensionStates(collection['cube:dimensions']),
     }
 }
 
@@ -92,12 +96,3 @@ export function valueScale(colours: string[], [lo, hi]: [number, number]): chrom
 
 /** How a legend reads: a colour bar over a range, or one entry per class. */
 export type LegendStyle = Pick<RasterStyle, 'colormap' | 'clim' | 'classes' | 'classColours' | 'units'>
-
-/** 32 stops along a colormap, as a CSS gradient for the legend. */
-export function legendGradient(colormap: string[]): string {
-    const stops = Array.from({ length: 32 }, (_, i) => colormap[Math.round((i * (colormap.length - 1)) / 31)])
-    return `linear-gradient(to right, ${stops.join(', ')})`
-}
-
-// A measured range arrives as 36.84123456789; round down the digits and leave a declared 0 or 20 as written.
-export const formatLegendValue = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 }).format

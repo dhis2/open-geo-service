@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react'
+import { defaultClientConditions } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { zarrLayerNan, zarrLayerNanOptimizeDeps } from './zarrLayerNan'
 
@@ -13,6 +14,8 @@ export default defineConfig(({ command }) => ({
     base: command === 'build' ? './' : '/app/',
     plugins: [react(), zarrLayerNan()],
     optimizeDeps: zarrLayerNanOptimizeDeps,
+    // The open-geo-service package is read from its source here, as npm publishes it built.
+    resolve: { conditions: ['ogs-source', ...defaultClientConditions] },
     build: {
         outDir: '../open_geo_service/app',
         emptyOutDir: true,

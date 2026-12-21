@@ -9,12 +9,14 @@ on:
       - "docs/**"
       - "mkdocs.yml"
       - "app/openapi.json"
+      - "app/packages/open-geo-service/examples/**"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "docs/**"
       - "mkdocs.yml"
       - "app/openapi.json"
+      - "app/packages/open-geo-service/examples/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 

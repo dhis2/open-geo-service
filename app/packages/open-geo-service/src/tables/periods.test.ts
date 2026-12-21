@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { periodLabel } from './parquet'
+import { periodLabel } from './periods'
 
 test('periods are named as GeoService names them', () => {
     // The labels `tables/periods.py`'s period_label gives for the same days.

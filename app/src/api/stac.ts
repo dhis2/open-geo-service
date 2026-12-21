@@ -1,3 +1,4 @@
+import { GeoService } from 'open-geo-service'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { instanceUrl } from '../app/config'
 import { ApiError } from './client'
@@ -16,6 +17,14 @@ export type StacProvider = {
     roles?: string[]
     'processing:lineage'?: string
     'processing:expression'?: { format: string; expression: unknown }
+}
+
+/**
+ * This instance, read through its published catalog as any other app reads it. On the
+ * instance's own pages the browser's session goes with each request, so no headers are needed.
+ */
+export function geoService(): GeoService {
+    return new GeoService(new URL(instanceUrl('/stac/catalog.json'), window.location.href).href)
 }
 
 export type StacCollection = {
