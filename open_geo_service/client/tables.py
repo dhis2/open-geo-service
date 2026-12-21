@@ -25,11 +25,16 @@ def _require(*modules: str) -> None:
         raise ModuleNotFoundError(_TABLES_INSTALL_HINT)
 
 
-def read_rows(file: bytes, collection: dict[str, Any]) -> pd.DataFrame:
-    """The rows of a Parquet file, with each period's name as ``period`` where the collection names a period type.
+# The period types a temporal step names, as Open Geo Service writes them (`P7D`, not `P1W`).
+_PERIOD_TYPES = {"P1D": "daily", "P7D": "weekly", "P1M": "monthly", "P3M": "quarterly", "P1Y": "yearly"}
 
-    ``2026-01``, ``2026-W01``, as Open Geo Service names a period, from the column its
-    ``table:columns`` says represents ``period_start``.
+
+def read_rows(file: bytes, collection: dict[str, Any]) -> pd.DataFrame:
+    """The rows of a Parquet file, with each period's name as ``period`` where the collection has a period column.
+
+    ``2026-01``, ``2026-W01``, as Open Geo Service names a period: the column is the table's
+    temporal dimension in ``cube:dimensions`` (``table:primary_datetime``), and its ``step``
+    names the period type.
     """
     _require("pandas", "pyarrow")
     import pandas as pd
@@ -37,13 +42,16 @@ def read_rows(file: bytes, collection: dict[str, Any]) -> pd.DataFrame:
     from open_geo_service.tables.periods import period_label
 
     rows = pd.read_parquet(io.BytesIO(file))
-    columns = collection.get("table:columns") or []
-    period = next((column for column in columns if column.get("ogs:represents") == "period_start"), None)
-    if period and period.get("name") in rows.columns:
-        period_type = period.get("ogs:period_type")
-        rows["period"] = [
-            None if pd.isna(start) else period_label(_day(start), period_type) for start in rows[period["name"]]
-        ]
+    dimensions: dict[str, dict[str, Any]] = collection.get("cube:dimensions") or {}
+    temporal = next(((name, dim) for name, dim in dimensions.items() if dim.get("type") == "temporal"), None)
+    if temporal is not None:
+        name, dimension = temporal
+        period = collection.get("table:primary_datetime") or name
+        if period in rows.columns:
+            period_type = _PERIOD_TYPES.get(str(dimension.get("step")))
+            rows["period"] = [
+                None if pd.isna(start) else period_label(_day(start), period_type) for start in rows[period]
+            ]
     return rows
 
 

@@ -5,27 +5,71 @@
   "table:columns": [
     {
       "name": "collection_id",
-      "type": "string",
-      "ogs:represents": "collection_id",
-      "ogs:key": true
+      "type": "string"
     },
     {
       "name": "feature_id",
-      "type": "string",
-      "ogs:represents": "feature_id",
-      "ogs:key": true
+      "type": "string"
     },
     {
       "name": "period_start",
-      "type": "date",
-      "ogs:represents": "period_start",
-      "ogs:period_type": "monthly",
-      "ogs:key": true
+      "type": "date"
     },
     {
       "name": "value",
-      "type": "double",
-      "ogs:represents": "value"
+      "type": "double"
+    }
+  ],
+  "table:primary_key": [
+    "collection_id",
+    "feature_id",
+    "period_start"
+  ],
+  "table:primary_datetime": "period_start",
+  "cube:dimensions": {
+    "feature_id": {
+      "type": "geometry",
+      "axes": [
+        "x",
+        "y"
+      ],
+      "bbox": [
+        10,
+        0,
+        14,
+        2
+      ]
+    },
+    "period_start": {
+      "type": "temporal",
+      "extent": [
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z"
+      ],
+      "step": "P1M"
+    },
+    "collection_id": {
+      "type": "other",
+      "values": [
+        "districts"
+      ]
+    }
+  },
+  "cube:variables": {
+    "value": {
+      "type": "data",
+      "dimensions": [
+        "feature_id",
+        "period_start",
+        "collection_id"
+      ]
+    }
+  },
+  "links": [
+    {
+      "rel": "derived_from",
+      "href": "../../vectors/districts/collection.json",
+      "type": "application/json"
     }
   ],
   "assets": {
