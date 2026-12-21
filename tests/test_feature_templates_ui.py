@@ -198,6 +198,19 @@ def test_refresh_fetches_the_collection_synchronously_and_announces_only_a_new_v
     assert registered_collections()["demo_regions"].created_at > version
     assert updates() == [("demo_regions", "refresh")] * 2
 
+    # A record from before checksums were recorded is written once more, though nothing changed.
+    stored = registered_collections()["demo_regions"]
+    assert stored.features is not None and stored.features.data_checksum is not None
+    old = stored.model_copy(update={"features": stored.features.model_copy(update={"data_checksum": None})})
+    ingestion_services._mutate_records(
+        lambda records: records.__setitem__(
+            slice(None), [old if r.artifact_id == old.artifact_id else r for r in records]
+        )
+    )
+    assert client.post("/features/demo_regions/refresh").status_code == 200
+    rewritten = registered_collections()["demo_regions"].features
+    assert rewritten is not None and rewritten.data_checksum is not None
+
 
 def test_refresh_can_run_as_a_background_job(client: TestClient, mounted_client_factory: MountedClientFactory) -> None:
     mounted = mounted_client_factory("/geoservice").post(

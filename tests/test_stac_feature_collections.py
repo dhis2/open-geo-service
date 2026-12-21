@@ -563,11 +563,14 @@ def test_a_feature_collections_data_carries_the_checksum_recorded_when_it_was_wr
     monkeypatch.setattr(file_fields.storage, "read", reading)
     url = "http://testserver/stac/vectors/districts/collection.json"
 
-    data = client.get(url).json()["assets"]["data"]
+    doc = client.get(url).json()
+    data = doc["assets"]["data"]
     served = client.get(urljoin(url, data["href"])).content
     assert data["file:size"] == len(served)
     assert data["file:checksum"] == "1220" + hashlib.sha256(served).hexdigest()
     assert not [path for path in read if path.suffix in (".parquet", ".pmtiles")]
+    assert "https://stac-extensions.github.io/file/v2.1.0/schema.json" in doc["stac_extensions"]
+    assert "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json" in doc["stac_extensions"]
 
 
 def test_a_collection_with_no_file_left_does_not_declare_the_file_extension(

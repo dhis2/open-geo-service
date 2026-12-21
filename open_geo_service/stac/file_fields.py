@@ -28,8 +28,8 @@ def file_fields(path: Path) -> dict[str, object]:
     for each version of the file, as its key, size and time of writing identify it. Size and
     checksum come from one read, and a checksum is cached only when the file did not change during
     the read, so a file replaced in between (a thumbnail refresh) can't pair one version's size
-    with the other's checksum. For small files only, as it reads the whole file: a thumbnail, a
-    table's data; a feature collection's files have theirs recorded (`recorded_file_fields`).
+    with the other's checksum. It reads the whole file, once per version and process: a
+    feature collection's files have their checksums recorded instead (`recorded_file_fields`).
     """
     found = storage.stat(path)
     if found is None:
