@@ -217,11 +217,19 @@ def test_a_delete_stopped_part_way_is_finished_at_the_next_start(
     assert "rain" in _listed(client)
 
 
+@pytest.mark.parametrize("interrupted", [False, True], ids=["deleted", "finished at the next start"])
 @pytest.mark.parametrize("plugins_dir", [None, "plugins"], ids=["no plugins_dir", "no rasters folder"])
 def test_a_dataset_deletes_on_an_instance_without_a_template_folder(
-    client: TestClient, precip_districts: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, plugins_dir: str | None
+    client: TestClient,
+    precip_districts: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    plugins_dir: str | None,
+    interrupted: bool,
+    restart_writer: Callable[[], None],
 ) -> None:
-    # Such an instance has no generated template to remove, so nothing stops the delete finishing.
+    # Such an instance has no generated template to remove, so nothing stops the delete finishing,
+    # whether the route finishes it or the next start does.
     config = {key: value for key, value in api_config.get_config().items() if key != "plugins_dir"}
     if plugins_dir:
         (tmp_path / plugins_dir / "tables").mkdir(parents=True)
@@ -229,7 +237,19 @@ def test_a_dataset_deletes_on_an_instance_without_a_template_folder(
     monkeypatch.setattr(api_config, "get_config", lambda: config)
     monkeypatch.setattr(api_config, "get_config_path", lambda: tmp_path / "geoservice.yaml")
 
-    assert client.delete("/datasets/precip_districts").status_code == 204
+    if interrupted:
+        removed = storage.remove_folder
+
+        def stopped(folder: Path) -> int:
+            raise OSError("the bucket went away")
+
+        monkeypatch.setattr(storage, "remove_folder", stopped)
+        assert client.delete("/datasets/precip_districts").status_code == 503
+        monkeypatch.setattr(storage, "remove_folder", removed)
+        restart_writer()
+        writer_lease.release_all()  # stopping released the bucket's lease; the next write takes it again
+    else:
+        assert client.delete("/datasets/precip_districts").status_code == 204
     assert client.get("/datasets/precip_districts").status_code == 404
     precip_districts_again = table_store.write_rows(
         dataset_id="precip_districts", collection_id="districts", rows=[_row("D1", 1.0)], period_type="monthly"
