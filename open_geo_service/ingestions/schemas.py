@@ -1,7 +1,7 @@
 """Pydantic schemas for ingestion, dataset, and sync APIs."""
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -608,6 +608,14 @@ class ArtifactRecord(BaseModel):
         description=(
             "Declaration of the schema a table dataset's rows were written with (`tables.schemas`), so "
             "an edited schema file cannot change how they read. None for a raster or a feature collection."
+        ),
+    )
+    cleared_periods: dict[date, datetime] = Field(
+        default_factory=lambda: dict[date, datetime](),
+        description=(
+            "Periods of a table dataset that a computation held in full and left without rows, "
+            "from each period's first day to when that computation started (`tables.merge`), so "
+            "an older computation cannot fill them again. Empty for a raster or a feature collection."
         ),
     )
     request_scope: ArtifactRequestScope

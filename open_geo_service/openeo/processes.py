@@ -121,11 +121,11 @@ def _load_standard_processes() -> list[dict[str, Any]]:
     return result
 
 
-ORIGIN_FIELD = "ogs:origin"
+ORIGIN_FIELD = "origin"
 """The field every listed process carries: which loader registered it (`process_origins`).
 
-An extension field, prefixed as STAC's are, because openEO lets a process carry fields of its
-own and its `categories` say what a process does rather than where it comes from.
+A field of the back-end's own, which openEO allows on a process; its `categories` say what a
+process does rather than where it comes from.
 """
 
 

@@ -210,6 +210,9 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
         replaces=interval,
     )
     assert [row["period_start"] for row in store.read_rows(emptied).to_pylist()] == [date(2026, 2, 1)]
+    # The record keeps when the period was emptied, read back from the record store.
+    stored = store.latest_record("precip_districts")
+    assert stored is not None and stored.cleared_periods == {date(2026, 1, 1): later}
     older: dict[str, Any] = {name: value for name, value in earlier.items() if name != "replaces"}
     older["computed_at"] = LATER
     with pytest.raises(store.StaleWrite, match="later computation wrote 2026-01"):
@@ -450,12 +453,13 @@ def test_a_refused_row_writes_nothing(row: dict[str, Any], message: str, stores:
 def test_checking_rows_returns_the_table_a_write_would_append_and_writes_nothing(stores: Path) -> None:
     from open_geo_service.features.services import registered_collections
 
-    table = store.check_rows(
+    table, declared, period_type = store.check_rows(
         dataset_id="precip_districts",
         collection_id="districts",
         rows=[_row("D1", 12.5, coverage=1.0)],
         written_at=FIRST,
     )
+    assert (declared, period_type) == (store.schema_of(None), None)
     assert table.schema == store.schema_of(None).arrow
     assert table.to_pylist()[0] | {"written_at": None} == {
         **dict.fromkeys(store.schema_of(None).names),
@@ -608,6 +612,9 @@ def test_the_destination_renders_rows_and_delivers_them_through_the_writer(clien
     # A pipeline whose destination drops its name keeps the table's.
     unnamed = {key: value for key, value in _MAPPING.items() if key != "name"}
     revised = plugin.render(_cube([2.5, 3.0]), plugin.validate_mapping(unnamed))
+    # The payload describes itself in plain footer keys, with no name when the mapping gives none.
+    footer = pq.read_metadata(io.BytesIO(revised.content)).metadata
+    assert set(footer) == {b"ARROW:schema", b"table_schema", b"complete_periods"}
     with pytest.raises(OSError, match="the disk is full"):
         plugin.send(revised.content, "tables", context=delivering(fail=True))
     latest = store.latest_record("precip_districts")
@@ -786,7 +793,7 @@ def test_destination_checks_name_a_held_dataset_id_and_a_missing_collection() ->
         store_records([*ingestion_services._load_records(), raster])  # pyright: ignore[reportPrivateUsage]
 
 
-def test_a_dataset_keeps_one_period_type_and_its_zstd_files_carry_it(stores: Path) -> None:
+def test_a_dataset_keeps_one_period_type_and_its_zstd_files_hold_only_rows(stores: Path) -> None:
 
     _write([_row("D1", 1.0)], written_at=FIRST)  # monthly
     # Rows with another cadence are refused, by the writer and by a dry run alike.
@@ -804,7 +811,8 @@ def test_a_dataset_keeps_one_period_type_and_its_zstd_files_carry_it(stores: Pat
     store.write_rows(dataset_id="precip_districts", collection_id="districts", rows=[_row("D2", 2.0)], written_at=LATER)
 
     files = _files()
-    assert {_parquet(path).schema_arrow.metadata[store.PERIOD_TYPE_KEY] for path in files} == {b"monthly"}
+    # The record holds the dataset's schema and period type; a file's footer holds only Arrow's own schema.
+    assert {key for path in files for key in _parquet(path).metadata.metadata or {}} <= {b"ARROW:schema"}
     assert {_parquet(path).metadata.row_group(0).column(0).compression for path in files} == {"ZSTD"}
     assert ingestion_services.published_table_artifacts_by_dataset()["precip_districts"].period_type == "monthly"
 
