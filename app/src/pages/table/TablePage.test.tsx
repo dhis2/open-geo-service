@@ -200,7 +200,7 @@ test('opens narrowed to the feature and period its address names', async () => {
 })
 
 test("downloads a feature collection's rows as GeoJSON, with their geometries", async () => {
-    const file = readFileSync('packages/open-geo-service/src/test/districts.parquet')
+    const file = readFileSync('../tests/fixtures/published-catalog/portolan/districts/districts.parquet')
     renderApp('/table?dataset=districts', {
         ...FRAME,
         'GET /datasets': { items: [dataset('districts', 'feature', true)] },
