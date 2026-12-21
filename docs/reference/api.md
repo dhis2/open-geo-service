@@ -661,7 +661,8 @@ say, so a client needs no column names:
 
 The table's feature column joins to the `table:primary_key` of the feature collection it links as
 `related`, the one whose id its collection dimension lists, whether or not it was computed from
-it. Only the datasets it was computed from are linked as `derived_from`. A table of
+it. Only the datasets it was computed from are linked as `derived_from`, and each of them links
+back to the table as `source_for`. A table of
 one value per feature, in one period where it has periods, also has `renders.default`, its colours,
 and a `thumbnail` of its latest period (a table with no period, such as elevation per station, is
 drawn as one period), drawn only while every reader of the table may read the feature collection it

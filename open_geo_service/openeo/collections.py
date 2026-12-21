@@ -18,7 +18,8 @@ from open_geo_service.storage import layout
 logger = logging.getLogger(__name__)
 
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
-_KIND_SEGMENTS = {kind.value for kind in layout.Kind}
+# The kinds openEO serves as collections; a link to a table keeps its STAC address.
+_KIND_SEGMENTS = {layout.Kind.RASTER.value, layout.Kind.VECTOR.value}
 
 _GEOJSON_GEOMETRY_TYPES = (
     "Point",
@@ -62,8 +63,9 @@ def _normalize_cube_dimensions(collection: dict[str, Any]) -> dict[str, Any]:
 def _rewrite_collection_links(collection: dict[str, Any], artifact: ArtifactRecord, request: Request) -> dict[str, Any]:
     """Point every link to a STAC collection at its openEO copy, and make every link absolute.
 
-    The collection's own `self` link and the `derived_from` links to its inputs alike, so an
-    openEO user following either stays in openEO. The STAC document's relative links
+    The collection's own `self` link and the `derived_from` and `source_for` links alike, so an
+    openEO user following one stays in openEO. A table is not an openEO collection, so a link to
+    one keeps its STAC address. The STAC document's relative links
     (`./README.md`) resolve against its own URL, which this copy is not served from, so they are
     resolved there before the document moves.
     """

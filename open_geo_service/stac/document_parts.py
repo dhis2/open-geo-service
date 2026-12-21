@@ -42,7 +42,7 @@ ZARR_EXTENSION = "https://stac-extensions.github.io/zarr/v1.1.0/schema.json"
 WEB_MAP_LINKS_EXTENSION = "https://stac-extensions.github.io/web-map-links/v1.3.0/schema.json"
 
 
-PROCESSING_EXTENSION = "https://stac-extensions.github.io/processing/v1.2.0/schema.json"
+PROCESSING_EXTENSION = "https://stac-extensions.github.io/processing/v1.3.0/schema.json"
 
 
 FILE_EXTENSION = "https://stac-extensions.github.io/file/v2.1.0/schema.json"

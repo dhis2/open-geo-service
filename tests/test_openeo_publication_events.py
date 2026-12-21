@@ -1150,7 +1150,17 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
         f"http://testserver/collections/{source}",
         "http://testserver/collections/districts",
     ]
-    schema = json.loads((Path(__file__).parent / "data" / "stac_processing_v1.2.0.json").read_text())
+
+    # Each input links to what was computed from it, in STAC and openEO, and its README and AGENTS.md list it.
+    def source_for(url: str) -> list[str]:
+        return [link["href"] for link in client.get(url).json()["links"] if link["rel"] == "source_for"]
+
+    assert source_for(f"/stac/rasters/{source}/collection.json") == [f"../{_DATASET}/collection.json"]
+    assert source_for("/stac/vectors/districts/collection.json") == [f"../../rasters/{_DATASET}/collection.json"]
+    assert source_for(f"/collections/{source}") == [f"http://testserver/collections/{_DATASET}"]
+    for document in ("README.md", "AGENTS.md"):
+        assert f"](../{_DATASET}/collection.json)" in client.get(f"/stac/rasters/{source}/{document}").text
+    schema = json.loads((Path(__file__).parent / "data" / "stac_processing_v1.3.0.json").read_text())
     jsonschema.validate(collection, schema)
     [processor] = [provider for provider in collection["providers"] if "processor" in provider["roles"]]
     assert processor["processing:software"] == {"open-geo-service": __version__}
@@ -1209,6 +1219,11 @@ def test_the_dataset_shows_its_provenance_and_names_an_input_synced_since(
     assert synced.status_code == 200, synced.text
     changed, _ = shown()["inputs"]
     assert changed["changed"] is True and changed["current_snapshot_id"] not in {None, read}
+
+    # Deleting the derived dataset rewrites its inputs: they no longer link or list it.
+    assert client.delete(f"/datasets/{_DATASET}").status_code == 204
+    assert source_for(f"/stac/rasters/{source}/collection.json") == []
+    assert "Computed from this dataset" not in client.get(f"/stac/rasters/{source}/README.md").text
 
 
 def test_the_writer_returns_the_committed_snapshot(tmp_path: Path) -> None:

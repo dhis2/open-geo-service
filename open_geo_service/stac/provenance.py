@@ -1,7 +1,7 @@
 """Where a collection's data came from.
 
 Its providers, with this instance last as processor and host, the published collections it was
-derived from, and the source pages of its data.
+derived from and those derived from it, and the source pages of its data.
 """
 
 from __future__ import annotations
@@ -31,6 +31,21 @@ def _derived_from(artifact: ArtifactRecord, where: stac_links.Links) -> list[dic
         if source is not None:
             href = where.document(stac_links.collection(layout.kind_of(source.format), input_id))
             links.append({"rel": "derived_from", "href": href, "type": "application/json", "title": input_id})
+    return links
+
+
+def _source_for(dataset_id: str, where: stac_links.Links) -> list[dict[str, str]]:
+    """A `source_for` link to each published collection computed from *dataset_id*, the inverse of `_derived_from`.
+
+    So a client that starts from an input finds what was made from it without reading every
+    collection. Read from the same published records as the rest of the document.
+    """
+    links: list[dict[str, str]] = []
+    for output_id, output in sorted(ingestion_services.stac_eligible_artifacts_by_dataset().items()):
+        inputs = {str(recorded["collection_id"]) for recorded in ingestion_services.recorded_inputs(output)}
+        if output_id != dataset_id and dataset_id in inputs:
+            href = where.document(stac_links.collection(layout.kind_of(output.format), output_id))
+            links.append({"rel": "source_for", "href": href, "type": "application/json", "title": output_id})
     return links
 
 

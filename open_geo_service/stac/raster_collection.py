@@ -114,6 +114,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
             }
         )
     template_links.extend(provenance._derived_from(artifact, where))
+    template_links.extend(provenance._source_for(artifact.dataset_id, where))
     # As for a feature collection: the original source this collection mirrors, and when the copy
     # was last synced from it. A workflow output names the sources of the data it was made from.
     for source_url in provenance._source_pages(artifact.dataset_id, source_dataset):
