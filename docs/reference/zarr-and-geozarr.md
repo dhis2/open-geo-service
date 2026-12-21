@@ -23,7 +23,7 @@ Zarr is designed to work natively in cloud object stores as well as on local dis
 Climate datasets are large, multi-dimensional arrays: a daily precipitation dataset covering a country at 5 km resolution for 10 years has roughly 3 600 time steps and hundreds of thousands of spatial pixels. Serving this efficiently from a REST API requires a format that supports:
 
 - **Chunk-level random access** — a client requesting one time step should not have to read the entire file. Zarr stores data in independent, addressable chunks; a request for a single date reads only the relevant chunk.
-- **HTTP-native serving** — a store is a folder of files. GeoService serves an Icechunk repository's files as they are, and a client finds the chunks it needs from the repository's manifests. No specialised server software is needed.
+- **HTTP-native serving** — a store is a folder of files. Open Geo Service serves an Icechunk repository's files as they are, and a client finds the chunks it needs from the repository's manifests. No specialised server software is needed.
 - **Cloud compatibility** — the same directory layout works on local disk and cloud storage without code changes.
 - **Multiscale pyramids** — GeoZarr defines a multiscales convention that allows a store to contain multiple resolution levels. Map clients request only the level that matches their current zoom, avoiding full-resolution downloads.
 
@@ -226,7 +226,7 @@ passes through the store's own CF attribute names verbatim. The extension is dec
 
 ## How rasters are served
 
-GeoService serves each published raster as its Icechunk repository, in the dataset's folder of
+Open Geo Service serves each published raster as its Icechunk repository, in the dataset's folder of
 the STAC catalog: `/stac/rasters/{dataset_id}/data.icechunk/`, the `icechunk` asset of its
 collection. The files are served as they are, with HTTP range requests, so a client fetches only
 the byte ranges it needs from manifests and chunks:

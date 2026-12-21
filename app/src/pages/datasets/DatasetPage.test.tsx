@@ -132,7 +132,9 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     // The template's licence by its label, rather than the record's SPDX id.
     expect(screen.getByText('CHC terms of use')).toBeTruthy()
     // Access: the map viewer and a pipeline in the app, the record's links but itself.
-    expect(screen.getByText('Open in map viewer').getAttribute('href')).toBe('/map?dataset=chirps3_monthly')
+    expect(screen.getByText('View as map').getAttribute('href')).toBe('/map?dataset=chirps3_monthly')
+    // A raster has no rows to list.
+    expect(screen.queryByText('View as table')).toBeNull()
     expect(screen.getByText('Create pipeline').closest('a')?.getAttribute('href')).toBe(
         '/new-pipeline?dataset=chirps3_monthly',
     )
@@ -254,7 +256,8 @@ test('says why a vector dataset cannot be refreshed, and offers no colour scale'
     expect(screen.getByRole('heading', { name: 'Status' })).toBeTruthy()
     expect(screen.queryByText('Colour scale')).toBeNull()
     // A collection is a pipeline's geometries, not its dataset, so no pipeline starts here.
-    expect(screen.getByText('Open in map viewer')).toBeTruthy()
+    expect(screen.getByText('View as map')).toBeTruthy()
+    expect(screen.getByText('View as table').getAttribute('href')).toBe('/table?dataset=districts')
     expect(screen.queryByText('Create pipeline')).toBeNull()
 })
 
@@ -314,7 +317,8 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(await screen.findByText('1,234')).toBeTruthy()
     expect(screen.queryByText(/Latest value/)).toBeNull()
     expect(screen.getByText('Rows (CSV)').getAttribute('href')).toBe('/tables/precip_districts/rows?format=csv')
-    expect(screen.getByText('Open in map viewer').getAttribute('href')).toBe('/map?dataset=precip_districts')
+    expect(screen.getByText('View as map').getAttribute('href')).toBe('/map?dataset=precip_districts')
+    expect(screen.getByText('View as table').getAttribute('href')).toBe('/table?dataset=precip_districts')
     expect(screen.queryByText('Create pipeline')).toBeNull()
     // An operator sends the stored values on, through a pipeline on the table and the feature
     // collection its provenance names.

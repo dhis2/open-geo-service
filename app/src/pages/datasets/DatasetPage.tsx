@@ -311,9 +311,11 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
             <LinkButtons>
                 {published && onMap && (
                     <Link className={primaryLink} to={`/map${query}`}>
-                        Open in map viewer
+                        View as map
                     </Link>
                 )}
+                {/* A table's or feature collection's stored rows; a raster has none. */}
+                {published && kind !== 'raster' && <Link to={`/table${query}`}>View as table</Link>}
                 {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
                 {published && mayOperate && kind === 'raster' && (
                     <Link to={`/new-pipeline${query}`}>Create pipeline</Link>

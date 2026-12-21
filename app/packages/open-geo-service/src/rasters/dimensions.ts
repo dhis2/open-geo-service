@@ -1,4 +1,4 @@
-import type { Dimension } from './catalog'
+import type { Dimension } from '../stac.js'
 
 /** A generated run of steps, for an axis given as an extent and an ISO duration. */
 type GeneratedSteps = { start: string; count: number; inc?: number; calUnit?: 'M' | 'Y'; n?: number }
@@ -6,7 +6,10 @@ type GeneratedSteps = { start: string; count: number; inc?: number; calUnit?: 'M
 /** The steps along one axis: explicit `values`, or generated from its extent and step. */
 export type Steps = (string | number)[] | GeneratedSteps
 
-/** One non-spatial axis the reader steps through, and the step chosen on it. */
+/**
+ * One non-spatial axis a reader steps through, such as time: its `steps`, whether a slider or a
+ * dropdown suits it, how many steps it has and the one chosen (`index`, at first the latest time).
+ */
 export type DimensionState = {
     key: string
     label: string
@@ -52,13 +55,9 @@ export function dimensionStates(dimensions: Record<string, Dimension> | undefine
 /**
  * A slider for a continuous or evenly spaced axis (temporal, or an ordinal axis with a regular
  * numeric `step` such as day-of-year); a dropdown for a categorical or irregular one (sex, the
- * irregular age bands). An explicit `ogs:control` on the dimension overrides this.
+ * irregular age bands).
  */
 function controlFor(dim: Dimension): 'slider' | 'dropdown' {
-    const hint = dim['ogs:control']
-    if (hint === 'slider' || hint === 'dropdown') {
-        return hint
-    }
     return dim.type === 'temporal' || typeof dim.step === 'number' ? 'slider' : 'dropdown'
 }
 
@@ -173,11 +172,12 @@ function stepLabelAt(steps: Steps, i: number): string | number {
 }
 
 /**
- * How one step reads. Integer age bands read as ranges: 0, 1–4, …, 90+. A forecast lead reads as
- * the date it is about, which depends on the issue time selected among `states`, with the lead
- * kept beside it: "2026-03-04 (+3d)".
+ * How step `i` of an axis reads, for a slider's or dropdown's label: `2026-03`, a date, a class.
+ * Integer age bands read as ranges: 0, 1–4, …, 90+. A forecast lead reads as the date it is
+ * about, which depends on the issue time selected among `states`, with the lead kept beside it:
+ * "2026-03-04 (+3d)".
  */
-export function stepDisplay(
+export function stepLabel(
     state: Pick<DimensionState, 'key' | 'steps' | 'unit'>,
     i: number,
     states: DimensionState[] = [],
@@ -216,13 +216,4 @@ function validDate(states: DimensionState[], lead: number, unit: string | undefi
     }
     date.setUTCDate(date.getUTCDate() + lead)
     return date.toISOString().slice(0, 10)
-}
-
-/**
- * The selector that pins every axis to its chosen step, by index. ZarrLayer resolves a bare
- * value against the axis's coordinates first, and a CF time axis holds raw offsets that never
- * match a step (CLIM-1003), so the index is given outright.
- */
-export function selectorOf(states: DimensionState[]): Record<string, { selected: number; type: 'index' }> {
-    return Object.fromEntries(states.map((state) => [state.key, { selected: state.index, type: 'index' as const }]))
 }

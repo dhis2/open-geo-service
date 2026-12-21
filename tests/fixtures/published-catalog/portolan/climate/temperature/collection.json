@@ -1,0 +1,26 @@
+{
+  "type": "Collection",
+  "id": "temperature",
+  "cube:dimensions": {
+    "t": {
+      "type": "temporal",
+      "extent": [
+        "2026-01-01T00:00:00Z",
+        null
+      ]
+    }
+  },
+  "assets": {
+    "items": {
+      "href": "./items.parquet",
+      "type": "application/vnd.apache.parquet"
+    },
+    "zarr": {
+      "href": "./temperature.zarr",
+      "type": "application/vnd.zarr",
+      "roles": [
+        "data"
+      ]
+    }
+  }
+}

@@ -181,7 +181,17 @@ def _rashid(catalog: Path) -> list[dict[str, Any]]:
         text=True,
         check=False,
     )
-    return json.loads(result.stdout)["findings"]
+    findings: list[dict[str, Any]] = json.loads(result.stdout)["findings"]
+    # Table extension v1.3.0 predates `table:primary_key`, which we publish before its release
+    # (stac-extensions/table#15); the description test validates it against the schema at main.
+    # Drop this filter once TABLE_EXTENSION names the release that has it.
+    return [finding for finding in findings if not _unreleased_primary_key(finding)]
+
+
+def _unreleased_primary_key(finding: dict[str, Any]) -> bool:
+    return finding["rule_id"] == "PTL-EXT-001" and "Table v1.3.0 schema validation failed: 'table:primary_key'" in str(
+        finding["message"]
+    )
 
 
 def _documents(catalog: Path) -> dict[str, Any]:
@@ -232,6 +242,9 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     # A table's example reads the file beside it, and says what its path is relative to.
     agents = (catalog / "tables" / "rain_districts" / "AGENTS.md").read_text()
     assert 'pd.read_parquet("./' in agents and catalog_files.RELATIVE_PATHS_NOTE in agents
+    # No field of our own in anything written: the documents, the stores' metadata, the Parquet
+    # footers and the records all use standard or plain names (CLIM-2356).
+    assert [path for path in data.rglob("*") if path.is_file() and b"ogs:" in path.read_bytes()] == []
 
 
 def test_a_write_is_in_the_files_before_it_returns_and_an_unpublished_folder_has_no_collection(
@@ -929,10 +942,10 @@ def test_the_client_lists_every_kind_through_the_relative_links(data: Path) -> N
 
     client = _service_on_app(TestClient(service))
 
-    assert [link["id"] for link in client.datasets()] == [
-        "rasters/rain",
-        "tables/rain_districts",
-        "vectors/districts",
+    assert [(entry["id"], entry["kind"]) for entry in client.datasets()] == [
+        ("rain", "raster"),
+        ("rain_districts", "table"),
+        ("districts", "vector"),
     ]
 
 

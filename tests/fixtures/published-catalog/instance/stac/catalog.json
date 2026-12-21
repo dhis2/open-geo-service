@@ -1,0 +1,18 @@
+{
+  "type": "Catalog",
+  "id": "catalog",
+  "links": [
+    {
+      "rel": "child",
+      "href": "./rasters/catalog.json"
+    },
+    {
+      "rel": "child",
+      "href": "./vectors/catalog.json"
+    },
+    {
+      "rel": "child",
+      "href": "./tables/catalog.json"
+    }
+  ]
+}

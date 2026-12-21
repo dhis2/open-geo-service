@@ -1,0 +1,43 @@
+{
+  "type": "Collection",
+  "id": "districts",
+  "table:primary_geometry": "geometry",
+  "table:columns": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "name",
+      "type": "string"
+    },
+    {
+      "name": "level",
+      "type": "int64"
+    },
+    {
+      "name": "geometry",
+      "type": "binary"
+    },
+    {
+      "name": "bbox",
+      "type": "struct"
+    }
+  ],
+  "assets": {
+    "districts.parquet": {
+      "href": "./districts.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ]
+    },
+    "districts.pmtiles": {
+      "href": "./districts.pmtiles",
+      "type": "application/vnd.pmtiles",
+      "roles": [
+        "visual"
+      ]
+    }
+  }
+}

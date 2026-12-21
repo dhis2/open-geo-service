@@ -1,0 +1,11 @@
+{
+  "type": "Catalog",
+  "id": "vectors",
+  "links": [
+    {
+      "rel": "child",
+      "href": "./districts/collection.json",
+      "title": "Districts"
+    }
+  ]
+}

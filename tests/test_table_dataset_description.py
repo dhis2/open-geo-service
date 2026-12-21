@@ -168,13 +168,29 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert all(column["description"] and column["type"] for column in columns.values())
     assert columns["value"]["unit"] == "mm"
     assert columns["period_start"]["type"] == "date32[day]"
-    # Its period type, so a client reading the file names the periods as the rows route does.
-    assert columns["period_start"]["ogs:period_type"] == "monthly"
-    assert [name for name, column in columns.items() if "ogs:period_type" in column] == ["period_start"]
-    # What each column represents and which are the key, so a client needs no column names.
-    assert (columns["feature_id"]["ogs:represents"], columns["value"]["ogs:represents"]) == ("feature_id", "value")
-    assert "ogs:represents" not in columns["class"] and "ogs:represents" not in columns["written_at"]
-    assert {name for name, column in columns.items() if column.get("ogs:key")} == set(store.schema_of(record).key)
+    # What each column is, in standard fields alone, so a client needs no column names: the key,
+    # the period column, and the columns as a datacube's dimensions and variables.
+    assert collection["table:primary_key"] == list(store.schema_of(record).key)
+    assert collection["table:primary_datetime"] == "period_start"
+    dimensions = collection["cube:dimensions"]
+    assert {name: dimension["type"] for name, dimension in dimensions.items()} == {
+        "feature_id": "geometry",
+        "period_start": "temporal",
+        "collection_id": "other",
+        "reducer": "other",
+    }
+    assert dimensions["feature_id"]["bbox"] == [30.0, -2.0, 32.0, 0.0]
+    # The step names the periods: `P1M`, so `2026-01`, as the rows route names them.
+    assert (dimensions["period_start"]["extent"], dimensions["period_start"]["step"]) == (
+        ["2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"],
+        "P1M",
+    )
+    assert (dimensions["collection_id"]["values"], dimensions["reducer"]["values"]) == (["districts"], ["mean"])
+    variables = collection["cube:variables"]
+    assert {name for name, variable in variables.items() if variable["type"] == "data"} == {"value"}
+    assert variables["value"]["unit"] == "mm" and variables["value"]["dimensions"] == list(dimensions)
+    assert set(variables) == set(columns) - set(dimensions)
+    assert "ogs:" not in json.dumps(collection)
 
     # Drawn over its features: no source raster is published, so the default colours, and the
     # thumbnail the write drew.
@@ -196,6 +212,16 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert [link["href"] for link in links if link["rel"] == "derived_from"] == [
         "../../vectors/districts/collection.json",
     ]
+    # The feature collection the rows report on is `related`, whether or not they were computed from
+    # it; rows not computed from their features, as a template's, name no input.
+    assert [link["href"] for link in links if link["rel"] == "related"] == ["../../vectors/districts/collection.json"]
+    _computed("precip", dataset_id="precip_rows")
+    reported = client.get("/stac/tables/precip_rows/collection.json").json()["links"]
+    assert [
+        (link["rel"], link["href"], link["title"]) for link in reported if link["rel"] in {"related", "derived_from"}
+    ] == [
+        ("related", "../../vectors/districts/collection.json", "districts"),
+    ]
     assert [link["href"] for link in links if link["rel"] == "via"] == [PRECIP["source_url"]]
     assert {link["rel"] for link in links} >= {"root", "parent", "describedby", "agents"}
     assert [(provider["name"], provider.get("roles")) for provider in collection["providers"]] == [
@@ -213,6 +239,10 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     schemas = Path(__file__).parent / "data"
     jsonschema.validate(served, json.loads((schemas / "portolan_v0.3.0.json").read_text()))
     jsonschema.validate(served, json.loads((schemas / "stac_processing_v1.2.0.json").read_text()))
+    # The table extension's schema at main (517c3ca), which adds `table:primary_key` to v1.3.0;
+    # pinned until a release has it.
+    jsonschema.validate(served, json.loads((schemas / "stac_table_unreleased.json").read_text()))
+    jsonschema.validate(served, json.loads((schemas / "stac_datacube_v2.3.0.json").read_text()))
 
 
 def test_the_data_asset_serves_the_tables_file(client: TestClient) -> None:
@@ -360,8 +390,14 @@ def test_a_table_follows_the_schema_it_declares_and_skips_what_its_roles_do_not_
     # A unit the schema declares for a column stands; the unit column gives the other values theirs.
     units = {column["name"]: column.get("unit") for column in collection["table:columns"]}
     assert (units["rainfall"], units["reading"]) == ("mm", "in")
-    meanings = {column["name"]: column.get("ogs:represents") for column in collection["table:columns"]}
-    assert (meanings["station"], meanings["day"], meanings["rainfall"]) == (None, "period_start", "value")
+    # Its station column is a key column of its own, not a feature of a collection: an axis that lists its values.
+    assert collection["table:primary_datetime"] == "day"
+    assert {name: dimension["type"] for name, dimension in collection["cube:dimensions"].items()} == {
+        "day": "temporal",
+        "station": "other",
+    }
+    data = {name for name, variable in collection["cube:variables"].items() if variable["type"] == "data"}
+    assert data == {"rainfall", "reading"}
     assert collection["extent"]["temporal"]["interval"] == [["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"]]
     assert collection["extent"]["spatial"]["bbox"] == [[-180.0, -90.0, 180.0, 90.0]]
 

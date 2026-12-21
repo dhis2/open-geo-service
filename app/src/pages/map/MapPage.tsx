@@ -4,9 +4,9 @@ import type { Map as MapLibreMap } from 'maplibre-gl'
 import { Fragment, useEffect, useRef, useState, type RefObject } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useExtent } from '../../api/queries'
-import { fetchCatalog, missingDatasetMessage, type CatalogEntry } from './catalog'
-import { formatLegendValue, legendGradient } from './colours'
-import { stepDisplay, type DimensionState } from './dimensions'
+import { fetchCatalog, missingDatasetMessage } from './catalog'
+import { stepLabel, type CatalogEntry, type DimensionState } from 'open-geo-service'
+import { formatLegendValue, legendGradient } from './legend'
 import { clearDataset, createMap, MAP_UNAVAILABLE, showDataset, type Shown } from './layers'
 import styles from './MapPage.module.css'
 
@@ -235,7 +235,7 @@ function DatasetDetails({ view, onSelect }: { view: Shown; onSelect: (key: strin
                 {pinned.map((state) => (
                     <Fragment key={state.key}>
                         <dt>{state.label}</dt>
-                        <dd>{stepDisplay(state, 0)}</dd>
+                        <dd>{stepLabel(state, 0)}</dd>
                     </Fragment>
                 ))}
                 <dt>Source</dt>
@@ -284,7 +284,7 @@ function DimensionControl({
             </div>
             {state.control === 'slider' ? (
                 <>
-                    <div className={styles.stepValue}>{stepDisplay(state, state.index, states)}</div>
+                    <div className={styles.stepValue}>{stepLabel(state, state.index, states)}</div>
                     <input
                         id={id}
                         type="range"
@@ -303,7 +303,7 @@ function DimensionControl({
                 >
                     {Array.from({ length: state.count }, (_, i) => (
                         <option key={i} value={i}>
-                            {stepDisplay(state, i, states)}
+                            {stepLabel(state, i, states)}
                         </option>
                     ))}
                 </select>

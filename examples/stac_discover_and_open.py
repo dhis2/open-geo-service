@@ -12,17 +12,18 @@ BASE_URL = "http://127.0.0.1:9000"
 
 
 def main() -> None:
-    """Discover and open the first published dataset."""
+    """Discover the published datasets and open the first raster."""
     service = GeoService(BASE_URL)
     datasets = service.datasets()
+    rasters = [dataset for dataset in datasets if dataset["kind"] == "raster"]
 
-    if not datasets:
-        print("No published datasets found. Run an ingestion first.")
+    if not rasters:
+        print("No published raster found. Run an ingestion first.")
         return
 
     print(json.dumps(datasets, indent=2))
 
-    first = datasets[0]
+    first = rasters[0]
     print(f"\nOpening: {first['title']}")
 
     ds = service.open_dataset(first["id"])

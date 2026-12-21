@@ -97,8 +97,8 @@ which stored row a write replaces, and, where it matters, what a column represen
 feature and period, as described in [Table datasets](../reference/api.md#table-datasets); `static_aggregation` is the same without
 the period columns, for a value per feature that has no period, which `POST /tables` writes for a
 dataset with no time axis. The `table` pipeline destination writes `aggregation`, and a table dataset that names no
-schema gets it. A dataset keeps the schema of its first write: its record and its Parquet file's
-metadata (`ogs:table_schema`) hold the schema's declaration, and its rows are read by that, so an
+schema gets it. A dataset keeps the schema of its first write: its record holds the schema's
+declaration, and its rows are read by that, so an
 edited schema file does not change how stored rows read. A later write takes up a new name or
 description, but is refused when the schema has changed its columns or key; give a changed
 schema a new id, or delete the dataset to write it again.
@@ -117,7 +117,9 @@ A column has a `type` (`string`, `double`, `int32`, `int64`, `bool`, `date`, `ti
 `description`, and optionally a `unit`. There is no duration type, as Apache Iceberg has none:
 store a time span as `int64` with a `unit`, as the aggregation schema's `lead_time` does in `s`.
 A row must name each `required` column, and a column with `nullable: false` must hold a value.
-The store adds `written_at` and `computed_at` to every table.
+The store adds `written_at` and `computed_at` to every table. The file, its downloads and the
+table viewer keep the columns in the order the schema declares them, so put the columns a reader
+looks at first, such as the feature, the period and the value, at the top.
 
 A column's `represents` tells the store and its readers what it holds, which adds what they do
 with it. The names are the aggregation schema's columns, and a column with one of those names
@@ -131,7 +133,7 @@ holds something else under one of those names. At most one column represents eac
 | `dataset_id` | string | Filled with the dataset id; a row naming another is refused |
 | `collection_id` | string | Filled with the feature collection a write reports on; goes with `feature_id` |
 | `feature_id` | string | Checked against the collection's features; `feature` filter; join example in the README; the map viewer and thumbnail draw it |
-| `feature_name` | string | The feature's name, for a reader of the rows |
+| `feature_name` | string | The feature's name, for a reader of the rows; a row that leaves it empty gets the feature's name in the collection at write time |
 | `period_start` | date | Must be `required` and not `nullable`; stored as its period's first day; one period type per dataset; `start` and `end` filters; `period` and `period_end` in the rows API, so no column may take those names; temporal extent |
 | `value` | number | A measured value: its unit in STAC; the thumbnail draws the first, and the map viewer offers each |
 | `unit` | string | One unit per dataset, given to the value columns in STAC |

@@ -1,0 +1,15 @@
+{
+  "type": "Collection",
+  "id": "vectors/districts",
+  "title": "Districts",
+  "table:primary_geometry": "geometry",
+  "assets": {
+    "data": {
+      "href": "https://bucket.example/portolan/districts/districts.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ]
+    }
+  }
+}

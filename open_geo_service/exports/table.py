@@ -13,7 +13,6 @@ static_aggregation schema.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Any
@@ -34,7 +33,7 @@ from open_geo_service.ingestions.schemas import ArtifactProvenance
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
 from open_geo_service.shared.urls import ID_RULE, SEGMENT_SAFE_ID_PATTERN, require_segment_safe_id
 from open_geo_service.shared.vectors import COVERAGE_COORD, GEOMETRY_FIELD, SPATIAL_REDUCER_ATTR
-from open_geo_service.tables.payload import NAME_KEY, PERIODS_KEY, read_payload, update_event, write_arguments
+from open_geo_service.tables.payload import payload_metadata, read_payload, update_event, write_arguments
 
 _PERIOD_FIELD = "t"
 # The class dimension of a per-class result, as aggregate_spatial_classes names it, and its labels.
@@ -224,7 +223,6 @@ class TableExportPlugin(BaseExportPlugin):
         import pyarrow.parquet as pq
 
         from open_geo_service.exports.service import has_period_axis
-        from open_geo_service.features.services import feature_names
         from open_geo_service.plugins.processes.aggregate_spatial_classes import REDUCERS as CLASS_REDUCERS
         from open_geo_service.shared.time import cadence_of
         from open_geo_service.tables import store
@@ -243,12 +241,10 @@ class TableExportPlugin(BaseExportPlugin):
         # its own unit, when it has one.
         unit = _attr(data, "units") if reducer in CLASS_REDUCERS else mapping.get("unit")
         id_field, value_field = _fields(frame, periodic=periodic)
-        names = feature_names(mapping["collection_id"])
         records = frame.to_dict(orient="records")
         rows = [
             {
                 "feature_id": str(record[id_field]),
-                "feature_name": names.get(str(record[id_field])),
                 **({"period_start": _period(record[_PERIOD_FIELD])} if periodic else {}),
                 "class": str(record[_CLASS_FIELD]) if _CLASS_FIELD in record else None,
                 "value": _value(record[value_field]),
@@ -262,7 +258,7 @@ class TableExportPlugin(BaseExportPlugin):
         # A feature without a value has no row, as in a DHIS2 delivery; the store removes the one it held.
         if not rows:
             raise ValueError("the result has no values to write")
-        table = store.check_rows(
+        table, declared, period_type = store.check_rows(
             dataset_id=mapping["dataset_id"],
             collection_id=mapping["collection_id"],
             rows=rows,
@@ -272,19 +268,11 @@ class TableExportPlugin(BaseExportPlugin):
             # The delivery names the pipeline, and `send` checks it is the table's writer.
             check_writer=False,
         )
-        # The period type the store settled on, which may be the dataset's own.
-        resolved = (table.schema.metadata or {}).get(store.PERIOD_TYPE_KEY)
-        period_type = resolved.decode() if resolved else None
+        # *period_type* is now the one the store settled on, which may be the dataset's own.
         starts = {start_of_period(_period(record[_PERIOD_FIELD]), period_type) for record in records if periodic}
         periods = [period_label(start, period_type) for start in sorted(starts)]
-        # The store's metadata carries the period type; the payload adds the periods and the
-        # dataset name, when given, so a write without one keeps the table's name.
-        name = mapping.get("name")
-        metadata = {
-            **(table.schema.metadata or {}),
-            **({NAME_KEY: name.encode()} if name else {}),
-            PERIODS_KEY: json.dumps(periods).encode(),
-        }
+        # The dataset name only when given, so a write without one keeps the table's name.
+        metadata = payload_metadata(declared.declaration, period_type, mapping.get("name"), periods)
         sink = pa.BufferOutputStream()
         pq.write_table(table.replace_schema_metadata(metadata), sink, compression=PARQUET_COMPRESSION)
         return RenderedExport(

@@ -164,8 +164,8 @@ def test_stac_declares_both_axes_with_the_issue_times_as_the_temporal_one() -> N
     lead = dims[forecast.LEAD_DIM]
     assert lead["values"] == [1, 2, 3]
     assert lead["unit"] == "day"
-    # Without the hint a viewer offers a dropdown of horizons rather than stepping them.
-    assert lead["ogs:control"] == "slider"
+    # Evenly spaced leads have a step, so a viewer steps them with a slider.
+    assert lead["step"] == 1
 
 
 def test_stac_declares_nothing_for_a_plain_cube() -> None:

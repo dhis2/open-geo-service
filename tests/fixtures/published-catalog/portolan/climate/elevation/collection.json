@@ -1,0 +1,13 @@
+{
+  "type": "Collection",
+  "id": "elevation",
+  "assets": {
+    "dem": {
+      "href": "./dem.tif",
+      "type": "image/tiff; application=geotiff",
+      "roles": [
+        "data"
+      ]
+    }
+  }
+}

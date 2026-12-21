@@ -6,6 +6,7 @@ with statistics and nodata, and the temporal extent and reference system.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 from typing import Any
@@ -245,6 +246,7 @@ def _build_forecast_dimensions(ds: xr.Dataset) -> dict[str, Any]:
     leads = [int(value) for value in forecast.lead_values(ds)]
     # The unit is the axis's, not always "day" — a seasonal forecast steps in months.
     unit = forecast.lead_unit(ds)
+    gaps = {b - a for a, b in itertools.pairwise(leads)}
     return {
         forecast.REFERENCE_DIM: {
             "type": "temporal",
@@ -260,7 +262,8 @@ def _build_forecast_dimensions(ds: xr.Dataset) -> dict[str, Any]:
                 f"{unit.capitalize()}s ahead of the issue time. "
                 f"The period described is reference_time plus lead_time {unit}s."
             ),
-            "ogs:control": "slider",
+            # Evenly spaced leads get a step, which readers step through with a slider.
+            "step": gaps.pop() if len(gaps) == 1 else None,
         },
     }
 

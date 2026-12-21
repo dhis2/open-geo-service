@@ -23,7 +23,6 @@ with pyarrow.
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -68,18 +67,6 @@ from open_geo_service.tables.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-
-PERIOD_TYPE_KEY = b"ogs:period_type"
-"""Parquet metadata key holding the dataset's period type, so a reader of the files alone knows
-whether a period column holds the start of a day, a month or a year."""
-
-SCHEMA_KEY = b"ogs:table_schema"
-"""Parquet metadata key holding the declaration of the dataset's schema (`tables.schemas`), as JSON."""
-
-CLEARED_KEY = b"ogs:cleared_periods"
-"""Parquet metadata key holding the complete periods a computation left without rows, as JSON
-from each period's first day to when that computation started (`merge_rows`). In the file, so it
-is written with the rows it describes."""
 
 _INT_RANGES = {"int32": (-(2**31), 2**31 - 1), "int64": (-(2**63), 2**63 - 1)}
 
@@ -164,7 +151,7 @@ def write_rows(
 
     # Checked under the lock, so two first writes cannot give one dataset two schemas, period types or units.
     with _dataset_lock(dataset_id):
-        table = check_rows(
+        table, declared, period_type = check_rows(
             dataset_id=dataset_id,
             collection_id=collection_id,
             rows=rows,
@@ -178,11 +165,9 @@ def write_rows(
             once=once,
         )
         existing = latest_record(dataset_id)
-        declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
-        period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
         periodic = declared.represented_by("period_start") is not None
-        cleared = _cleared_of(existing)
+        cleared = dict(existing.cleared_periods) if existing else {}
         merge = merge_rows(
             stored,
             table,
@@ -198,7 +183,7 @@ def write_rows(
                 + (", ".join(period_label(start, period_type) for start in merge.stale) if periodic else "the table")
                 + "; this write is not saved"
             )
-        merged = merge.table.replace_schema_metadata(_metadata(declared, period_type, merge.cleared))
+        merged = merge.table
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
         same_rows = existing is not None and stored is not None and merged.equals(stored)
         if (
@@ -238,6 +223,7 @@ def write_rows(
                 coverage=_coverage(merged, declared, period_type),
                 created_at=datetime.now(UTC),
                 provenance=provenance,
+                cleared_periods=merge.cleared,
                 replaced_files=versions.replaced_files(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
@@ -338,7 +324,7 @@ def check_rows(
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
     once: bool = False,
-) -> pa.Table:
+) -> CheckedRows:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
     For a dry run, which needs the writer's verdict without the write. Rows follow the dataset's
@@ -357,9 +343,10 @@ def check_rows(
       `created_at`. *collection_version* is the version the rows were computed for, when known;
       rows for an earlier one are refused, since writing them would drop the current version's rows.
     - `feature` must be a feature of the registered *collection_id*, which a schema with a feature column requires.
+    - `feature_name`, left empty, is filled with the feature's name in the collection, when it has one.
     - `period` is stored as the first day of the period that contains it (`start_of_period`). A
       dataset has one period type, the first written; a *period_type* that differs is refused,
-      None keeps it. The table carries it as Parquet metadata (`PERIOD_TYPE_KEY`).
+      None keeps it.
     - `unit`: a dataset has one, the first written; rows in another are refused.
     - `coverage` is from 0 to 1, and a value with coverage 0 is refused: a feature without valid
       data has no value, and 0 would be exported as a measurement.
@@ -382,14 +369,14 @@ def check_rows(
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):
         fixed[dataset_column] = dataset_id
-    feature_ids: set[str] | None = None
+    features: dict[str, str | None] | None = None
     if collection_column := declared.represented_by("collection_id"):
         if collection_id is None:
             raise ValueError(f"table schema '{declared.id}' reports on features; name their feature collection")
         require_segment_safe_id(collection_id, "feature collection id")
         fixed[collection_column] = collection_id
         collection = _collection(collection_id)
-        feature_ids = _collection_feature_ids(collection)
+        features = _collection_features(collection)
         if version_column := declared.represented_by("collection_version"):
             fixed[version_column] = _current_version(collection_id, collection, collection_version)
     elif collection_id is not None:
@@ -400,6 +387,7 @@ def check_rows(
     elif period_type is not None:
         raise ValueError(f"table schema '{declared.id}' has no period column, so it has no period type")
     feature_column, unit_column = declared.represented_by("feature_id"), declared.represented_by("unit")
+    name_column = declared.represented_by("feature_name")
     unit = existing.units if existing else None
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
     computed = _utc(computed_at, "computed_at") if computed_at is not None else None
@@ -407,10 +395,13 @@ def check_rows(
     seen: set[tuple[Any, ...]] = set()
     for index, row in enumerate(rows):
         clean = _validated_row(row, index=index, schema=declared, fixed=fixed)
-        if feature_ids is not None and feature_column and clean[feature_column] not in feature_ids:
-            raise ValueError(
-                f"row {index}: feature '{clean[feature_column]}' is not in feature collection '{collection_id}'"
-            )
+        if features is not None and feature_column:
+            if clean[feature_column] not in features:
+                raise ValueError(
+                    f"row {index}: feature '{clean[feature_column]}' is not in feature collection '{collection_id}'"
+                )
+            if name_column and clean[name_column] is None:
+                clean[name_column] = features[clean[feature_column]]
         if period_column:
             clean[period_column] = start_of_period(clean[period_column], period_type)
         if unit_column and clean.get(unit_column) is not None:
@@ -430,33 +421,15 @@ def check_rows(
             columns[name].append(clean.get(name))
     if not seen:
         raise ValueError(f"no rows to write to table dataset '{dataset_id}'")
-    return pa.table(columns, schema=declared.arrow).replace_schema_metadata(_metadata(declared, period_type))
+    return CheckedRows(pa.table(columns, schema=declared.arrow), declared, period_type)
 
 
-def _metadata(
-    declared: TableSchema, period_type: str | None, cleared: Mapping[date, datetime] | None = None
-) -> dict[bytes, bytes]:
-    """The Parquet metadata of a table's file: its schema's declaration, period type and cleared periods."""
-    metadata = {SCHEMA_KEY: json.dumps(declared.declaration).encode()}
-    if period_type:
-        metadata[PERIOD_TYPE_KEY] = period_type.encode()
-    if cleared:
-        metadata[CLEARED_KEY] = json.dumps(
-            {start.isoformat(): when.isoformat() for start, when in sorted(cleared.items())}
-        ).encode()
-    return metadata
+class CheckedRows(NamedTuple):
+    """Rows `check_rows` accepted, with the schema and period type the dataset writes them with."""
 
-
-def _cleared_of(record: ArtifactRecord | None) -> dict[date, datetime]:
-    """The cleared periods the dataset's file holds (`CLEARED_KEY`), read from its footer alone."""
-    import pyarrow.parquet as pq
-
-    cleared: dict[date, datetime] = {}
-    for path in record.asset_paths if record else []:
-        metadata = pq.read_metadata(storage.key(path), filesystem=storage.parquet_filesystem()).metadata or {}
-        held = json.loads(metadata.get(CLEARED_KEY, b"{}"))
-        cleared.update({date.fromisoformat(start): datetime.fromisoformat(when) for start, when in held.items()})
-    return cleared
+    table: pa.Table
+    schema: TableSchema
+    period_type: str | None
 
 
 def read_rows(
@@ -546,6 +519,21 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     if row_count == 0 or not periods:
         return FileSummary(row_count, sorted(collection_ids), None, None)
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
+
+
+def distinct_values(record: ArtifactRecord, columns: Collection[str]) -> dict[str, list[Any]]:
+    """The values each of *columns* holds in the dataset's file, without nulls, in sorted order.
+
+    For a STAC collection's dimensions: few distinct values each, such as reducers or classes.
+    """
+    import pyarrow.parquet as pq
+
+    found: dict[str, set[Any]] = {name: set() for name in columns}
+    for path in record.asset_paths if columns else []:
+        table = pq.read_table(storage.key(path), columns=list(columns), filesystem=storage.parquet_filesystem())
+        for name in columns:
+            found[name].update(table.column(name).drop_null().unique().to_pylist())
+    return {name: sorted(values) for name, values in found.items()}
 
 
 def _replaced_starts(
@@ -705,15 +693,15 @@ def _current_version(collection_id: str, record: ArtifactRecord, computed_for: s
     return current
 
 
-def _collection_feature_ids(record: ArtifactRecord) -> set[str]:
-    """The feature ids of a registered collection, its `id_property` values."""
+def _collection_features(record: ArtifactRecord) -> dict[str, str | None]:
+    """Each feature of a registered collection, by its `id_property` value, with its name or None."""
     from open_geo_service.features import store as feature_store
 
     assert record.features is not None  # checked by `_collection`
     id_property = record.features.id_property
     return {
-        str(row[id_property])
-        for row in feature_store.read_feature_columns(record, [id_property])
+        str(row[id_property]): feature_store.display_name(row)
+        for row in feature_store.read_feature_columns(record, [id_property, *feature_store.NAME_COLUMNS])
         if row.get(id_property) is not None
     }
 

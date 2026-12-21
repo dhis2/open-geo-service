@@ -11,7 +11,7 @@ const process = (id: string, origin: string, summary = `${id} summary`) => ({
     parameters: [],
     returns: { description: 'Result.', schema: {} },
     links: [],
-    'ogs:origin': origin,
+    origin,
 })
 
 const spi = {
@@ -26,7 +26,7 @@ const spi = {
     returns: { description: 'The index.', schema: { type: 'object', subtype: 'datacube' } },
     links: [{ href: 'https://xclim.readthedocs.io/spi', title: 'xclim docs' }, { href: 'javascript:alert(1)' }],
     experimental: true,
-    'ogs:origin': 'xclim',
+    origin: 'xclim',
 }
 
 const many = Array.from({ length: 30 }, (_, i) => process(`core_${String(i).padStart(2, '0')}`, 'core'))

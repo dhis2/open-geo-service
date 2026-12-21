@@ -13,11 +13,12 @@ def main() -> None:
     """Open a Zarr store directly and demonstrate spatial and temporal subsetting."""
     service = GeoService(BASE_URL)
     datasets = service.datasets()
-    if not datasets:
-        print("No published datasets found. Run an ingestion first.")
+    rasters = [dataset for dataset in datasets if dataset["kind"] == "raster"]
+    if not rasters:
+        print("No published raster found. Run an ingestion first.")
         return
 
-    first = datasets[0]
+    first = rasters[0]
     print(f"Opening: {first['title']}\n")
 
     ds = service.open_dataset(first["id"])

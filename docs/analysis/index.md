@@ -54,7 +54,7 @@ Analysis is available however you work:
   set up [pipelines](../automation/pipelines.md) that deliver results to other systems.
 - **The openEO Web Editor**, served by the instance at `/openeo/`: build and run a process
   graph without code (see [Connecting](openeo.md#connecting)).
-- **Python, R or JavaScript**: the openEO clients, and the [Python client](../interfaces/accessing-data.md#the-python-client)
+- **Python, R or JavaScript**: the openEO clients, and the [Python client](../interfaces/python.md)
   for reading datasets with xarray.
 - **AI assistants**: ask in plain language for values at a place or per district, over time,
   through [MCP](../interfaces/mcp.md).

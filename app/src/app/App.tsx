@@ -5,6 +5,7 @@ import { mapRoutes } from '../pages/map/routes'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { overviewRoutes } from '../pages/overview/routes'
 import { pipelineRoutes } from '../pages/pipelines/routes'
+import { tableRoutes } from '../pages/table/routes'
 import { workflowRoutes } from '../pages/workflows/routes'
 import { basename } from './config'
 import { Layout } from './Layout'
@@ -28,6 +29,7 @@ export function AppRoutes() {
                 {pipelineRoutes}
                 {workflowRoutes}
                 {mapRoutes}
+                {tableRoutes}
                 <Route path="*" element={<NotFoundPage />} />
             </Route>
         </Routes>
