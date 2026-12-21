@@ -1,6 +1,7 @@
 import { ApiError } from '../../api/client'
+import { geoService } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
-import { GeoService, isMappableTable, ReadError, type CatalogEntry, type Collection } from 'open-geo-service'
+import { isMappableTable, ReadError, type CatalogEntry, type Collection } from 'open-geo-service'
 
 type StacLink = { rel?: string; href?: string }
 
@@ -10,14 +11,6 @@ export async function fetchJson<T>(url: string): Promise<T> {
         throw new ApiError(response.status, undefined)
     }
     return (await response.json()) as T
-}
-
-/**
- * This instance, read through its published catalog, as any other app reads it. The browser's
- * session goes with each request on the instance's own pages, so no headers are needed.
- */
-export function geoService(): GeoService {
-    return new GeoService(new URL(instanceUrl('/stac/catalog.json'), window.location.href).href)
 }
 
 /**

@@ -12,7 +12,6 @@ export type TableColumn = {
     'ogs:represents'?: string
     'ogs:key'?: boolean
     /** How a viewer shows the column by default, where its schema says. */
-    'ogs:display'?: 'hidden' | 'shown'
     /** On the column of each period's first day: the dataset's period type. */
     'ogs:period_type'?: string
 }
