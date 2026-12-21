@@ -149,16 +149,18 @@ def list_collections(request: Request) -> dict[str, Any]:
     """Return the openEO /collections response (openEO + STAC compatible)."""
     eligible = _eligible_artifacts_by_dataset()
     collections = []
-    for dataset_id, artifact in eligible.items():
-        try:
-            collections.append(_openeo_collection(dataset_id, artifact, request))
-        except HTTPException as exc:
-            logger.warning(
-                "Skipping collection '%s' from openEO listing: %s",
-                dataset_id,
-                exc.detail,
-            )
-            continue
+    # One reading of the published records for every document, as each links to the others.
+    with ingestion_services.reading_published_records():
+        for dataset_id, artifact in eligible.items():
+            try:
+                collections.append(_openeo_collection(dataset_id, artifact, request))
+            except HTTPException as exc:
+                logger.warning(
+                    "Skipping collection '%s' from openEO listing: %s",
+                    dataset_id,
+                    exc.detail,
+                )
+                continue
 
     base_url = absolute_base(request)
     return {
@@ -178,4 +180,5 @@ def get_collection(dataset_id: str, request: Request) -> dict[str, Any]:
     artifact = ingestion_services.openeo_collection_artifact(dataset_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail=f"Collection '{dataset_id}' not found")
-    return _openeo_collection(dataset_id, artifact, request)
+    with ingestion_services.reading_published_records():
+        return _openeo_collection(dataset_id, artifact, request)

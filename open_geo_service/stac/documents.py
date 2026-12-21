@@ -352,8 +352,10 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
             lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
     lines += ["", "## Provenance", ""]
     lines += _providers(template, artifact, where)
+    restricted = access.restricted_datasets()
     for link in provenance._derived_from(artifact, where):
-        lines.append(f"- Computed from: [{link['title']}]({link['href']})")
+        marker = _RESTRICTED if link["title"] in restricted else ""
+        lines.append(f"- Computed from: [{link['title']}]({link['href']}){marker}")
     for source_url in provenance._source_pages(dataset_id, template):
         lines.append(f"- Source: {source_url}")
     lines.append(f"- Last updated: {artifact.created_at.isoformat()}")

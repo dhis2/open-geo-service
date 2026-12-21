@@ -288,10 +288,12 @@ def _declare_authentication(
     elsewhere does not. With reads public, only what reaches a restricted dataset
     (`ingestions/access.py`) does: the assets and links of its own collection (*restricted*), other
     than those up to the catalogs, and the links to its collection from others, a sub-catalog's
-    `child` or a collection's `derived_from` and `source_for` (*restricted_children*, by href).
+    `child` or a collection's `derived_from` and `source_for` (*restricted_children*, by href). A
+    document with none of these is returned unchanged.
     """
     gated = auth_required_for_read()
-    if not (gated or restricted or restricted_children):
+    linked = {str(link.get("href", "")) for link in document.get("links", [])} & restricted_children
+    if not (gated or restricted or linked):
         return document
     schemes = _auth_schemes()
     refs = list(schemes)
