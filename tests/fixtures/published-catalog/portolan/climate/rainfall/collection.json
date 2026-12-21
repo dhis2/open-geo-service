@@ -1,6 +1,21 @@
 {
   "type": "Collection",
   "id": "rainfall",
+  "cube:dimensions": {
+    "district": {
+      "type": "geometry",
+      "axes": [
+        "x",
+        "y"
+      ],
+      "bbox": [
+        10,
+        0,
+        14,
+        3
+      ]
+    }
+  },
   "table:columns": [
     {
       "name": "district"

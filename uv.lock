@@ -2767,7 +2767,6 @@ version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
-    { name = "pystac" },
 ]
 
 [package.optional-dependencies]
@@ -2807,6 +2806,7 @@ server = [
     { name = "portalocker" },
     { name = "portolan-core" },
     { name = "pyarrow" },
+    { name = "pystac" },
     { name = "pystac-client" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
@@ -2892,7 +2892,7 @@ requires-dist = [
     { name = "portolan-core", marker = "extra == 'server'", specifier = "==0.10.0" },
     { name = "pyarrow", marker = "extra == 'server'", specifier = ">=21" },
     { name = "pyarrow", marker = "extra == 'tables'", specifier = ">=21" },
-    { name = "pystac", specifier = ">=1.10,<2" },
+    { name = "pystac", marker = "extra == 'server'", specifier = ">=1.10,<2" },
     { name = "pystac-client", marker = "extra == 'server'", specifier = ">=0.6.1" },
     { name = "python-dotenv", marker = "extra == 'server'", specifier = ">=1.0.1" },
     { name = "python-multipart", marker = "extra == 'server'", specifier = ">=0.0.29" },

@@ -48,15 +48,16 @@ def icechunk_asset(collection: dict[str, Any]) -> dict[str, Any] | None:
 def kind_of(collection: dict[str, Any]) -> Kind | None:
     """What a collection holds, from its files.
 
-    A raster when it has a data cube or an Icechunk repository; a table when it has a Parquet
-    file and lists its columns but no geometry (STAC's ``table:primary_geometry``); otherwise,
-    with a Parquet file, features, as Portolan counts any GeoParquet. None for anything else.
+    A raster when it has an Icechunk repository; with a Parquet file, a table when it lists its
+    columns but no geometry (STAC's ``table:primary_geometry``), even though a table describes
+    its key columns as data cube dimensions, and otherwise features, as Portolan counts any
+    GeoParquet; a raster again when it has a data cube in other files. None for anything else.
     """
-    # Present counts, even empty, as in JavaScript: an empty list of columns still makes a table.
-    if icechunk_asset(collection) or collection.get("cube:dimensions") is not None:
+    if icechunk_asset(collection):
         return "raster"
-    if not parquet_asset(collection):
-        return None
-    if collection.get("table:columns") is not None and not collection.get("table:primary_geometry"):
-        return "table"
-    return "vector"
+    # Present counts, even empty, as in JavaScript: an empty list of columns still makes a table.
+    if parquet_asset(collection):
+        if collection.get("table:columns") is not None and not collection.get("table:primary_geometry"):
+            return "table"
+        return "vector"
+    return "raster" if collection.get("cube:dimensions") is not None else None

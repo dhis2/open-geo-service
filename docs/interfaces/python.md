@@ -54,7 +54,7 @@ The token goes only to the address's origin: a public file the catalog names on 
 
 ## Tables and feature collections
 
-A table has no fixed schema: its collection's `table:columns` says what each column represents (a feature, a period, a value). A table reports on the features of a feature collection, by their id:
+A table has no fixed schema: its collection lists its columns in `table:columns`, and its data cube fields say what each represents: the feature and period columns are dimensions in `cube:dimensions`, the values are data variables in `cube:variables`. A table reports on the features of a feature collection, by their id:
 
 <!-- fmt: off -->
 ```python

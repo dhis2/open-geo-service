@@ -36,7 +36,6 @@ classifiers = [
 # HTTP (discover datasets, list processes/workflows, run process graphs).
 dependencies = [
     "httpx>=0.28.1",
-    "pystac>=1.10,<2",
 ]
 
 [project.optional-dependencies]
@@ -61,6 +60,8 @@ server = [
     # Overlap-weighted zonal statistics for `aggregate_spatial_weighted`, through xvec.
     "exactextract>=0.3.0",
     "fastapi>=0.100.0",
+    # Builds the STAC documents the instance publishes; the client reads them as plain JSON.
+    "pystac>=1.10,<2",
     # The SPDX register, for validating and canonicalising a template's declared `license`.
     # Vendoring the identifier list instead would avoid the dependency but go stale silently;
     # this package is the one SPDX tooling in Python agrees on, and it is pure Python.
