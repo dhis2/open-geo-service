@@ -183,6 +183,20 @@ test('opens narrowed to the feature and period its address names', async () => {
                 .map((header) => header.firstChild?.textContent),
         ).toEqual(['district', 'period', 'share (%)']),
     )
+
+    // A sort on a column hidden again is dropped, so the table and its download still read.
+    const saved = downloads()
+    fireEvent.click(screen.getByLabelText('Show all columns'))
+    const headers = () => within(screen.getByRole('grid')).getAllByRole('columnheader')
+    await waitFor(() => expect(headers().map((header) => header.firstChild?.textContent)).toContain('class'))
+    fireEvent.click(headers().find((header) => header.firstChild?.textContent === 'class')!)
+    fireEvent.click(screen.getByLabelText('Show all columns'))
+    await waitFor(() => expect(headers()).toHaveLength(3))
+    fireEvent.click(screen.getByText('Download CSV'))
+    await waitFor(() => expect(saved.has('cover_by_district_D1_2024-01.csv')).toBe(true))
+    expect(await saved.get('cover_by_district_D1_2024-01.csv')!.text()).toBe(
+        'district,period,share (%)\r\nD1,2024-01,20\r\nD1,2024-01,80\r\n',
+    )
 })
 
 test("downloads a feature collection's rows as GeoJSON, with their geometries", async () => {

@@ -92,7 +92,9 @@ function Rows({ id, collection, byFeature }: { id: string; collection: Collectio
     const hidden = useMemo(() => new Set(showAll ? [] : byDefault), [showAll, byDefault])
     const names = useMemo(() => shownColumns(shown, collection, hidden), [shown, collection, hidden])
     const data = useFrame(shown, names)
-    const [orderBy, setOrderBy] = useState<OrderBy>([])
+    const [sortedBy, setOrderBy] = useState<OrderBy>([])
+    // A sort on a column since hidden is dropped: the frame has only the columns shown.
+    const orderBy = useMemo(() => sortedBy.filter(({ column }) => names.includes(column)), [sortedBy, names])
     // What the table shows, in its order, as a file named after the dataset and the choices made.
     const download = async (format: 'csv' | 'geojson') => {
         const rows = await rowsInOrder(data, shown, orderBy)
