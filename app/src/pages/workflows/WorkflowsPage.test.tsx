@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { choose, FRAME, renderApp } from '../../test/render'
 import { destinations, inputs, workflows as pipelineWorkflows } from '../pipelines/fixtures'
@@ -127,8 +127,12 @@ test('shows a workflow: its description, parameters, outputs and the recipes tha
     expect(screen.queryByText('Keep it up to date')).toBeNull()
 })
 
-test('runs a workflow a pipeline can run, shows its values, and keeps them in a table from the run', async () => {
-    const aggregate = pipelineWorkflows.items[0]!
+test('runs a workflow a pipeline can run, shows its values, and keeps or saves them in a table', async () => {
+    // Its interval is optional, as for aggregate_by_features: a dataset with no time axis takes none.
+    const aggregate = {
+        ...pipelineWorkflows.items[0]!,
+        fields: pipelineWorkflows.items[0]!.fields.map((f) => (f.kind === 'interval' ? { ...f, required: false } : f)),
+    }
     const fromTable = {
         id: 'values_from_table',
         summary: 'The values a table dataset holds',
@@ -138,6 +142,20 @@ test('runs a workflow a pipeline can run, shows its values, and keeps them in a 
     const api = {
         ...API,
         ...inputs,
+        // A dataset with no time axis is offered by name alone.
+        'GET /datasets': {
+            items: [
+                ...inputs['GET /datasets'].items,
+                {
+                    dataset_id: 'elevation',
+                    dataset_name: 'Elevation',
+                    period_type: null,
+                    extent: { temporal: null },
+                    itemType: 'coverage',
+                    publication: { status: 'published' },
+                },
+            ],
+        },
         'GET /pipelines/workflows': { items: [aggregate, fromTable], default: aggregate.id },
         'GET /pipelines/destinations': destinations,
         'GET /features/districts/names': { names: { D1: 'Bo' } },
@@ -152,19 +170,38 @@ test('runs a workflow a pipeline can run, shows its values, and keeps them in a 
                 : new Response('feature_id,period_start,value\nD1,2025-01-01,3.14159\n"a, b",2025-01-01,2\n', {
                       headers: { 'Content-Type': 'text/csv' },
                   }),
+        // The first save is refused, as the server refuses a table another writer keeps.
+        'POST /tables': async (request: Request) =>
+            ((await request.json()) as { dataset_id: string }).dataset_id === 'rain_piped'
+                ? new Response(JSON.stringify({ detail: "table dataset 'rain_piped' is written by pipeline 'p1'" }), {
+                      status: 409,
+                      headers: { 'Content-Type': 'application/json' },
+                  })
+                : new Response(JSON.stringify({ status: 'accepted' }), {
+                      status: 202,
+                      headers: { 'Content-Type': 'application/json', Location: '/ingestions/jobs/save-1' },
+                  }),
+        'GET /ingestions/jobs/save-1': {
+            jobID: 'save-1',
+            processID: 'table save',
+            status: 'successful',
+            createdAt: '2026-12-16T10:00:00Z',
+        },
     }
     const requests = renderApp('/workflows/aggregate_by_features', api)
     expect((await screen.findByText('Keep it up to date')).closest('a')?.getAttribute('href')).toBe(
         '/new-pipeline?workflow=aggregate_by_features&destination=table',
     )
 
-    // Nothing runs until the required fields are filled in.
+    // Nothing runs until the required fields are filled in, and an interval is given whole or not at all.
+    fireEvent.change(screen.getByLabelText('From (optional)', { exact: false }), { target: { value: '2025-01-01' } })
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect((await screen.findAllByText('Required')).length).toBe(4)
+    expect((await screen.findAllByText('Required')).length).toBe(2)
+    expect(screen.getByText('Give From and To together')).toBeTruthy()
     expect(requests.some((r) => r.call === 'POST /result')).toBe(false)
 
-    fireEvent.change(screen.getByLabelText('From', { exact: false }), { target: { value: '2025-01-01' } })
-    fireEvent.change(screen.getByLabelText('To', { exact: false }), { target: { value: '2025-01-31' } })
+    fireEvent.change(screen.getByLabelText('To (optional)', { exact: false }), { target: { value: '2025-01-31' } })
+    await choose('dataset_id', 'Elevation')
     await choose('dataset_id', 'Rain, monthly (monthly, 2025-01 to 2025-02)')
     await choose('geometries', 'Districts (2 features, Polygon)')
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
@@ -201,9 +238,68 @@ test('runs a workflow a pipeline can run, shows its values, and keeps them in a 
         },
     })
 
+    // Saving runs the workflow again on the server, with the run's inputs, and links to the table.
+    const saveTo = async (id: string) => {
+        fireEvent.change(screen.getByLabelText('Table id', { exact: false }), { target: { value: id } })
+        fireEvent.click(screen.getByRole('button', { name: 'Run and save to table' }))
+    }
+    expect(
+        screen.getByText(
+            /replace the periods wholly inside 2025-01-01 to 2025-01-31; a period the dates cover in part gets its values and keeps only the rows the run lacks/,
+        ),
+    ).toBeTruthy()
+    await saveTo('Rain table')
+    expect(await screen.findByText('Lowercase letters, digits, _ and -, starting with a letter')).toBeTruthy()
+    await saveTo('rain_piped')
+    expect(await screen.findByText("table dataset 'rain_piped' is written by pipeline 'p1'")).toBeTruthy()
+    await saveTo('rain_districts')
+    expect((await screen.findByText('View the table')).closest('a')?.getAttribute('href')).toBe(
+        '/datasets/rain_districts',
+    )
+    expect(requests.filter((r) => r.call === 'POST /tables').at(-1)?.body).toEqual({
+        dataset_id: 'rain_districts',
+        name: null,
+        workflow: {
+            id: 'aggregate_by_features',
+            arguments: { dataset_id: 'rain_monthly', geometries: { from_features: 'districts' } },
+        },
+        start: '2025-01-01',
+        end: '2025-01-31',
+    })
+
+    // A dataset with no time axis runs and saves with no interval.
+    fireEvent.change(screen.getByLabelText('From (optional)', { exact: false }), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('To (optional)', { exact: false }), { target: { value: '' } })
+    await choose('dataset_id', 'Elevation')
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    await waitFor(() => expect(requests.filter((r) => r.call === 'POST /result').length).toBe(3))
+    const elevationRun = requests.filter((r) => r.call === 'POST /result').at(-1)?.body as {
+        process: { process_graph: { run: { arguments: unknown } } }
+    }
+    expect(elevationRun.process.process_graph.run.arguments).toEqual({
+        dataset_id: 'elevation',
+        geometries: { from_node: 'features_districts' },
+    })
+    await screen.findByText('2 rows.')
+    expect(screen.getByText(/replaces the whole table, as no dates were given/)).toBeTruthy()
+    await saveTo('heights')
+    await waitFor(() =>
+        expect(requests.filter((r) => r.call === 'POST /tables').at(-1)?.body).toEqual({
+            dataset_id: 'heights',
+            name: null,
+            workflow: {
+                id: 'aggregate_by_features',
+                arguments: { dataset_id: 'elevation', geometries: { from_features: 'districts' } },
+            },
+            start: null,
+            end: null,
+        }),
+    )
+
     // Keeping it opens the pipeline form with the run's inputs bound; each run gives the interval.
-    fireEvent.click(within(screen.getByText('Download CSV').parentElement!).getByText('Keep it up to date'))
-    expect(await screen.findByText('Rain, monthly (monthly, 2025-01 to 2025-02)')).toBeTruthy()
+    const keep = screen.getByRole('region', { name: 'Keep these values' })
+    fireEvent.click(within(keep).getByRole('button', { name: 'Keep it up to date' }))
+    expect(await screen.findByText('Elevation')).toBeTruthy()
     expect(screen.getByText('Districts (2 features, Polygon)')).toBeTruthy()
     expect((screen.getByPlaceholderText('Supplied by each run') as HTMLInputElement).value).toBe('')
 

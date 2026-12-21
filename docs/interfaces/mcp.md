@@ -4,7 +4,7 @@ An instance can serve an [MCP](https://modelcontextprotocol.io) endpoint at `/mc
 
 MCP is an open standard. Any MCP client works: Claude, ChatGPT, GitHub Copilot, Gemini CLI, code editors, or a model running locally. The assistant chooses the dataset and the area; the instance computes every value, and each result includes the openEO process graph that produced it, so an answer can be checked and reproduced without the assistant.
 
-This is a first version, off by default. The endpoint will be updated as GeoService develops: tools, their arguments and their results may change between releases, so check them again after an upgrade rather than relying on today's shape.
+This is a first version, off by default. The endpoint will be updated as Open Geo Service develops: tools, their arguments and their results may change between releases, so check them again after an upgrade rather than relying on today's shape.
 
 ## Enable it
 

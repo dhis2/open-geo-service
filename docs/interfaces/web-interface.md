@@ -10,6 +10,7 @@ which answers JSON.
 | -------------- | --------- | ---------------------------------------------------------------------------------- |
 | Overview       | `/app/`   | Instance overview, the datasets it holds, the data sources and workflows it offers |
 | **Map viewer** | `/app/map` | View published datasets on an interactive map                                    |
+| **Table viewer** | `/app/table` | List the stored rows of a published table or feature collection                |
 | openEO editor  | `/openeo/` | The openEO Web Editor, served by the instance and connected to it                 |
 | API docs       | `/docs`   | Interactive Swagger documentation for the REST API                                 |
 
@@ -107,13 +108,21 @@ recipe runs it again when their input is updated. The process graph itself is at
 
 A workflow a pipeline can run, one that returns values per area such as
 `aggregate_by_features`, has a **Run** form with a field per parameter, as the pipeline form has,
-and a range. The run goes through `POST /result` while the page waits, and stores nothing: its
+and a range, From and To, which is optional where the workflow's interval is: leave it empty for a
+dataset with no time axis, such as elevation. The run goes through `POST /result` while the page waits, and stores nothing: its
 values are shown as a table, to three decimals and with each area's name beside its id
 (`GET /features/{collection_id}/names`), with the full CSV to download. A feature
 collection is loaded by id in the graph the page sends, as a pipeline loads it, rather than sent
-as geometry. Running takes a signed-in user where authentication is on. **Keep it up to date** on
-a run opens the pipeline form with the run's inputs bound and the `table` destination. Other
-workflows cannot yet be started from the page.
+as geometry. Running takes a signed-in user where authentication is on. Under a run's values, **Keep these
+values** offers an operator two ways to keep them. **Keep it up to date** opens the pipeline form with the run's inputs bound and the `table` destination. **Run and
+save to table** saves the values once instead, for values wanted once or with no period
+(`POST /tables`): it asks for the table's id and name, runs the workflow again on the server with
+the run's inputs, as a job whose progress it shows, and links to the table when it is done. Leaving
+Name blank keeps the name of a table saved before. Saved again with From and To, the values replace
+the periods wholly inside them, and a period they cover in part keeps only the rows the run lacks;
+saved without them, or to a table with no period, they replace the whole table. A table a pipeline
+keeps refuses the save, and so does a period a later run has written since, with the reason shown.
+Other workflows cannot yet be started from the page.
 
 ### The process page (`/app/processes/{process_id}`)
 
@@ -180,7 +189,8 @@ restarting Open Geo Service. If a change cannot be applied, the page shows why.
 Selecting a dataset opens its page: a larger preview, the full description, and everything
 known about it — variable, units, period, coverage, resolution and bounding box; source,
 licence, providers and how it is made (fetched, or produced by a named workflow); publication
-and update status; colour scale; and its version history. Links lead to the map viewer, the
+and update status; colour scale; and its version history. Links lead to the map viewer
+(**View as map**), the table viewer for a table or feature collection (**View as table**), the
 Zarr store, the STAC collection and the JSON metadata.
 
 The dataset's metadata is at `/datasets/{dataset_id}`.
@@ -238,7 +248,7 @@ The map viewer renders **published** datasets directly in the browser; only publ
 appear here. It reads them from the instance's STAC catalog (`/stac/catalog.json` and the
 raster, vector and table catalogs it links), as any STAC client would, so what the map shows is what
 the catalog describes. A dataset anyone may read from the bucket, with `storage.public_url`
-set, is read from there, its collection and files alike, without GeoService
+set, is read from there, its collection and files alike, without Open Geo Service
 ([instance guide](../setup/instance-guide.md)). Rasters are read from their Icechunk repositories at the
 `main` branch, vector datasets from vector tiles, and table datasets from their Parquet file,
 read whole, their periods named from the period type in the collection. The browser reads a raster's chunks
@@ -252,9 +262,10 @@ branch moves, on every open.
   on click. The viewer reads the collection's vector tiles, fetching only the tiles in view,
   and draws them with the collection's style, which carries the attribution its licence
   requires.
-- **Table datasets** — a table whose rows each hold a value of one feature in one period, such
-  as a pipeline's values per district and month, is drawn over the feature collection it
-  reports on: each feature coloured by its value, with a slider over the periods and a dropdown
+- **Table datasets** — a table whose rows each hold a value of one feature, such as a pipeline's
+  values per district and month, or elevation per station, is drawn over the feature collection it
+  reports on: each feature coloured by its value, with a slider over the periods (none for a table
+  with no period) and a dropdown
   for each other choice its rows hold (a class, the value column). A table reports on one
   collection, the first its rows name; rows naming another are not drawn. The colour
   scale spans every period, so a colour means the same value as you move the slider, and a click
@@ -279,11 +290,46 @@ branch moves, on every open.
 The viewer sits under the same header and navigation as the other pages. To link to one
 dataset, use `/app/map?dataset={dataset_id}`: the viewer opens with that dataset selected, and
 choosing another dataset updates the address, so what is in the address bar can always be
-shared. A dataset page's **Open in map viewer** button uses the same link. The address `/map`
+shared. A dataset page's **View as map** button uses the same link. The address `/map`
 leads here too.
 
 If a dataset doesn't show up, confirm it was ingested with **Publish** enabled — only
 published datasets are listed.
+
+---
+
+## The table viewer (`/app/table`)
+
+The table viewer lists the stored rows of a **published** table dataset or feature collection.
+The browser reads the dataset's Parquet file where its STAC collection names it, as the map viewer
+and any other client of the catalog do, with the reader's own access, so a restricted dataset
+shows its rows to a signed-in reader who may read it. The table draws only the
+rows in view, so a table of tens of thousands of rows scrolls freely, and a column heading sorts
+by that column. A value column is headed by its unit, numbers are right-aligned, a table's period
+is named beside its first day (`2026-01`), and a feature's geometry is shown as its type.
+
+Some columns are hidden until **Show all columns** is ticked: the columns that describe a value
+rather than tell rows apart, such as a feature's name, the value's unit and coverage, and when a
+row was written; a column that holds one value in every row, or none, such as the collection a
+table reports on or a reducer column the table does not use; and each period's first day, which
+`period` names. This follows what the table's STAC collection says each column is, and the rows it
+holds, not its name, so it works for any table schema, and a table holding both `mean` and `sum`
+rows keeps its reducer column. The feature, the period and the values are always shown, so a table
+of one feature still says which.
+
+A table can be narrowed to one **Feature**, all its periods, or one **Period**, all its features,
+or both; features are offered by the names their collection gives them. It shows the rows as
+stored; it does not group or compute.
+
+**Download CSV** saves what the table shows: the rows chosen, in the order they are sorted, with
+the columns shown under their headings, such as `value (mm)`. A feature collection also offers
+**Download GeoJSON**, with each feature's geometry and its shown columns as properties; a
+GeoParquet bounding box column becomes each feature's GeoJSON `bbox`. For every
+column of a table, or a range of periods, use the dataset's rows API or its Parquet file.
+
+As in the map viewer, `/app/table?dataset={dataset_id}` opens it on one dataset, and choosing
+another updates the address; `&feature={feature_id}` and `&period={period}` (`2026-01`) open it
+narrowed. A dataset page's **View as table** button links to the dataset.
 
 ---
 

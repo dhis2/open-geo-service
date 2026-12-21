@@ -1,4 +1,4 @@
-# The lightweight client is import-safe with only the base deps (httpx, pystac),
+# The lightweight client is import-safe with only the base dependency (httpx),
 # so it can be re-exported at the top level without pulling in the server stack.
 from open_geo_service.client import GeoService
 

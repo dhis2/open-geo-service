@@ -2,7 +2,7 @@
 
 Everything an instance stores lives in its data folder, the `data_dir` set in `geoservice.yaml`.
 The datasets sit in `catalog/`, one folder per dataset, laid out as a
-[Portolan](https://spec.portolan-sdi.org/) catalog. GeoService's own state sits beside it.
+[Portolan](https://spec.portolan-sdi.org/) catalog. Open Geo Service's own state sits beside it.
 
 ```
 data/
@@ -31,7 +31,7 @@ data/
         <stamp>-<uuid>.parquet   the current Parquet file; a replaced one stays a minute
   state.sqlite3                  the state database: the dataset records, which name each
                                  dataset's current files, the restricted datasets' readers,
-                                 jobs, schedules, pipelines and the rest of GeoService's state
+                                 jobs, schedules, pipelines and the rest of Open Geo Service's state
   state.sqlite3-wal  -shm        its write-ahead log, while a process has it open
   state.initialized              says the instance has a database: keep it (see below)
   tmp/                           files being written
@@ -46,7 +46,7 @@ data/
 - **A dataset has one folder, named by its id**, from its first write, published or not.
   Publishing changes the record, not the files. A dataset id starts with a lowercase letter and
   holds only lowercase letters, digits, `_` and `-`, at most 128 characters.
-- **Nothing GeoService keeps for itself lives under `catalog/`**: no locks, markers or
+- **Nothing Open Geo Service keeps for itself lives under `catalog/`**: no locks, markers or
   half-written files. A file is written in `tmp/` and moved into place, so a reader of
   `catalog/` never sees a partial file.
 - **Every file is written through one object interface** (the `storage` package), flushed to disk before
@@ -115,10 +115,10 @@ are written and read through the same storage package, with the same timeouts an
 every client, so an unreachable bucket fails a write within seconds. A file written in `tmp/`
 is uploaded, in parts when it is large, and appears in the bucket only whole. A create-only
 write is decided by the bucket's conditional write, which the server has to support: RustFS,
-which the tests run against, does. GeoService still serves `/stac` and the file downloads from
+which the tests run against, does. Open Geo Service still serves `/stac` and the file downloads from
 the bucket.
 
-Each file GeoService writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
+Each file Open Geo Service writes is stored with the `Content-Type` and `Cache-Control` that `/stac`
 sends for it, so a client reading the bucket directly gets the same. The headers are set when an
 object is written: an object already in the bucket keeps the ones it was written with until it
 is replaced, and data files are never rewritten. Icechunk writes its own
@@ -127,14 +127,14 @@ objects without them: a CDN in front of the bucket should mark an Icechunk store
 guide's "A CDN in front" has the setup, and CORS for browsers).
 
 With `public_reads: true`, anyone can read the catalog's own documents and the folder of every
-published dataset straight from the bucket, without GeoService. The writer keeps one statement
+published dataset straight from the bucket, without Open Geo Service. The writer keeps one statement
 in the bucket policy that allows it, rewritten with the catalog, so it follows every publication
 and every change to a dataset's readers. A restricted dataset, a dataset not yet published, the
 writer's lease and everything outside `catalog/` stay private, and nothing is public while every
 read needs sign-in. As the bucket takes no sign-in, the catalog's links to a restricted dataset
-name it on GeoService, at `GEOSERVICE_BASE_URL`; without that setting they stay relative, and a
+name it on Open Geo Service, at `GEOSERVICE_BASE_URL`; without that setting they stay relative, and a
 client reading from the bucket cannot follow them. A policy the bucket refuses is not left as it was: the statement is removed,
-so the bucket is read through GeoService until a write succeeds. The setup is in
+so the bucket is read through Open Geo Service until a write succeeds. The setup is in
 [Run on an S3 bucket](../setup/s3-bucket.md#public-reads).
 
 With `public_url` as well, the address clients read `catalog/` from (the bucket's, or a CDN's in
@@ -143,11 +143,11 @@ data, tiles, style and thumbnail of `/collections/{id}`, which the map viewer re
 address is `public_url` followed by its path in `catalog/`, so the relative links of a document
 read from there stay in the bucket. A feature collection's style in the catalog names its tiles
 there too. The API sends clients to the bucket for a dataset only once the catalog's documents
-for it are there. After the bucket refuses the policy, the API and the styles point at GeoService
+for it are there. After the bucket refuses the policy, the API and the styles point at Open Geo Service
 until a write is in force again.
 
 With `read_role`, readers of a dataset that needs sign-in can read it straight from the bucket
-too, restricted datasets included. GeoService decides who may read when a reader asks for a
+too, restricted datasets included. Open Geo Service decides who may read when a reader asks for a
 credential (`GET /datasets/{id}/credentials`), with the check every read of the dataset gets; the
 bucket enforces it on every read. The credential reads the dataset's folder,
 `catalog/{kind}/{id}/`, and nothing else, for 30 minutes: the writer assumes the role with STS and
@@ -155,8 +155,8 @@ narrows the session to that folder, which AWS, MinIO and RustFS support alike. S
 collection links to the credential (`rel: credentials`, written only with `GEOSERVICE_BASE_URL`)
 and names each file's address in the bucket as the asset's `alternate.s3`, with where the bucket
 is in `storage:schemes`. How a reader uses it is in
-[Run on an S3 bucket](../setup/s3-bucket.md#reads-of-what-needs-sign-in). GeoService's own
-clients, the Python client and the map viewer, still read such a dataset through GeoService.
+[Run on an S3 bucket](../setup/s3-bucket.md#reads-of-what-needs-sign-in). Open Geo Service's own
+clients, the Python client and the map viewer, still read such a dataset through Open Geo Service.
 
 Two costs come with it. Revoking a reader takes effect when their credential expires, up to 30
 minutes later. And a reader's credential reads the whole folder, so a raster's unpublished commits
@@ -169,7 +169,7 @@ Docker when Docker is running, and are skipped otherwise.
 
 ## Records and the catalog
 
-The dataset records decide what GeoService advertises. The STAC catalog in `catalog/` is a view
+The dataset records decide what Open Geo Service advertises. The STAC catalog in `catalog/` is a view
 of them that can be rebuilt from them at any time. The records are rows of the state database
 (`ingestions/records.py`), separate from the file storage interface, and stay on the instance's
 disk when the datasets move to object storage. Code reads them through `ingestions/services.py`.
@@ -185,7 +185,7 @@ disk when the datasets move to object storage. Code reads them through `ingestio
 
 ## The state database
 
-`state.sqlite3` holds everything GeoService keeps about the datasets and its own work: the dataset
+`state.sqlite3` holds everything Open Geo Service keeps about the datasets and its own work: the dataset
 records and restrictions, native and openEO jobs, stored process graphs, pipelines, schedules and
 their last results, the notification queue, delivery reservations, and the stores due for
 collection. Each store is a table, and each write one short transaction, so a write killed part
@@ -227,7 +227,7 @@ writes none of it, so after an upgrade the writer starts first.
   and data, but no `collection.json`, and no catalog links to it.
 - **Every link stays inside `catalog/`.** Links between documents are relative, and so are the
   data assets: the Icechunk store, the GeoParquet and PMTiles files, the Parquet file, the
-  thumbnail, so the catalog can be read from any host without GeoService.
+  thumbnail, so the catalog can be read from any host without Open Geo Service.
 - **What needs the public address is written only with it.** The host provider's address is
   written only when `GEOSERVICE_BASE_URL` is set. So is a feature collection's MapLibre style, a file in its
   `styles/` folder that its `style` asset links: MapLibre resolves the tiles URL in a style
@@ -249,7 +249,7 @@ write branch included, as Icechunk readers open the repository rather than one b
 
 So do not serve `catalog/` itself from a static host or a public bucket: it would serve the
 unpublished datasets too, and a restricted dataset's files, which `/stac` serves only to its
-readers. A public copy needs an export of the published datasets, which GeoService does not have
+readers. A public copy needs an export of the published datasets, which Open Geo Service does not have
 yet. The documents of an instance that requires sign-in also name its
 sign-in schemes (`auth:schemes`), which a copy hosted elsewhere would advertise. openEO's
 `/collections` are still built on request, from the same builders, with absolute links. Their

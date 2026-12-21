@@ -197,6 +197,12 @@ function Updates({ dataset, template }: { dataset: Dataset; template: Template |
                 ingest a range there again, or sync with <Code>POST /sync/{id}</Code> to add the periods after the
                 latest. A value fetched again replaces the one before, so the table holds current values only.
             </p>
+        ) : dataset.provenance?.producer_kind === 'workflow_run' ? (
+            <p className={styles.note}>
+                Saved once from a workflow run, so nothing updates it on its own: run and save it to this table again
+                from the workflow&apos;s page. A save with dates replaces the periods wholly inside them and updates
+                those it covers in part; a save without dates, or to a table with no period, replaces the whole table.
+            </p>
         ) : (
             <p className={styles.note}>
                 The pipeline that computes this table writes its rows. A value written again replaces the one before, so
@@ -298,15 +304,18 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const query = `?dataset=${encodeURIComponent(id)}`
-    const sendsToDhis2 = published && mayOperate && kind === 'table'
+    // DHIS2 takes a value per period, so a table with no period has nothing it can send.
+    const sendsToDhis2 = published && mayOperate && kind === 'table' && Boolean(dataset.period_type)
     return (
         <Section title="Access">
             <LinkButtons>
                 {published && onMap && (
                     <Link className={primaryLink} to={`/map${query}`}>
-                        Open in map viewer
+                        View as map
                     </Link>
                 )}
+                {/* A table's or feature collection's stored rows; a raster has none. */}
+                {published && kind !== 'raster' && <Link to={`/table${query}`}>View as table</Link>}
                 {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
                 {published && mayOperate && kind === 'raster' && (
                     <Link to={`/new-pipeline${query}`}>Create pipeline</Link>

@@ -174,7 +174,7 @@ A request that cannot run answers with a message that says why:
 | `404` | No data source with that id, or no extent configured |
 | `409` | The source cannot serve the requested range (no data, periods out of order or with gaps), an `overwrite` would shorten a published dataset, another write of the same store is running, or a raster or vector data source shares its id with a table |
 | `502` | The data provider failed, could not be reached, or the instance lacks access to it |
-| `504` | The HTTP client reports that the provider did not answer in time. A remote Zarr read that runs past its overall five-minute limit is still a `500`: that limit raises the same error as GeoService's own locks, so it is not taken for the provider's |
+| `504` | The HTTP client reports that the provider did not answer in time. A remote Zarr read that runs past its overall five-minute limit is still a `500`: that limit raises the same error as Open Geo Service's own locks, so it is not taken for the provider's |
 | `503` | The server is a reader (`role: reader`), which refuses every write |
 
 A `502` covers these cases:
@@ -278,12 +278,12 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9000/datase
   next run.
 - **404** for an id with no dataset.
 - **503** when the dataset is deleted but some of its files could not be removed, as when the
-  bucket is unreachable. Deleting it again, or restarting GeoService, removes them; until then
+  bucket is unreachable. Deleting it again, or restarting Open Geo Service, removes them; until then
   nothing can be ingested under the id.
 
 What stays: the dataset's access restriction, so data ingested again under the same id is as
 restricted as before (lift it with `PUT /datasets/{dataset_id}/access`), and its dataset
-template, unless GeoService generated it for an openEO job's result.
+template, unless Open Geo Service generated it for an openEO job's result.
 
 ## Rasters: Icechunk repositories
 
@@ -325,10 +325,10 @@ variables. Its data at full resolution is level `0`, so its `xarray:open_kwargs`
 ### Versions, branches and rollback
 
 Writers commit to the `ingest` branch; readers open `main`, which publishing moves. Every reader
-opens it: STAC, openEO, and tools outside GeoService. `main` is the branch Icechunk
+opens it: STAC, openEO, and tools outside Open Geo Service. `main` is the branch Icechunk
 readers open by default, so GDAL, the Icechunk libraries and QGIS get the published version
 without being told a branch. Until a dataset is first published, `main` is the repository's
-initial, empty snapshot, and GeoService's own pages read `ingest` for it.
+initial, empty snapshot, and Open Geo Service's own pages read `ingest` for it.
 
 - **An ingest or sync** commits the periods it fetches to `ingest` in batches of the plugin's
   `commit_batch_size`, as one snapshot per run: later batches amend the run's first commit. When
@@ -584,8 +584,52 @@ that collection's rows of other versions. No history is kept.
 later job wrote is never replaced by an earlier job's, so a run delivered late leaves newer values
 in place. A value from a table template's data source has no `computed_at`.
 
-A table has one writer: the pipeline that first delivered to it, or the table template of the
-same id. A pipeline with the `table` destination creates its table on its first delivery (see
+A workflow's values can also be saved once, with no pipeline: `POST /tables` runs the workflow
+and writes its result to a table dataset, created on the first save. This suits values that are
+computed rarely, such as elevation per health facility:
+
+```bash
+curl -s -X POST http://127.0.0.1:9000/tables -H 'Content-Type: application/json' -d '{
+  "dataset_id": "facility_elevation",
+  "name": "Elevation per facility",
+  "workflow": {
+    "id": "aggregate_by_features",
+    "arguments": {"dataset_id": "copernicus_dem", "geometries": {"from_features": "facilities"}, "method": "mean"}
+  }
+}'
+```
+
+A dataset with no time axis gives one row per feature, in the `static_aggregation` schema; only
+`POST /tables` writes it, since a pipeline follows periods and refuses a result with no time axis.
+For a dataset with periods, `start` and `end` (period names, such as `2026-01`, dates or
+timestamps) give the interval the workflow's temporal-interval parameter receives, and the rows
+have the `aggregation` schema. An interval bound in the workflow's arguments, such as
+`"temporal_extent": ["2026-03-01", "2026-03-31"]`, is the save's interval in the same way, and
+so, when neither is given, is the default the workflow declares for it; a request that gives both
+is refused with 400, and so is a workflow that needs an interval and is given none. A timestamp
+with an offset is read as its UTC time.
+
+Saved again, the result replaces what it covers: a save without an interval replaces the whole
+table, and one with an interval replaces the rows of the periods wholly inside it and keeps the
+others, so a later interval adds its periods. A period the interval covers in part, as
+`2026-01-15` to `2026-02-15` covers January and February, or `2026-01-01T12:00:00` to
+`2026-02-28` covers January, keeps its rows: the save updates those it has values for. A date as
+the end includes only its own day, so to replace whole dekads of a dekadal source the interval
+ends on the last day of its last dekad (`2026-01-31`, not `2026-01-21`). A table without periods
+is replaced whole by any save. A period the save replaces but has no values for is left empty. A
+save is refused with 409, and nothing is written, when a run that started after its own last
+wrote a period it replaces, or left it empty.
+
+The run is in-process, so `Prefer: respond-async` returns 202 with a job under
+`/ingestions/jobs/` for a long one, after the same checks of the request, so one that cannot be
+saved is refused at once; cancelling that job before it writes leaves the table as it was. A run
+that read a restricted dataset is refused with 409, as `POST /result` is, and nothing is written.
+A save without a `name` keeps the table's name. The request requires the operator role.
+
+A table has one writer: the pipeline that first delivered to it, `POST /tables`, or the table
+template of the same id. A pipeline whose destination names a table dataset another pipeline, a
+save or a template writes fails its check, a save to a table a pipeline or a template writes is
+refused with 409, and the store refuses a write from any other writer. A pipeline with the `table` destination creates its table on its first delivery (see
 [Pipelines](../automation/pipelines.md)); the rows take the period type of the workflow's result, the source
 dataset's units, and the `reducer` the aggregation used. A feature without a value in a period,
 such as one with no land in an elevation band, has no row there: a delivery leaves it out and
@@ -596,15 +640,31 @@ A computed table has no template, so its `source`, `license` and `providers` com
 datasets it was computed from, the feature collection among them. One licence shared by every
 source is the table's; several with SPDX identifiers make an SPDX expression; any without one
 makes it `other`. `/datasets/{dataset_id}` shows, under `provenance`, the job that computed its
-latest rows.
+latest rows, or `producer_kind: "workflow_run"` for a save. A feature collection it read is marked
+`changed` once a newer version of the collection is registered: a facility added or moved is not
+in the table until it is saved again, or the pipeline runs again.
 
-A published table is a STAC collection with `table:columns` (each column's name, type and
-description, what it represents as `ogs:represents`, and `ogs:key: true` on key columns), the
-period type on the `period_start` column (`ogs:period_type: monthly`), so periods can be named from
-the file alone, `table:row_count`, a temporal extent from the first to the last `period_start`, and the Parquet
-file as its `data` asset. It links the datasets it was computed from as `derived_from`. A table of
-one value per feature and period also has `renders.default`, its colours, and a `thumbnail` of its
-latest period, drawn only while every reader of the table may read the feature collection it
+A published table is a STAC collection with `table:columns` (each column's name, type,
+description and, for a value, unit), `table:row_count`, a temporal extent from the first to the
+last `period_start`, and the Parquet file as its `data` asset. What each column is, standard fields
+say, so a client needs no column names:
+
+- `table:primary_key` lists the key columns, and `table:primary_datetime` names the period column.
+- `cube:dimensions` has the key columns as the axes of a datacube: the feature column a `geometry`
+  dimension with the bounding box of its features, the period column a `temporal` one, and each
+  other key column that holds a value (the feature collection, the reducer, a class) a dimension
+  listing its values. The temporal dimension's `step` names the periods: `P1M` is monthly
+  (`2026-01`), `P7D` weekly, `P3M` quarterly and `P1Y` yearly; dekads, which have no duration,
+  list their first days as `values`.
+- `cube:variables` has the value columns as `data` variables, with their unit, and every other
+  column as an `auxiliary` one.
+
+The table's feature column joins to the `table:primary_key` of the feature collection it links as
+`related`, the one whose id its collection dimension lists, whether or not it was computed from
+it. Only the datasets it was computed from are linked as `derived_from`. A table of
+one value per feature, in one period where it has periods, also has `renders.default`, its colours,
+and a `thumbnail` of its latest period (a table with no period, such as elevation per station, is
+drawn as one period), drawn only while every reader of the table may read the feature collection it
 draws.
 
 Table schemas and table templates, for data that arrives already aggregated, are described in
@@ -635,8 +695,8 @@ extensions and assets it declares:
 
 | | Raster | Feature collection or table |
 | --- | --- | --- |
-| Extensions | `datacube`, `zarr`, `projection` | `table` (and `projection` for a feature collection) |
-| Describes the data with | `cube:dimensions`, `cube:variables` | `table:row_count`, `table:columns`, and `table:primary_geometry` for a feature collection |
+| Extensions | `datacube`, `zarr`, `projection` | `table`, and `datacube` for a table or `projection` for a feature collection |
+| Describes the data with | `cube:dimensions`, `cube:variables` | `table:row_count`, `table:columns`, `table:primary_key`, and `table:primary_geometry` for a feature collection or `cube:dimensions` and `cube:variables` for a table |
 | Data asset | `icechunk`, `application/vnd.zarr+icechunk` | `data`, `application/vnd.apache.parquet` |
 
 All carry the same envelope: the licence, a `license` link when it is a URL rather than an SPDX
@@ -646,8 +706,10 @@ Worth knowing about a feature collection's document:
 
 - **`table:primary_geometry` names a column, not a geometry type.** One column can hold points and
   polygons together, as an organisation unit hierarchy does.
-- **Its identifier column is marked** in `table:columns` with `ogs:represents: feature_id` and
-  `ogs:key: true`, so a table's feature column joins to it without knowing its name.
+- **Its identifier column is its `table:primary_key`**, so a table's feature column joins to it
+  without knowing its name.
+- **Each column has the description its provider gives**, with coded values explained. The
+  built-in Overture and DHIS2 providers describe the properties they write.
 - **It declares no temporal extent** (`[[null, null]]`): static geometry has no time axis.
 - **Its last provider is this instance**, with the `processor` and `host` roles: it clipped the
   source to its extent and serves the copy. The template's providers come first.

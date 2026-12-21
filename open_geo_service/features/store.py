@@ -266,6 +266,19 @@ def read_feature_collection(
     return frame
 
 
+NAME_COLUMNS = ("displayName", "name")
+"""The properties a feature's name is read from, in order: `displayName` as DHIS2 sends it, then `name`."""
+
+
+def display_name(row: Mapping[str, Any]) -> str | None:
+    """A feature's name from its *row* of properties (`NAME_COLUMNS`), None when it has none."""
+    for column in NAME_COLUMNS:
+        name = row.get(column)
+        if isinstance(name, str) and name:
+            return name
+    return None
+
+
 def read_feature_columns(record: ArtifactRecord, columns: Sequence[str]) -> list[dict[str, Any]]:
     """Some attribute columns of a registered collection, one row per feature, without its geometry.
 

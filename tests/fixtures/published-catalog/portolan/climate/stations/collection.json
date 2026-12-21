@@ -1,0 +1,20 @@
+{
+  "type": "Collection",
+  "id": "stations",
+  "table:columns": [],
+  "assets": {
+    "notes": {
+      "href": "./notes.parquet",
+      "roles": [
+        "data"
+      ]
+    },
+    "rows": {
+      "href": "../rainfall/rainfall.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ]
+    }
+  }
+}

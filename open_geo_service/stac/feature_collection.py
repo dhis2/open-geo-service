@@ -11,17 +11,16 @@ from typing import Any
 
 import pystac
 from fastapi import HTTPException
-from pystac.extensions.table import TableExtension
 
 from open_geo_service import storage
+from open_geo_service.features import providers, tiles
 from open_geo_service.features import templates as feature_templates
-from open_geo_service.features import tiles
 from open_geo_service.ingestions.schemas import ArtifactRecord, FeatureDetail
 from open_geo_service.shared import geoparquet
 from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
 from open_geo_service.shared.licences import DatasetLicence, parse_licence
 from open_geo_service.shared.urls import path_segment
-from open_geo_service.stac import document_parts, file_fields, provenance, table_collection
+from open_geo_service.stac import document_parts, file_fields, provenance
 from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 
@@ -80,7 +79,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     # it was last synced from it.
     collection.extra_fields["updated"] = document_parts._stac_datetime(artifact.created_at)
 
-    _apply_table_extension(collection, artifact, detail)
+    _apply_table_extension(collection, artifact, detail, source_dataset)
     _add_feature_collection_links(
         collection,
         dataset_id=dataset_id,
@@ -176,32 +175,36 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     return payload
 
 
-def _apply_table_extension(collection: pystac.Collection, artifact: ArtifactRecord, detail: "FeatureDetail") -> None:
+def _apply_table_extension(
+    collection: pystac.Collection, artifact: ArtifactRecord, detail: "FeatureDetail", source_dataset: dict[str, Any]
+) -> None:
     """Declare the table extension and fill it from the record and the stored file.
 
-    Through pystac's own extension class rather than by writing `table:` keys directly, so the
-    field names and the schema URI come from the library that tracks the spec.
-
-    `row_count` and `primary_geometry` are record facts — counted when the collection was
+    `row_count`, `primary_geometry` and `primary_key`, the identifier column a table's feature
+    column joins to, are record facts — counted when the collection was
     written, so they need no file read. `columns` is a footer read, because the record
     deliberately does not duplicate the file's schema: `FeatureDetail` holds what a collection
-    must *remember*, and the columns are something the file already states.
+    must *remember*, and the columns are something the file already states. Their descriptions
+    come from the provider that wrote the file, which knows what each property means.
     """
-    table = TableExtension.ext(collection, add_if_missing=True)
-    table.row_count = detail.feature_count
+    collection.stac_extensions.append(document_parts.TABLE_EXTENSION)
+    collection.extra_fields["table:row_count"] = detail.feature_count
     # A column name, not a geometry type. One column may hold points and polygons together, so
     # this says where the geometry is and `geometry_types` in the file says what is in it.
-    table.primary_geometry = detail.primary_geometry
+    collection.extra_fields["table:primary_geometry"] = detail.primary_geometry
+    collection.extra_fields["table:primary_key"] = [detail.id_property]
     columns = _stored_table_columns(artifact, detail)
+    descriptions = providers.column_descriptions(detail.provider, source_dataset.get("params") or {})
+    for column in columns:
+        description = descriptions.get(str(column["name"]))
+        if description:
+            column["description"] = description
     if columns:
         collection.extra_fields["table:columns"] = columns
 
 
 def _stored_table_columns(artifact: ArtifactRecord, detail: "FeatureDetail") -> list[dict[str, object]]:
     """Return `table:columns` for the stored file, or an empty list when it cannot be read.
-
-    The identifier column represents `feature_id` and is the key, so a client joins a table's
-    feature column to it, in the file or the vector tiles, without knowing its name.
 
     An unreadable file leaves the collection without `table:columns` rather than failing the
     whole document: the record-derived fields above are still true and still useful, and a
@@ -210,14 +213,7 @@ def _stored_table_columns(artifact: ArtifactRecord, detail: "FeatureDetail") -> 
     path = artifact.path or (artifact.asset_paths[0] if artifact.asset_paths else None)
     if path is None:
         return []
-    columns: list[dict[str, object]] = [
-        {**column} for column in geoparquet.table_columns(path, geometry_column=detail.primary_geometry)
-    ]
-    for column in columns:
-        if column["name"] == detail.id_property:
-            column[table_collection.COLUMN_REPRESENTS] = "feature_id"
-            column[table_collection.COLUMN_KEY] = True
-    return columns
+    return [{**column} for column in geoparquet.table_columns(path, geometry_column=detail.primary_geometry)]
 
 
 def _add_feature_collection_links(

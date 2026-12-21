@@ -442,11 +442,9 @@ def test_collection_uses_root_href_for_icechunk_store(
     # it is measured still gets every hint that does not need it.
     render = payload["renders"]["default"]
     assert render.get("rescale") == rescale
-    assert (render["colormap_name"], render["nodata"], render["ogs:variable"]) == (
-        "blues",
-        -9999.0,
-        "precip",
-    )
+    assert (render["colormap_name"], render["nodata"]) == ("blues", -9999.0)
+    # The render names no variable: a reader draws the collection's one data variable.
+    assert [name for name, variable in payload["cube:variables"].items() if variable["type"] == "data"] == ["precip"]
 
 
 class DryDaysPlugin:

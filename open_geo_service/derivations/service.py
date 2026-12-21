@@ -124,7 +124,7 @@ def recipe_problems(recipe: Recipe, record: WorkflowRecord | None = None) -> lis
     for name, value in recipe.arguments.items():
         if name not in declared:
             problems.append(f"'{name}' is not a parameter of workflow '{recipe.workflow}'")
-        elif (problem := binding.type_problem(name, binding.parameter_schema(declared[name]), value)) is not None:
+        elif (problem := binding.argument_problem(name, declared[name], value)) is not None:
             problems.append(problem)
     intervals = binding.interval_parameters(record)
     open_intervals = [name for name in intervals if name not in recipe.arguments]

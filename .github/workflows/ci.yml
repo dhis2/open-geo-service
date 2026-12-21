@@ -19,6 +19,8 @@ jobs:
         run: cd app && npm run api-types && git diff --exit-code src/api/schema.d.ts
       - run: make lint-app
       - run: make test-app
+      - name: The JavaScript library builds as npm publishes it
+        run: cd app && npm run build -w open-geo-service
 
   lint-and-test:
     runs-on: ubuntu-latest

@@ -44,8 +44,8 @@ _RAIN_COLLECTION = {
     "description": "Synthetic rain.",
     "extent": {"spatial": {"bbox": [[0.0, 0.0, 4.0, 4.0]]}},
     "assets": {"icechunk": {"href": "./data.icechunk/"}},
-    "renders": {"default": {"ogs:variable": "tp"}},
-    "cube:variables": {"tp": {"unit": "mm/d"}},
+    "renders": {"default": {}},
+    "cube:variables": {"spatial_ref": {"type": "auxiliary"}, "tp": {"type": "data", "unit": "mm/d"}},
     "cube:dimensions": {
         # Named as ERA5 stores name it; not every store calls time `t`.
         "time": {"type": "temporal", "extent": ["2025-01-01T00:00:00Z", "2025-02-01T00:00:00Z"], "step": "P1M"},

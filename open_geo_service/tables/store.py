@@ -23,15 +23,13 @@ with pyarrow.
 
 from __future__ import annotations
 
-import json
 import logging
 import math
-import re
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 from uuid import uuid4
 
 import pyarrow as pa
@@ -53,6 +51,12 @@ from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION
 from open_geo_service.shared.urls import require_segment_safe_id
 from open_geo_service.storage import layout, writer_lease
 from open_geo_service.tables.merge import merge_rows, row_order
+from open_geo_service.tables.periods import (
+    period_label,
+    start_of_label,
+    start_of_period,
+    starts_inside,
+)
 from open_geo_service.tables.schemas import (
     COMPUTED_AT,
     DEFAULT_SCHEMA,
@@ -63,18 +67,6 @@ from open_geo_service.tables.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-
-PERIOD_TYPE_KEY = b"ogs:period_type"
-"""Parquet metadata key holding the dataset's period type, so a reader of the files alone knows
-whether a period column holds the start of a day, a month or a year."""
-
-SCHEMA_KEY = b"ogs:table_schema"
-"""Parquet metadata key holding the declaration of the dataset's schema (`tables.schemas`), as JSON."""
-
-CLEARED_KEY = b"ogs:cleared_periods"
-"""Parquet metadata key holding the complete periods a computation left without rows, as JSON
-from each period's first day to when that computation started (`merge_rows`). In the file, so it
-is written with the rows it describes."""
 
 _INT_RANGES = {"int32": (-(2**31), 2**31 - 1), "int64": (-(2**63), 2**63 - 1)}
 
@@ -119,9 +111,12 @@ def write_rows(
     provenance: ArtifactProvenance | None = None,
     publish: bool = True,
     complete_periods: Collection[str] = (),
+    replaces: Literal["table"] | tuple[datetime, datetime] | None = None,
     collection_version: str | None = None,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
+    once: bool = False,
+    on_stale: Literal["skip", "refuse"] = "skip",
     on_stored: Callable[[list[date] | None], None] | None = None,
 ) -> ArtifactRecord:
     """Check *rows* with `check_rows`, merge them into the dataset's file and register the dataset.
@@ -130,10 +125,17 @@ def write_rows(
     the rows were produced, for computed rows; the record keeps the latest write's. *publish*
     applies to a new dataset only: a later write keeps the dataset's publication, whatever it is.
     *complete_periods*, period labels such as `2026-01`, are periods *rows* hold in full: a stored
-    row of one of them that *rows* lack is removed. A write that would store exactly what is
-    stored, under the same name and schema, writes nothing and returns the current record.
-    *pipeline_id* is the pipeline writing the rows, None for a table template's ingest
-    (`require_writer`).
+    row of one of them that *rows* lack is removed. *replaces* says what else *rows* hold in full:
+    `"table"`, the whole table, so every stored row they lack is removed; or an interval of
+    timezone-aware instants, its end exclusive, so a stored row they lack is removed when its
+    period lies wholly inside the interval, and a period it covers in part keeps its rows. A table
+    without a period column is held in full by any *replaces*. A period held in full that a later
+    computation last computed is stale (`merge_rows`): with *on_stale* `"skip"` the write leaves
+    it as it was, and with `"refuse"` raises StaleWrite, so nothing is written. A write that would
+    store exactly what is stored, under the same name and schema, writes nothing and returns the
+    current record.
+    *pipeline_id* is the pipeline writing the rows, and *once* marks a workflow run saved once
+    (`tables.saves`); neither, a table template's ingest (`require_writer`).
 
     *on_stored* is called inside the transaction that stores the record, so a store write it makes
     commits with the rows or not at all: with the first days of the periods whose values the write
@@ -149,7 +151,7 @@ def write_rows(
 
     # Checked under the lock, so two first writes cannot give one dataset two schemas, period types or units.
     with _dataset_lock(dataset_id):
-        table = check_rows(
+        table, declared, period_type = check_rows(
             dataset_id=dataset_id,
             collection_id=collection_id,
             rows=rows,
@@ -160,16 +162,28 @@ def write_rows(
             collection_version=collection_version,
             computed_at=computed_at,
             pipeline_id=pipeline_id,
+            once=once,
         )
         existing = latest_record(dataset_id)
-        declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
-        period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
-        cleared = _cleared_of(existing)
+        periodic = declared.represented_by("period_start") is not None
+        cleared = dict(existing.cleared_periods) if existing else {}
         merge = merge_rows(
-            stored, table, declared, collection_id, _starts_of(declared, period_type, complete_periods), cleared
+            stored,
+            table,
+            declared,
+            collection_id,
+            _replaced_starts(stored, cleared, declared, period_type, complete_periods, replaces),
+            cleared,
+            complete=replaces == "table" or (replaces is not None and not periodic),
         )
-        merged = merge.table.replace_schema_metadata(_metadata(declared, period_type, merge.cleared))
+        if merge.stale is not None and on_stale == "refuse":
+            raise StaleWrite(
+                "a later computation wrote "
+                + (", ".join(period_label(start, period_type) for start in merge.stale) if periodic else "the table")
+                + "; this write is not saved"
+            )
+        merged = merge.table
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
         same_rows = existing is not None and stored is not None and merged.equals(stored)
         if (
@@ -209,6 +223,7 @@ def write_rows(
                 coverage=_coverage(merged, declared, period_type),
                 created_at=datetime.now(UTC),
                 provenance=provenance,
+                cleared_periods=merge.cleared,
                 replaced_files=versions.replaced_files(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
@@ -237,25 +252,36 @@ def write_rows(
     return registered
 
 
-def require_writer(dataset_id: str, pipeline_id: str | None, existing: ArtifactRecord | None = None) -> None:
-    """Refuse a write to a table dataset from another writer than its own: one pipeline, or its template.
+class StaleWrite(ValueError):
+    """A write refused because a later computation last computed what it holds in full."""
 
-    *pipeline_id* is the writing pipeline, None for a table template's ingest. Two writers would
-    replace each other's values, and the record would describe only the latest. *existing* is
-    the dataset's current record, read when not given.
+
+def require_writer(
+    dataset_id: str, pipeline_id: str | None, existing: ArtifactRecord | None = None, *, once: bool = False
+) -> None:
+    """Refuse a write to a table dataset from another writer than its own.
+
+    A table has one writer: one pipeline, its template, or workflow runs saved once
+    (`tables.saves`), which its provenance records as `workflow_run`. *pipeline_id* is the
+    writing pipeline and *once* marks a workflow run saved once; neither, a table template's
+    ingest. Two writers would replace each other's values, and the record would describe only
+    the latest. *existing* is the dataset's current record, read when not given.
     """
     from open_geo_service.tables.templates import get_table_template
 
-    if pipeline_id is not None and get_table_template(dataset_id) is not None:
-        raise ValueError(
-            f"table dataset '{dataset_id}' is written by its data source; a pipeline cannot write it. "
-            "Write to another table dataset"
-        )
+    another = "give each pipeline its own table dataset" if pipeline_id is not None else "save to another table dataset"
+    if (pipeline_id is not None or once) and get_table_template(dataset_id) is not None:
+        raise ValueError(f"table dataset '{dataset_id}' is written by its data source; {another}")
     existing = existing or latest_record(dataset_id)
-    writer = existing.provenance.pipeline_id if existing is not None and existing.provenance is not None else None
-    if writer is not None and writer != pipeline_id:
+    provenance = existing.provenance if existing is not None else None
+    if provenance is None:
+        return
+    if provenance.pipeline_id is not None and provenance.pipeline_id != pipeline_id:
+        raise ValueError(f"table dataset '{dataset_id}' is written by pipeline '{provenance.pipeline_id}'; {another}")
+    if provenance.producer_kind == "workflow_run" and not once:
         raise ValueError(
-            f"table dataset '{dataset_id}' is written by pipeline '{writer}'; give each pipeline its own table dataset"
+            f"table dataset '{dataset_id}' is saved from workflow runs (POST /tables), so a pipeline cannot "
+            "take it over; write to another table dataset"
         )
 
 
@@ -297,7 +323,8 @@ def check_rows(
     check_writer: bool = True,
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
-) -> pa.Table:
+    once: bool = False,
+) -> CheckedRows:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
     For a dry run, which needs the writer's verdict without the write. Rows follow the dataset's
@@ -316,17 +343,19 @@ def check_rows(
       `created_at`. *collection_version* is the version the rows were computed for, when known;
       rows for an earlier one are refused, since writing them would drop the current version's rows.
     - `feature` must be a feature of the registered *collection_id*, which a schema with a feature column requires.
+    - `feature_name`, left empty, is filled with the feature's name in the collection, when it has one.
     - `period` is stored as the first day of the period that contains it (`start_of_period`). A
       dataset has one period type, the first written; a *period_type* that differs is refused,
-      None keeps it. The table carries it as Parquet metadata (`PERIOD_TYPE_KEY`).
+      None keeps it.
     - `unit`: a dataset has one, the first written; rows in another are refused.
     - `coverage` is from 0 to 1, and a value with coverage 0 is refused: a feature without valid
       data has no value, and 0 would be exported as a measurement.
 
     Rows computed from other datasets than the stored ones, as *provenance* names them, are
     refused (`_require_same_sources`), and so are rows from another writer than the dataset's own
-    (`require_writer`): *pipeline_id* names the writing pipeline, None a table template's ingest.
-    *check_writer* is False for rows whose writer is not known yet. A dataset whose newest record
+    (`require_writer`): *pipeline_id* names the writing pipeline and *once* a workflow run saved
+    once; neither, a table template's ingest. *check_writer* is False for rows whose writer is
+    not known yet. A dataset whose newest record
     does not name its newest file takes no rows until it does (`_require_stored_file`).
     """
     require_segment_safe_id(dataset_id, "table dataset id")
@@ -335,19 +364,19 @@ def check_rows(
     existing = latest_record(dataset_id)
     declared = _dataset_schema(dataset_id, existing, schema)
     if check_writer:
-        require_writer(dataset_id, pipeline_id, existing)
+        require_writer(dataset_id, pipeline_id, existing, once=once)
     _require_same_sources(dataset_id, existing, provenance)
     fixed: dict[str, str] = {}
     if dataset_column := declared.represented_by("dataset_id"):
         fixed[dataset_column] = dataset_id
-    feature_ids: set[str] | None = None
+    features: dict[str, str | None] | None = None
     if collection_column := declared.represented_by("collection_id"):
         if collection_id is None:
             raise ValueError(f"table schema '{declared.id}' reports on features; name their feature collection")
         require_segment_safe_id(collection_id, "feature collection id")
         fixed[collection_column] = collection_id
         collection = _collection(collection_id)
-        feature_ids = _collection_feature_ids(collection)
+        features = _collection_features(collection)
         if version_column := declared.represented_by("collection_version"):
             fixed[version_column] = _current_version(collection_id, collection, collection_version)
     elif collection_id is not None:
@@ -358,6 +387,7 @@ def check_rows(
     elif period_type is not None:
         raise ValueError(f"table schema '{declared.id}' has no period column, so it has no period type")
     feature_column, unit_column = declared.represented_by("feature_id"), declared.represented_by("unit")
+    name_column = declared.represented_by("feature_name")
     unit = existing.units if existing else None
     stamp = _utc(written_at or datetime.now(UTC), "written_at")
     computed = _utc(computed_at, "computed_at") if computed_at is not None else None
@@ -365,10 +395,13 @@ def check_rows(
     seen: set[tuple[Any, ...]] = set()
     for index, row in enumerate(rows):
         clean = _validated_row(row, index=index, schema=declared, fixed=fixed)
-        if feature_ids is not None and feature_column and clean[feature_column] not in feature_ids:
-            raise ValueError(
-                f"row {index}: feature '{clean[feature_column]}' is not in feature collection '{collection_id}'"
-            )
+        if features is not None and feature_column:
+            if clean[feature_column] not in features:
+                raise ValueError(
+                    f"row {index}: feature '{clean[feature_column]}' is not in feature collection '{collection_id}'"
+                )
+            if name_column and clean[name_column] is None:
+                clean[name_column] = features[clean[feature_column]]
         if period_column:
             clean[period_column] = start_of_period(clean[period_column], period_type)
         if unit_column and clean.get(unit_column) is not None:
@@ -388,33 +421,15 @@ def check_rows(
             columns[name].append(clean.get(name))
     if not seen:
         raise ValueError(f"no rows to write to table dataset '{dataset_id}'")
-    return pa.table(columns, schema=declared.arrow).replace_schema_metadata(_metadata(declared, period_type))
+    return CheckedRows(pa.table(columns, schema=declared.arrow), declared, period_type)
 
 
-def _metadata(
-    declared: TableSchema, period_type: str | None, cleared: Mapping[date, datetime] | None = None
-) -> dict[bytes, bytes]:
-    """The Parquet metadata of a table's file: its schema's declaration, period type and cleared periods."""
-    metadata = {SCHEMA_KEY: json.dumps(declared.declaration).encode()}
-    if period_type:
-        metadata[PERIOD_TYPE_KEY] = period_type.encode()
-    if cleared:
-        metadata[CLEARED_KEY] = json.dumps(
-            {start.isoformat(): when.isoformat() for start, when in sorted(cleared.items())}
-        ).encode()
-    return metadata
+class CheckedRows(NamedTuple):
+    """Rows `check_rows` accepted, with the schema and period type the dataset writes them with."""
 
-
-def _cleared_of(record: ArtifactRecord | None) -> dict[date, datetime]:
-    """The cleared periods the dataset's file holds (`CLEARED_KEY`), read from its footer alone."""
-    import pyarrow.parquet as pq
-
-    cleared: dict[date, datetime] = {}
-    for path in record.asset_paths if record else []:
-        metadata = pq.read_metadata(storage.key(path), filesystem=storage.parquet_filesystem()).metadata or {}
-        held = json.loads(metadata.get(CLEARED_KEY, b"{}"))
-        cleared.update({date.fromisoformat(start): datetime.fromisoformat(when) for start, when in held.items()})
-    return cleared
+    table: pa.Table
+    schema: TableSchema
+    period_type: str | None
 
 
 def read_rows(
@@ -506,22 +521,42 @@ def summarize(record: ArtifactRecord) -> FileSummary:
     return FileSummary(row_count, sorted(collection_ids), min(periods), max(periods))
 
 
-def _starts_of(declared: TableSchema, period_type: str | None, periods: Collection[str]) -> list[date]:
-    """The first days of the periods labelled *periods*, as `period_label` names them: `2026-01`, `2026-Q1`."""
-    from open_geo_service.shared.time import period_days
+def distinct_values(record: ArtifactRecord, columns: Collection[str]) -> dict[str, list[Any]]:
+    """The values each of *columns* holds in the dataset's file, without nulls, in sorted order.
 
-    if declared.represented_by("period_start") is None:
+    For a STAC collection's dimensions: few distinct values each, such as reducers or classes.
+    """
+    import pyarrow.parquet as pq
+
+    found: dict[str, set[Any]] = {name: set() for name in columns}
+    for path in record.asset_paths if columns else []:
+        table = pq.read_table(storage.key(path), columns=list(columns), filesystem=storage.parquet_filesystem())
+        for name in columns:
+            found[name].update(table.column(name).drop_null().unique().to_pylist())
+    return {name: sorted(values) for name, values in found.items()}
+
+
+def _replaced_starts(
+    stored: pa.Table | None,
+    cleared: Collection[date],
+    declared: TableSchema,
+    period_type: str | None,
+    labels: Collection[str],
+    replaces: Literal["table"] | tuple[datetime, datetime] | None,
+) -> list[date]:
+    """The first days of the periods a write holds in full.
+
+    Those labelled one of *labels*, and, of the stored and *cleared* periods, those inside *replaces*.
+    """
+    period_column = declared.represented_by("period_start")
+    if period_column is None:
         return []
-    starts: list[date] = []
-    for label in periods:
-        quarter = re.fullmatch(r"(\d{4})-Q([1-4])", label)
-        day = (
-            date(int(quarter[1]), 3 * int(quarter[2]) - 2, 1)
-            if quarter
-            else date.fromisoformat(period_days(label, label)[0])
-        )
-        starts.append(start_of_period(day, period_type))
-    return starts
+    replaced = [start_of_label(label, period_type) for label in labels]
+    if isinstance(replaces, tuple):
+        first, end = (_utc(instant, "an interval's instant") for instant in replaces)
+        held = {*(stored.column(period_column).unique().to_pylist() if stored is not None else []), *cleared}
+        replaced += starts_inside(sorted(held), period_type, first, end)
+    return replaced
 
 
 def _read_file(record: ArtifactRecord | None, declared: TableSchema) -> pa.Table | None:
@@ -535,22 +570,6 @@ def _dataset(record: ArtifactRecord, declared: TableSchema) -> pds.Dataset:
     """The files the record names, read by key."""
     keys = [storage.key(path) for path in record.asset_paths]
     return pds.dataset(keys, schema=declared.arrow, format="parquet", filesystem=storage.parquet_filesystem())
-
-
-def period_ranges(starts: Iterable[date], period_type: str | None) -> list[tuple[str, str]]:
-    """The periods starting on *starts* as ranges of labels: each run of consecutive periods as one, first and last.
-
-    An update event's ``changes`` (docs/automation/dataset-updates.md). Built from the periods' first days,
-    so every period type a table can have, quarters and dekads included, is stepped the same way.
-    """
-    ranges: list[tuple[date, date]] = []
-    for start in sorted(set(starts)):
-        last = end_of_period(ranges[-1][1], period_type) if ranges else None
-        if last is not None and last + timedelta(days=1) == start:
-            ranges[-1] = (ranges[-1][0], start)
-        else:
-            ranges.append((start, start))
-    return [(period_label(first, period_type), period_label(final, period_type)) for first, final in ranges]
 
 
 def _write_file(folder: Path, table: pa.Table) -> Path:
@@ -674,15 +693,15 @@ def _current_version(collection_id: str, record: ArtifactRecord, computed_for: s
     return current
 
 
-def _collection_feature_ids(record: ArtifactRecord) -> set[str]:
-    """The feature ids of a registered collection, its `id_property` values."""
+def _collection_features(record: ArtifactRecord) -> dict[str, str | None]:
+    """Each feature of a registered collection, by its `id_property` value, with its name or None."""
     from open_geo_service.features import store as feature_store
 
     assert record.features is not None  # checked by `_collection`
     id_property = record.features.id_property
     return {
-        str(row[id_property])
-        for row in feature_store.read_feature_columns(record, [id_property])
+        str(row[id_property]): feature_store.display_name(row)
+        for row in feature_store.read_feature_columns(record, [id_property, *feature_store.NAME_COLUMNS])
         if row.get(id_property) is not None
     }
 
@@ -747,63 +766,6 @@ def _typed(value: object, name: str, kind: str, *, index: int) -> Any:
         return _utc(value, f"row {index}: {name}")
     article = "an" if kind[0] in "aeiou" else "a"
     raise ValueError(f"row {index}: {name} must be {article} {kind}, got {value!r}")
-
-
-def start_of_period(day: date, period_type: str | None) -> date:
-    """The first day of the *period_type* period that contains *day*; *day* itself for any other.
-
-    Producers label a period by different days: pandas resampling dates a month by its last day
-    and a week by its Sunday, while OGS stores date them by their first. Storing the start keeps
-    one key per period, so a revision replaces a value rather than standing beside it.
-    """
-    from open_geo_service.shared.time import dekad_start
-
-    if period_type == "weekly":
-        return day - timedelta(days=day.weekday())
-    if period_type == "dekadal":
-        return dekad_start(day)
-    if period_type == "monthly":
-        return day.replace(day=1)
-    if period_type == "quarterly":
-        return day.replace(month=3 * ((day.month - 1) // 3) + 1, day=1)
-    if period_type == "yearly":
-        return day.replace(month=1, day=1)
-    return day
-
-
-def end_of_period(start: date, period_type: str | None) -> date | None:
-    """The last day, inclusive, of the *period_type* period starting on *start*; None for a type without one."""
-    import calendar
-
-    from open_geo_service.shared.time import dekad_bounds
-
-    if period_type == "daily":
-        return start
-    if period_type == "weekly":
-        return start + timedelta(days=6)
-    if period_type == "dekadal":
-        return dekad_bounds(start)[1]
-    if period_type in ("monthly", "quarterly"):
-        month = start.month + (2 if period_type == "quarterly" else 0)
-        return start.replace(month=month, day=calendar.monthrange(start.year, month)[1])
-    if period_type == "yearly":
-        return start.replace(month=12, day=31)
-    return None
-
-
-def period_label(day: date, period_type: str | None) -> str:
-    """How OGS names the period starting on *day*, as raster datasets name theirs: `2026-01`, `2026-W01`, `2026`.
-
-    For reading only: storage, filters and the key use the date. A dekad is named by its first
-    day, as in raster datasets; a period type OGS has no name for keeps the ISO date.
-    """
-    from open_geo_service.shared.time import datetime_to_period_string
-
-    if period_type == "quarterly":
-        return f"{day.year:04d}-Q{(day.month - 1) // 3 + 1}"
-    if period_type in ("daily", "dekadal", "weekly", "monthly", "yearly"):
-        return datetime_to_period_string(datetime(day.year, day.month, day.day), period_type)
-    return day.isoformat()
 
 
 def _date(value: object, name: str, *, index: int) -> date:

@@ -1,0 +1,11 @@
+{
+  "type": "Catalog",
+  "id": "rasters",
+  "links": [
+    {
+      "rel": "child",
+      "href": "./rain/collection.json",
+      "title": "Rain"
+    }
+  ]
+}

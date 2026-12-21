@@ -164,12 +164,13 @@ class TableSchema:
 
     @property
     def reports_on_features(self) -> bool:
-        """Whether a row is a value of one feature of a collection in one period, which a map can draw.
+        """Whether a row is a value of one feature of a collection, which a map can draw.
 
-        The map viewer decides the same from the table's STAC columns (`isMappable` in
-        `app/src/pages/map/tables.ts`).
+        In one period where the table has a period column; a table without one, such as elevation
+        per station, is drawn as one period. The map viewer decides the same from the table's
+        STAC columns (`isMappable` in `app/src/pages/map/tables.ts`).
         """
-        placed = all(self.represented_by(meaning) for meaning in ("feature_id", "collection_id", "period_start"))
+        placed = all(self.represented_by(meaning) for meaning in ("feature_id", "collection_id"))
         return placed and bool(self.values)
 
     def holds(self, period_type: str | None) -> str:

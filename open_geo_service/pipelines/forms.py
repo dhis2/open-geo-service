@@ -12,7 +12,13 @@ from dataclasses import asdict
 from typing import Any
 
 from open_geo_service.exports.base import PipelineSettingsForm
-from open_geo_service.pipelines.workflow import COLLECTION_ID, GEOJSON, TEMPORAL_INTERVAL, dataset_item_type
+from open_geo_service.pipelines.workflow import (
+    COLLECTION_ID,
+    GEOJSON,
+    TEMPORAL_INTERVAL,
+    dataset_item_type,
+    parameter_schema,
+)
 
 _SCALARS = {"string", "integer", "number", "boolean"}
 
@@ -21,8 +27,7 @@ def parameter_fields(parameters: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """One descriptor per workflow parameter: how the form shows and reads it."""
     fields: list[dict[str, Any]] = []
     for parameter in parameters:
-        schema = parameter.get("schema") if isinstance(parameter.get("schema"), dict) else {}
-        assert isinstance(schema, dict)
+        schema = parameter_schema(parameter)
         subtype, kind_type = schema.get("subtype"), schema.get("type")
         if subtype == TEMPORAL_INTERVAL:
             kind = "interval"

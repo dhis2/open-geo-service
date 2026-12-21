@@ -13,12 +13,14 @@ Key concepts:
 - **Extent** — a single named spatial bounding box configured at instance setup time (`id`, `bbox`, optional `country_code`). Exposed at `GET /extent`.
 - **Data folder** — datasets in `<data_dir>/catalog/<kind>/<id>/`, GeoService's own state beside `catalog/`; every path is built in `storage/layout.py` (`docs/reference/data-folder-layout.md`).
 - **GeoZarr stores** — datasets are stored as chunked Zarr v3 archives with GeoZarr spatial attributes. Flat stores for small extents; multiscale pyramids for large ones. Each is an Icechunk repository, served as files over HTTP with no specialised server middleware.
+- **Clients** — the Python `GeoService` (`open_geo_service/client/`, the base install on PyPI) and the JavaScript library (`app/packages/open-geo-service/`, on npm) read the published catalog alike, with the same method names. A change to how one reads (finding files, kinds, rows, headers) changes the other in the same PR; both suites assert `tests/fixtures/published-catalog/expected.json`.
 - **Feature collections** — vector datasets (org unit polygons, facility points) stored as GeoParquet under `<data_dir>/catalog/vectors/<id>/`, tracked by the same `ArtifactRecord` as rasters and discriminated by `itemType: "feature"`. A record is what makes a collection exist: the listing reads records, never the filesystem, so the store directory is not an inbox.
 
 ## Repository layout
 
 ```
 open_geo_service/
+  client/           # the Python GeoService client, for readers of a published catalog
   data_manager/     # download and zarr build (downloader.py)
   data_accessor/    # open zarr / netcdf for read (accessor.py)
   data_registry/    # raster dataset template loading
@@ -34,7 +36,7 @@ open_geo_service/
 open_geo_service/plugins/rasters/   # built-in raster dataset templates (chirps3.yaml, worldpop.yaml, …)
 open_geo_service/plugins/vectors/   # built-in vector dataset templates and providers
 open_geo_service/plugins/tables/   # table plugins (CSV); table templates go here too
-open_geo_service/plugins/tables/schemas/   # built-in table schemas (aggregation.yaml)
+open_geo_service/plugins/tables/schemas/   # built-in table schemas (aggregation.yaml, static_aggregation.yaml)
 app/                 # the web interface: a React app on the public API (docs/reference/web-app.md)
 openeo-editor/       # build inputs for the openEO Web Editor served at /openeo/ (built into open_geo_service/openeo/editor/)
 tests/
@@ -87,7 +89,7 @@ Before handing work back, fix and format only the files you changed (`uv run ruf
 
 Silent failures found the hard way. Each passed its tests at first.
 
-- **Timestamps in openEO process arguments lose their offset.** Every argument that parses as an ISO 8601 timestamp is made timezone-naive before the process sees it (`_normalise_temporal_arguments` in `openeo/execution.py`). Never pass one through as an opaque token and compare it as a string; compare parsed instants.
+- **Timestamps in openEO process arguments lose their offset.** Every argument that parses as an ISO 8601 timestamp is converted to UTC and made timezone-naive before the process sees it (`_normalise_temporal_arguments` in `openeo/execution.py`). Never pass one through as an opaque token and compare it as a string; compare parsed instants.
 - **`TestClient(root_path=...)` does not prefix the path** the way uvicorn does, so a test of prefix handling passes with the fix removed. Use the `mounted_client_factory` fixture in `tests/conftest.py`.
 - **topozarr sizes a pyramid's time shards from the source's dask chunks.** Opened merged along time, a store gives every level shards of several periods, and on an appending store each daily sync then rewrites the partial shard, about 25 times more data written. The ingest path opens the store with its stored chunks (`merge_time=False`), one period each; `test_an_ingested_pyramid_keeps_one_period_per_time_shard` guards it.
 - **Tests that assert on a submitted request** (a process graph, a job body) do not show that it runs. Execute it once.

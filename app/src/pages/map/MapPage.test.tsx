@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { FRAME, renderApp } from '../../test/render'
 
@@ -144,35 +144,40 @@ const catalog = {
     },
     // Restricted: listed, as a restricted raster is, and says so when chosen.
     'GET /stac/tables/hidden/collection.json': new Response(null, { status: 401 }),
-    // A per-class table, with its own column names: each says what it represents.
+    // A per-class table with its own column names, its key columns described as datacube dimensions.
     'GET /stac/tables/cover_by_district/collection.json': {
         id: 'tables/cover_by_district',
         description: 'Share of each district under each land cover class.',
         providers: [{ name: 'Test GeoService', roles: ['producer'] }],
         renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
-        links: [{ rel: 'derived_from', href: '../../rasters/landcover/collection.json' }],
-        'table:columns': [
-            { name: 'area', 'ogs:represents': 'collection_id', 'ogs:key': true },
-            { name: 'district', 'ogs:represents': 'feature_id', 'ogs:key': true },
-            {
-                name: 'month',
-                type: 'date32[day]',
-                'ogs:represents': 'period_start',
-                'ogs:key': true,
-                'ogs:period_type': 'monthly',
-            },
-            { name: 'class', type: 'int64', 'ogs:key': true },
-            { name: 'share', 'ogs:represents': 'value', unit: '%' },
+        links: [
+            { rel: 'derived_from', href: '../../rasters/landcover/collection.json' },
+            { rel: 'derived_from', href: '../../vectors/districts/collection.json' },
+            { rel: 'related', href: '../../vectors/districts/collection.json' },
         ],
+        'table:columns': [
+            { name: 'area' },
+            { name: 'district' },
+            { name: 'month', type: 'date32[day]' },
+            { name: 'class', type: 'int64' },
+            { name: 'share', unit: '%' },
+        ],
+        'table:primary_key': ['area', 'district', 'month', 'class'],
+        'table:primary_datetime': 'month',
+        'cube:dimensions': {
+            district: { type: 'geometry', bbox: [80, 26, 88, 30] },
+            month: { type: 'temporal', extent: ['2024-01-01T00:00:00Z', '2024-02-01T00:00:00Z'], step: 'P1M' },
+            area: { type: 'other', values: ['districts'] },
+            class: { type: 'other', values: [10, 12] },
+        },
+        'cube:variables': { share: { type: 'data', unit: '%' } },
         assets: { data: { href: './data.parquet', type: 'application/vnd.apache.parquet' } },
     },
     // Without a feature column there is nothing to draw it over, so it is not listed.
     'GET /stac/tables/national/collection.json': {
         id: 'tables/national',
-        'table:columns': [
-            { name: 'month', 'ogs:represents': 'period_start' },
-            { name: 'total', 'ogs:represents': 'value' },
-        ],
+        'cube:dimensions': { month: { type: 'temporal', extent: ['2024-01-01T00:00:00Z', null], step: 'P1M' } },
+        'cube:variables': { total: { type: 'data' } },
     },
     'GET /extent': { id: 'npl', name: 'Nepal', bbox: [80, 26, 88, 30] },
 }
@@ -183,11 +188,11 @@ const chirps = {
     description: 'Monthly rainfall total over land.',
     license: 'CC-BY-4.0',
     keywords: ['zarr', 'stac', 'precip', 'CHIRPS v3'],
-    assets: { icechunk: { href: './icechunk/repo', roles: ['data'] } },
+    assets: { icechunk: { href: './icechunk/repo', type: 'application/vnd.zarr+icechunk', roles: ['data'] } },
     renders: {
-        default: { colormap: { 0: '#ffffff', 255: '#0000ff' }, rescale: [[0, 499.7]], 'ogs:variable': 'precip' },
+        default: { colormap: { 0: '#ffffff', 255: '#0000ff' }, rescale: [[0, 499.7]] },
     },
-    'cube:variables': { precip: { unit: 'mm' } },
+    'cube:variables': { precip: { type: 'data', unit: 'mm' } },
     'cube:dimensions': {
         x: { type: 'spatial' },
         y: { type: 'spatial' },
@@ -267,7 +272,13 @@ test('draws each class of a categorical raster in its own colour, with a legend 
             ...chirps,
             id: 'rasters/landcover',
             'cube:dimensions': {},
-            assets: { icechunk: { href: './icechunk/repo', 'classification:classes': classes } },
+            assets: {
+                icechunk: {
+                    href: './icechunk/repo',
+                    type: 'application/vnd.zarr+icechunk',
+                    'classification:classes': classes,
+                },
+            },
         },
     })
     expect(await screen.findByText('Cropland')).toBeTruthy()
@@ -290,7 +301,7 @@ test("draws a feature collection with the instance's style when its collection h
         ],
         assets: {
             data: { href: './data.parquet', type: 'application/vnd.apache.parquet' },
-            tiles: { href: './tiles.pmtiles' },
+            tiles: { href: './tiles.pmtiles', type: 'application/vnd.pmtiles' },
         },
         'table:row_count': 77,
     }
@@ -303,7 +314,7 @@ test("draws a feature collection with the instance's style when its collection h
         },
         'GET /catalog/vectors/districts/collection.json': {
             ...districts,
-            assets: { ...districts.assets, style: { href: './style.json' } },
+            assets: { ...districts.assets, style: { href: './style.json', roles: ['style'] } },
         },
         'GET /catalog/vectors/districts/style.json': new Response(null, { status: 403 }),
         'GET /stac/vectors/districts/collection.json': districts,
@@ -365,6 +376,21 @@ test('choosing a dataset draws it, and choosing none takes it down', async () =>
     expect(screen.getByText('Select a dataset to visualise it on the map.')).toBeTruthy()
 })
 
+const districts = {
+    'GET /stac/vectors/districts/collection.json': {
+        id: 'vectors/districts',
+        assets: {
+            tiles: { href: './tiles.pmtiles', type: 'application/vnd.pmtiles' },
+            style: { href: './style.json', roles: ['style'] },
+        },
+        'table:primary_key': ['code'],
+    },
+    'GET /stac/vectors/districts/style.json': {
+        sources: { features: { type: 'vector', url: 'pmtiles://x' } },
+        layers: [{ id: 'features-fill' }, { id: 'features-line' }],
+    },
+}
+
 test("colours a table's features by their value, and recolours them for the class chosen", async () => {
     // Read from the table's file, as GeoService writes it (zstd), with these rows: D1, D2 and D1 in
     // January for classes 10, 10 and 12 (20, 60, 80 %), and D1 in February for class 10 (30 %).
@@ -375,6 +401,7 @@ test("colours a table's features by their value, and recolours them for the clas
         assets: {
             icechunk: {
                 href: './icechunk/repo',
+                type: 'application/vnd.zarr+icechunk',
                 'classification:classes': [
                     { value: 10, description: 'Cropland' },
                     { value: 12, description: 'Tree cover' },
@@ -397,15 +424,7 @@ test("colours a table's features by their value, and recolours them for the clas
         'GET /stac/tables/cover_by_district/data.parquet': () => new Response(file),
         'GET /catalog/rasters/landcover/collection.json': landcover,
         'GET /stac/rasters/landcover/collection.json': landcover,
-        'GET /stac/vectors/districts/collection.json': {
-            id: 'vectors/districts',
-            assets: { tiles: { href: './tiles.pmtiles' }, style: { href: './style.json' } },
-            'table:columns': [{ name: 'code', 'ogs:represents': 'feature_id', 'ogs:key': true }],
-        },
-        'GET /stac/vectors/districts/style.json': {
-            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
-            layers: [{ id: 'features-fill' }, { id: 'features-line' }],
-        },
+        ...districts,
     })
     expect(await screen.findByText('Click a feature to see its value.')).toBeTruthy()
     // The latest period, the first class, on a scale over every period of that class.
@@ -437,4 +456,50 @@ test("colours a table's features by their value, and recolours them for the clas
         'GET /stac/tables/cover_by_district/data.parquet',
     ])
     expect(requests.filter(({ call }) => call.startsWith('GET /tables/'))).toEqual([])
+
+    // A table with no period, one value per feature (D1 120 m, D2 840 m), is drawn whole, with
+    // nothing to choose.
+    cleanup()
+    renderApp('/map?dataset=heights', {
+        ...catalog,
+        ...districts,
+        'GET /stac/vectors/districts/style.json': {
+            sources: { features: { type: 'vector', url: 'pmtiles://x' } },
+            layers: [{ id: 'features-fill' }, { id: 'features-line' }, { id: 'features-point' }],
+        },
+        'GET /stac/tables/catalog.json': {
+            id: 'tables',
+            links: [{ rel: 'child', href: './heights/collection.json', title: 'Heights by district' }],
+        },
+        'GET /stac/tables/heights/collection.json': {
+            id: 'tables/heights',
+            renders: { default: { colormap: { 0: '#ffffff', 255: '#006400' } } },
+            links: [{ rel: 'related', href: '../../vectors/districts/collection.json' }],
+            'cube:dimensions': {
+                district: { type: 'geometry', bbox: [80, 26, 88, 30] },
+                area: { type: 'other', values: ['districts'] },
+            },
+            'cube:variables': { height: { type: 'data', unit: 'm' } },
+            assets: { data: { href: './data.parquet', type: 'application/vnd.apache.parquet' } },
+        },
+        'GET /stac/tables/heights/data.parquet': () =>
+            new Response(readFileSync('src/test/heights_by_district.parquet')),
+    })
+    expect(await screen.findByText('Click a feature to see its value.')).toBeTruthy()
+    expect(fills().at(-1)?.[2]).toEqual([
+        'match',
+        ['to-string', ['get', 'code']],
+        'D1',
+        colour,
+        'D2',
+        colour,
+        'rgba(0, 0, 0, 0)',
+    ])
+    expect(screen.getByText('840')).toBeTruthy()
+    expect(screen.queryByLabelText('Period')).toBeNull()
+    // Points are drawn as in the table's thumbnail.
+    const points = Object.fromEntries(
+        drawn.paint.filter(([layer]) => layer === 'features-point').map(([, property, value]) => [property, value]),
+    )
+    expect(points).toMatchObject({ 'circle-radius': 8, 'circle-stroke-color': '#2f5f2f', 'circle-stroke-width': 1 })
 })

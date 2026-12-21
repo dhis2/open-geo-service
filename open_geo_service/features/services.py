@@ -709,7 +709,7 @@ def _feature_attribution(template: dict[str, Any]) -> str | None:
 def feature_names(collection_id: str) -> dict[str, str]:
     """Each stored feature's display name by its id; empty when the collection cannot be read.
 
-    Reads only the id and name columns (`displayName`, as DHIS2 sends it, or `name`), never the
+    Reads only the id and name columns (`NAME_COLUMNS`), never the
     geometry, which a large hierarchy makes heavy.
     """
     from open_geo_service.features import store as feature_store
@@ -719,15 +719,15 @@ def feature_names(collection_id: str) -> dict[str, str]:
         if record is None or record.features is None:
             raise ValueError(f"'{collection_id}' is not a registered feature collection")
         id_property = record.features.id_property
-        rows = feature_store.read_feature_columns(record, [id_property, "displayName", "name"])
+        rows = feature_store.read_feature_columns(record, [id_property, *feature_store.NAME_COLUMNS])
     except Exception as exc:  # not registered, or its store unreadable: callers then show ids
         logger.warning("Could not read feature names from '%s': %s", collection_id, exc)
         return {}
     names: dict[str, str] = {}
     for row in rows:
         identifier = row.get(id_property)
-        name = row.get("displayName") or row.get("name")
+        name = feature_store.display_name(row)
         # An integer id is accepted at ingest, and the values carry it as text.
-        if isinstance(identifier, (str, int)) and not isinstance(identifier, bool) and isinstance(name, str) and name:
+        if isinstance(identifier, (str, int)) and not isinstance(identifier, bool) and name:
             names[str(identifier)] = name
     return names
