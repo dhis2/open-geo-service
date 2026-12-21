@@ -17,7 +17,7 @@ export type Process = {
     links?: { href?: string; title?: string; rel?: string }[]
     experimental?: boolean
     deprecated?: boolean
-    'ogs:origin'?: Origin
+    origin?: Origin
 }
 
 export type Parameter = {
@@ -39,7 +39,7 @@ export const ORIGINS: Record<Origin, string> = {
 }
 
 export function originOf(process: Process): Origin {
-    return process['ogs:origin'] ?? 'core'
+    return process.origin ?? 'core'
 }
 
 export function useWorkflows() {

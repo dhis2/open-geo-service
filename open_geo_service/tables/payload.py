@@ -16,11 +16,29 @@ from typing import Any, Literal
 from open_geo_service.ingestions.schemas import ArtifactProvenance, ArtifactRecord
 from open_geo_service.jobs.models import JobEventDraft
 
-NAME_KEY = b"ogs:dataset_name"
-"""The payload's footer key for the dataset name; the store's metadata carries the rest."""
-PERIODS_KEY = b"ogs:complete_periods"
+NAME_KEY = b"dataset_name"
+"""The payload's footer key for the dataset name, present when the write names the dataset."""
+PERIODS_KEY = b"complete_periods"
 """The payload's footer key for the result's periods, which it holds in full: a stored row of one
 it lacks is removed (`tables.store.write_rows`'s *complete_periods*)."""
+PERIOD_TYPE_KEY = b"period_type"
+"""The payload's footer key for the period type its rows were checked with, absent for a table with no period."""
+SCHEMA_KEY = b"table_schema"
+"""The payload's footer key for the declaration of the table schema its rows follow, as JSON."""
+
+
+def payload_metadata(
+    schema: dict[str, Any], period_type: str | None, name: str | None, periods: list[str]
+) -> dict[bytes, bytes]:
+    """The footer of a rendered payload, which `read_payload` reads back: the payload describes itself."""
+    import json
+
+    return {
+        SCHEMA_KEY: json.dumps(schema).encode(),
+        **({PERIOD_TYPE_KEY: period_type.encode()} if period_type else {}),
+        **({NAME_KEY: name.encode()} if name else {}),
+        PERIODS_KEY: json.dumps(periods).encode(),
+    }
 
 
 def read_payload(payload: bytes) -> tuple[Any, str | None, str | None, str | None, list[str]]:
@@ -28,8 +46,6 @@ def read_payload(payload: bytes) -> tuple[Any, str | None, str | None, str | Non
     import json
 
     import pyarrow.parquet as pq
-
-    from open_geo_service.tables.store import PERIOD_TYPE_KEY, SCHEMA_KEY
 
     table = pq.read_table(io.BytesIO(payload))
     metadata = table.schema.metadata or {}

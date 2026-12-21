@@ -24,7 +24,7 @@ def _process_named(name: str) -> Any:
 
 
 def test_the_api_reports_each_process_s_origin(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`ogs:origin` is decided by the loader that registered the winning callable, so an instance
+    """`origin` is decided by the loader that registered the winning callable, so an instance
     plugin overriding an xclim indicator by id counts as OGS."""
     from open_geo_service.openeo import earthkit_processes, plugin_processes, processes, xclim_processes
 
@@ -37,11 +37,11 @@ def test_the_api_reports_each_process_s_origin(client: TestClient, monkeypatch: 
     )
 
     listed = client.get("/processes").json()["processes"]
-    assert {p["id"]: p["ogs:origin"] for p in listed} == {
+    assert {p["id"]: p["origin"] for p in listed} == {
         "load_collection": "core",
         "save_result": "core",
         "abs": "core",
         "tg_mean": "geoservice",
         "wind_speed": "earthkit",
     }
-    assert client.get("/processes/wind_speed").json()["ogs:origin"] == "earthkit"
+    assert client.get("/processes/wind_speed").json()["origin"] == "earthkit"

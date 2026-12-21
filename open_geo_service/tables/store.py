@@ -23,7 +23,6 @@ with pyarrow.
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -68,18 +67,6 @@ from open_geo_service.tables.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-
-PERIOD_TYPE_KEY = b"ogs:period_type"
-"""Parquet metadata key holding the dataset's period type, so a reader of the files alone knows
-whether a period column holds the start of a day, a month or a year."""
-
-SCHEMA_KEY = b"ogs:table_schema"
-"""Parquet metadata key holding the declaration of the dataset's schema (`tables.schemas`), as JSON."""
-
-CLEARED_KEY = b"ogs:cleared_periods"
-"""Parquet metadata key holding the complete periods a computation left without rows, as JSON
-from each period's first day to when that computation started (`merge_rows`). In the file, so it
-is written with the rows it describes."""
 
 _INT_RANGES = {"int32": (-(2**31), 2**31 - 1), "int64": (-(2**63), 2**63 - 1)}
 
@@ -164,7 +151,7 @@ def write_rows(
 
     # Checked under the lock, so two first writes cannot give one dataset two schemas, period types or units.
     with _dataset_lock(dataset_id):
-        table = check_rows(
+        table, declared, period_type = check_rows(
             dataset_id=dataset_id,
             collection_id=collection_id,
             rows=rows,
@@ -178,11 +165,9 @@ def write_rows(
             once=once,
         )
         existing = latest_record(dataset_id)
-        declared = declared_schema(json.loads(table.schema.metadata[SCHEMA_KEY]))
-        period_type = period_type or (existing.period_type if existing else None)
         stored = _read_file(existing, declared)
         periodic = declared.represented_by("period_start") is not None
-        cleared = _cleared_of(existing)
+        cleared = dict(existing.cleared_periods) if existing else {}
         merge = merge_rows(
             stored,
             table,
@@ -198,7 +183,7 @@ def write_rows(
                 + (", ".join(period_label(start, period_type) for start in merge.stale) if periodic else "the table")
                 + "; this write is not saved"
             )
-        merged = merge.table.replace_schema_metadata(_metadata(declared, period_type, merge.cleared))
+        merged = merge.table
         name = dataset_name or (existing.dataset_name if existing else dataset_id)
         same_rows = existing is not None and stored is not None and merged.equals(stored)
         if (
@@ -238,6 +223,7 @@ def write_rows(
                 coverage=_coverage(merged, declared, period_type),
                 created_at=datetime.now(UTC),
                 provenance=provenance,
+                cleared_periods=merge.cleared,
                 replaced_files=versions.replaced_files(
                     existing, [Path(path) for path in (existing.asset_paths if existing else [])]
                 ),
@@ -338,7 +324,7 @@ def check_rows(
     computed_at: datetime | None = None,
     pipeline_id: str | None = None,
     once: bool = False,
-) -> pa.Table:
+) -> CheckedRows:
     """Return *rows* as the table `write_rows` would merge in, or raise ValueError; nothing is written.
 
     For a dry run, which needs the writer's verdict without the write. Rows follow the dataset's
@@ -360,7 +346,7 @@ def check_rows(
     - `feature_name`, left empty, is filled with the feature's name in the collection, when it has one.
     - `period` is stored as the first day of the period that contains it (`start_of_period`). A
       dataset has one period type, the first written; a *period_type* that differs is refused,
-      None keeps it. The table carries it as Parquet metadata (`PERIOD_TYPE_KEY`).
+      None keeps it.
     - `unit`: a dataset has one, the first written; rows in another are refused.
     - `coverage` is from 0 to 1, and a value with coverage 0 is refused: a feature without valid
       data has no value, and 0 would be exported as a measurement.
@@ -435,33 +421,15 @@ def check_rows(
             columns[name].append(clean.get(name))
     if not seen:
         raise ValueError(f"no rows to write to table dataset '{dataset_id}'")
-    return pa.table(columns, schema=declared.arrow).replace_schema_metadata(_metadata(declared, period_type))
+    return CheckedRows(pa.table(columns, schema=declared.arrow), declared, period_type)
 
 
-def _metadata(
-    declared: TableSchema, period_type: str | None, cleared: Mapping[date, datetime] | None = None
-) -> dict[bytes, bytes]:
-    """The Parquet metadata of a table's file: its schema's declaration, period type and cleared periods."""
-    metadata = {SCHEMA_KEY: json.dumps(declared.declaration).encode()}
-    if period_type:
-        metadata[PERIOD_TYPE_KEY] = period_type.encode()
-    if cleared:
-        metadata[CLEARED_KEY] = json.dumps(
-            {start.isoformat(): when.isoformat() for start, when in sorted(cleared.items())}
-        ).encode()
-    return metadata
+class CheckedRows(NamedTuple):
+    """Rows `check_rows` accepted, with the schema and period type the dataset writes them with."""
 
-
-def _cleared_of(record: ArtifactRecord | None) -> dict[date, datetime]:
-    """The cleared periods the dataset's file holds (`CLEARED_KEY`), read from its footer alone."""
-    import pyarrow.parquet as pq
-
-    cleared: dict[date, datetime] = {}
-    for path in record.asset_paths if record else []:
-        metadata = pq.read_metadata(storage.key(path), filesystem=storage.parquet_filesystem()).metadata or {}
-        held = json.loads(metadata.get(CLEARED_KEY, b"{}"))
-        cleared.update({date.fromisoformat(start): datetime.fromisoformat(when) for start, when in held.items()})
-    return cleared
+    table: pa.Table
+    schema: TableSchema
+    period_type: str | None
 
 
 def read_rows(
