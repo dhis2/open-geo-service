@@ -201,12 +201,15 @@ test('opens narrowed to the feature and period its address names', async () => {
 
 test("downloads a feature collection's rows as GeoJSON, with their geometries", async () => {
     const file = readFileSync('../tests/fixtures/published-catalog/portolan/districts/districts.parquet')
-    renderApp('/table?dataset=districts', {
+    // A feature and period in the address that the rows do not hold, as from a table's link, are
+    // ignored: a feature collection is not narrowed by feature, and holds no periods.
+    renderApp('/table?dataset=districts&feature=D1&period=2024-13', {
         ...FRAME,
         'GET /datasets': { items: [dataset('districts', 'feature', true)] },
         'GET /stac/features/districts/collection.json': {
             assets: { data: { href: './districts.parquet' } },
             'table:columns': [{ name: 'id' }, { name: 'name' }],
+            'table:primary_geometry': 'geometry',
         },
         'GET /stac/features/districts/districts.parquet': () => new Response(file),
     })

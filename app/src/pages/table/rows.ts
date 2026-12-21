@@ -20,17 +20,20 @@ function represented(
  * A column that describes a value rather than telling rows apart, an `auxiliary` variable in
  * `cube:variables` such as a unit or when a row was written, is hidden. So is a column holding one
  * value in every row, or none, which tells no row from another, unless there is a single row; and
- * a period's first day, which is named in `period`.
+ * a period's first day, which is named in `period`. The feature, the period's name and the values
+ * are always shown, even when every row holds the same one: a table of one feature still says which.
  */
 export function hiddenColumns(rows: Row[], collection: Collection): string[] {
     const variables = collection['cube:variables'] ?? {}
-    const start = 'period' in (rows[0] ?? {}) ? represented(collection, 'period_start') : undefined
+    const meanings = columnMeanings(collection)
+    const start = 'period' in (rows[0] ?? {}) ? meanings.period_start : undefined
+    const kept = new Set([meanings.feature_id, 'period', ...meanings.values])
     return columnOrder(rows[0] ?? {}, collection).filter((name) => {
         const first = rows[0]?.[name] ?? null
         return (
             variables[name]?.type === 'auxiliary' ||
             name === start ||
-            (rows.length > 1 && rows.every((row) => (row[name] ?? null) === first))
+            (!kept.has(name) && rows.length > 1 && rows.every((row) => (row[name] ?? null) === first))
         )
     })
 }

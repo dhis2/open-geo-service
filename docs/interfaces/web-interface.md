@@ -314,7 +314,8 @@ row was written; a column that holds one value in every row, or none, such as th
 table reports on or a reducer column the table does not use; and each period's first day, which
 `period` names. This follows what the table's STAC collection says each column is, and the rows it
 holds, not its name, so it works for any table schema, and a table holding both `mean` and `sum`
-rows keeps its reducer column.
+rows keeps its reducer column. The feature, the period and the values are always shown, so a table
+of one feature still says which.
 
 A table can be narrowed to one **Feature**, all its periods, or one **Period**, all its features,
 or both; features are offered by the names their collection gives them. It shows the rows as

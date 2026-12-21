@@ -7,7 +7,7 @@ import { datasetKind } from '../../format'
 import { datasetPath, stacPath } from '../datasets/dataset'
 import { useFeatureNames } from '../workflows/run'
 import type { OrderBy } from 'hightable'
-import { featureCollection, type Collection } from 'open-geo-service'
+import type { Collection } from 'open-geo-service'
 import { save } from './download'
 import { rowsInOrder, RowsTable, shownColumns, useFrame, useRows } from './RowsTable'
 import { applyFilter, filterChoices, heading, hiddenColumns, toCsv, toGeoJson, type Filter } from './rows'
@@ -22,7 +22,7 @@ export function TablePage() {
     const [params, setParams] = useSearchParams()
     const requested = params.get('dataset') ?? ''
     const datasets = useDatasets()
-    // Only a published dataset has a file to read: the data.parquet routes serve no other.
+    // Only a published dataset is in the catalog, which is where its file is found.
     const choices = (datasets.data?.items ?? []).filter(
         (item) => datasetKind(item.itemType) !== 'raster' && stacPath(item),
     )
@@ -79,11 +79,13 @@ export function TablePage() {
 function Rows({ id, collection, byFeature }: { id: string; collection: Collection; byFeature: boolean }) {
     const columns = collection['table:columns']
     const [params, setParams] = useSearchParams()
-    const feature = params.get('feature') ?? ''
-    const period = params.get('period') ?? ''
     const rows = useRows(collection)
     const all = useMemo(() => rows.data ?? [], [rows.data])
     const options = useMemo(() => filterChoices(all, collection, byFeature), [all, collection, byFeature])
+    // A feature or period the rows do not hold, such as from an older link, is ignored rather than
+    // emptying the table behind a select that cannot show it, or a feature collection that has none.
+    const feature = options.features.find((id) => id === params.get('feature')) ?? ''
+    const period = options.periods.find((label) => label === params.get('period')) ?? ''
     const featureNames = useFeatureNames(options.features.length ? options.collection : null)
     const shown = useMemo(() => applyFilter(all, collection, { feature, period }), [all, collection, feature, period])
     // Over every row, not the rows shown, so columns do not come and go as the reader narrows.
@@ -180,7 +182,7 @@ function Rows({ id, collection, byFeature }: { id: string; collection: Collectio
                 <Button small onClick={() => void download('csv')} disabled={shown.length === 0}>
                     Download CSV
                 </Button>
-                {featureCollection(all.slice(0, 1)).features[0]?.geometry && (
+                {collection['table:primary_geometry'] && (
                     <Button small onClick={() => void download('geojson')} disabled={shown.length === 0}>
                         Download GeoJSON
                     </Button>
