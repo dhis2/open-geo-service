@@ -191,7 +191,10 @@ known about it — variable, units, period, coverage, resolution and bounding bo
 licence, providers and how it is made (fetched, or produced by a named workflow); publication
 and update status; colour scale; and its version history. Links lead to the map viewer
 (**View as map**), the table viewer for a table or feature collection (**View as table**), the
-Zarr store, the STAC collection and the JSON metadata.
+Zarr store, the STAC collection and the JSON metadata. A dataset anyone may read, on an instance
+with a public https address (`GEOSERVICE_BASE_URL`) or a public bucket, also opens in
+[Portolan Browser](https://browser.portolan-sdi.org/), which reads its STAC collection from your
+browser. A bucket must let it read there ([browser clients](../setup/s3-bucket.md#browser-clients)).
 
 The dataset's metadata is at `/datasets/{dataset_id}`.
 

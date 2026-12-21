@@ -1894,7 +1894,7 @@ export interface components {
         DatasetAccessLink: {
             /**
              * Href
-             * @description Relative API path for this dataset access mode.
+             * @description API path for this dataset access mode, or an absolute URL for one elsewhere.
              */
             href: string;
             /**

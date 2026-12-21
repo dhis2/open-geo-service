@@ -751,7 +751,7 @@ class ArtifactListResponse(BaseModel):
 class DatasetAccessLink(BaseModel):
     """Access link for a managed dataset."""
 
-    href: str = Field(description="Relative API path for this dataset access mode.")
+    href: str = Field(description="API path for this dataset access mode, or an absolute URL for one elsewhere.")
     rel: str = Field(description="Relationship type of the link.")
     title: str = Field(description="Human-readable label for the link target.")
 

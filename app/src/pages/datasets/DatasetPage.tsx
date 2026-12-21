@@ -306,6 +306,8 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const query = `?dataset=${encodeURIComponent(id)}`
     // DHIS2 takes a value per period, so a table with no period has nothing it can send.
     const sendsToDhis2 = published && mayOperate && kind === 'table' && Boolean(dataset.period_type)
+    // The other maps the dataset opens in, such as Portolan Browser, go under the map viewer.
+    const elsewhere = (dataset.links ?? []).filter((link) => link.rel === 'alternate')
     return (
         <Section title="Access">
             <LinkButtons>
@@ -314,6 +316,11 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                         View as map
                     </Link>
                 )}
+                {elsewhere.map((link) => (
+                    <a key={link.href} href={link.href}>
+                        {link.title}
+                    </a>
+                ))}
                 {/* A table's or feature collection's stored rows; a raster has none. */}
                 {published && kind !== 'raster' && <Link to={`/table${query}`}>View as table</Link>}
                 {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
@@ -329,7 +336,7 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     </Link>
                 )}
                 {(dataset.links ?? [])
-                    .filter((link) => link.rel !== 'self')
+                    .filter((link) => link.rel !== 'self' && link.rel !== 'alternate')
                     .map((link) => (
                         <a key={link.href} href={instanceUrl(link.href)}>
                             {link.title}
