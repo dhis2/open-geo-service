@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from open_geo_service import config as api_config
-from open_geo_service.ingestions import services, sync_engine
+from open_geo_service.ingestions import processes, services, sync_engine
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -30,6 +30,8 @@ from open_geo_service.ingestions.schemas import (
 )
 from open_geo_service.shared.time import next_period_string
 from open_geo_service.storage import collection_markers, layout, retention
+
+from .conftest import stub_records
 
 
 def _version(value: str, authority: str = "worldpop") -> ArtifactVersion:
@@ -1004,6 +1006,35 @@ def test_version_change_does_not_shrink_coverage_for_an_explicit_earlier_end() -
     assert result.action == SyncAction.REMATERIALIZE
     assert result.target_end == "2030"
     assert result.target_end_source == "current_coverage"
+
+
+class _ReachedTheIngest(Exception):
+    """Raised in place of the ingest, once the route has let the request through."""
+
+
+def test_an_overwrite_may_not_shorten_a_published_dataset_either(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refused before a job is queued, so the form shows why (CLIM-2071); the same or a wider range is fetched again."""
+    stub_records(monkeypatch, [_artifact(artifact_id="held", start="2026-01-01", end="2026-01-10")])
+
+    def overwrite(start: str, end: str, headers: dict[str, str] | None = None) -> Any:
+        body = {"dataset_id": "chirps3_precipitation_daily", "start": start, "end": end, "overwrite": True}
+        return client.post("/ingestions", json=body, headers=headers or {})
+
+    for headers in ({}, {"Prefer": "respond-async"}):
+        for start, end in (("2026-01-02", "2026-01-10"), ("2026-01-01", "2026-01-09")):
+            response = overwrite(start, end, headers)
+            assert response.status_code == 409, response.text
+            assert "would shorten it: it is published with 2026-01-01 to 2026-01-10" in response.json()["detail"]
+
+    def reached(**_: object) -> None:
+        raise _ReachedTheIngest
+
+    monkeypatch.setattr(processes, "ingest_dataset", reached)
+    for start, end in (("2026-01-01", "2026-01-10"), ("2025-12-31", "2026-01-11")):
+        with pytest.raises(_ReachedTheIngest):
+            overwrite(start, end)
 
 
 def test_version_change_is_a_no_op_when_the_source_reports_no_periods(monkeypatch: pytest.MonkeyPatch) -> None:
