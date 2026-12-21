@@ -235,8 +235,9 @@ writes none of it, so after an upgrade the writer starts first.
   The code examples in each `AGENTS.md` and `README.md` read the published URL too, in the
   bucket or at that address, so a dataset anyone may read can be read as written from
   anywhere; a restricted dataset's examples need its readers' sign-in. Without the setting or
-  a public bucket they read the file beside them, and run in a copy of the folder. Portolan asks for the host's address and for a style beside PMTiles, so
-  a catalog meant to be published needs the setting.
+  a public bucket they read the file beside them, and run in a copy of the folder. Portolan
+  asks for the host's address and for a style beside PMTiles, so a catalog meant to be
+  published needs the setting.
 
 `catalog/` is the instance's live working tree, not a published copy. Beside the published
 datasets it holds those written but not yet published, such as an openEO result saved with
