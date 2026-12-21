@@ -135,6 +135,8 @@ test('lists and reads any Portolan catalog by its files, whatever its layout and
         [`${BUCKET}/climate/rainfall/collection.json`]: {
             type: 'Collection',
             'table:columns': [{ name: 'district' }, { name: 'rainfall' }],
+            // Its key columns as a data cube's dimensions, as Open Geo Service describes a table: still a table.
+            'cube:dimensions': { district: { type: 'geometry', bbox: [10, 0, 14, 3] } },
             assets: { rows: { href: './rainfall.parquet', type: 'application/vnd.apache.parquet', roles: ['data'] } },
         },
         // A Cloud-Optimized GeoTIFF holds nothing these functions read, so it is not listed.

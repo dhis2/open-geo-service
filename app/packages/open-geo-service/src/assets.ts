@@ -37,17 +37,18 @@ export function styleAsset(collection: Collection): StacAsset | undefined {
 }
 
 /**
- * What a collection holds, from its files: a raster when it has a data cube or an Icechunk
- * repository; a table when it has a Parquet file and lists its columns but no geometry (STAC's
- * `table:primary_geometry`); otherwise, with a Parquet file, features, as Portolan counts any
- * GeoParquet. Undefined for a collection of anything else.
+ * What a collection holds, from its files: a raster when it has an Icechunk repository; a table
+ * when it has a Parquet file and lists its columns but no geometry (STAC's
+ * `table:primary_geometry`), even though a table describes its key columns as a data cube's
+ * dimensions; otherwise, with a Parquet file, features, as Portolan counts any GeoParquet; and a
+ * raster again for a data cube in other files. Undefined for a collection of anything else.
  */
 export function kindOf(collection: Collection): Kind | undefined {
-    if (icechunkAsset(collection) || collection['cube:dimensions']) {
+    if (icechunkAsset(collection)) {
         return 'raster'
     }
-    if (!parquetAsset(collection)) {
-        return undefined
+    if (parquetAsset(collection)) {
+        return collection['table:columns'] && !collection['table:primary_geometry'] ? 'table' : 'vector'
     }
-    return collection['table:columns'] && !collection['table:primary_geometry'] ? 'table' : 'vector'
+    return collection['cube:dimensions'] ? 'raster' : undefined
 }

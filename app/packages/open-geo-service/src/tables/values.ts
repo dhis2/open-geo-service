@@ -1,3 +1,4 @@
+import { kindOf } from '../assets.js'
 import { readCollection, type ReadOptions } from '../catalog.js'
 import type { ClassEntry, Collection } from '../stac.js'
 import type { Cell, Meanings, Row } from './columns.js'
@@ -109,13 +110,11 @@ export function classNames(rasters: Collection[]): Map<string, string> {
     return names
 }
 
-/** The rasters a table was computed from, its `derived_from` links that lead to a datacube; one that cannot be read is left out. */
+/** The rasters a table was computed from, its `derived_from` links that lead to one (`kindOf`); one that cannot be read is left out. */
 export async function sourceRasters(collection: Collection, options?: ReadOptions): Promise<Collection[]> {
     const links = (collection.links ?? []).filter((link) => link.rel === 'derived_from' && link.href)
     const read = await Promise.all(
         links.map((link) => readCollection<Collection>(link.href ?? '', options).catch(() => null)),
     )
-    return read.filter((raster): raster is Collection =>
-        Boolean(raster?.['cube:dimensions'] && raster['cube:variables']),
-    )
+    return read.filter((raster): raster is Collection => raster !== null && kindOf(raster) === 'raster')
 }
