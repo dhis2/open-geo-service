@@ -30,6 +30,7 @@ from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared import versions
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.thumbnails import write_feature_thumbnail
+from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 
 logger = logging.getLogger(__name__)
@@ -603,11 +604,12 @@ def published_tiles_key_or_404(collection_id: str) -> str:
     record = ingestion_services.stac_eligible_artifact(collection_id)
     raw = record.path if record is not None and record.format == ArtifactFormat.GEOPARQUET else None
     path = tiles.archive_path(Path(raw)) if raw else None
-    if path is None:
+    key = stac_links.dataset_file(layout.Kind.VECTOR, collection_id, path) if path is not None else None
+    if path is None or key is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
     if not storage.exists(path):
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' has no vector tiles")
-    return f"{layout.dataset_key(layout.Kind.VECTOR, collection_id)}/{path.name}"
+    return key
 
 
 def published_collection_style_or_404(collection_id: str, tiles_url: str) -> dict[str, Any]:

@@ -139,7 +139,7 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
     if (!src) {
         return (
             <div className={styles.thumb}>
-                <span>No preview yet</span>
+                <span>Preview shown once published</span>
             </div>
         )
     }

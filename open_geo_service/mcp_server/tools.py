@@ -186,6 +186,9 @@ async def _get_json(client: httpx.AsyncClient, path: str) -> Any:
     response = await client.get(path)
     if response.status_code == 404:
         raise ToolError(f"Not found: {path}. Use list_datasets to see what this instance holds.")
+    if response.status_code == 503 and "retry-after" in response.headers:
+        # The catalog is being rewritten (`served_file`): a wait, not a refusal.
+        raise ToolError(f"The catalog is being updated. Try again in {response.headers['retry-after']} seconds.")
     if not response.is_success:
         raise ToolError(f"The instance refused {path} ({response.status_code}): {_error_detail(response)}")
     return response.json()

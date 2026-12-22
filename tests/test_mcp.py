@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
+from open_geo_service import storage
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.main import service
@@ -19,6 +20,7 @@ from open_geo_service.mcp_server import tools
 from open_geo_service.openeo import execution
 from open_geo_service.stac import catalog_files
 from open_geo_service.stac import services as stac_services
+from open_geo_service.storage import layout
 from tests.test_authentication import (
     CLIENT_SECRET,
     ISSUER,
@@ -261,6 +263,9 @@ def test_list_areas_narrows_by_name(mcp: TestClient, rain: None, monkeypatch: py
 
     assert "Pass part of the name" in _call(mcp, "list_areas", collection_id="regions")["error"]
     assert [area["id"] for area in _call(mcp, "list_areas", collection_id="regions", name="eas")["areas"]] == ["EAST"]
+    # While the catalog is rewritten, the collection the areas are read from is a wait, not a refusal.
+    storage.remove(layout.dataset_dir(layout.Kind.VECTOR, "regions") / "collection.json")
+    assert "The catalog is being updated. Try again in" in _call(mcp, "list_areas", collection_id="regions")["error"]
 
 
 def test_zonal_statistics_are_computed_per_area_and_period(mcp: TestClient, rain: None) -> None:

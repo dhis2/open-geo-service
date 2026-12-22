@@ -231,10 +231,13 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
 
 
 def test_a_restricted_feature_collection_is_read_by_operators_only_with_no_readers(
-    rain: ArtifactRecord, client: TestClient
+    rain: ArtifactRecord,
+    regions: ArtifactRecord,  # noqa: F811
+    client: TestClient,
 ) -> None:
     _restrict(client, "regions", [])
-    for path in ("/features/regions", "/stac/vectors/regions/collection.json"):
+    data = f"/stac/vectors/regions/{Path(str(regions.path)).name}"
+    for path in ("/features/regions", "/stac/vectors/regions/collection.json", data):
         assert client.get(path).status_code == 401, path
         assert client.get(path, headers=ALICE).status_code == 403, path
         assert client.get(path, headers=OPERATOR).status_code == 200, path

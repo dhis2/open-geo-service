@@ -698,6 +698,7 @@ def test_a_file_no_record_names_is_not_served(
         dataset_id="unregistered", features=_collection_payload(), id_property="orgUnitCode"
     )
 
+    assert written.is_file()
     assert written.parent == isolated_store / "unregistered"
     assert client.get(f"/stac/vectors/unregistered/{written.name}").status_code == 404
 
