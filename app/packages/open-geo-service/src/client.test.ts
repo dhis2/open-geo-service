@@ -13,6 +13,7 @@ type Catalog = {
     token?: string
     restricted?: string[]
     datasets: unknown[]
+    tables?: Record<string, string[]>
     values?: Record<string, { lon_lat: [number, number]; step?: number; value: number | null }[]>
     rows: Record<string, Record<string, unknown[]>>
     features: Record<string, Record<string, unknown[]>>
@@ -63,6 +64,10 @@ test('reads the published catalog as the Python client does', async () => {
         const service = new GeoService(expected.address, { headers })
 
         expect(await service.datasets()).toEqual(expected.datasets)
+        for (const [id, titles] of Object.entries(expected.tables ?? {})) {
+            const tables = await service.tables(await service.dataset(id))
+            expect(tables.map((table) => table.title)).toEqual(titles)
+        }
         for (const [id, points] of Object.entries(expected.values ?? {})) {
             const raster = await service.dataset(id)
             for (const { lon_lat, step, value } of points) {

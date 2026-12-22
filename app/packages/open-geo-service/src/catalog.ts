@@ -163,3 +163,21 @@ export async function readDataset(address: string, id: string, options?: ReadOpt
     }
     return readCollection<Collection>(entry.href, options)
 }
+
+/**
+ * The collections of one kind a collection links to by `rel`, such as the tables computed from a
+ * raster (`source_for`) or the rasters a table was computed from (`derived_from`). One that
+ * cannot be read, such as a restricted dataset the reader may not open, is left out.
+ */
+export async function readLinked(
+    collection: Collection,
+    rel: string,
+    kind: Kind,
+    options?: ReadOptions,
+): Promise<Collection[]> {
+    const links = (collection.links ?? []).filter((link) => link.rel === rel && link.href)
+    const read = await Promise.all(
+        links.map((link) => readCollection<Collection>(link.href ?? '', options).catch(() => null)),
+    )
+    return read.filter((linked): linked is Collection => linked !== null && kindOf(linked) === kind)
+}

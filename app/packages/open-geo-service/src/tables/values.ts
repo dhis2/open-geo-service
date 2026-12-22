@@ -1,5 +1,4 @@
-import { kindOf } from '../assets.js'
-import { readCollection, type ReadOptions } from '../catalog.js'
+import { readLinked, type ReadOptions } from '../catalog.js'
 import type { ClassEntry, Collection } from '../stac.js'
 import type { Cell, Meanings, Row } from './columns.js'
 
@@ -110,11 +109,7 @@ export function classNames(rasters: Collection[]): Map<string, string> {
     return names
 }
 
-/** The rasters a table was computed from, its `derived_from` links that lead to one (`kindOf`); one that cannot be read is left out. */
-export async function sourceRasters(collection: Collection, options?: ReadOptions): Promise<Collection[]> {
-    const links = (collection.links ?? []).filter((link) => link.rel === 'derived_from' && link.href)
-    const read = await Promise.all(
-        links.map((link) => readCollection<Collection>(link.href ?? '', options).catch(() => null)),
-    )
-    return read.filter((raster): raster is Collection => raster !== null && kindOf(raster) === 'raster')
+/** The rasters a table was computed from, its `derived_from` links that lead to one; one that cannot be read is left out. */
+export function sourceRasters(collection: Collection, options?: ReadOptions): Promise<Collection[]> {
+    return readLinked(collection, 'derived_from', 'raster', options)
 }
