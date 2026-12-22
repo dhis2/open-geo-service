@@ -111,8 +111,12 @@ def _export(args: argparse.Namespace) -> int:
         return 1
     if args.output is None:
         sys.stdout.write(text)
-    else:
+        return 0
+    try:
         args.output.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"geoservice export: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

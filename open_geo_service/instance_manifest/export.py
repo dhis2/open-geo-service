@@ -79,8 +79,14 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
     )
 
 
+# Data sources whose range is chosen in calendar periods. A forecast is left without one, so it
+# is ingested "from now" on the other instance rather than over a window that has passed; a
+# climatology, a dataset without a time axis and a table take no range at all.
+_RANGED = {"past", "spanning"}
+
+
 def _dataset_entry(source_id: str, source: dict[str, Any], item: dict[str, Any]) -> DatasetEntry:
-    if "recipe" in source:
+    if "recipe" in source or (source.get("ingest") or {}).get("direction", "past") not in _RANGED:
         return DatasetEntry(id=source_id)
     temporal = (item.get("extent") or {}).get("temporal") or {}
     return DatasetEntry(id=source_id, start=temporal.get("start"), end=temporal.get("end"))

@@ -187,6 +187,58 @@ def _ok(body: Any) -> Callable[[httpx.Request], httpx.Response]:
     return lambda _: httpx.Response(200, json=body)
 
 
+def test_a_stored_pipeline_this_version_cannot_read_is_reported_and_the_rest_still_runs() -> None:
+    other = _SPEC.model_copy(update={"id": "other"})
+    instance, calls = _recording(
+        {
+            ("GET", "/pipelines/rain-to-dhis2"): _ok({"spec": {"delivery": "old shape"}, "revision": 1}),
+            ("POST", "/pipelines"): _ok({"approved": True}),
+        }
+    )
+
+    failed = apply(Manifest(pipelines=[_SPEC, other]), instance, report=lambda _: None)
+
+    assert len(failed) == 1 and failed[0].startswith("Save pipeline rain-to-dhis2")
+    assert "POST /pipelines" in calls
+
+
+def test_export_leaves_a_forecasts_range_open() -> None:
+    forecast = {
+        "dataset_id": "rain_forecast",
+        "itemType": "coverage",
+        "publication": {"status": "published"},
+        "extent": {"temporal": {"start": "2026-12-01", "end": "2026-12-15"}},
+    }
+    open_policy = {"mode": "unrestricted", "readers": []}
+    instance, _ = _recording(
+        {
+            ("GET", "/process_graphs"): _ok({"processes": []}),
+            ("GET", "/datasets"): _ok({"items": [forecast], "restricted": []}),
+            ("GET", "/features"): _ok({"items": []}),
+            ("GET", "/datasets/rain_forecast/access"): _ok(open_policy),
+            ("GET", "/data-sources/rain_forecast"): _ok({"ingest": {"direction": "future"}}),
+            ("GET", "/schedules"): _ok({"schedules": []}),
+            ("GET", "/pipelines"): _ok({"items": []}),
+        }
+    )
+
+    assert export(instance).datasets == [DatasetEntry(id="rain_forecast")]
+
+
+def test_export_says_so_when_it_cannot_write_its_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from open_geo_service.instance_manifest import export as export_module
+
+    monkeypatch.setattr(export_module, "export", lambda *_, **__: Manifest())
+
+    with pytest.raises(SystemExit) as exited:
+        main(["export", "--url", "http://127.0.0.1:1", "-o", str(tmp_path / "missing" / "instance.yaml")])
+
+    assert exited.value.code == 1
+    assert "geoservice export:" in capsys.readouterr().err
+
+
 def test_a_pipeline_is_created_changed_or_left_alone() -> None:
     stored = {"spec": _SPEC.model_dump(mode="json"), "revision": 4, "approved": True}
     instance, calls = _recording({("GET", "/pipelines/rain-to-dhis2"): _ok(stored)})
@@ -292,8 +344,13 @@ def test_a_derived_dataset_its_template_has_no_recipe_for_is_reported_as_such(
     manifest = Manifest(datasets=[DatasetEntry(id=derived_templates["normal"])])
 
     failed = apply(manifest, _on_app(client), report=lambda _: None)
-
     assert len(failed) == 1 and "names only its workflow" in failed[0]
+
+    # A dry run says so too, rather than promising an ingest the real run refuses.
+    lines: list[str] = []
+    failed = apply(manifest, _on_app(client), dry_run=True, report=lines.append)
+    assert len(failed) == 1 and "names only its workflow" in failed[0]
+    assert not any(line.startswith("Would ingest") for line in lines)
 
 
 def test_unquoted_periods_are_read_as_written(tmp_path: Path) -> None:
@@ -312,25 +369,30 @@ def _status(code: int, body: Any = None) -> Callable[[httpx.Request], httpx.Resp
     return lambda _: httpx.Response(code, json=body if body is not None else {"detail": f"status {code}"})
 
 
-def test_a_dataset_whose_restriction_could_not_be_set_is_not_ingested() -> None:
+@pytest.mark.parametrize("access", [_status(503), _ok({"mode": "unknown"})], ids=["refused", "unreadable"])
+def test_a_dataset_whose_restriction_could_not_be_set_is_neither_ingested_nor_scheduled(
+    access: Callable[[httpx.Request], httpx.Response],
+) -> None:
     instance, calls = _recording(
         {
-            ("GET", "/datasets/district_rainfall/access"): _ok({"mode": "unrestricted", "readers": []}),
+            ("GET", "/datasets/district_rainfall/access"): access,
             ("PUT", "/datasets/district_rainfall/access"): _status(503),
             ("GET", "/datasets"): _ok({"items": [], "restricted": []}),
+            ("GET", "/schedules"): _ok({"schedules": []}),
         }
     )
     manifest = Manifest.model_validate(
         {
             "access": {"district_rainfall": {"mode": "restricted", "readers": ["token:moh"]}},
             "datasets": [{"id": "district_rainfall", "start": "2020-01"}],
+            "schedules": [{"dataset_id": "district_rainfall", "cron": "0 6 * * *"}],
         }
     )
 
     failed = apply(manifest, instance, report=lambda _: None)
 
-    assert "POST /ingestions" not in calls
-    assert any("could not be restricted first" in failure for failure in failed)
+    assert "POST /ingestions" not in calls and "POST /schedules/sync" not in calls
+    assert sum("could not be restricted first" in failure for failure in failed) == 2
 
 
 def test_a_failed_lookup_fails_its_dataset_and_the_rest_still_runs() -> None:

@@ -20,6 +20,9 @@ from open_geo_service.pipelines.schemas import PipelineSpec
 
 Report = Callable[[str], None]
 _ASYNC = {"Prefer": "respond-async"}
+# What a step can meet besides a refusal: an answer that is not what this version expects, such
+# as a stored pipeline whose spec no longer validates. Reported like a refusal, not a traceback.
+_FAILURES = (InstanceError, ValueError, KeyError, TypeError)
 
 
 def apply(
@@ -33,7 +36,7 @@ def apply(
     there; then sync schedules and pipelines, which name them. Each ingestion waits for its
     job, so one runs at a time.
     """
-    step = _Steps(instance, dry_run=dry_run, report=report, poll=poll)
+    step = _Steps(instance, dry_run=dry_run, report=report, poll=poll, restricted=_restricted(manifest))
     steps: list[tuple[str, Callable[[], None]]] = [
         ("Save workflows", lambda: step.workflows(manifest.workflows)),
         ("Set access", lambda: step.access(manifest.access)),
@@ -45,7 +48,7 @@ def apply(
     for what, run in steps:
         try:
             run()
-        except InstanceError as exc:  # a listing the step reads first
+        except _FAILURES as exc:  # a listing the step reads first
             step.fail(what, exc)
     if not step.changed and not step.failed:
         report("Nothing to change: the instance matches the manifest.")
@@ -53,12 +56,13 @@ def apply(
 
 
 class _Steps:
-    def __init__(self, instance: Instance, *, dry_run: bool, report: Report, poll: float) -> None:
+    def __init__(self, instance: Instance, *, dry_run: bool, report: Report, poll: float, restricted: set[str]) -> None:
         self.instance, self.dry_run, self.report, self.poll = instance, dry_run, report, poll
         self.failed: list[str] = []
         self.changed = False
-        # Datasets whose restriction could not be checked or set: they are not ingested.
-        self.unprotected: set[str] = set()
+        # Datasets whose access the manifest sets and the access step has not yet confirmed:
+        # until it has, they are neither ingested nor scheduled, however that step ends.
+        self.unprotected = restricted
 
     def fail(self, what: str, reason: object) -> None:
         self.failed.append(f"{what}: {reason}")
@@ -72,14 +76,14 @@ class _Steps:
             return True
         try:
             action()
-        except InstanceError as exc:
+        except _FAILURES as exc:
             self.failed.append(f"{what}: {exc}")
             self.report(f"  failed: {exc}")
             return False
         return True
 
     def _protected(self, dataset_id: str, what: str) -> bool:
-        """False, and reported, when *dataset_id*'s restriction could not be set, so it must not be ingested."""
+        """False, and reported, when *dataset_id*'s access could not be set, so nothing may write it."""
         if dataset_id in self.unprotected:
             self.fail(what, "not done, as its access could not be restricted first")
             return False
@@ -118,12 +122,11 @@ class _Steps:
             )
             try:
                 current = DatasetAccess.model_validate(self.instance.get(f"/datasets/{dataset_id}/access"))
-            except InstanceError as exc:
-                self.unprotected.add(dataset_id)
+            except _FAILURES as exc:
                 self.fail(what, exc)
                 continue
-            if current != policy and not self._do(what, lambda: self._set_access(dataset_id, policy)):
-                self.unprotected.add(dataset_id)
+            if current == policy or self._do(what, lambda: self._set_access(dataset_id, policy)):
+                self.unprotected.discard(dataset_id)
 
     def _set_access(self, dataset_id: str, policy: DatasetAccess) -> None:
         self.instance.request("PUT", f"/datasets/{dataset_id}/access", json=policy.model_dump())
@@ -153,7 +156,7 @@ class _Steps:
                 try:
                     if self._ready(entry):
                         ready.append(entry)
-                except InstanceError as exc:
+                except _FAILURES as exc:
                     pending.remove(entry)
                     self.fail(_ingest_label(entry), exc)
             if not ready:
@@ -165,19 +168,22 @@ class _Steps:
                 self._do(_ingest_label(entry), lambda: self._ingest(entry))
 
     def _ready(self, entry: DatasetEntry) -> bool:
-        """Whether *entry* can be ingested now: a derived dataset waits for its inputs, unless this is a dry run."""
-        if self.dry_run:
-            return True
-        source = self.instance.find(f"/data-sources/{entry.id}")
-        return source is None or source.get("status") != "waiting_for_input"
+        """Whether *entry* can be ingested now: a derived dataset waits for its inputs, unless this is a dry run.
 
-    def _ingest(self, entry: DatasetEntry) -> None:
+        Raises InstanceError for a derived dataset no recipe here can compute, in a dry run too.
+        """
         source = self.instance.find(f"/data-sources/{entry.id}")
-        if source is not None and source.get("status") == "missing_recipe":
+        status = None if source is None else source.get("status")
+        if status == "missing_recipe":
             raise InstanceError(
                 f"{entry.id} is derived, but its template names only its workflow, so it cannot be computed here: "
                 "give the template a recipe, or run the workflow by hand"
             )
+        if status in ("missing_workflow", "invalid_workflow"):
+            raise InstanceError(f"{entry.id} is derived, and its recipe cannot run here ({status})")
+        return self.dry_run or status != "waiting_for_input"
+
+    def _ingest(self, entry: DatasetEntry) -> None:
         body = {"dataset_id": entry.id, "start": entry.start, "end": entry.end}
         self._run_job("POST", "/ingestions", json={key: value for key, value in body.items() if value is not None})
 
@@ -188,6 +194,10 @@ class _Steps:
         for entry in entries:
             stored = current.get(entry.dataset_id)
             settings = entry.model_dump(exclude={"dataset_id"})
+            if stored is None or any(stored.get(key) != value for key, value in settings.items()):
+                # A sync writes the dataset, so it waits for the dataset's restriction too.
+                if not self._protected(entry.dataset_id, f"Schedule a sync of {entry.dataset_id}"):
+                    continue
             if stored is None:
                 self._do(
                     f"Schedule a sync of {entry.dataset_id} at '{entry.cron}'",
@@ -203,13 +213,14 @@ class _Steps:
         for spec in specs:
             try:
                 stored = self.instance.find(f"/pipelines/{spec.id}")
-            except InstanceError as exc:
+                changed = stored is not None and PipelineSpec.model_validate(stored["spec"]) != spec
+            except _FAILURES as exc:
                 self.fail(f"Save pipeline {spec.id}", exc)
                 continue
             if stored is None:
                 self._do(f"Create pipeline {spec.id}", lambda: self._save_pipeline("POST", "/pipelines", spec))
-            elif PipelineSpec.model_validate(stored["spec"]) != spec:
-                body = {**spec.model_dump(mode="json"), "revision": stored["revision"]}
+            elif changed:
+                body = {**spec.model_dump(mode="json"), "revision": stored.get("revision")}
                 self._do(
                     f"Change pipeline {spec.id}",
                     lambda: self._save_pipeline("PUT", f"/pipelines/{spec.id}", spec, body=body),
@@ -219,6 +230,10 @@ class _Steps:
         saved = self.instance.request(method, path, json=body or spec.model_dump(mode="json")).json()
         if spec.delivery.mode == "live" and not saved.get("approved"):
             self.report(f"  {spec.id} is live but delivers nothing until a dry run passes on this instance")
+
+
+def _restricted(manifest: Manifest) -> set[str]:
+    return {dataset_id for dataset_id, policy in manifest.access.items() if policy.mode == "restricted"}
 
 
 def _ingest_label(entry: DatasetEntry) -> str:

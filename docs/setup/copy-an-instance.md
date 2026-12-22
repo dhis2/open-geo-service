@@ -39,14 +39,16 @@ nothing the second time. It removes nothing the manifest leaves out. In order:
    instance until a dry run passes there, as on any instance.
 
 A step that fails is reported and the others still run; the command then exits with status 1.
-The exception is a dataset or feature collection whose restriction could not be set: it is not
-ingested, so it is never readable by more people than the manifest says. `--dry-run` lists what
+The exception is a dataset or feature collection whose restriction could not be set: it is
+neither ingested nor given a sync schedule, so it is never readable by more people than the
+manifest says. `--dry-run` lists what
 would change without changing it.
 
 The data is fetched again from its sources, not copied from the other instance, so the new
 instance needs its own [credentials](credentials.md) for the sources that ask for them, and a
 large ingest takes as long as it would by hand. A dataset already held is left as it is, even
-when the manifest gives a longer range: its sync schedule extends it.
+when the manifest gives a longer range. Its sync schedule extends it forward, and earlier periods
+are ingested by hand.
 
 ## The manifest
 
@@ -80,8 +82,9 @@ pipelines:
 - **`workflows`** are the workflows stored through `PUT /process_graphs`, as that takes them.
   Built-in and plugin workflows are not listed: they come with the instance's plugins.
 - **`datasets`** are named by the data source they are ingested from, as `GET /data-sources`
-  lists them, with `start` and `end` in the dataset's own period form. A derived dataset and
-  one without a time axis take neither. `export` gives each dataset the periods it covers.
+  lists them, with `start` and `end` in the dataset's own period form. A derived dataset, a
+  forecast, a climatology and a dataset without a time axis take neither: a forecast is then
+  ingested from now. `export` gives every other dataset the periods it covers.
 - **`features`** are feature collections fetched from a template.
 - **`access`** lists restricted datasets; a dataset not named follows the instance's read
   policy.
