@@ -82,14 +82,15 @@ def _fetch_org_units(client: _OrgUnitClient, *, level: int | list[int] | None, p
     # The metadata endpoint lists every selected unit, with or without geometry: the count of
     # units the GeoJSON endpoint leaves out, and the levels to ask it for when none are given,
     # since without `level` it returns level 1 only. Its `level` parameter takes one value and
-    # it does not know the GeoJSON endpoint's `parent`, so both are written as filters.
+    # it does not know the GeoJSON endpoint's `parent`, so both are written as filters. One
+    # unpaged request, as a page of 50 would take hundreds of requests for a whole hierarchy.
     filters: list[str] = []
     if levels:
         filters.append(f"level:in:[{','.join(str(value) for value in levels)}]")
     if parent is not None:
         filters.append(f"path:like:/{parent}/")
     metadata_selection: dict[str, Any] = {"filter": filters} if filters else {}
-    units = list(client.get_organisation_units(fields="id,displayName,level", **metadata_selection))
+    units = list(client.get_organisation_units(fields="id,displayName,level", paging="false", **metadata_selection))
     if not levels:
         levels = sorted({int(unit["level"]) for unit in units if unit.get("level") is not None})
         if not levels:
@@ -133,6 +134,8 @@ def _requested_levels(level: object) -> list[int]:
     if level is None:
         return []
     values: list[object] = list(level) if isinstance(level, list) else [level]
+    if not values:
+        raise ValueError("level must not be an empty list; leave it out to fetch every level")
     levels: set[int] = set()
     for value in values:
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:

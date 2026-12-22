@@ -153,7 +153,10 @@ def test_fetch_org_units_sends_levels_and_parent_to_both_endpoints() -> None:
     _fetch_org_units(client, level=[3, 2, 3], parent="root")
 
     assert client.calls == [
-        ("list", {"fields": "id,displayName,level", "filter": ["level:in:[2,3]", "path:like:/root/"]}),
+        (
+            "list",
+            {"fields": "id,displayName,level", "paging": "false", "filter": ["level:in:[2,3]", "path:like:/root/"]},
+        ),
         ("geojson", {"fields": "id,displayName,geometry", "level": [2, 3], "parent": "root"}),
     ]
 
@@ -167,14 +170,14 @@ def test_fetch_org_units_without_a_level_fetches_every_level_of_the_hierarchy() 
     result = _fetch_org_units(client, level=None, parent=None)
 
     assert len(result["features"]) == 3
-    assert client.calls[0] == ("list", {"fields": "id,displayName,level"})
+    assert client.calls[0] == ("list", {"fields": "id,displayName,level", "paging": "false"})
     assert client.calls[1] == ("geojson", {"fields": "id,displayName,geometry", "level": [1, 2, 4]})
 
     client = _FakeClient(units[1:], [_feature("d1", "District"), _feature("f1", "Facility")])
     _fetch_org_units(client, level=None, parent="root")
 
     assert client.calls == [
-        ("list", {"fields": "id,displayName,level", "filter": ["path:like:/root/"]}),
+        ("list", {"fields": "id,displayName,level", "paging": "false", "filter": ["path:like:/root/"]}),
         ("geojson", {"fields": "id,displayName,geometry", "level": [2, 4], "parent": "root"}),
     ]
 
@@ -188,11 +191,11 @@ def test_fetch_org_units_fails_when_no_unit_matches_the_parent() -> None:
     assert [call for call, _ in client.calls] == ["list"]
 
 
-@pytest.mark.parametrize("level", [0, "2", True, [2, "3"]])
+@pytest.mark.parametrize("level", [0, "2", True, [2, "3"], []])
 def test_fetch_org_units_refuses_a_level_that_is_not_a_level_number(level: Any) -> None:
     client = _FakeClient([_org_unit("ou1", "A")], [_feature("ou1", "A")])
 
-    with pytest.raises(ValueError, match="level must be a level number"):
+    with pytest.raises(ValueError, match="level must"):
         _fetch_org_units(client, level=level, parent=None)
 
     assert client.calls == []
