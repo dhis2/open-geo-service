@@ -27,21 +27,20 @@ CHECKED = datetime(2026, 10, 21, 6, 0, tzinfo=UTC)
 NEXT = datetime(2026, 10, 22, 6, 0, tzinfo=UTC)
 
 
-def _dataset(dataset_id: str, name: str, source: str, start: str, end: str) -> Any:
+def _dataset(dataset_id: str, name: str, start: str, end: str) -> Any:
     return SimpleNamespace(
         dataset_id=dataset_id,
         dataset_name=name,
-        source=source,
         source_dataset_id=dataset_id,
         extent=SimpleNamespace(temporal=SimpleNamespace(start=start, end=end)),
     )
 
 
 DATASETS = [
-    _dataset("era5_daily", "ERA5-Land 2m temperature, daily", "ERA5-Land Reanalysis", "2026-01-01", "2026-10-15"),
-    _dataset("chirps_monthly", "CHIRPS3 precipitation, monthly", "CHIRPS v3 (monthly)", "1990-01", "2026-09"),
-    _dataset("chirps_normal", "CHIRPS3 precipitation normal", "Derived", "", ""),
-    _dataset("chirps_anomaly", "CHIRPS3 precipitation anomaly", "Derived", "1990-01-01", "2026-09-01"),
+    _dataset("era5_daily", "ERA5-Land 2m temperature, daily", "2026-01-01", "2026-10-15"),
+    _dataset("chirps_monthly", "CHIRPS3 precipitation, monthly", "1990-01", "2026-09"),
+    _dataset("chirps_normal", "CHIRPS3 precipitation normal", "", ""),
+    _dataset("chirps_anomaly", "CHIRPS3 precipitation anomaly", "1990-01-01", "2026-09-01"),
 ]
 
 SCHEDULES = [
@@ -111,10 +110,17 @@ PIPELINE = PipelineRecord(
 # Fetched from a data source; the normal and the anomaly are workflow outputs, whose generated
 # templates have no ingestion block.
 INGESTED = {"era5_daily", "era5_precip_monthly", "chirps_monthly"}
+# What a data source box is labelled with.
+SOURCES = {
+    "era5_daily": "ERA5-Land Reanalysis",
+    "era5_precip_monthly": "ERA5-Land Reanalysis",
+    "chirps_monthly": "CHIRPS v3 (monthly)",
+}
 
 
 def _template(dataset_id: str) -> dict[str, Any]:
-    template: dict[str, Any] = {"id": dataset_id, "source": "copied from the input for a derived one"}
+    source = SOURCES.get(dataset_id, "copied from the input for a derived one")
+    template: dict[str, Any] = {"id": dataset_id, "source": source}
     if dataset_id in INGESTED:
         template["ingestion"] = {"plugin": "example.Plugin"}
     return template
@@ -229,9 +235,7 @@ def test_two_templates_with_one_provider_name_keep_their_own_data_source_box(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ERA5-Land templates share the name "ERA5-Land Reanalysis"; each box links to its own template."""
-    precipitation = _dataset(
-        "era5_precip_monthly", "ERA5-Land precipitation, monthly", "ERA5-Land Reanalysis", "2025-01", "2026-09"
-    )
+    precipitation = _dataset("era5_precip_monthly", "ERA5-Land precipitation, monthly", "2025-01", "2026-09")
     monkeypatch.setattr(ingestion_services, "list_datasets", lambda: SimpleNamespace(items=[*DATASETS, precipitation]))
     workflow = PIPELINE.spec.workflow.model_copy(
         update={"arguments": {"dataset_id": "era5_precip_monthly", "geometries": {"from_features": "districts"}}}

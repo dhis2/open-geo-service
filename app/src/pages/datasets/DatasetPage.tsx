@@ -4,14 +4,30 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
 import { useDatasets } from '../../api/queries'
-import { stacKey, useSourceFor, useStacCollection, useStacProcessing, useStacThumbnail } from '../../api/stac'
+import {
+    stacKey,
+    storedBytes,
+    useSourceFor,
+    useStacCollection,
+    useStacProcessing,
+    useStacThumbnail,
+} from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
-import { capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
+import { bytes, capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
 import { producingWorkflow, releaseLabel } from '../dataSources/dataSource'
-import { datasetPath, licenceLabel, stacPath, useDataset, useTemplate, type Dataset, type Template } from './dataset'
+import {
+    datasetPath,
+    describe,
+    stacPath,
+    useDataset,
+    useTemplate,
+    type Dataset,
+    type Described,
+    type Template,
+} from './dataset'
 import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
 import { SyncPanel } from './SyncPanel'
 import styles from './DatasetPage.module.css'
@@ -56,6 +72,8 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
     // render, which it has when it reports on features.
     const onMap = kind !== 'table' || Boolean(collection?.renders)
     const rows = kind === 'table' ? collection?.['table:row_count'] : undefined
+    const described = describe(dataset, template, collection)
+    const stored = collection ? storedBytes(collection) : 0
     return (
         <>
             <PageHeader
@@ -91,14 +109,14 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
             >
                 {onMap && <Thumbnail dataset={dataset} />}
                 <Section title="Description">
-                    {dataset.description ? (
-                        paragraphs(dataset.description).map((text, index) => <p key={index}>{text}</p>)
+                    {described.description ? (
+                        paragraphs(described.description).map((text, index) => <p key={index}>{text}</p>)
                     ) : (
                         <p className={styles.note}>No description has been provided for this dataset.</p>
                     )}
                 </Section>
                 <Section title="About">
-                    <Facts rows={about(dataset, template, coverage !== null, rows)} />
+                    <Facts rows={about(dataset, template, described, coverage !== null, rows, stored)} />
                 </Section>
                 <Provenance dataset={dataset} />
                 <Derived dataset={dataset} />
@@ -133,12 +151,17 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
     )
 }
 
-/** What the dataset measures, then where it came from; a fact without a value is left out. */
+/**
+ * What the dataset measures, then where it came from; a fact without a value is left out. Short
+ * name, resolution and the source's name are the template's alone: STAC has no field for them.
+ */
 function about(
     dataset: Dataset,
     template: Template | null,
+    described: Described,
     hasCoverage: boolean,
     rows: number | undefined,
+    stored: number,
 ): [string, ReactNode][] {
     const kind = datasetKind(dataset.itemType)
     const { xmin, ymin, xmax, ymax } = dataset.extent.spatial
@@ -147,22 +170,23 @@ function about(
         ['Identifier', dataset.dataset_id],
         ['Variable', dataset.variable],
         ['Standard name', template?.standard_name],
-        ['Units', dataset.units],
+        ['Units', described.units],
         // A table's size; its rows are under Access, as CSV and JSON.
         ['Rows', rows === undefined ? '' : rows.toLocaleString('en')],
+        // A published dataset's, from its collection's data assets.
+        ['Stored', stored ? bytes(stored) : ''],
         ['Cell methods', template?.cell_methods],
         // Under the title when there is a coverage; a climatology has none, so its period type
         // stays here rather than disappearing from the page.
         ['Period type', hasCoverage ? '' : dataset.period_type],
         ['Direction', template?.temporal_direction],
-        ['Resolution', dataset.resolution],
+        ['Resolution', template?.resolution],
         ['Bounding box', [xmin, ymin, xmax, ymax].map((value) => value.toFixed(4)).join(', ')],
-        ['Short name', dataset.short_name],
-        ['Source', linked(dataset.source ?? '', dataset.source_url)],
+        ['Short name', template?.short_name],
+        ['Source', linked(template?.source || (described.sourceUrl ? 'Source' : ''), described.sourceUrl)],
         origin(kind, template),
-        ['Licence', linked(licenceLabel(dataset, template), dataset.license_url)],
-        // From the record, which also holds the providers a computed table takes from its sources.
-        ['Providers', (dataset.providers ?? []).map((provider) => provider.name).join(', ')],
+        ['Licence', linked(described.licence, described.licenceUrl)],
+        ['Providers', described.providers.join(', ')],
     ]
 }
 

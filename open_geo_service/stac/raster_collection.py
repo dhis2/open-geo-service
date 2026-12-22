@@ -139,6 +139,13 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
             **data_group(artifact),
         },
     }
+    # As recorded when the store was written, so no catalog write lists a store (CLIM-2137). 0 is
+    # what a store that could not be read records, so it is left out rather than published.
+    if artifact.size_bytes:
+        collection_payload["assets"]["icechunk"]["file:size"] = artifact.size_bytes
+        collection_payload["stac_extensions"] = sorted(
+            {*collection_payload.get("stac_extensions", []), document_parts.FILE_EXTENSION}
+        )
     if thumbnail is not None:
         # `thumbnail` is a standardised STAC asset role, and a Collection may carry assets —
         # the spec recommends collection-level assets for exactly this shape, a standalone

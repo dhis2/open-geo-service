@@ -86,31 +86,9 @@ version it wrote:
     "dataset_id": "chirps3_precipitation_daily",
     "source_dataset_id": "chirps3_precipitation_daily",
     "dataset_name": "Precipitation (CHIRPS3)",
-    "short_name": "Precipitation",
-    "description": "Daily rainfall total over land at 5 km, from satellite estimates calibrated against station observations. Covers 60 degrees south to 60 degrees north from 1981 onwards.",
     "itemType": "coverage",
     "variable": "precip",
     "period_type": "daily",
-    "units": "mm",
-    "resolution": "5 km x 5 km",
-    "source": "CHIRPS v3, via dynamical.org",
-    "source_url": "https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/",
-    "license": "CC-BY-4.0",
-    "license_url": null,
-    "providers": [
-      {
-        "name": "UCSB Climate Hazards Center",
-        "description": null,
-        "roles": ["producer", "licensor"],
-        "url": "https://www.chc.ucsb.edu/data/chirps"
-      },
-      {
-        "name": "dynamical.org",
-        "description": "Mirror host: republishes CHIRPS3 final daily as an Icechunk Zarr store on AWS Open Data.",
-        "roles": ["processor", "host"],
-        "url": "https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/"
-      }
-    ],
     "extent": {
       "spatial": {
         "xmin": -13.52499751932919,
@@ -224,12 +202,10 @@ Worth knowing about a dataset record:
   OGC collection than that.
 - `variable` and `period_type` are `null` together for a feature collection, which measures
   nothing and has no time axis.
-- `license` is an SPDX identifier, an SPDX expression for a table computed from several sources
-  (`CC-BY-4.0 AND ODbL-1.0`), or `other` for a licence without one. It is never absent: a template
-  that declares none reports `other`. `license_url` links the licence text where one is known, and
-  `providers` names the organisations that made the data.
-- `description` is the template's own prose, and says what the values mean
-  (`chirps3_precipitation_monthly` says it holds monthly totals).
+- A record is the dataset's operator state. What the dataset is, its description, units, licence
+  and providers, is in its STAC collection once it is published (the `stac` link), and in its data
+  source (`GET /data-sources/{id}`) before then. A raster's stored size is its collection's
+  `icechunk` asset's `file:size`; a table's or feature collection's, its `data` asset's.
 - `extent` is the data actually held, not the configured extent.
 - `provisional_periods` lists the periods fetched from a source's preliminary product, to be
   replaced once their final version is expected (see

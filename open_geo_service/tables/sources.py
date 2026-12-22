@@ -41,7 +41,7 @@ class TableSources:
 
     @property
     def license(self) -> str:
-        """One SPDX identifier, an SPDX expression joining several with AND, or `other`, for `/datasets`.
+        """One SPDX identifier, an SPDX expression joining several with AND, or `other`, for the label.
 
         Values computed from several sources are bound by every source's licence, which an SPDX
         expression says. A source whose licence has no SPDX identifier, or declares none, makes it
@@ -105,9 +105,7 @@ class TableSources:
 
     @property
     def source(self) -> str | None:
-        """The sources' own names, joined, for the listing's `source`."""
-        from open_geo_service.ingestions.services import _template_source
-
+        """The sources' own names, joined, for the table's collection and README."""
         names: list[str] = []
         for template in self.templates:
             name = _template_source(template)
@@ -185,3 +183,16 @@ def table_sources(record: ArtifactRecord) -> TableSources:
 
     visit(record)
     return TableSources(templates=tuple(templates))
+
+
+def _template_source(template: dict[str, Any]) -> str | None:
+    """The short name of where a dataset comes from.
+
+    A raster template says it in ``source``; a feature template declares structured
+    ``providers`` instead, so the first declared provider's name stands in for it.
+    """
+    source = template.get("source")
+    if isinstance(source, str):
+        return source
+    providers = declared_providers(template)
+    return str(providers[0]["name"]) if providers else None

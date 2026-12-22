@@ -1,5 +1,5 @@
 import { GeoService } from 'open-geo-service'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { instanceUrl } from '../app/config'
 import { ApiError } from './client'
 
@@ -8,12 +8,13 @@ import { ApiError } from './client'
 
 export type StacCatalog = { title?: string }
 
-export type StacAsset = { href: string; roles?: string[] }
+export type StacAsset = { href: string; roles?: string[]; 'file:size'?: number }
 
-export type StacLink = { rel: string; href: string }
+export type StacLink = { rel: string; href: string; title?: string }
 
 /** A provider, with the processing extension's fields this instance writes on its `processor` entry. */
 export type StacProvider = {
+    name: string
     roles?: string[]
     'processing:lineage'?: string
     'processing:expression'?: { format: string; expression: unknown }
@@ -28,9 +29,12 @@ export function geoService(): GeoService {
 }
 
 export type StacCollection = {
+    description?: string
+    license?: string
     assets?: Record<string, StacAsset>
     links?: StacLink[]
     providers?: StacProvider[]
+    'cube:variables'?: Record<string, { unit?: string }>
     renders?: Record<string, unknown>
     'table:row_count'?: number
 }
@@ -61,6 +65,32 @@ function collectionQuery(path: string | undefined) {
         enabled: path !== undefined,
         queryFn: () => stacDocument<StacCollection>(path ?? ''),
     }
+}
+
+/** The bytes a collection's data stores, by its data assets' `file:size`; 0 when none gives one. */
+export function storedBytes(collection: StacCollection): number {
+    return Object.values(collection.assets ?? {})
+        .filter((asset) => asset.roles?.includes('data'))
+        .reduce((total, asset) => total + (asset['file:size'] ?? 0), 0)
+}
+
+/**
+ * The bytes the published datasets store, from their collections (`paths`, the datasets' `stac`
+ * links): undefined until every collection is read, null when one cannot be.
+ */
+export function useStoredBytes(paths: string[]): number | null | undefined {
+    return useQueries({
+        queries: paths.map(collectionQuery),
+        combine: (results) => {
+            if (results.some((result) => result.isError)) {
+                return null
+            }
+            if (results.some((result) => result.data === undefined)) {
+                return undefined
+            }
+            return results.reduce((total, result) => total + storedBytes(result.data?.document ?? {}), 0)
+        },
+    })
 }
 
 /** A published dataset's STAC collection (`path`, the dataset's `stac` link). */

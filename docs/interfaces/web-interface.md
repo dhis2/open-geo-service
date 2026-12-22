@@ -27,7 +27,7 @@ entry is a page of its own, an address that can be bookmarked and shared.
 
 | Page                      | What it shows                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, data sources and workflows, plus access mode and version |
+| **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, data sources and workflows, the data its published datasets store, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds, with temporal coverage and publication status                                                        |
 | **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters, feature collections and tables, and the datasets it derives from them, in two tabs, *Fetched* and *Derived*, each with its count; titled by dataset with the provider beneath, or for a derived one the workflow that produced it, or that an openEO job saved it. A pill above the title, and beside it on its page, says *Ingested* or *Created*, and for a derived one not created yet, as a warning, *Missing recipe*, *Missing workflow* or *Invalid workflow*, when the workflow as it stands cannot run the recipe. One that can be created, or is waiting for its inputs, has no pill: its page says what to do |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |

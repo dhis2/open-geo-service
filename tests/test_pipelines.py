@@ -3356,7 +3356,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
         assert row["coverage"] == 1.0  # the district lies inside the raster, where every cell has a value
         listed = client.get("/datasets/rain_districts").json()
         assert listed["itemType"] == "table" and listed["dataset_name"] == "Rain by district"
-        assert listed["period_type"] == "monthly" and listed["units"] == "mm"
+        assert listed["period_type"] == "monthly"
         # The record names the run that computed the rows, its graph and the dataset it read.
         produced = listed["provenance"]
         assert produced["producer_job_id"] == polled["job_id"], produced

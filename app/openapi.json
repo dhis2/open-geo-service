@@ -482,18 +482,6 @@
       "title": "Dataset Name",
       "type": "string"
      },
-     "description": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Longer prose description from the dataset template, where the caveats about what the values mean belong.",
-      "title": "Description"
-     },
      "extent": {
       "$ref": "#/components/schemas/ArtifactCoverage",
       "description": "Current covered spatial and temporal extent of the dataset."
@@ -507,24 +495,6 @@
       "format": "date-time",
       "title": "Last Updated",
       "type": "string"
-     },
-     "license": {
-      "default": "other",
-      "description": "SPDX identifier for the dataset's licence, or 'other' when the licence has no SPDX identifier. A table computed from several sources is bound by each, so it reports an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.",
-      "title": "License",
-      "type": "string"
-     },
-     "license_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "URL of the licence text, when known.",
-      "title": "License Url"
      },
      "links": {
       "description": "Available API access links for this managed dataset.",
@@ -557,14 +527,6 @@
       ],
       "description": "How the dataset was produced, for one produced by a workflow; None when ingested."
      },
-     "providers": {
-      "description": "Organisations that made the data, from its template; for a computed table, from the datasets it was computed from.",
-      "items": {
-       "$ref": "#/components/schemas/DatasetProvider"
-      },
-      "title": "Providers",
-      "type": "array"
-     },
      "provisional_periods": {
       "description": "Periods whose values come from the source's preliminary product and will be replaced by a sync once the final version is expected.",
       "items": {
@@ -577,70 +539,10 @@
       "$ref": "#/components/schemas/DatasetPublication",
       "description": "Publication summary for this managed dataset."
      },
-     "resolution": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Native spatial resolution summary.",
-      "title": "Resolution"
-     },
-     "short_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Short display name of the dataset.",
-      "title": "Short Name"
-     },
-     "source": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Upstream source name.",
-      "title": "Source"
-     },
      "source_dataset_id": {
       "description": "Id of the data source this managed dataset was created from.",
       "title": "Source Dataset Id",
       "type": "string"
-     },
-     "source_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Upstream source documentation URL.",
-      "title": "Source Url"
-     },
-     "units": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Units of the primary variable.",
-      "title": "Units"
      },
      "variable": {
       "anyOf": [
@@ -930,53 +832,6 @@
     "title": "DatasetProvenance",
     "type": "object"
    },
-   "DatasetProvider": {
-    "description": "An organisation that made or published a dataset's data, as its template declares it.",
-    "properties": {
-     "description": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "What the organisation did for this data.",
-      "title": "Description"
-     },
-     "name": {
-      "description": "Name of the organisation.",
-      "title": "Name",
-      "type": "string"
-     },
-     "roles": {
-      "description": "STAC provider roles, such as producer or licensor, when declared.",
-      "items": {
-       "type": "string"
-      },
-      "title": "Roles",
-      "type": "array"
-     },
-     "url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "The organisation's home page.",
-      "title": "Url"
-     }
-    },
-    "required": [
-     "name"
-    ],
-    "title": "DatasetProvider",
-    "type": "object"
-   },
    "DatasetPublication": {
     "description": "Public publication summary for a managed dataset.",
     "properties": {
@@ -1005,7 +860,7 @@
     "type": "object"
    },
    "DatasetRecord": {
-    "description": "Native FastAPI view of a managed dataset.",
+    "description": "A managed dataset's operator state.\n\nWhat the dataset is (description, licence, providers, units) is not repeated here: a published\ndataset's STAC collection says it, and an unpublished one's dataset template.",
     "properties": {
      "dataset_id": {
       "description": "Stable public identifier for the managed dataset.",
@@ -1016,18 +871,6 @@
       "description": "Full display name of the dataset.",
       "title": "Dataset Name",
       "type": "string"
-     },
-     "description": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Longer prose description from the dataset template, where the caveats about what the values mean belong.",
-      "title": "Description"
      },
      "extent": {
       "$ref": "#/components/schemas/ArtifactCoverage",
@@ -1042,24 +885,6 @@
       "format": "date-time",
       "title": "Last Updated",
       "type": "string"
-     },
-     "license": {
-      "default": "other",
-      "description": "SPDX identifier for the dataset's licence, or 'other' when the licence has no SPDX identifier. A table computed from several sources is bound by each, so it reports an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.",
-      "title": "License",
-      "type": "string"
-     },
-     "license_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "URL of the licence text, when known.",
-      "title": "License Url"
      },
      "links": {
       "description": "Available API access links for this managed dataset.",
@@ -1081,14 +906,6 @@
       "description": "Temporal period type of the dataset, for example daily or yearly. None for a dataset with no temporal axis, such as a boundary set.",
       "title": "Period Type"
      },
-     "providers": {
-      "description": "Organisations that made the data, from its template; for a computed table, from the datasets it was computed from.",
-      "items": {
-       "$ref": "#/components/schemas/DatasetProvider"
-      },
-      "title": "Providers",
-      "type": "array"
-     },
      "provisional_periods": {
       "description": "Periods whose values come from the source's preliminary product and will be replaced by a sync once the final version is expected.",
       "items": {
@@ -1101,70 +918,10 @@
       "$ref": "#/components/schemas/DatasetPublication",
       "description": "Publication summary for this managed dataset."
      },
-     "resolution": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Native spatial resolution summary.",
-      "title": "Resolution"
-     },
-     "short_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Short display name of the dataset.",
-      "title": "Short Name"
-     },
-     "source": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Upstream source name.",
-      "title": "Source"
-     },
      "source_dataset_id": {
       "description": "Id of the data source this managed dataset was created from.",
       "title": "Source Dataset Id",
       "type": "string"
-     },
-     "source_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Upstream source documentation URL.",
-      "title": "Source Url"
-     },
-     "units": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Units of the primary variable.",
-      "title": "Units"
      },
      "variable": {
       "anyOf": [
