@@ -1,0 +1,267 @@
+"""An instance manifest: export what an instance holds and runs, and apply it to another (CLIM-2370).
+
+The end-to-end cases run the commands against the app through its API, as an operator does:
+real ingestion jobs, a derived dataset computed by its recipe, and a stored sync schedule.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from open_geo_service import config as api_config
+from open_geo_service.cli import main
+from open_geo_service.extents import services as extent_services
+from open_geo_service.instance_manifest.apply import apply
+from open_geo_service.instance_manifest.export import export
+from open_geo_service.instance_manifest.instance import Instance
+from open_geo_service.instance_manifest.manifest import DatasetEntry, Manifest, ScheduleEntry, dump, read
+from open_geo_service.pipelines.schemas import PipelineSpec
+
+# A fetched monthly source, and a normal its recipe computes from it.
+_TEMPLATES = """\
+- id: temperature_monthly
+  name: Monthly temperature
+  description: A test source of monthly temperature.
+  variable: tas
+  units: degC
+  period_type: monthly
+  license: CC-BY-4.0
+  source_url: https://example.org/source
+  sync: {kind: temporal}
+  ingestion: {plugin: tests.test_climate_normals.MonthlyTemperaturePlugin}
+- id: temperature_monthly_normal
+  name: Monthly temperature normal
+  description: The mean temperature of each calendar month.
+  variable: tas
+  units: degC
+  period_type: climatology
+  sync: {kind: static}
+  license: CC-BY-4.0
+  produced_by:
+    workflow: climate_normal
+    arguments:
+      dataset_id: temperature_monthly
+      variable: tas
+      temporal_extent: ["2019-12-01", "2020-12-31"]
+      frequency: month
+"""
+
+
+@pytest.fixture
+def templates(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / "rasters").mkdir()
+    (tmp_path / "rasters" / "temperature.yaml").write_text(_TEMPLATES, encoding="utf-8")
+    config = api_config.get_config()
+    monkeypatch.setattr(api_config, "get_config", lambda: {**config, "plugins_dir": str(tmp_path)})
+    monkeypatch.setattr(
+        extent_services, "get_extent_or_404", lambda: {"bbox": [-11.75, 8.25, -11.25, 8.75], "country_code": "SLE"}
+    )
+
+
+def _on_app(client: TestClient) -> Instance:
+    """The instance over a real ``httpx.Client`` answered by the app, headers and all.
+
+    ``TestClient`` is built on ``httpx2`` when the MCP SDK is installed, so the app is reached
+    through a transport rather than passed in.
+    """
+
+    def forward(request: httpx.Request) -> httpx.Response:
+        headers = {key: value for key, value in request.headers.items() if key not in ("host", "content-length")}
+        answer = client.request(request.method, str(request.url), content=request.content, headers=headers)
+        kept = {key: value for key, value in answer.headers.items() if key in ("content-type", "location")}
+        return httpx.Response(answer.status_code, headers=kept, content=answer.content)
+
+    return Instance("http://testserver", http=httpx.Client(transport=httpx.MockTransport(forward)))
+
+
+_MANIFEST = Manifest(
+    # The normal first: it waits for the source it is computed from.
+    datasets=[
+        DatasetEntry(id="temperature_monthly_normal"),
+        DatasetEntry(id="temperature_monthly", start="2019-12", end="2020-12"),
+    ],
+    schedules=[ScheduleEntry(dataset_id="temperature_monthly", cron="0 6 * * *")],
+)
+
+
+def test_apply_makes_an_empty_instance_hold_what_the_manifest_lists(client: TestClient, templates: None) -> None:
+    instance = _on_app(client)
+    lines: list[str] = []
+
+    failed = apply(_MANIFEST, instance, report=lines.append, poll=0.1)
+
+    assert failed == []
+    ingests = [line for line in lines if line.startswith("Ingest")]
+    assert ingests == ["Ingest temperature_monthly from 2019-12 to 2020-12", "Ingest temperature_monthly_normal"]
+    datasets = {item["dataset_id"]: item for item in client.get("/datasets").json()["items"]}
+    assert datasets["temperature_monthly"]["extent"]["temporal"] == {"start": "2019-12", "end": "2020-12"}
+    assert "temperature_monthly_normal" in datasets
+    schedule = client.get("/schedules/sync/temperature_monthly").json()
+    assert schedule["cron"] == "0 6 * * *"
+
+    # What it holds is what the manifest says, and applying it again changes nothing.
+    exported = export(instance)
+    assert sorted(exported.datasets, key=lambda entry: entry.id) == sorted(
+        _MANIFEST.datasets, key=lambda entry: entry.id
+    )
+    assert exported.schedules == _MANIFEST.schedules
+    again: list[str] = []
+    assert apply(exported, instance, report=again.append, poll=0.1) == []
+    assert again == ["Nothing to change: the instance matches the manifest."]
+
+
+def test_a_dry_run_changes_nothing(client: TestClient, templates: None) -> None:
+    lines: list[str] = []
+
+    assert apply(_MANIFEST, _on_app(client), dry_run=True, report=lines.append) == []
+
+    assert "Would ingest temperature_monthly from 2019-12 to 2020-12" in lines
+    assert "Would schedule a sync of temperature_monthly at '0 6 * * *'" in lines
+    assert client.get("/datasets").json()["items"] == []
+    assert client.get("/schedules").json()["schedules"] == []
+
+
+def test_a_changed_schedule_is_updated_in_place(client: TestClient, templates: None) -> None:
+    instance = _on_app(client)
+    assert apply(Manifest(datasets=_MANIFEST.datasets[1:]), instance, report=lambda _: None, poll=0.1) == []
+    assert client.post("/schedules/sync", json={"dataset_id": "temperature_monthly", "cron": "0 5 * * *"}).is_success
+
+    assert apply(_MANIFEST, instance, report=lambda _: None) == []
+
+    stored = client.get("/schedules/sync/temperature_monthly").json()
+    assert (stored["cron"], stored["enabled"]) == ("0 6 * * *", True)
+
+
+def test_a_derived_dataset_whose_input_never_comes_is_reported(client: TestClient, templates: None) -> None:
+    manifest = Manifest(datasets=[DatasetEntry(id="temperature_monthly_normal")])
+
+    failed = apply(manifest, _on_app(client), report=lambda _: None)
+
+    assert failed == ["Compute temperature_monthly_normal: the datasets it is computed from are not all there"]
+
+
+def test_a_failed_ingestion_is_reported_and_the_rest_still_runs(client: TestClient, templates: None) -> None:
+    manifest = Manifest(
+        datasets=[DatasetEntry(id="no_such_source", start="2020-01"), _MANIFEST.datasets[1]],
+    )
+
+    failed = apply(manifest, _on_app(client), report=lambda _: None, poll=0.1)
+
+    assert len(failed) == 1 and failed[0].startswith("Ingest no_such_source from 2020-01")
+    assert [item["dataset_id"] for item in client.get("/datasets").json()["items"]] == ["temperature_monthly"]
+
+
+# Pipelines and access policies need a destination and sign-in the app does not have here, so
+# their comparison is checked against a recorded instance.
+
+
+def _recording(routes: dict[tuple[str, str], Callable[[httpx.Request], httpx.Response]]) -> tuple[Instance, list[str]]:
+    calls: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.path}")
+        handler = routes.get((request.method, request.url.path))
+        return handler(request) if handler else httpx.Response(404, json={"detail": "not found"})
+
+    return Instance("http://ogs.example", http=httpx.Client(transport=httpx.MockTransport(answer))), calls
+
+
+_SPEC = PipelineSpec.model_validate(
+    {
+        "id": "rain-to-dhis2",
+        "workflow": {"id": "aggregate_to_dhis2_json", "arguments": {"dataset_id": "rain"}},
+        "destination": {"plugin": "dhis2", "settings": {"connection": "main"}},
+        "delivery": {"mode": "live"},
+    }
+)
+
+
+def _ok(body: Any) -> Callable[[httpx.Request], httpx.Response]:
+    return lambda _: httpx.Response(200, json=body)
+
+
+def test_a_pipeline_is_created_changed_or_left_alone() -> None:
+    stored = {"spec": _SPEC.model_dump(mode="json"), "revision": 4, "approved": True}
+    instance, calls = _recording({("GET", "/pipelines/rain-to-dhis2"): _ok(stored)})
+    assert apply(Manifest(pipelines=[_SPEC]), instance, report=lambda _: None) == []
+    assert calls == ["GET /pipelines/rain-to-dhis2"]
+
+    sent: list[Any] = []
+
+    def save(request: httpx.Request) -> httpx.Response:
+        sent.append(httpx.Response(200, content=request.content).json())
+        return httpx.Response(200, json={"approved": False})
+
+    changed = _SPEC.model_copy(update={"name": "Rain to DHIS2"})
+    instance, calls = _recording(
+        {("GET", "/pipelines/rain-to-dhis2"): _ok(stored), ("PUT", "/pipelines/rain-to-dhis2"): save}
+    )
+    lines: list[str] = []
+    assert apply(Manifest(pipelines=[changed]), instance, report=lines.append) == []
+    assert sent[0]["revision"] == 4 and sent[0]["name"] == "Rain to DHIS2"
+    assert "  rain-to-dhis2 is live but delivers nothing until a dry run passes on this instance" in lines
+
+    instance, calls = _recording({("POST", "/pipelines"): save})
+    assert apply(Manifest(pipelines=[_SPEC]), instance, report=lambda _: None) == []
+    assert calls == ["GET /pipelines/rain-to-dhis2", "POST /pipelines"]
+
+
+def test_access_is_set_only_where_it_differs() -> None:
+    policies = {"open": {"mode": "unrestricted", "readers": []}, "closed": {"mode": "unrestricted", "readers": []}}
+    routes: dict[tuple[str, str], Callable[[httpx.Request], httpx.Response]] = {
+        ("GET", f"/datasets/{name}/access"): _ok(policy) for name, policy in policies.items()
+    }
+    routes[("PUT", "/datasets/closed/access")] = _ok({"mode": "restricted", "readers": ["token:moh"]})
+    instance, calls = _recording(routes)
+    manifest = Manifest.model_validate(
+        {"access": {"open": {"mode": "unrestricted"}, "closed": {"mode": "restricted", "readers": ["token:moh"]}}}
+    )
+
+    assert apply(manifest, instance, report=lambda _: None) == []
+
+    assert "PUT /datasets/closed/access" in calls and "PUT /datasets/open/access" not in calls
+
+
+def test_the_manifest_file_round_trips(tmp_path: Path) -> None:
+    manifest = _MANIFEST.model_copy(update={"pipelines": [_SPEC], "features": ["districts"]})
+    path = tmp_path / "instance.yaml"
+    path.write_text(dump(manifest), encoding="utf-8")
+
+    assert read(path) == manifest
+    assert path.read_text(encoding="utf-8").startswith("# Open Geo Service instance manifest")
+
+
+def test_apply_refuses_a_file_that_is_not_a_manifest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "instance.yaml"
+    path.write_text("datasets: [{name: x}]\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exited:
+        main(["apply", str(path), "--url", "http://127.0.0.1:1"])
+
+    assert exited.value.code == 2
+    assert "is not a manifest" in capsys.readouterr().err
+
+
+def test_a_derived_dataset_its_template_has_no_recipe_for_is_reported_as_such(
+    client: TestClient, derived_templates: dict[str, str]
+) -> None:
+    manifest = Manifest(datasets=[DatasetEntry(id=derived_templates["normal"])])
+
+    failed = apply(manifest, _on_app(client), report=lambda _: None)
+
+    assert len(failed) == 1 and "names only its workflow" in failed[0]
+
+
+def test_unquoted_periods_are_read_as_written(tmp_path: Path) -> None:
+    path = tmp_path / "instance.yaml"
+    path.write_text("datasets:\n  - {id: daily, start: 1990-01-01, end: 2026-11-30}\n  - {id: yearly, start: 2015}\n")
+
+    entries = read(path).datasets
+
+    assert [(entry.start, entry.end) for entry in entries] == [("1990-01-01", "2026-11-30"), ("2015", None)]

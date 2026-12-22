@@ -1,0 +1,83 @@
+# Copy an instance's setup
+
+An instance repository reproduces what an instance *can* do: its configuration, plugins and
+dataset templates. What it *has* is set up after it starts: the datasets ingested, the
+feature collections fetched, who may read each dataset, the sync schedules and the pipelines.
+An **instance manifest** lists all of these in one YAML file, so a second instance can be
+made to hold and run the same, and the file can be kept in the instance repository beside its
+configuration.
+
+```bash
+geoservice export --url https://geoservice.example.org -o instance.yaml   # from the instance to copy
+geoservice apply instance.yaml --url http://127.0.0.1:9000                 # on the instance to set up
+```
+
+Both commands talk to a running **writer** through its API, as an operator: `apply` ingests
+and saves, and `export` reads the schedules, pipelines and access policies a
+[reader](instance-guide.md#a-reader-beside-the-writer) does not serve. With
+[authentication](../security/authentication.md) on, set `GEOSERVICE_TOKEN` to an operator's
+token. `--url` defaults to `GEOSERVICE_URL`, else
+the server on this machine at `PORT`.
+
+## What apply does
+
+`apply` changes only what is missing or different, so applying the same manifest twice changes
+nothing the second time. It removes nothing the manifest leaves out. In order:
+
+1. **Access.** Each restricted dataset is restricted first, so its data is never readable by
+   anyone else, even for the moment after its first version is published.
+2. **Feature collections** not yet fetched are fetched from their template's provider.
+3. **Datasets** not yet held are ingested over the periods the manifest gives, one at a time.
+   A derived dataset is computed by its recipe once the datasets it is computed from are
+   there, wherever it is listed.
+4. **Sync schedules** are created, or changed to match.
+5. **Pipelines** are created, or changed to match. A live pipeline delivers nothing on the new
+   instance until a dry run passes there, as on any instance.
+
+A step that fails is reported and the others still run; the command then exits with status 1.
+`--dry-run` lists what would change without changing it.
+
+The data is fetched again from its sources, not copied from the other instance, so the new
+instance needs its own [credentials](credentials.md) for the sources that ask for them, and a
+large ingest takes as long as it would by hand. A dataset already held is left as it is, even
+when the manifest gives a longer range: its sync schedule extends it.
+
+## The manifest
+
+```yaml
+datasets:
+  - id: chirps3_precipitation_monthly
+    start: 1990-01
+    end: 2026-11
+  - id: chirps3_precipitation_monthly_anomaly_1991_2020   # derived: no periods
+features:
+  - nepal_districts
+access:
+  district_rainfall:
+    mode: restricted
+    readers: [token:moh]
+schedules:
+  - dataset_id: chirps3_precipitation_monthly
+    cron: 0 6 * * *
+pipelines:
+  - id: rainfall-to-dhis2
+    workflow: {id: aggregate_to_dhis2_json, arguments: {...}}
+    destination: {plugin: dhis2, settings: {connection: main, ...}}
+    delivery: {mode: live, policy: on_update}
+```
+
+- **`datasets`** are named by the data source they are ingested from, as `GET /data-sources`
+  lists them, with `start` and `end` in the dataset's own period form. A derived dataset and
+  one without a time axis take neither. `export` gives each dataset the periods it covers.
+- **`features`** are feature collections fetched from a template.
+- **`access`** lists restricted datasets; a dataset not named follows the instance's read
+  policy.
+- **`schedules`** and **`pipelines`** take the fields `POST /schedules/sync` and
+  `POST /pipelines` take. A pipeline's destination names its connection, whose address and
+  credentials stay in each instance's own configuration.
+
+`export` leaves out what cannot be ingested again: a table a pipeline writes, which the
+pipeline writes again, and a dataset whose data source this instance no longer has. A derived
+dataset whose template names only its workflow, made by running that workflow by hand, is
+listed, but `apply` cannot compute it: give the template a
+[recipe](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe), or run the workflow by hand on the new instance.

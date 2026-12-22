@@ -47,6 +47,7 @@ uv run uvicorn open_geo_service.main:service --reload
 
 - [Quick start](https://open-geo-service.dhis2.org/setup/quick-start/) — try it locally and ingest data
 - [Instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/) — run a service for your country (recommended)
+- [Copy an instance's setup](https://open-geo-service.dhis2.org/setup/copy-an-instance/) — export the datasets, schedules and pipelines of one instance and apply them to another
 - [Using the web interface](https://open-geo-service.dhis2.org/interfaces/web-interface/) — manage ingestion, sync, and the map viewer
 - [Accessing data](https://open-geo-service.dhis2.org/interfaces/accessing-data/) — the STAC catalog, the [Python client](https://open-geo-service.dhis2.org/interfaces/python/) and the [JavaScript library](https://open-geo-service.dhis2.org/interfaces/javascript/)
 - [openEO](https://open-geo-service.dhis2.org/analysis/openeo/) — process graphs, workflows, and exports
