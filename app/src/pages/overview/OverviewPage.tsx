@@ -2,12 +2,10 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api, ApiError, unwrap, type Schemas } from '../../api/client'
 import { useAccount, useDatasets, useDataSources, useExtent, useInfo } from '../../api/queries'
-import { useStoredBytes } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { Actions, READER_NOTE } from '../../components/Actions'
 import { Code, Facts, PageHeader, Section } from '../../components/Page'
 import { bytes } from '../../format'
-import { stacPath } from '../datasets/dataset'
 import { GLOBE_HEIGHT, GLOBE_WIDTH, globe } from './globe'
 import styles from './OverviewPage.module.css'
 
@@ -34,7 +32,7 @@ export function OverviewPage() {
                     value={figure(sources, (list) => String(list.filter((s) => s.ingestable === true).length))}
                 />
                 <Stat to="/workflows" label="Workflows" value={figure(workflows, (w) => String(w.processes.length))} />
-                <Stored datasets={datasets.data?.items} />
+                <Stat to="/datasets" label="Data stored" value={figure(datasets, storedLabel)} />
             </div>
             <Instance />
         </>
@@ -51,14 +49,14 @@ function Stat({ to, label, value }: { to: string; label: string; value: string }
 }
 
 /**
- * What the published datasets store, summed from their STAC collections' data assets. An
- * unpublished dataset is left out, as it is of the catalog.
+ * What the datasets store, published or not, as GET /datasets totals their recorded sizes. A
+ * dataset with none recorded makes the total a lower bound, which says so rather than showing less.
  */
-function Stored({ datasets }: { datasets: Schemas['DatasetRecord'][] | undefined }) {
-    const paths = (datasets ?? []).flatMap((dataset) => stacPath(dataset) ?? [])
-    const total = useStoredBytes(paths)
-    const value = datasets === undefined || total === undefined ? '…' : total === null ? 'Unknown' : bytes(total)
-    return <Stat to="/datasets" label="Data stored" value={value} />
+function storedLabel({ stored_bytes = 0, unsized = 0, items = [] }: Schemas['DatasetListResponse']): string {
+    if (unsized > 0 && unsized === items.length) {
+        return 'Unknown'
+    }
+    return unsized > 0 ? `At least ${bytes(stored_bytes)}` : bytes(stored_bytes)
 }
 
 function figure<T>(query: UseQueryResult<T>, show: (data: T) => string): string {

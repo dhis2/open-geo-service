@@ -190,7 +190,9 @@ the caller may not read is not among `items`; it is named, by id and title only,
 {
   "kind": "DatasetList",
   "items": [ { "dataset_id": "chirps3_precipitation_daily", "...": "as in the ingestion response" } ],
-  "restricted": []
+  "restricted": [],
+  "stored_bytes": 52428800,
+  "unsized": 0
 }
 ```
 
@@ -206,6 +208,9 @@ Worth knowing about a dataset record:
   and providers, is in its STAC collection once it is published (the `stac` link), and in its data
   source (`GET /data-sources/{id}`) before then. A raster's stored size is its collection's
   `icechunk` asset's `file:size`; a table's or feature collection's, its `data` asset's.
+- The listing's `stored_bytes` totals what the listed datasets store, published or not, as
+  recorded when each was last written. `unsized` counts those with no recorded size, which make
+  the total a lower bound.
 - `extent` is the data actually held, not the configured extent.
 - `provisional_periods` lists the periods fetched from a source's preliminary product, to be
   replaced once their final version is expected (see

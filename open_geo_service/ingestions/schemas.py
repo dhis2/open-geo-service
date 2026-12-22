@@ -590,8 +590,8 @@ class ArtifactRecord(BaseModel):
             "Bytes stored at `path` when this record was written, recorded at the end of the ingest, "
             "sync, publish or refresh that wrote it: for a raster sync that only appended, the "
             "previous size plus what it wrote; otherwise measured in full. None on records written "
-            "before sizes were recorded. The catalog publishes a raster's as its `icechunk` asset's "
-            "`file:size`, so no catalog write measures a store."
+            "before sizes were recorded. The datasets listing sums them, and the catalog publishes a "
+            "raster's as its `icechunk` asset's `file:size`, so neither measures a store."
         ),
     )
     data_checksum: str | None = Field(
@@ -944,14 +944,9 @@ class DatasetListResponse(BaseModel):
                     "dataset_id": "chirps3_precipitation_daily_sle",
                     "source_dataset_id": "chirps3_precipitation_daily",
                     "dataset_name": "Total precipitation (CHIRPS3)",
-                    "short_name": "Total precipitation",
                     "itemType": "coverage",
                     "variable": "precip",
                     "period_type": "daily",
-                    "units": "mm",
-                    "resolution": "5 km x 5 km",
-                    "source": "CHIRPS v3",
-                    "source_url": "https://www.chc.ucsb.edu/data/chirps3",
                     "extent": {
                         "spatial": {"xmin": -13.5, "ymin": 6.9, "xmax": -10.1, "ymax": 10.0},
                         "temporal": {"start": "2024-01-01", "end": "2024-01-31"},
@@ -980,6 +975,22 @@ class DatasetListResponse(BaseModel):
         description=(
             "Restricted datasets the caller may not read, by id and title only; reading them "
             "needs sign-in as one of their readers."
+        ),
+    )
+    stored_bytes: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Bytes the listed datasets store, published or not, as recorded when each was last "
+            "written; nothing is measured on request. A dataset counted in `unsized` adds nothing."
+        ),
+    )
+    unsized: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Listed datasets with no recorded size, written before sizes were recorded or from a "
+            "store that could not be read, so `stored_bytes` is a lower bound when this is not 0."
         ),
     )
 

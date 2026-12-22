@@ -2065,12 +2065,7 @@ export interface components {
              *           "published_at": "2026-03-27T08:40:24.346357Z",
              *           "status": "published"
              *         },
-             *         "resolution": "5 km x 5 km",
-             *         "short_name": "Total precipitation",
-             *         "source": "CHIRPS v3",
              *         "source_dataset_id": "chirps3_precipitation_daily",
-             *         "source_url": "https://www.chc.ucsb.edu/data/chirps3",
-             *         "units": "mm",
              *         "variable": "precip"
              *       }
              *     ]
@@ -2088,6 +2083,18 @@ export interface components {
              * @description Restricted datasets the caller may not read, by id and title only; reading them needs sign-in as one of their readers.
              */
             restricted?: components["schemas"]["RestrictedDataset"][];
+            /**
+             * Stored Bytes
+             * @description Bytes the listed datasets store, published or not, as recorded when each was last written; nothing is measured on request. A dataset counted in `unsized` adds nothing.
+             * @default 0
+             */
+            stored_bytes: number;
+            /**
+             * Unsized
+             * @description Listed datasets with no recorded size, written before sizes were recorded or from a store that could not be read, so `stored_bytes` is a lower bound when this is not 0.
+             * @default 0
+             */
+            unsized: number;
         };
         /**
          * DatasetProvenance

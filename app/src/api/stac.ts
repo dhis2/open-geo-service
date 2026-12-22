@@ -1,5 +1,5 @@
 import { GeoService } from 'open-geo-service'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { instanceUrl } from '../app/config'
 import { ApiError } from './client'
 
@@ -72,25 +72,6 @@ export function storedBytes(collection: StacCollection): number {
     return Object.values(collection.assets ?? {})
         .filter((asset) => asset.roles?.includes('data'))
         .reduce((total, asset) => total + (asset['file:size'] ?? 0), 0)
-}
-
-/**
- * The bytes the published datasets store, from their collections (`paths`, the datasets' `stac`
- * links): undefined until every collection is read, null when one cannot be.
- */
-export function useStoredBytes(paths: string[]): number | null | undefined {
-    return useQueries({
-        queries: paths.map(collectionQuery),
-        combine: (results) => {
-            if (results.some((result) => result.isError)) {
-                return null
-            }
-            if (results.some((result) => result.data === undefined)) {
-                return undefined
-            }
-            return results.reduce((total, result) => total + storedBytes(result.data?.document ?? {}), 0)
-        },
-    })
 }
 
 /** A published dataset's STAC collection (`path`, the dataset's `stac` link). */

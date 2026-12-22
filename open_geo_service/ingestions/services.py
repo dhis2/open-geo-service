@@ -426,7 +426,14 @@ def list_datasets() -> DatasetListResponse:
     """Return managed datasets grouped by stable dataset id, and the restricted ones the reader may only name."""
     grouped = group_datasets()
     items = [_build_dataset_record(dataset_id, artifacts) for dataset_id, artifacts in sorted(grouped.items())]
-    return DatasetListResponse(items=items, restricted=unreadable_datasets())
+    # Each dataset's newest record holds the size of its store when that was last written.
+    sizes = [max(artifacts, key=lambda artifact: artifact.created_at).size_bytes for artifacts in grouped.values()]
+    return DatasetListResponse(
+        items=items,
+        restricted=unreadable_datasets(),
+        stored_bytes=sum(size for size in sizes if size),
+        unsized=sum(1 for size in sizes if not size),
+    )
 
 
 def unreadable_datasets(formats: Set[ArtifactFormat] | None = None) -> list[RestrictedDataset]:
