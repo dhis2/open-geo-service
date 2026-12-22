@@ -24,8 +24,8 @@ from open_geo_service.plugins.vectors.dhis2 import (
 )
 
 
-def _org_unit(uid: str, name: str) -> dict[str, Any]:
-    return {"id": uid, "displayName": name}
+def _org_unit(uid: str, name: str, level: int = 2) -> dict[str, Any]:
+    return {"id": uid, "displayName": name, "level": level}
 
 
 def _feature(uid: str, name: str) -> dict[str, Any]:
@@ -145,35 +145,60 @@ def test_fetch_org_units_tolerates_a_feature_without_properties() -> None:
     assert result["features"][0]["properties"] == {"id": "ou1"}
 
 
-def test_fetch_org_units_translates_the_geojson_parent_for_the_metadata_audit() -> None:
+def test_fetch_org_units_sends_levels_and_parent_to_both_endpoints() -> None:
+    """The GeoJSON endpoint takes `level` repeated; the metadata endpoint takes one `level`, and
+    does not know `parent`, so both are written as its filters."""
     client = _FakeClient([_org_unit("ou1", "A")], [_feature("ou1", "A")])
 
-    _fetch_org_units(client, level=2, parent="root")
+    _fetch_org_units(client, level=[3, 2, 3], parent="root")
 
     assert client.calls == [
-        ("geojson", {"fields": "id,displayName,geometry", "level": 2, "parent": "root"}),
-        ("list", {"fields": "id,displayName", "level": 2, "filter": "path:like:/root/"}),
+        (
+            "list",
+            {"fields": "id,displayName,level", "paging": "false", "filter": ["level:in:[2,3]", "path:like:/root/"]},
+        ),
+        ("geojson", {"fields": "id,displayName,geometry", "level": [2, 3], "parent": "root"}),
     ]
 
 
-def test_fetch_org_units_does_not_add_the_default_level_to_a_parent_only_audit() -> None:
-    client = _FakeClient([_org_unit("ou1", "A")], [_feature("ou1", "A")])
+def test_fetch_org_units_without_a_level_fetches_every_level_of_the_hierarchy() -> None:
+    """Without `level` the GeoJSON endpoint returns level 1 only, so the levels the metadata
+    request found are asked for; with `parent`, those below it."""
+    units = [_org_unit("root", "Country", 1), _org_unit("d1", "District", 2), _org_unit("f1", "Facility", 4)]
+    client = _FakeClient(units, [_feature("root", "Country"), _feature("d1", "District"), _feature("f1", "Facility")])
 
+    result = _fetch_org_units(client, level=None, parent=None)
+
+    assert len(result["features"]) == 3
+    assert client.calls[0] == ("list", {"fields": "id,displayName,level", "paging": "false"})
+    assert client.calls[1] == ("geojson", {"fields": "id,displayName,geometry", "level": [1, 2, 4]})
+
+    client = _FakeClient(units[1:], [_feature("d1", "District"), _feature("f1", "Facility")])
     _fetch_org_units(client, level=None, parent="root")
 
     assert client.calls == [
-        ("geojson", {"fields": "id,displayName,geometry", "parent": "root"}),
-        ("list", {"fields": "id,displayName", "filter": "path:like:/root/"}),
+        ("list", {"fields": "id,displayName,level", "paging": "false", "filter": ["path:like:/root/"]}),
+        ("geojson", {"fields": "id,displayName,geometry", "level": [2, 4], "parent": "root"}),
     ]
 
 
-def test_fetch_org_units_mirrors_the_geojson_default_level_in_the_metadata_audit() -> None:
+def test_fetch_org_units_fails_when_no_unit_matches_the_parent() -> None:
+    client = _FakeClient([], [])
+
+    with pytest.raises(ValueError, match="no DHIS2 organisation units found for parent='nope'"):
+        _fetch_org_units(client, level=None, parent="nope")
+
+    assert [call for call, _ in client.calls] == ["list"]
+
+
+@pytest.mark.parametrize("level", [0, "2", True, [2, "3"], []])
+def test_fetch_org_units_refuses_a_level_that_is_not_a_level_number(level: Any) -> None:
     client = _FakeClient([_org_unit("ou1", "A")], [_feature("ou1", "A")])
 
-    _fetch_org_units(client, level=None, parent=None)
+    with pytest.raises(ValueError, match="level must"):
+        _fetch_org_units(client, level=level, parent=None)
 
-    assert client.calls[0] == ("geojson", {"fields": "id,displayName,geometry"})
-    assert client.calls[1] == ("list", {"fields": "id,displayName", "level": 1})
+    assert client.calls == []
 
 
 # --- missing geometry: counted and logged, not silently dropped -------------------------------
@@ -233,13 +258,11 @@ def test_require_unique_ids_rejects_a_duplicate_id() -> None:
 
 
 def test_fetch_org_units_surfaces_a_duplicate_before_the_missing_geometry_audit() -> None:
-    """The DHIS2-specific identity check runs first, so a bad payload fails fast."""
-    client = _FakeClient([], [_feature("ou1", "A"), _feature("ou1", "A again")])
+    """The DHIS2-specific identity check runs first, so a bad payload fails with the UID."""
+    client = _FakeClient([_org_unit("ou2", "B")], [_feature("ou1", "A"), _feature("ou1", "A again")])
 
     with pytest.raises(ValueError, match="more than once"):
-        _fetch_org_units(client, level=None, parent=None)
-
-    assert client.calls == [("geojson", {"fields": "id,displayName,geometry"})]  # never reached the list call
+        _fetch_org_units(client, level=2, parent=None)
 
 
 # --- the public function: resolves and closes a named connection ------------------------------

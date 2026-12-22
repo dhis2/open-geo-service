@@ -41,10 +41,35 @@ then add `plugins/vectors/districts.yaml`:
 ```
 
 `source_url`, the page the features come from, is required of every template with a provider: it is
-published as the collection's `via` link. `level` and `parent` select the organisation units as
-DHIS2's own queries do: `level: 2` for every unit at level 2, `parent: <UID>` for the units under
-one parent, or both. With neither, DHIS2 returns level 1. `description` and the first `providers` entry are what the Datasets page shows
-under the collection's name; both are optional.
+published as the collection's `via` link. `description` and the first `providers` entry are what
+the Datasets page shows under the collection's name; both are optional.
+
+`level` and `parent` select the organisation units:
+
+- `level: 2` fetches every unit at level 2.
+- `level: [2, 3]` fetches several levels into one collection.
+- Without `level`, every level of the hierarchy is fetched, from the root down to the facilities.
+- `parent: <UID>` keeps the units below one organisation unit, at the levels asked for or at
+  every level below it.
+
+**Several levels in one collection.** Aggregating a raster over a collection with several levels
+gives a value for every organisation unit in one table: polygons are aggregated one by one, so
+a district and the chiefdoms inside it each get their own value, and points (facilities) take the
+value of the cell they fall in. Each feature keeps its `level` and `parent`, so a reader
+can pick one level's rows. A table holds one row per organisation unit, period and reducer, and each
+write rewrites the whole table, so daily values for thousands of facilities over several years
+grow too large for a laptop. For a table, keep to the top levels, here districts and chiefdoms:
+
+```yaml
+- id: admin_units
+  name: Districts and chiefdoms (DHIS2 levels 2 and 3)
+  source_url: https://hmis.example.org/dhis
+  id_property: id
+  provider: dhis2
+  params:
+    connection: national-hmis
+    level: [2, 3]
+```
 
 **3. Fetch it** with **Fetch** on the data source page, or `POST /features/districts/refresh` (add
 `Prefer: respond-async` to run it as a background job). Fetch again when the hierarchy changes in
