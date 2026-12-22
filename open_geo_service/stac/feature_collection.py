@@ -101,7 +101,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
                 ),
                 roles=["data"],
                 extra_fields=(
-                    file_fields.recorded_file_fields(data_path, detail.data_checksum)
+                    file_fields.recorded_file_fields(data_path, artifact.data_checksum)
                     if storage.exists(data_path)
                     else None
                 ),

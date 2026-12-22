@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 from datetime import UTC, datetime
@@ -204,8 +205,10 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     assert data["href"] == f"./{Path(record.asset_paths[0]).name}", "the file beside the collection"
     assert data["roles"] == ["data"]
     assert data["description"]
-    assert data["file:size"] == storage.size(record.asset_paths[0])
-    assert data["file:checksum"].startswith("1220")
+    # The checksum recorded as the file was written, of the bytes served.
+    served = storage.read(record.asset_paths[0])
+    assert data["file:size"] == len(served)
+    assert data["file:checksum"] == record.data_checksum == "1220" + hashlib.sha256(served).hexdigest()
 
     links = collection["links"]
     # Only the published input: `precip` has a template but no collection, so a link would not resolve.

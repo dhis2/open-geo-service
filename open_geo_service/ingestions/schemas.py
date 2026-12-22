@@ -388,14 +388,6 @@ class FeatureDetail(BaseModel):
             "collection's version, its `created_at`, changes only when its content does."
         ),
     )
-    data_checksum: str | None = Field(
-        default=None,
-        description=(
-            "sha256 multihash of the stored GeoParquet file, taken as it was written. The catalog "
-            "publishes it as the data asset's `file:checksum`, so no catalog write or request "
-            "reads the file to hash it. None for a collection written before it was recorded."
-        ),
-    )
     tiles_checksum: str | None = Field(
         default=None,
         description=(
@@ -600,6 +592,15 @@ class ArtifactRecord(BaseModel):
             "sync, publish or refresh that wrote it: for a raster sync that only appended, the "
             "previous size plus what it wrote; otherwise measured in full. None on records written "
             "before sizes were recorded, which count as nothing towards the stored total until re-ingested."
+        ),
+    )
+    data_checksum: str | None = Field(
+        default=None,
+        description=(
+            "sha256 multihash of a feature collection's GeoParquet file or a table's Parquet "
+            "file, taken as it was written. The catalog publishes it as the data asset's "
+            "`file:checksum`, so no catalog write or request reads the file to hash it. None for "
+            "a raster, and for a file written before checksums were recorded."
         ),
     )
     statistics: ArtifactStatistics | None = Field(

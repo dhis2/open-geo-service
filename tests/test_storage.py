@@ -107,7 +107,7 @@ def test_a_write_stopped_between_file_and_record_is_removed_at_the_writers_next_
         features={"type": "FeatureCollection", "features": [_box("D2")]},
         id_property="orgUnitCode",
     )
-    stopped_table = table_store._write_file(
+    stopped_table, _checksum = table_store._write_file(
         layout.dataset_dir(layout.Kind.TABLE, "rain_districts"), pq.read_table(table)
     )
     for path in (districts, table, replaced):

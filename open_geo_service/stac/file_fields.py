@@ -13,9 +13,9 @@ from open_geo_service.shared.checksums import multihash
 def recorded_file_fields(path: Path, checksum: str | None) -> dict[str, object]:
     """`file:size` of a data file, and the `file:checksum` recorded when it was written.
 
-    For a feature collection's GeoParquet file and tile archive, which may be large: hashing them
-    here would read every one on each start. A file written before its checksum was recorded
-    has its size alone.
+    For a feature collection's GeoParquet file and tile archive and a table's Parquet file, which
+    may be large: hashing them here would read every one on each start. A file written before its
+    checksum was recorded has its size alone.
     """
     return {"file:size": storage.size(path), **({"file:checksum": checksum} if checksum else {})}
 
@@ -28,8 +28,8 @@ def file_fields(path: Path) -> dict[str, object]:
     for each version of the file, as its key, size and time of writing identify it. Size and
     checksum come from one read, and a checksum is cached only when the file did not change during
     the read, so a file replaced in between (a thumbnail refresh) can't pair one version's size
-    with the other's checksum. It reads the whole file, once per version and process: a
-    feature collection's files have their checksums recorded instead (`recorded_file_fields`).
+    with the other's checksum. It reads the whole file, once per version and process, so it is
+    for a thumbnail; data files have their checksums recorded instead (`recorded_file_fields`).
     """
     found = storage.stat(path)
     if found is None:

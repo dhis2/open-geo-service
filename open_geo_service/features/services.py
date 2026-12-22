@@ -155,7 +155,7 @@ def _refresh_feature_collection_locked(
         and latest.features is not None
         and latest.features.content_sha256 == digest
         # A record from before checksums were recorded is written once more, so its files get them.
-        and latest.features.data_checksum is not None
+        and latest.data_checksum is not None
     ):
         return latest
     written, _count, geometry, data_checksum = store.write_feature_collection(

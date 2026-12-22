@@ -816,9 +816,9 @@ def create_feature_artifact(
             crs=stored_crs,
             provider=provider,
             content_sha256=content_sha256,
-            data_checksum=data_checksum,
             tiles_checksum=tiles_checksum,
         ),
+        data_checksum=data_checksum,
         replaced_files=list(replaced_files),
     )
     # Overwrite semantics, which is what a refresh is: replace this collection's name, extent
