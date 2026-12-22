@@ -9,6 +9,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from open_geo_service.ingestions.access_policy import DatasetAccess
+from open_geo_service.openeo.schemas import WorkflowRecord
 from open_geo_service.pipelines.schemas import PipelineSpec
 
 
@@ -50,6 +51,10 @@ class Manifest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    workflows: list[WorkflowRecord] = Field(
+        default_factory=list,
+        description="Workflows stored through the API, which recipes and pipelines may name; not plugin workflows.",
+    )
     datasets: list[DatasetEntry] = Field(default_factory=list)
     features: list[str] = Field(default_factory=list, description="Feature collections fetched from their template.")
     access: dict[str, DatasetAccess] = Field(
@@ -61,8 +66,8 @@ class Manifest(BaseModel):
 
 
 _HEADER = """\
-# Open Geo Service instance manifest: the datasets, feature collections, access policies, sync
-# schedules and pipelines of an instance. `geoservice apply` makes a running instance match it.
+# Open Geo Service instance manifest: the stored workflows, datasets, feature collections, access
+# policies, sync schedules and pipelines of an instance. `geoservice apply` makes a running instance match it.
 """
 
 

@@ -119,6 +119,9 @@ Workflow files are read on every request, so a changed or added file needs no re
 
 **Stored workflows** are kept in the instance's state database. A stored workflow is listed to its
 owner and to operators; built-in, package and instance plugin workflows are listed to everyone.
+The listing marks each with `stored`, so a client can tell the workflows this instance holds
+from those its files give. An [instance manifest](../setup/copy-an-instance.md) copies the
+stored ones to another instance.
 
 ---
 

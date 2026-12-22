@@ -8,6 +8,7 @@ from typing import Any
 from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.instance_manifest.instance import Instance
 from open_geo_service.instance_manifest.manifest import DatasetEntry, Manifest, ScheduleEntry
+from open_geo_service.openeo.schemas import WorkflowRecord
 from open_geo_service.pipelines.schemas import PipelineSpec
 
 # A derived data source whose recipe another instance can run, now or once its inputs are there.
@@ -17,11 +18,17 @@ _COMPUTABLE = {"ready", "waiting_for_input"}
 def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None) -> Manifest:
     """The manifest of *instance*, read as an operator; *report* names each dataset left out, and why.
 
-    Lists the published datasets that came from a data source this instance has: a fetched
+    Lists the workflows stored through the API, as plugin workflows come with the plugins, and
+    the published datasets that came from a data source this instance has: a fetched
     one with the periods it covers, a derived one alone when its recipe can compute it. The
     access policy of every dataset and feature collection listed is read, whatever else is
     left out, so a restriction is never lost.
     """
+    workflows = [
+        WorkflowRecord.model_validate(item)
+        for item in instance.get("/process_graphs").get("processes", [])
+        if item.get("stored")
+    ]
     listing = instance.get("/datasets").get("items", [])
     collections = instance.get("/features").get("items", [])
     access: dict[str, DatasetAccess] = {}
@@ -63,7 +70,12 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
     ]
     pipelines = [PipelineSpec.model_validate(item["spec"]) for item in instance.get("/pipelines").get("items", [])]
     return Manifest(
-        datasets=list(datasets.values()), features=features, access=access, schedules=schedules, pipelines=pipelines
+        workflows=workflows,
+        datasets=list(datasets.values()),
+        features=features,
+        access=access,
+        schedules=schedules,
+        pipelines=pipelines,
     )
 
 

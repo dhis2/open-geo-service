@@ -1,8 +1,8 @@
 # Copy an instance's setup
 
 An instance repository reproduces what an instance *can* do: its configuration, plugins and
-dataset templates. What it *has* is set up after it starts: the datasets ingested, the
-feature collections fetched, who may read each dataset, the sync schedules and the pipelines.
+dataset templates. What it *has* is set up after it starts: the workflows stored through the
+API, the datasets ingested, the feature collections fetched, who may read each dataset, the sync schedules and the pipelines.
 An **instance manifest** lists all of these in one YAML file, so a second instance can be
 made to hold and run the same, and the file can be kept in the instance repository beside its
 configuration.
@@ -24,14 +24,18 @@ the server on this machine at `PORT`.
 `apply` changes only what is missing or different, so applying the same manifest twice changes
 nothing the second time. It removes nothing the manifest leaves out. In order:
 
-1. **Access.** Each restricted dataset is restricted first, so its data is never readable by
+1. **Workflows** stored through the API are stored, or changed to match, before the recipes
+   and pipelines that name them. A stored workflow that replaces a plugin workflow of the same
+   id replaces it on the new instance too, which takes an operator's token. Each is owned by
+   whoever `apply` runs as, not by the user who stored it on the other instance.
+2. **Access.** Each restricted dataset is restricted first, so its data is never readable by
    anyone else, even for the moment after its first version is published.
-2. **Feature collections** not yet fetched are fetched from their template's provider.
-3. **Datasets** not yet held are ingested over the periods the manifest gives, one at a time.
+3. **Feature collections** not yet fetched are fetched from their template's provider.
+4. **Datasets** not yet held are ingested over the periods the manifest gives, one at a time.
    A derived dataset is computed by its recipe once the datasets it is computed from are
    there, wherever it is listed.
-4. **Sync schedules** are created, or changed to match.
-5. **Pipelines** are created, or changed to match. A live pipeline delivers nothing on the new
+5. **Sync schedules** are created, or changed to match.
+6. **Pipelines** are created, or changed to match. A live pipeline delivers nothing on the new
    instance until a dry run passes there, as on any instance.
 
 A step that fails is reported and the others still run; the command then exits with status 1.
@@ -47,6 +51,11 @@ when the manifest gives a longer range: its sync schedule extends it.
 ## The manifest
 
 ```yaml
+workflows:
+  - id: district_rainfall_share
+    summary: Each district's share of national rainfall
+    parameters: [...]
+    process_graph: {...}
 datasets:
   - id: chirps3_precipitation_monthly
     start: 1990-01
@@ -68,6 +77,8 @@ pipelines:
     delivery: {mode: live, policy: on_update}
 ```
 
+- **`workflows`** are the workflows stored through `PUT /process_graphs`, as that takes them.
+  Built-in and plugin workflows are not listed: they come with the instance's plugins.
 - **`datasets`** are named by the data source they are ingested from, as `GET /data-sources`
   lists them, with `start` and `end` in the dataset's own period form. A derived dataset and
   one without a time axis take neither. `export` gives each dataset the periods it covers.

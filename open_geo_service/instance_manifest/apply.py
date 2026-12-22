@@ -2,7 +2,8 @@
 
 Only what is missing or different is changed, so applying the same manifest twice changes
 nothing the second time. Nothing the manifest leaves out is removed. A step that fails is
-reported and the rest still runs, except that a dataset whose restriction could not be set is
+reported and the rest still runs (a dataset or pipeline whose workflow could not be stored
+fails with its own reason), except that a dataset whose restriction could not be set is
 not ingested, so it is never readable by more people than the manifest says.
 """
 
@@ -14,6 +15,7 @@ from typing import Any
 from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.instance_manifest.instance import Instance, InstanceError
 from open_geo_service.instance_manifest.manifest import DatasetEntry, Manifest, ScheduleEntry
+from open_geo_service.openeo.schemas import WorkflowRecord
 from open_geo_service.pipelines.schemas import PipelineSpec
 
 Report = Callable[[str], None]
@@ -25,13 +27,15 @@ def apply(
 ) -> list[str]:
     """Bring *instance* in line with *manifest* and return what failed; with *dry_run*, only say what would change.
 
-    In order: access policies first, so a dataset is restricted before its first version
-    exists; then feature collections and datasets, a derived dataset once the datasets it is
-    computed from are there; then sync schedules and pipelines, which name them. Each
-    ingestion waits for its job, so one runs at a time.
+    In order: stored workflows first, as recipes and pipelines name them; access policies
+    next, so a dataset is restricted before its first version exists; then feature
+    collections and datasets, a derived dataset once the datasets it is computed from are
+    there; then sync schedules and pipelines, which name them. Each ingestion waits for its
+    job, so one runs at a time.
     """
     step = _Steps(instance, dry_run=dry_run, report=report, poll=poll)
     steps: list[tuple[str, Callable[[], None]]] = [
+        ("Save workflows", lambda: step.workflows(manifest.workflows)),
         ("Set access", lambda: step.access(manifest.access)),
         ("Fetch feature collections", lambda: step.features(manifest.features)),
         ("Ingest datasets", lambda: step.datasets(manifest.datasets)),
@@ -85,6 +89,25 @@ class _Steps:
         response = self.instance.request(method, path, headers=_ASYNC, **kwargs)
         if response.status_code == 202:
             self.instance.wait(self.instance.location(response), poll=self.poll, report=lambda s: self.report(f"  {s}"))
+
+    def workflows(self, records: list[WorkflowRecord]) -> None:
+        """Store each workflow that is missing or differs, replacing a plugin workflow of the same id too."""
+        if not records:
+            return
+        listed = {item["id"]: item for item in self.instance.get("/process_graphs").get("processes", [])}
+        for record in records:
+            current = listed.get(record.id)
+            if current is not None and WorkflowRecord.model_validate(current) == record:
+                continue
+            what = f"{'Change' if current is not None and current.get('stored') else 'Store'} workflow {record.id}"
+            if current is not None and not current.get("stored"):
+                what += ", in place of the plugin workflow of that id"
+            self._do(
+                what,
+                lambda: self.instance.request(
+                    "PUT", f"/process_graphs/{record.id}", json=record.model_dump(mode="json", exclude_none=True)
+                ),
+            )
 
     def access(self, policies: dict[str, DatasetAccess]) -> None:
         for dataset_id, policy in policies.items():

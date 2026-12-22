@@ -21,6 +21,7 @@ from open_geo_service.instance_manifest.apply import apply
 from open_geo_service.instance_manifest.export import export
 from open_geo_service.instance_manifest.instance import Instance, InstanceError
 from open_geo_service.instance_manifest.manifest import DatasetEntry, Manifest, ScheduleEntry, dump, read
+from open_geo_service.openeo.schemas import WorkflowRecord
 from open_geo_service.pipelines.schemas import PipelineSpec
 
 # A fetched monthly source, and a normal its recipe computes from it.
@@ -237,6 +238,43 @@ def test_the_manifest_file_round_trips(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8").startswith("# Open Geo Service instance manifest")
 
 
+_ADD = {"add": {"process_id": "add", "arguments": {"x": 1, "y": 2}, "result": True}}
+
+
+def test_stored_workflows_are_exported_and_stored_again(client: TestClient, tmp_path: Path) -> None:
+    instance = _on_app(client)
+    assert client.put("/process_graphs/three", json={"summary": "Three", "process_graph": _ADD}).status_code == 200
+
+    listed = {item["id"]: item["stored"] for item in client.get("/process_graphs").json()["processes"]}
+    assert listed["three"] is True and listed["climate_normal"] is False
+    exported = export(instance)
+    assert [record.id for record in exported.workflows] == ["three"]
+
+    # Through the file, onto an instance that no longer has it.
+    path = tmp_path / "instance.yaml"
+    path.write_text(dump(exported), encoding="utf-8")
+    assert client.delete("/process_graphs/three").status_code == 204
+    lines: list[str] = []
+    assert apply(read(path), instance, report=lines.append) == []
+    assert lines == ["Store workflow three"]
+    assert client.get("/process_graphs/three").json()["summary"] == "Three"
+    again: list[str] = []
+    assert apply(read(path), instance, report=again.append) == []
+    assert again == ["Nothing to change: the instance matches the manifest."]
+
+
+def test_a_stored_workflow_that_replaces_a_plugin_workflow_is_put_back(client: TestClient) -> None:
+    manifest = Manifest(workflows=[WorkflowRecord(id="climate_normal", process_graph=_ADD)])
+    lines: list[str] = []
+
+    assert apply(manifest, _on_app(client), report=lines.append) == []
+
+    assert lines == ["Store workflow climate_normal, in place of the plugin workflow of that id"]
+    listed = {item["id"]: item for item in client.get("/process_graphs").json()["processes"]}
+    assert listed["climate_normal"]["stored"] is True
+    assert listed["climate_normal"]["process_graph"] == _ADD
+
+
 def test_apply_refuses_a_file_that_is_not_a_manifest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "instance.yaml"
     path.write_text("datasets: [{name: x}]\n", encoding="utf-8")
@@ -340,6 +378,7 @@ def test_export_keeps_a_feature_collections_restriction_and_leaves_out_what_cann
     }
     instance, _ = _recording(
         {
+            ("GET", "/process_graphs"): _ok({"processes": []}),
             ("GET", "/datasets"): _ok({"items": [derived], "restricted": []}),
             ("GET", "/features"): _ok({"items": [{"id": "districts"}]}),
             ("GET", "/datasets/districts/access"): _ok(restricted),
