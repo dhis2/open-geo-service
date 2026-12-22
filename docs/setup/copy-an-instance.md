@@ -82,9 +82,11 @@ pipelines:
 - **`workflows`** are the workflows stored through `PUT /process_graphs`, as that takes them.
   Built-in and plugin workflows are not listed: they come with the instance's plugins.
 - **`datasets`** are named by the data source they are ingested from, as `GET /data-sources`
-  lists them, with `start` and `end` in the dataset's own period form. A derived dataset, a
-  forecast, a climatology and a dataset without a time axis take neither: a forecast is then
-  ingested from now. `export` gives every other dataset the periods it covers.
+  lists them, with `start` and `end` in the dataset's own period form. Without `end`, a dataset
+  is ingested up to the latest period its source has. A derived dataset, a forecast, a
+  climatology and a dataset without a time axis take neither: a forecast is then ingested from
+  now. `export` gives every other dataset the periods it covers, but no `end` to one with a
+  sync schedule, which keeps it current anyway.
 - **`features`** are feature collections fetched from a template.
 - **`access`** lists restricted datasets; a dataset not named follows the instance's read
   policy.
@@ -99,3 +101,32 @@ whose template names only its workflow and was made by running that workflow by 
 a template a [recipe](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe)
 to include it. The access policy of every dataset and feature collection is exported, even of
 one left out.
+
+## Start an instance from a manifest
+
+An instance repository can keep a manifest beside its configuration, so a new instance starts
+with the same data, schedules and pipelines: for a demo, a course, or a country's first
+installation. Write it by hand or export it from an instance set up as wanted. Leave out `end`
+for the datasets to ingest up to their latest period, and give each a sync schedule to keep
+it current:
+
+```yaml
+datasets:
+  - id: chirps3_precipitation_monthly
+    start: 2015-01
+features:
+  - nepal_districts
+schedules:
+  - dataset_id: chirps3_precipitation_monthly
+    cron: 0 6 * * *
+```
+
+Once the new instance is running, set its [credentials](credentials.md) and apply the manifest
+once:
+
+```bash
+geoservice apply instance.yaml
+```
+
+Applying it again later is safe, but it ingests or recreates anything the manifest lists that
+has been deleted on the instance since.

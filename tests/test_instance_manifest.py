@@ -82,10 +82,11 @@ def _on_app(client: TestClient) -> Instance:
 
 
 _MANIFEST = Manifest(
-    # The normal first: it waits for the source it is computed from.
+    # The normal first: it waits for the source it is computed from. The synced source has no
+    # end, as in a starter manifest: it is ingested up to the latest period the source has.
     datasets=[
         DatasetEntry(id="temperature_monthly_normal"),
-        DatasetEntry(id="temperature_monthly", start="2019-12", end="2020-12"),
+        DatasetEntry(id="temperature_monthly", start="2019-12"),
     ],
     schedules=[ScheduleEntry(dataset_id="temperature_monthly", cron="0 6 * * *")],
 )
@@ -99,7 +100,10 @@ def test_apply_makes_an_empty_instance_hold_what_the_manifest_lists(client: Test
 
     assert failed == []
     ingests = [line for line in lines if line.startswith("Ingest")]
-    assert ingests == ["Ingest temperature_monthly from 2019-12 to 2020-12", "Ingest temperature_monthly_normal"]
+    assert ingests == [
+        "Ingest temperature_monthly from 2019-12 to its latest period",
+        "Ingest temperature_monthly_normal",
+    ]
     datasets = {item["dataset_id"]: item for item in client.get("/datasets").json()["items"]}
     assert datasets["temperature_monthly"]["extent"]["temporal"] == {"start": "2019-12", "end": "2020-12"}
     assert "temperature_monthly_normal" in datasets
@@ -122,7 +126,7 @@ def test_a_dry_run_changes_nothing(client: TestClient, templates: None) -> None:
 
     assert apply(_MANIFEST, _on_app(client), dry_run=True, report=lines.append) == []
 
-    assert "Would ingest temperature_monthly from 2019-12 to 2020-12" in lines
+    assert "Would ingest temperature_monthly from 2019-12 to its latest period" in lines
     assert "Would schedule a sync of temperature_monthly at '0 6 * * *'" in lines
     assert client.get("/datasets").json()["items"] == []
     assert client.get("/schedules").json()["schedules"] == []
@@ -202,27 +206,35 @@ def test_a_stored_pipeline_this_version_cannot_read_is_reported_and_the_rest_sti
     assert "POST /pipelines" in calls
 
 
-def test_export_leaves_a_forecasts_range_open() -> None:
-    forecast = {
-        "dataset_id": "rain_forecast",
-        "itemType": "coverage",
-        "publication": {"status": "published"},
-        "extent": {"temporal": {"start": "2026-12-01", "end": "2026-12-15"}},
-    }
+def test_export_leaves_a_forecasts_range_open_and_keeps_an_unsynced_datasets_end() -> None:
+    def published(dataset_id: str, start: str, end: str) -> dict[str, Any]:
+        return {
+            "dataset_id": dataset_id,
+            "itemType": "coverage",
+            "publication": {"status": "published"},
+            "extent": {"temporal": {"start": start, "end": end}},
+        }
+
+    listing = [published("rain_forecast", "2026-12-01", "2026-12-15"), published("rain", "1990-01", "2026-11")]
     open_policy = {"mode": "unrestricted", "readers": []}
     instance, _ = _recording(
         {
             ("GET", "/process_graphs"): _ok({"processes": []}),
-            ("GET", "/datasets"): _ok({"items": [forecast], "restricted": []}),
+            ("GET", "/datasets"): _ok({"items": listing, "restricted": []}),
             ("GET", "/features"): _ok({"items": []}),
             ("GET", "/datasets/rain_forecast/access"): _ok(open_policy),
+            ("GET", "/datasets/rain/access"): _ok(open_policy),
             ("GET", "/data-sources/rain_forecast"): _ok({"ingest": {"direction": "future"}}),
+            ("GET", "/data-sources/rain"): _ok({"ingest": {"direction": "past"}}),
             ("GET", "/schedules"): _ok({"schedules": []}),
             ("GET", "/pipelines"): _ok({"items": []}),
         }
     )
 
-    assert export(instance).datasets == [DatasetEntry(id="rain_forecast")]
+    assert export(instance).datasets == [
+        DatasetEntry(id="rain_forecast"),
+        DatasetEntry(id="rain", start="1990-01", end="2026-11"),
+    ]
 
 
 def test_export_says_so_when_it_cannot_write_its_file(

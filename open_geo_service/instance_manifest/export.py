@@ -20,7 +20,9 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
 
     Lists the workflows stored through the API, as plugin workflows come with the plugins, and
     the published datasets that came from a data source this instance has: a fetched
-    one with the periods it covers, a derived one alone when its recipe can compute it. The
+    one with the periods it covers, a derived one alone when its recipe can compute it. A
+    dataset with a sync schedule is given no end, so the manifest ingests it up to the latest
+    period wherever and whenever it is applied. The
     access policy of every dataset and feature collection listed is read, whatever else is
     left out, so a restriction is never lost.
     """
@@ -29,6 +31,10 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
         for item in instance.get("/process_graphs").get("processes", [])
         if item.get("stored")
     ]
+    schedules = [
+        ScheduleEntry.model_validate(_schedule_fields(item)) for item in instance.get("/schedules")["schedules"]
+    ]
+    synced = {entry.dataset_id for entry in schedules}
     listing = instance.get("/datasets").get("items", [])
     collections = instance.get("/features").get("items", [])
     access: dict[str, DatasetAccess] = {}
@@ -57,7 +63,7 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
             status = source.get("status") or "its template names no workflow"
             report(f"Left out {dataset_id}: derived, and no recipe here can compute it ({status})")
         else:
-            datasets[source_id] = _dataset_entry(source_id, source, item)
+            datasets[source_id] = _dataset_entry(source_id, source, item, synced=source_id in synced)
 
     features: list[str] = []
     for item in collections:
@@ -65,9 +71,6 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
             report(f"Left out feature collection {item['id']}: it has no template to fetch it from")
         else:
             features.append(str(item["id"]))
-    schedules = [
-        ScheduleEntry.model_validate(_schedule_fields(item)) for item in instance.get("/schedules")["schedules"]
-    ]
     pipelines = [PipelineSpec.model_validate(item["spec"]) for item in instance.get("/pipelines").get("items", [])]
     return Manifest(
         workflows=workflows,
@@ -85,11 +88,11 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
 _RANGED = {"past", "spanning"}
 
 
-def _dataset_entry(source_id: str, source: dict[str, Any], item: dict[str, Any]) -> DatasetEntry:
+def _dataset_entry(source_id: str, source: dict[str, Any], item: dict[str, Any], *, synced: bool) -> DatasetEntry:
     if "recipe" in source or (source.get("ingest") or {}).get("direction", "past") not in _RANGED:
         return DatasetEntry(id=source_id)
     temporal = (item.get("extent") or {}).get("temporal") or {}
-    return DatasetEntry(id=source_id, start=temporal.get("start"), end=temporal.get("end"))
+    return DatasetEntry(id=source_id, start=temporal.get("start"), end=None if synced else temporal.get("end"))
 
 
 def _schedule_fields(item: dict[str, Any]) -> dict[str, Any]:
