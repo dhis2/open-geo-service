@@ -5502,42 +5502,6 @@
     ]
    }
   },
-  "/datasets/{dataset_id}/thumbnail.png": {
-   "get": {
-    "description": "Serve a dataset's thumbnail, the image its STAC collection points at.\n\n404 only when no thumbnail has ever been produced: a dataset not yet ingested, or a first\nrender that failed or found nothing to draw. It is a \"no preview\" answer rather than a\nserver fault. A later run that fails to render, or whose chosen slice is entirely missing,\nleaves the previous image in place, so a 200 here can be a run or more stale \u2014 see\n`write_dataset_thumbnail`. The STAC collection only advertises the asset when the file is\nthere, so a client following a published href does not meet the 404.",
-    "operationId": "get_dataset_thumbnail_datasets__dataset_id__thumbnail_png_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "dataset_id",
-      "required": true,
-      "schema": {
-       "title": "Dataset Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Dataset Thumbnail",
-    "tags": [
-     "Datasets"
-    ]
-   }
-  },
   "/exports/{export_id}": {
    "post": {
     "description": "Queue delivery of a completed source job's saved export payload.\n\nReusing an idempotency key with identical content returns the existing\ndelivery; different content is a conflict.",
@@ -5747,78 +5711,6 @@
      }
     },
     "summary": "Get Feature Collection",
-    "tags": [
-     "Features"
-    ]
-   }
-  },
-  "/features/{collection_id}/data.parquet": {
-   "get": {
-    "description": "Serve the GeoParquet a published collection is stored as.\n\nThe href its STAC collection advertises as the `data` asset, so a client that reads the\ncatalogue can fetch the bytes it describes. The whole file: windowed reads are the reader's\njob inside a workflow, and a query surface over collections is not this ticket's.\n\nThe path comes from the registered record \u2014 see `published_collection_file_or_404`.",
-    "operationId": "download_feature_collection_features__collection_id__data_parquet_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "collection_id",
-      "required": true,
-      "schema": {
-       "title": "Collection Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Download Feature Collection",
-    "tags": [
-     "Features"
-    ]
-   }
-  },
-  "/features/{collection_id}/data.pmtiles": {
-   "get": {
-    "description": "Serve the PMTiles archive the map viewer draws a published collection from.\n\nRange requests are answered by `FileResponse`, which is all a PMTiles reader needs: it\nfetches the header and the tiles in view, never the whole archive. Advertised as the\ncollection's `tiles` STAC asset whenever it exists.",
-    "operationId": "download_feature_tiles_features__collection_id__data_pmtiles_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "collection_id",
-      "required": true,
-      "schema": {
-       "title": "Collection Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Download Feature Tiles",
     "tags": [
      "Features"
     ]
@@ -9300,42 +9192,6 @@
      "Tables"
     ],
     "x-closed-on-reader": true
-   }
-  },
-  "/tables/{dataset_id}/data.parquet": {
-   "get": {
-    "description": "Serve the Parquet file holding a published table dataset's current values.\n\nThe `data` asset of its STAC collection: the one file the store keeps, as the record names it.",
-    "operationId": "download_table_tables__dataset_id__data_parquet_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "dataset_id",
-      "required": true,
-      "schema": {
-       "title": "Dataset Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Download Table",
-    "tags": [
-     "Tables"
-    ]
    }
   },
   "/tables/{dataset_id}/rows": {

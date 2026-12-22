@@ -1,15 +1,13 @@
 """FastAPI routes for registered feature collections."""
 
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse
 
-from open_geo_service import storage
 from open_geo_service.features import refresh_jobs, services
 from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord, FeatureNames
-from open_geo_service.features.tiles import PMTILES_MEDIA_TYPE, STYLE_MEDIA_TYPE
+from open_geo_service.features.tiles import STYLE_MEDIA_TYPE
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, prefers_async
-from open_geo_service.shared.geoparquet import PARQUET_MEDIA_TYPE
-from open_geo_service.shared.urls import absolute_url, mount_prefix, path_segment
+from open_geo_service.shared.urls import absolute_url, mount_prefix
 
 router = APIRouter()
 
@@ -83,38 +81,6 @@ def refresh_feature_collection(
     return refresh_jobs.refresh_inline(collection_id=collection_id, publish=publish)
 
 
-@router.get("/{collection_id}/data.parquet", response_class=FileResponse)
-# HEAD as well, for a client that sizes the file before reading ranges of it. Kept out of the
-# OpenAPI schema so the operation is listed once.
-@router.head("/{collection_id}/data.parquet", response_class=FileResponse, include_in_schema=False)
-def download_feature_collection(collection_id: str) -> Response:
-    """Serve the GeoParquet a published collection is stored as.
-
-    The href its STAC collection advertises as the `data` asset, so a client that reads the
-    catalogue can fetch the bytes it describes. The whole file: windowed reads are the reader's
-    job inside a workflow, and a query surface over collections is not this ticket's.
-
-    The path comes from the registered record — see `published_collection_file_or_404`.
-    """
-    path = services.published_collection_file_or_404(collection_id)
-    return storage.file_response(path, media_type=PARQUET_MEDIA_TYPE, filename=f"{collection_id}.parquet")
-
-
-@router.get("/{collection_id}/data.pmtiles", response_class=FileResponse)
-# HEAD as well, for a client that sizes the archive before reading ranges of it. Kept out of the
-# OpenAPI schema so the operation is listed once.
-@router.head("/{collection_id}/data.pmtiles", response_class=FileResponse, include_in_schema=False)
-def download_feature_tiles(collection_id: str) -> Response:
-    """Serve the PMTiles archive the map viewer draws a published collection from.
-
-    Range requests are answered by `FileResponse`, which is all a PMTiles reader needs: it
-    fetches the header and the tiles in view, never the whole archive. Advertised as the
-    collection's `tiles` STAC asset whenever it exists.
-    """
-    path = services.published_collection_tiles_or_404(collection_id)
-    return storage.file_response(path, media_type=PMTILES_MEDIA_TYPE, filename=f"{collection_id}.pmtiles")
-
-
 @router.get("/{collection_id}/styles/default.json")
 @router.head("/{collection_id}/styles/default.json", include_in_schema=False)
 def feature_style(collection_id: str, request: Request) -> JSONResponse:
@@ -123,6 +89,6 @@ def feature_style(collection_id: str, request: Request) -> JSONResponse:
     Advertised as the collection's `style` STAC asset whenever it has tiles. The map viewer draws
     from it, so any other MapLibre client draws the collection the same way.
     """
-    tiles_url = absolute_url(request, f"/features/{path_segment(collection_id)}/data.pmtiles")
+    tiles_url = absolute_url(request, f"/stac/{services.published_tiles_key_or_404(collection_id)}")
     style = services.published_collection_style_or_404(collection_id, tiles_url)
     return JSONResponse(style, media_type=STYLE_MEDIA_TYPE)

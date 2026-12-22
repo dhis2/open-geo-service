@@ -233,12 +233,13 @@ first version exists.
 
 ### Thumbnails
 
-`GET /datasets/{dataset_id}/thumbnail.png` serves a PNG preview: one representative slice of a
-raster, styled with the template's `display.colormap`, longest side 1024 px, missing values
-transparent; for a feature collection or a table, its features. It is written after each
-ingest, sync, refresh or table write. The route answers `404` only when none has been produced yet. A later run
-that fails to draw leaves the previous image, so a thumbnail can be a run or more out of date. The
-STAC collection names it as its `thumbnail` asset only while the image exists.
+A published dataset's PNG preview is served beside its STAC collection, at
+`/stac/{kind}/{dataset_id}/thumbnail.png`: one representative slice of a raster, styled with the
+template's `display.colormap`, longest side 1024 px, missing values transparent; for a feature
+collection or a table, its features. It is written after each ingest, sync, refresh or table
+write. A later run that fails to draw leaves the previous image, so a thumbnail can be a run or
+more out of date. The STAC collection names it as its `thumbnail` asset only while the image
+exists.
 
 ### Delete a dataset
 
@@ -511,14 +512,17 @@ provider, creating or replacing it. It is `404` for an unknown template and `400
 provider this instance does not have, both before anything runs. With `Prefer: respond-async` it
 answers `202` with `Location: /ingestions/jobs/{job_id}`.
 
-A published collection is served as files:
+A published collection's files are served beside its STAC collection, under
+`/stac/vectors/{collection_id}/`, by the names its assets give:
 
-- `GET /features/{collection_id}/data.parquet` is the stored GeoParquet, the collection's STAC
-  `data` asset.
-- `GET /features/{collection_id}/data.pmtiles` is a PMTiles archive of vector tiles, read with
-  range requests, built from the GeoParquet at each refresh and simplified per zoom: for display
-  only, as aggregation reads the GeoParquet. If its build fails, the refresh still succeeds, the
-  route answers `404` and the STAC collection has no `tiles` asset.
+- the stored GeoParquet, the `data` asset;
+- a PMTiles archive of vector tiles, the `tiles` asset, read with range requests, built from the
+  GeoParquet at each refresh and simplified per zoom: for display only, as aggregation reads the
+  GeoParquet. If its build fails, the refresh still succeeds and the collection has no `tiles`
+  asset.
+
+The other routes:
+
 - `GET /features/{collection_id}/names` returns each feature's display name by its id
   (`displayName`, or else `name`), the names a pipeline gives the values it keeps or sends. A
   client that shows values per feature, which carry only its id, reads them here.
@@ -541,8 +545,8 @@ curl -s "http://127.0.0.1:9000/tables/precip_districts/rows?format=csv"
 
 Filters: `collection`, `feature`, `start` and `end` (inclusive bounds on the period's first day),
 `reducer` and `weights`. A filter on a column the table does not have is `400`. Only published
-tables are served; another id is `404`. `GET /tables/{dataset_id}/data.parquet` serves the
-Parquet file as stored.
+tables are served; another id is `404`. The Parquet file as stored is the `data` asset of the
+table's STAC collection, served beside it under `/stac/tables/{dataset_id}/`.
 
 Each row names its `collection_id`, `feature_id`, its period, `value` and `unit`, and, for computed
 rows, the `reducer` and `coverage`, the share of the feature with valid cells. `weights` is empty, as

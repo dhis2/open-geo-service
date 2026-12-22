@@ -356,7 +356,7 @@ def published_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
 
 def latest_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
-    """Return the latest record for each dataset id, published or not, as the thumbnail route serves it."""
+    """Return the latest record for each dataset id, published or not."""
     return {
         dataset_id: max(artifacts, key=lambda artifact: artifact.created_at)
         for dataset_id, artifacts in group_datasets().items()

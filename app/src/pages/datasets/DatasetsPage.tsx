@@ -19,7 +19,7 @@ import { instanceUrl } from '../../app/config'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, periodRange, type DatasetKind } from '../../format'
-import type { Template } from './dataset'
+import { stacPath, type Template } from './dataset'
 import styles from './DatasetsPage.module.css'
 
 type Dataset = {
@@ -141,7 +141,6 @@ function templateOf(item: Schemas['DatasetRecord'], templates: Map<string, Templ
 
 function describe(item: Schemas['DatasetRecord'], template: Template | null): Dataset {
     const kind = datasetKind(item.itemType)
-    const id = encodeURIComponent(item.dataset_id)
     // A feature template names its providers rather than a source.
     const source = template?.source || template?.providers?.[0]?.name || null
     return {
@@ -154,10 +153,15 @@ function describe(item: Schemas['DatasetRecord'], template: Template | null): Da
         units: template?.units ?? null,
         source,
         description: template?.description?.split(/\s+/).join(' ').trim() || null,
-        // A table has no picture; its dataset page shows none either.
-        thumbnail: kind === 'table' ? null : instanceUrl(`/datasets/${id}/thumbnail.png`),
+        // A table has no picture; its dataset page shows none either. A published dataset's
+        // thumbnail is beside its STAC collection; an unpublished one is not served.
+        thumbnail: kind === 'table' ? null : thumbnailBeside(stacPath(item)),
         search: [item.dataset_name, item.dataset_id, source, item.variable, item.period_type].join(' ').toLowerCase(),
     }
+}
+
+function thumbnailBeside(collection: string | undefined): string | null {
+    return collection ? instanceUrl(collection.replace(/collection\.json$/, 'thumbnail.png')) : null
 }
 
 function Tiles({ datasets }: { datasets: Dataset[] }) {

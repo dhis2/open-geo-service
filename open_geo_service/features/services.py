@@ -593,60 +593,31 @@ def get_collection_record_or_404(collection_id: str) -> ArtifactRecord:
     return record
 
 
-def published_collection_file_or_404(collection_id: str) -> Path:
-    """Return the GeoParquet file a *published* collection is registered at, or raise 404.
+def published_tiles_key_or_404(collection_id: str) -> str:
+    """The key in `catalog/` of a published collection's PMTiles archive, or raise 404.
 
-    Resolved through the record, never by looking in the store directory. That is the same rule
-    the listing follows, and it is what stops this route becoming a way to read any file that
-    happens to be under the store root: a caller can only reach bytes some record already points
-    at, and the record is the only thing that puts a file there.
-
-    Publication is required here, unlike `/features`. The listing is the operator's inventory of
-    what this instance holds; this is the asset a STAC collection advertises, and STAC only
-    advertises published collections — so serving an unpublished one would hand out data the
-    catalogue deliberately withholds. Resolved through the catalogue's own gate rather than a
-    publication test of our own, so the two cannot disagree about which artifact that is.
+    Resolved through the catalogue's own gate, so the tiles are those of the version the
+    catalogue advertises. A collection with no archive (a failed build, or one stored before
+    tiles existed) is a 404 until a refresh builds it.
     """
-    # The STAC gate, not `registered_collections`. That one answers "what does this instance
-    # hold" and returns the newest record; STAC advertises the newest *published* one. With an
-    # older published collection and a newer unpublished one — the state `_dataset_links` and
-    # the catalogue already handle — taking the newest first and then testing publication would
-    # 404 the very asset the catalogue is advertising.
     record = ingestion_services.stac_eligible_artifact(collection_id)
-    if record is None or record.format != ArtifactFormat.GEOPARQUET:
+    raw = record.path if record is not None and record.format == ArtifactFormat.GEOPARQUET else None
+    path = tiles.archive_path(Path(raw)) if raw else None
+    if path is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
-    raw = record.path or (record.asset_paths[0] if record.asset_paths else None)
-    if raw is None:
-        raise HTTPException(status_code=409, detail=f"Feature collection '{collection_id}' has no stored path")
-    path = Path(raw)
-    if not storage.exists(path):
-        raise HTTPException(
-            status_code=404, detail=f"Feature collection '{collection_id}' is registered but its file is missing"
-        )
-    return path
-
-
-def published_collection_tiles_or_404(collection_id: str) -> Path:
-    """Return the PMTiles archive of a published collection's current file, or raise 404.
-
-    Resolved through the same record as its GeoParquet, so the tiles always draw the version
-    the catalogue advertises. A collection with no archive (a failed build, or one stored
-    before tiles existed) is a 404 until a refresh builds it.
-    """
-    path = tiles.archive_path(published_collection_file_or_404(collection_id))
     if not storage.exists(path):
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' has no vector tiles")
-    return path
+    return f"{layout.dataset_key(layout.Kind.VECTOR, collection_id)}/{path.name}"
 
 
 def published_collection_style_or_404(collection_id: str, tiles_url: str) -> dict[str, Any]:
-    """Return the MapLibre style of a published collection, or raise 404 when it has no tiles.
+    """Return the MapLibre style of a published collection, drawing the archive at *tiles_url*.
 
-    `tiles_url` is the absolute URL of its archive, which the caller knows from the request.
+    *tiles_url* is the archive's absolute URL, which only the caller knows: on the instance or in
+    the bucket.
     """
-    published_collection_tiles_or_404(collection_id)
     record = ingestion_services.stac_eligible_artifact(collection_id)
-    if record is None:  # unpublished since the line above
+    if record is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
     template = feature_templates.get_feature_template(record.dataset_id) or {}
     return tiles.style(record.dataset_name, tiles_url, _feature_attribution(template))

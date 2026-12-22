@@ -11,6 +11,7 @@ const datasets = {
             period_type: 'monthly',
             extent: { temporal: { start: '2024-01', end: '2024-03' } },
             publication: { status: 'published' },
+            links: [{ rel: 'stac', href: '/stac/rasters/chirps3_precipitation_monthly/collection.json' }],
         },
         {
             dataset_id: 'districts',
@@ -62,12 +63,9 @@ test('lists the datasets, filters them by the address, and shows them as a list'
 test('searches by name, source or variable', async () => {
     renderApp('/datasets', routes)
     await screen.findByText('Districts')
-    // A table has no thumbnail to ask for.
+    // Beside a published dataset's STAC collection; an unpublished one and a table have none.
     const thumbnails = [...document.querySelectorAll('img')].map((img) => img.getAttribute('src'))
-    expect(thumbnails).toEqual([
-        '/datasets/chirps3_precipitation_monthly/thumbnail.png',
-        '/datasets/districts/thumbnail.png',
-    ])
+    expect(thumbnails).toEqual(['/stac/rasters/chirps3_precipitation_monthly/thumbnail.png'])
     const search = within(screen.getByRole('search', { name: 'Search datasets' })).getByRole('searchbox')
     await screen.findByText('Monthly rainfall total over land.')
     fireEvent.change(search, { target: { value: 'dhis2' } })

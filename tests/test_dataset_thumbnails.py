@@ -769,7 +769,11 @@ def test_the_collection_advertises_the_thumbnail_as_a_stac_role(client: TestClie
     assert asset["type"] == "image/png"
     # The file beside the collection, which a copy of the folder still has.
     assert asset["href"] == "./thumbnail.png"
-    assert client.get("/stac/rasters/thumb_dataset/thumbnail.png").content == _write_a_thumbnail().read_bytes()
+    served = client.get("/stac/rasters/thumb_dataset/thumbnail.png")
+    assert served.headers["content-type"] == "image/png"
+    assert served.content == _write_a_thumbnail().read_bytes()
+    # A link checker sends HEAD to the asset the STAC collection lists.
+    assert client.head("/stac/rasters/thumb_dataset/thumbnail.png").status_code == 200
 
 
 def test_the_collection_omits_the_thumbnail_when_there_is_none(
@@ -781,19 +785,3 @@ def test_the_collection_omits_the_thumbnail_when_there_is_none(
 
     assert "thumbnail" not in payload["assets"]
     assert "icechunk" in payload["assets"]
-
-
-def test_the_route_serves_the_thumbnail(client: TestClient, _published: None) -> None:
-    written = _write_a_thumbnail()
-
-    response = client.get("/datasets/thumb_dataset/thumbnail.png")
-
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "image/png"
-    assert response.content == written.read_bytes()
-    # A link checker sends HEAD to the asset the STAC collection lists.
-    assert client.head("/datasets/thumb_dataset/thumbnail.png").status_code == 200
-
-
-def test_the_route_404s_when_a_dataset_has_no_thumbnail(client: TestClient, _published: None) -> None:
-    assert client.get("/datasets/thumb_dataset/thumbnail.png").status_code == 404

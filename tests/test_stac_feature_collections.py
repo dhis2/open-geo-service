@@ -645,9 +645,13 @@ def test_the_advertised_asset_url_serves_the_stored_file(client: TestClient, dis
 RANGE_EXPOSED = {"content-type", "content-length", "content-range", "accept-ranges", "etag"}
 
 
-def test_the_asset_route_answers_head_with_the_files_size(client: TestClient, districts: ArtifactRecord) -> None:
+def _data_file(districts: ArtifactRecord) -> str:
+    return f"/stac/vectors/districts/{Path(str(districts.path)).name}"
+
+
+def test_the_data_file_answers_head_with_its_size(client: TestClient, districts: ArtifactRecord) -> None:
     """A client sizes the file with HEAD before reading ranges of it."""
-    response = client.head("/features/districts/data.parquet")
+    response = client.head(_data_file(districts))
 
     assert response.status_code == 200
     assert int(response.headers["content-length"]) == Path(str(districts.path)).stat().st_size
@@ -657,9 +661,7 @@ def test_the_asset_route_answers_head_with_the_files_size(client: TestClient, di
 
 def test_a_cross_origin_range_read_can_see_the_range_headers(client: TestClient, districts: ArtifactRecord) -> None:
     """Without the exposed headers a browser script on another origin cannot place the bytes."""
-    response = client.get(
-        "/features/districts/data.parquet", headers={"Origin": "https://viewer.example", "Range": "bytes=0-3"}
-    )
+    response = client.get(_data_file(districts), headers={"Origin": "https://viewer.example", "Range": "bytes=0-3"})
 
     assert response.status_code == 206
     assert response.content == b"PAR1"
@@ -672,7 +674,7 @@ def test_a_preflight_allows_range_and_conditional_request_headers(client: TestCl
     requested = "range, if-match, if-modified-since, if-none-match, if-unmodified-since"
 
     response = client.options(
-        "/features/districts/data.parquet",
+        "/stac/vectors/districts/data.parquet",
         headers={
             "Origin": "https://viewer.example",
             "Access-Control-Request-Method": "GET",
@@ -686,33 +688,18 @@ def test_a_preflight_allows_range_and_conditional_request_headers(client: TestCl
     assert {"GET", "HEAD"} <= {m.strip() for m in response.headers["access-control-allow-methods"].split(",")}
 
 
-def test_the_asset_route_resolves_through_the_record_not_the_directory(
+def test_a_file_no_record_names_is_not_served(
     client: TestClient, districts: ArtifactRecord, isolated_store: Path
 ) -> None:
-    """A file nothing registered is not a collection, so it cannot be fetched through this route."""
+    """A file nothing registered is not a collection, so `/stac` does not serve it."""
     from open_geo_service.features import store
 
     written, _count, _geometry, _checksum = store.write_feature_collection(
         dataset_id="unregistered", features=_collection_payload(), id_property="orgUnitCode"
     )
 
-    assert written.is_file()
     assert written.parent == isolated_store / "unregistered"
-    assert client.get("/features/unregistered/data.parquet").status_code == 404
-
-
-def test_the_asset_route_refuses_an_unpublished_collection(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """STAC advertises only published collections, so this must not hand out what it withholds."""
-    from open_geo_service.features import services as feature_services
-
-    feature_services.refresh_feature_collection(
-        template={"id": "districts", "name": "District boundaries", "id_property": "orgUnitCode"},
-        features=_collection_payload(),
-        publish=False,
-    )
-    monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
-
-    assert client.get("/features/districts/data.parquet").status_code == 404
+    assert client.get(f"/stac/vectors/unregistered/{written.name}").status_code == 404
 
 
 # --- the openEO separation --------------------------------------------------------------------

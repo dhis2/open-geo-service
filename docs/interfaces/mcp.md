@@ -110,6 +110,8 @@ If the sign-in fails:
 
 The catalogue is also available as the resource `geoservice://catalogue`.
 
+An assistant that can run code can also read a vector or table dataset without these tools: its GeoParquet is the `data` asset of its STAC collection, which DuckDB or GeoPandas reads over HTTP with no Open Geo Service route between. Each collection's `AGENTS.md` in the catalog shows the query, as [Portolan](https://www.portolan-sdi.org/blog/a-better-spatial-data-infrastructure) describes for agents. With reads gated, send the token with each request.
+
 To answer a question about a place, the assistant lists the areas of a collection, picks one by name and passes its id to `get_zonal_statistics`. An instance needs an area collection for that, such as [Overture Maps divisions](../datasets/sources/overture-maps.md) or [DHIS2 org units](../datasets/sources/dhis2-org-units.md). Only a feature collection of polygons counts as one; collections holding points or lines are not listed yet.
 
 Results are tables (`period`, `area_id`, `area_name`, `value`) with the unit, the process graph, and links to the dataset and to it in the instance's map viewer. `list_datasets` also says when each dataset was last updated. A result is limited to 2,000 rows, such as a daily series of three weeks over a hundred districts. A larger request is refused before it is computed, with a hint to narrow the period or the areas. A point or a few areas are computed over only the part of the raster they cover.

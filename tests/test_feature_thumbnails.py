@@ -156,7 +156,7 @@ def test_the_thumbnail_is_served_and_advertised_in_stac(client: TestClient, monk
     _refresh(_box("W", 0.0, 0.0, 1.0, 1.0))
     monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
 
-    served = client.get("/datasets/districts/thumbnail.png")
+    served = client.get("/stac/vectors/districts/thumbnail.png")
     assert served.status_code == 200
     assert served.headers["content-type"] == "image/png"
 

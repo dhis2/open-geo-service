@@ -127,7 +127,7 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
 
 /**
  * A published dataset's thumbnail is its STAC collection's thumbnail asset; an unpublished one is
- * not in the catalog, so it comes from the dataset's own thumbnail route.
+ * not in the catalog, so it has none to show.
  */
 function Thumbnail({ dataset }: { dataset: Dataset }) {
     const collection = stacPath(dataset)
@@ -135,7 +135,14 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
     if (collection && stac.isPending) {
         return <div className={styles.thumb} />
     }
-    const src = stac.data ?? instanceUrl(`/datasets/${encodeURIComponent(dataset.dataset_id)}/thumbnail.png`)
+    const src = stac.data
+    if (!src) {
+        return (
+            <div className={styles.thumb}>
+                <span>No preview yet</span>
+            </div>
+        )
+    }
     return (
         <div className={styles.thumb}>
             <img

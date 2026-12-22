@@ -14,7 +14,7 @@ import math
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any, Literal
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urljoin
 
 import httpx
 import pandas as pd
@@ -318,7 +318,12 @@ async def _area_file(client: httpx.AsyncClient, collection_id: str) -> tuple[dic
     if not _is_areas(record):
         held = ", ".join(record.get("geometry_types") or ["no geometries"])
         raise ToolError(f"{collection_id} holds {held}, not areas. Use list_datasets for the area collections.")
-    response = await client.get(f"/features/{segment}/data.parquet")
+    # The file its STAC collection names, as any other reader of the catalog finds it.
+    document = collection_path(layout.Kind.VECTOR, collection_id)
+    data = ((await _get_json(client, document)).get("assets") or {}).get("data") or {}
+    if not data.get("href"):
+        raise ToolError(f"The catalog names no data file for {collection_id}.")
+    response = await client.get(urljoin(document, data["href"]))
     if not response.is_success:
         raise ToolError(
             f"The instance refused the areas of {collection_id} ({response.status_code}): {_error_detail(response)}"
