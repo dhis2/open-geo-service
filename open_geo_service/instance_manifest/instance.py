@@ -52,7 +52,10 @@ class Instance:
         """The response to *method* on *path* under the instance, or on an absolute URL; InstanceError unless 2xx."""
         url = path if path.startswith(("http://", "https://")) else f"{self.address}{path}"
         headers = {**self._headers, **kwargs.pop("headers", {})}
-        response = self._http.request(method, url, headers=headers, **kwargs)
+        try:
+            response = self._http.request(method, url, headers=headers, **kwargs)
+        except httpx.HTTPError as exc:  # not reached, timed out, or the connection dropped
+            raise InstanceError(f"{method} {path} could not be completed: {exc}") from exc
         if response.is_success:
             return response
         raise InstanceError(
@@ -67,7 +70,12 @@ class Instance:
         return urljoin(self.address + "/", location)
 
     def get(self, path: str) -> Any:
-        return self.request("GET", path).json()
+        """The JSON at *path*; InstanceError for a refusal or an answer that is not JSON, such as a proxy's page."""
+        response = self.request("GET", path)
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise InstanceError(f"GET {path} answered with something other than JSON") from exc
 
     def find(self, path: str) -> Any | None:
         """The JSON at *path*, or None when the instance has nothing there (404)."""
@@ -94,8 +102,20 @@ class Instance:
             if status in _SUCCEEDED:
                 return
             if status in _FAILED:
-                raise InstanceError(f"the job at {location} ended {status}: {_job_error(job)}")
+                raise InstanceError(f"the job at {location} ended {status}: {self._job_error(location, job)}")
             time.sleep(poll)
+
+    def _job_error(self, location: str, job: dict[str, Any]) -> str:
+        """Why the job failed: a native job says so in its record, an openEO job in its error logs."""
+        error = job.get("error")
+        if isinstance(error, dict) and error.get("message"):
+            return str(error["message"])
+        try:
+            logs = self.get(f"{location}/logs?level=error").get("logs") or []
+        except InstanceError:
+            logs = []
+        messages = [str(entry["message"]) for entry in logs if isinstance(entry, dict) and entry.get("message")]
+        return messages[-1] if messages else "no reason given"
 
 
 def _reason(response: httpx.Response) -> str:
@@ -108,10 +128,3 @@ def _reason(response: httpx.Response) -> str:
             if value := body.get(key):
                 return str(value)
     return str(body)[:500]
-
-
-def _job_error(job: dict[str, Any]) -> str:
-    error = job.get("error")
-    if isinstance(error, dict) and error.get("message"):
-        return str(error["message"])
-    return str(job.get("message") or "no reason given")

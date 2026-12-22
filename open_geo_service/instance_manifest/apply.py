@@ -2,7 +2,8 @@
 
 Only what is missing or different is changed, so applying the same manifest twice changes
 nothing the second time. Nothing the manifest leaves out is removed. A step that fails is
-reported and the rest still runs.
+reported and the rest still runs, except that a dataset whose restriction could not be set is
+not ingested, so it is never readable by more people than the manifest says.
 """
 
 from __future__ import annotations
@@ -30,12 +31,19 @@ def apply(
     ingestion waits for its job, so one runs at a time.
     """
     step = _Steps(instance, dry_run=dry_run, report=report, poll=poll)
-    step.access(manifest.access)
-    step.features(manifest.features)
-    step.datasets(manifest.datasets)
-    step.schedules(manifest.schedules)
-    step.pipelines(manifest.pipelines)
-    if not step.changed:
+    steps: list[tuple[str, Callable[[], None]]] = [
+        ("Set access", lambda: step.access(manifest.access)),
+        ("Fetch feature collections", lambda: step.features(manifest.features)),
+        ("Ingest datasets", lambda: step.datasets(manifest.datasets)),
+        ("Save sync schedules", lambda: step.schedules(manifest.schedules)),
+        ("Save pipelines", lambda: step.pipelines(manifest.pipelines)),
+    ]
+    for what, run in steps:
+        try:
+            run()
+        except InstanceError as exc:  # a listing the step reads first
+            step.fail(what, exc)
+    if not step.changed and not step.failed:
         report("Nothing to change: the instance matches the manifest.")
     return step.failed
 
@@ -45,6 +53,12 @@ class _Steps:
         self.instance, self.dry_run, self.report, self.poll = instance, dry_run, report, poll
         self.failed: list[str] = []
         self.changed = False
+        # Datasets whose restriction could not be checked or set: they are not ingested.
+        self.unprotected: set[str] = set()
+
+    def fail(self, what: str, reason: object) -> None:
+        self.failed.append(f"{what}: {reason}")
+        self.report(f"{what} failed: {reason}")
 
     def _do(self, what: str, action: Callable[[], object]) -> bool:
         """Report *what*, then run *action* now unless this is a dry run; False when it failed."""
@@ -60,6 +74,13 @@ class _Steps:
             return False
         return True
 
+    def _protected(self, dataset_id: str, what: str) -> bool:
+        """False, and reported, when *dataset_id*'s restriction could not be set, so it must not be ingested."""
+        if dataset_id in self.unprotected:
+            self.fail(what, "not done, as its access could not be restricted first")
+            return False
+        return True
+
     def _run_job(self, method: str, path: str, **kwargs: Any) -> None:
         response = self.instance.request(method, path, headers=_ASYNC, **kwargs)
         if response.status_code == 202:
@@ -67,25 +88,31 @@ class _Steps:
 
     def access(self, policies: dict[str, DatasetAccess]) -> None:
         for dataset_id, policy in policies.items():
-            current = DatasetAccess.model_validate(self.instance.get(f"/datasets/{dataset_id}/access"))
-            if current != policy:
-                self._do(
-                    f"Restrict {dataset_id} to {', '.join(policy.readers) or 'operators'}"
-                    if policy.mode == "restricted"
-                    else f"Lift the restriction on {dataset_id}",
-                    lambda: self.instance.request("PUT", f"/datasets/{dataset_id}/access", json=policy.model_dump()),
-                )
+            what = (
+                f"Restrict {dataset_id} to {', '.join(policy.readers) or 'operators'}"
+                if policy.mode == "restricted"
+                else f"Lift the restriction on {dataset_id}"
+            )
+            try:
+                current = DatasetAccess.model_validate(self.instance.get(f"/datasets/{dataset_id}/access"))
+            except InstanceError as exc:
+                self.unprotected.add(dataset_id)
+                self.fail(what, exc)
+                continue
+            if current != policy and not self._do(what, lambda: self._set_access(dataset_id, policy)):
+                self.unprotected.add(dataset_id)
+
+    def _set_access(self, dataset_id: str, policy: DatasetAccess) -> None:
+        self.instance.request("PUT", f"/datasets/{dataset_id}/access", json=policy.model_dump())
 
     def features(self, collections: list[str]) -> None:
         if not collections:
             return
         present = {item["id"] for item in self.instance.get("/features").get("items", [])}
         for collection_id in collections:
-            if collection_id not in present:
-                self._do(
-                    f"Fetch feature collection {collection_id}",
-                    lambda: self._run_job("POST", f"/features/{collection_id}/refresh"),
-                )
+            what = f"Fetch feature collection {collection_id}"
+            if collection_id not in present and self._protected(collection_id, what):
+                self._do(what, lambda: self._run_job("POST", f"/features/{collection_id}/refresh"))
 
     def datasets(self, entries: list[DatasetEntry]) -> None:
         if not entries:
@@ -94,13 +121,21 @@ class _Steps:
         present = {item["dataset_id"] for item in listing.get("items", [])}
         present |= {item.get("source_dataset_id") for item in listing.get("items", [])}
         present |= {item["id"] for item in listing.get("restricted", [])}
-        pending = [entry for entry in entries if entry.id not in present]
+        pending = [
+            entry for entry in entries if entry.id not in present and self._protected(entry.id, _ingest_label(entry))
+        ]
         while pending:
-            ready = [entry for entry in pending if self._ready(entry)]
+            ready: list[DatasetEntry] = []
+            for entry in list(pending):
+                try:
+                    if self._ready(entry):
+                        ready.append(entry)
+                except InstanceError as exc:
+                    pending.remove(entry)
+                    self.fail(_ingest_label(entry), exc)
             if not ready:
                 for entry in pending:
-                    self.failed.append(f"Compute {entry.id}: the datasets it is computed from are not all there")
-                    self.report(f"Cannot compute {entry.id} yet: the datasets it is computed from are not all there")
+                    self.fail(f"Compute {entry.id}", "the datasets it is computed from are not all there")
                 return
             for entry in ready:
                 pending.remove(entry)
@@ -143,7 +178,11 @@ class _Steps:
 
     def pipelines(self, specs: list[PipelineSpec]) -> None:
         for spec in specs:
-            stored = self.instance.find(f"/pipelines/{spec.id}")
+            try:
+                stored = self.instance.find(f"/pipelines/{spec.id}")
+            except InstanceError as exc:
+                self.fail(f"Save pipeline {spec.id}", exc)
+                continue
             if stored is None:
                 self._do(f"Create pipeline {spec.id}", lambda: self._save_pipeline("POST", "/pipelines", spec))
             elif PipelineSpec.model_validate(stored["spec"]) != spec:

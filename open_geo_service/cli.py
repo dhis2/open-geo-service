@@ -97,14 +97,16 @@ def _instance(args: argparse.Namespace) -> Instance:
 
 
 def _export(args: argparse.Namespace) -> int:
+    from pydantic import ValidationError
+
     from open_geo_service.instance_manifest.export import export
     from open_geo_service.instance_manifest.instance import InstanceError
     from open_geo_service.instance_manifest.manifest import dump
 
     try:
         with _instance(args) as instance:
-            text = dump(export(instance))
-    except InstanceError as exc:
+            text = dump(export(instance, report=lambda line: print(line, file=sys.stderr)))
+    except (InstanceError, ValidationError) as exc:
         print(f"geoservice export: {exc}", file=sys.stderr)
         return 1
     if args.output is None:

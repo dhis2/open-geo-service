@@ -19,7 +19,7 @@ from open_geo_service.cli import main
 from open_geo_service.extents import services as extent_services
 from open_geo_service.instance_manifest.apply import apply
 from open_geo_service.instance_manifest.export import export
-from open_geo_service.instance_manifest.instance import Instance
+from open_geo_service.instance_manifest.instance import Instance, InstanceError
 from open_geo_service.instance_manifest.manifest import DatasetEntry, Manifest, ScheduleEntry, dump, read
 from open_geo_service.pipelines.schemas import PipelineSpec
 
@@ -265,3 +265,110 @@ def test_unquoted_periods_are_read_as_written(tmp_path: Path) -> None:
     entries = read(path).datasets
 
     assert [(entry.start, entry.end) for entry in entries] == [("1990-01-01", "2026-11-30"), ("2015", None)]
+
+
+# What the review of the first version found (PR #754).
+
+
+def _status(code: int, body: Any = None) -> Callable[[httpx.Request], httpx.Response]:
+    return lambda _: httpx.Response(code, json=body if body is not None else {"detail": f"status {code}"})
+
+
+def test_a_dataset_whose_restriction_could_not_be_set_is_not_ingested() -> None:
+    instance, calls = _recording(
+        {
+            ("GET", "/datasets/district_rainfall/access"): _ok({"mode": "unrestricted", "readers": []}),
+            ("PUT", "/datasets/district_rainfall/access"): _status(503),
+            ("GET", "/datasets"): _ok({"items": [], "restricted": []}),
+        }
+    )
+    manifest = Manifest.model_validate(
+        {
+            "access": {"district_rainfall": {"mode": "restricted", "readers": ["token:moh"]}},
+            "datasets": [{"id": "district_rainfall", "start": "2020-01"}],
+        }
+    )
+
+    failed = apply(manifest, instance, report=lambda _: None)
+
+    assert "POST /ingestions" not in calls
+    assert any("could not be restricted first" in failure for failure in failed)
+
+
+def test_a_failed_lookup_fails_its_dataset_and_the_rest_still_runs() -> None:
+    instance, calls = _recording(
+        {
+            ("GET", "/datasets"): _ok({"items": [], "restricted": []}),
+            ("GET", "/data-sources/broken"): _status(500),
+            ("GET", "/data-sources/fine"): _ok({}),
+            ("POST", "/ingestions"): _ok({"status": "completed"}),
+            ("GET", "/schedules"): _ok({"schedules": []}),
+            ("POST", "/schedules/sync"): _ok({}),
+        }
+    )
+    manifest = Manifest.model_validate(
+        {
+            "datasets": [{"id": "broken", "start": "2020-01"}, {"id": "fine", "start": "2020-01"}],
+            "schedules": [{"dataset_id": "fine", "cron": "0 6 * * *"}],
+        }
+    )
+
+    failed = apply(manifest, instance, report=lambda _: None)
+
+    assert len(failed) == 1 and failed[0].startswith("Ingest broken")
+    assert calls.count("POST /ingestions") == 1 and "POST /schedules/sync" in calls
+
+
+def test_an_instance_that_cannot_be_reached_is_an_instance_error() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    instance = Instance("http://ogs.example", http=httpx.Client(transport=httpx.MockTransport(refuse)))
+
+    with pytest.raises(InstanceError, match="could not be completed"):
+        export(instance)
+
+
+def test_export_keeps_a_feature_collections_restriction_and_leaves_out_what_cannot_be_recreated() -> None:
+    restricted = {"mode": "restricted", "readers": ["token:moh"]}
+    open_policy = {"mode": "unrestricted", "readers": []}
+    derived = {
+        "dataset_id": "job_output",
+        "source_dataset_id": "job_output",
+        "itemType": "coverage",
+        "publication": {"status": "published"},
+    }
+    instance, _ = _recording(
+        {
+            ("GET", "/datasets"): _ok({"items": [derived], "restricted": []}),
+            ("GET", "/features"): _ok({"items": [{"id": "districts"}]}),
+            ("GET", "/datasets/districts/access"): _ok(restricted),
+            ("GET", "/datasets/job_output/access"): _ok(open_policy),
+            ("GET", "/data-sources/districts"): _ok({"id": "districts"}),
+            ("GET", "/data-sources/job_output"): _ok({"recipe": {"workflow": None}}),
+            ("GET", "/schedules"): _ok({"schedules": []}),
+            ("GET", "/pipelines"): _ok({"items": []}),
+        }
+    )
+    left_out: list[str] = []
+
+    manifest = export(instance, report=left_out.append)
+
+    assert manifest.features == ["districts"]
+    assert manifest.access["districts"].readers == ["token:moh"]
+    assert manifest.datasets == []
+    assert left_out == [
+        "Left out job_output: derived, and no recipe here can compute it (its template names no workflow)"
+    ]
+
+
+def test_a_failed_derived_job_says_why_from_its_logs() -> None:
+    instance, _ = _recording(
+        {
+            ("GET", "/jobs/abc"): _ok({"id": "abc", "status": "error"}),
+            ("GET", "/jobs/abc/logs"): _ok({"logs": [{"level": "error", "message": "input has no 1991 data"}]}),
+        }
+    )
+
+    with pytest.raises(InstanceError, match="input has no 1991 data"):
+        instance.wait("http://ogs.example/jobs/abc", poll=0)

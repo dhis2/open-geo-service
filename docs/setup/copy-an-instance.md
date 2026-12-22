@@ -35,7 +35,9 @@ nothing the second time. It removes nothing the manifest leaves out. In order:
    instance until a dry run passes there, as on any instance.
 
 A step that fails is reported and the others still run; the command then exits with status 1.
-`--dry-run` lists what would change without changing it.
+The exception is a dataset or feature collection whose restriction could not be set: it is not
+ingested, so it is never readable by more people than the manifest says. `--dry-run` lists what
+would change without changing it.
 
 The data is fetched again from its sources, not copied from the other instance, so the new
 instance needs its own [credentials](credentials.md) for the sources that ask for them, and a
@@ -76,8 +78,10 @@ pipelines:
   `POST /pipelines` take. A pipeline's destination names its connection, whose address and
   credentials stay in each instance's own configuration.
 
-`export` leaves out what cannot be ingested again: a table a pipeline writes, which the
-pipeline writes again, and a dataset whose data source this instance no longer has. A derived
-dataset whose template names only its workflow, made by running that workflow by hand, is
-listed, but `apply` cannot compute it: give the template a
-[recipe](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe), or run the workflow by hand on the new instance.
+`export` leaves out what cannot be ingested again, and names each on standard error: a dataset
+not published, a table a pipeline writes, which the pipeline writes again, a dataset whose data
+source this instance no longer has, and a derived dataset no recipe can compute, such as one
+whose template names only its workflow and was made by running that workflow by hand. Give such
+a template a [recipe](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe)
+to include it. The access policy of every dataset and feature collection is exported, even of
+one left out.
