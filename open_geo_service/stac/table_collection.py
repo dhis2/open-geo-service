@@ -90,9 +90,13 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
                 title="Table (Parquet)",
                 description="The dataset's current rows, one per key; table:columns describes them.",
                 roles=["data"],
-                # Size and checksum, as Portolan asks of a single-file asset: a table is small, and
-                # the checksum is computed once per file version.
-                extra_fields=file_fields.file_fields(data_path) if storage.exists(data_path) else None,
+                # Size and checksum, as Portolan asks of a single-file asset; the checksum is
+                # the one recorded when the file was written.
+                extra_fields=(
+                    file_fields.recorded_file_fields(data_path, artifact.data_checksum)
+                    if storage.exists(data_path)
+                    else None
+                ),
             ),
         )
     # As for a raster collection: only when the file is there, so a client never follows a 404.

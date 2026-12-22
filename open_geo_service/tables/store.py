@@ -47,6 +47,7 @@ from open_geo_service.ingestions.schemas import (
     CoverageTemporal,
 )
 from open_geo_service.shared import versions
+from open_geo_service.shared.checksums import multihash_of_file
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION
 from open_geo_service.shared.urls import require_segment_safe_id
 from open_geo_service.storage import layout, writer_lease
@@ -189,6 +190,8 @@ def write_rows(
         if (
             same_rows
             and existing is not None
+            # A record from before checksums were recorded is written once more, so its file gets one.
+            and existing.data_checksum is not None
             and (name, declared.declaration, merge.cleared)
             == (
                 existing.dataset_name,
@@ -202,7 +205,7 @@ def write_rows(
         # The same rows under a new name or schema description: the record still names what computed them.
         kept = existing.provenance if existing else None
         provenance = kept if same_rows else (provenance or kept)
-        written = _write_file(_dataset_root(dataset_id), merged)
+        written, checksum = _write_file(_dataset_root(dataset_id), merged)
         thumbnail_drawn = False
         previous_thumbnail: bytes | None = None
         try:
@@ -218,6 +221,7 @@ def write_rows(
                 asset_paths=[str(written)],
                 units=units[0] if units else (existing.units if existing else None),
                 size_bytes=storage.size(written),
+                data_checksum=checksum,
                 table_schema=declared.declaration,
                 request_scope=ArtifactRequestScope(),
                 coverage=_coverage(merged, declared, period_type),
@@ -572,8 +576,10 @@ def _dataset(record: ArtifactRecord, declared: TableSchema) -> pds.Dataset:
     return pds.dataset(keys, schema=declared.arrow, format="parquet", filesystem=storage.parquet_filesystem())
 
 
-def _write_file(folder: Path, table: pa.Table) -> Path:
+def _write_file(folder: Path, table: pa.Table) -> tuple[Path, str]:
     """Write *table* as a new file in *folder*, under a temporary name first, then renamed.
+
+    Returns the file and its multihash, taken from the staging copy so it is never read back.
 
     Named by when it is written, not by its rows' `written_at`, which a late delivery takes from
     an older export: the latest write's file sorts last (`_require_stored_file`).
@@ -585,10 +591,11 @@ def _write_file(folder: Path, table: pa.Table) -> Path:
     staging = layout.staging_dir() / f"{path.name}.{uuid4().hex}.writing"
     try:
         pq.write_table(table, staging, compression=PARQUET_COMPRESSION)
+        checksum = multihash_of_file(staging)
         storage.write_file(path, staging)
     finally:
         staging.unlink(missing_ok=True)
-    return path
+    return path, checksum
 
 
 def _dataset_root(dataset_id: str) -> Path:

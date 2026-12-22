@@ -65,7 +65,7 @@ def stores(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, storage_backend: str
 def _register_districts(*features: dict[str, Any]) -> str:
     """Register a version of the 'districts' collection, and return the version."""
     collection = {"type": "FeatureCollection", "features": list(features)}
-    path, _count, geometry = feature_store.write_feature_collection(
+    path, _count, geometry, _checksum = feature_store.write_feature_collection(
         dataset_id="districts", features=collection, id_property="orgUnitCode"
     )
     record = ingestion_services.create_feature_artifact(
@@ -172,6 +172,20 @@ def test_the_same_value_written_again_keeps_its_row_and_written_at() -> None:
     assert (
         renamed.dataset_name == "Rain" and store.read_rows(renamed).to_pylist() == store.read_rows(record).to_pylist()
     )
+    # Unless its record is from before checksums were recorded: the file is written once more.
+    ingestion_services._mutate_records(
+        lambda records: records.__setitem__(
+            slice(None),
+            [
+                r.model_copy(update={"data_checksum": None}) if r.artifact_id == renamed.artifact_id else r
+                for r in records
+            ],
+        )
+    )
+    rewritten = store.write_rows(
+        dataset_id="precip_districts", collection_id="districts", rows=same, dataset_name="Rain", computed_at=LATER
+    )
+    assert rewritten.asset_paths != renamed.asset_paths and rewritten.data_checksum is not None
 
     # An earlier computation replacing the whole table, as a save does, leaves the period a later
     # one last computed as it was, though its rows have other keys (another reducer) than the
@@ -738,7 +752,7 @@ def test_load_table_reads_the_current_values_as_a_cube() -> None:
     from open_geo_service.plugins.processes.load_features import load_feature_record
     from open_geo_service.shared.provenance import capture_execution
 
-    path, _count, geometry = feature_store.write_feature_collection(
+    path, _count, geometry, _checksum = feature_store.write_feature_collection(
         dataset_id="regions", features=collection, id_property="orgUnitCode"
     )
     ingestion_services.create_feature_artifact(

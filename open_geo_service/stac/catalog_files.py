@@ -32,7 +32,7 @@ from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
 from open_geo_service.shared.urls import configured_base, configured_public_root
-from open_geo_service.stac import bucket_reads, documents, portolan
+from open_geo_service.stac import bucket_reads, documents, file_fields, portolan
 from open_geo_service.stac import links as stac_links
 from open_geo_service.stac import services as stac_services
 from open_geo_service.storage import bucket_policy, headers, layout, writer_lease
@@ -323,9 +323,11 @@ def _catalog_documents(
                 tiles_key = stac_links.dataset_file(kind, dataset_id, tiles.archive_path(Path(artifact.path)))
                 tiles_url = written_catalog.published(tiles_key) if tiles_key else None
                 if tiles_url is not None:  # always, for a collection in `styled`
-                    built[stac_links.style(kind, dataset_id)] = features_services.published_collection_style_or_404(
-                        dataset_id, tiles_url
-                    )
+                    style = features_services.published_collection_style_or_404(dataset_id, tiles_url)
+                    built[stac_links.style(kind, dataset_id)] = style
+                    # Its size and checksum are of the bytes written, known only once it is built.
+                    fields = file_fields.content_fields(portolan.encoded(style))
+                    collection["assets"] = {**assets, "style": {**assets["style"], **fields}}
         except Exception:
             logger.exception("Could not describe '%s' for the catalog; leaving it out", folder)
             failed.add(dataset_id)

@@ -128,7 +128,7 @@ def _register_stations(prefix: str, *codes: str) -> None:
             for code in codes
         ],
     }
-    path, _count, geometry = feature_store.write_feature_collection(
+    path, _count, geometry, _checksum = feature_store.write_feature_collection(
         dataset_id=f"{prefix}_stations", features=collection, id_property="code"
     )
     ingestion_services.create_feature_artifact(
