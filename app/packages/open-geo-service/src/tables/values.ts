@@ -109,7 +109,7 @@ export function classNames(rasters: Collection[]): Map<string, string> {
     return names
 }
 
-/** The rasters a table was computed from, its `derived_from` links that lead to one; one that cannot be read is left out. */
+/** The rasters a table was computed from, its `derived_from` links that lead to one; one the server refuses is left out. */
 export function sourceRasters(collection: Collection, options?: ReadOptions): Promise<Collection[]> {
     return readLinked(collection, 'derived_from', 'raster', options)
 }

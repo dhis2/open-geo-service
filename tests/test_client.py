@@ -341,6 +341,17 @@ def test_an_unknown_collection_names_what_was_missing(client: TestClient) -> Non
     assert "POST http://testserver/result" in str(raised.value)
 
 
+def test_tables_leave_out_a_refused_link_and_raise_any_other_failure() -> None:
+    raster = {
+        "assets": {},
+        "links": [{"rel": "source_for", "href": "http://ogs.example/stac/tables/t/collection.json"}],
+    }
+
+    assert _service_replying(403).tables(raster) == []
+    with pytest.raises(httpx.HTTPStatusError, match="500"):
+        _service_replying(500).tables(raster)
+
+
 def test_an_openeo_error_message_reaches_the_caller() -> None:
     service = _service_replying(400, json={"code": "ProcessGraphInvalid", "message": "Node 'x' has no process_id"})
 
