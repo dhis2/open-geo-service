@@ -32,6 +32,7 @@ A dataset is given by its id, its entry in `datasets()`, or its collection, as `
 | `dataset(id)` | One dataset's STAC collection, found by its id. |
 | `collection(href)` | A STAC collection by its address, such as a dataset's `href`, with its files' addresses made absolute. |
 | `open_dataset(dataset)` | A raster as a lazy xarray `Dataset`, from its Icechunk repository, at the version the instance serves ([Rasters](#rasters)). |
+| `tables(dataset)` | The tables computed from a dataset, such as a raster's values per org unit, by its `source_for` links. A table the reader may not open is left out. |
 | `rows(dataset)` | A table's or feature collection's rows as a pandas `DataFrame`, with each period's name as `period` (`2026-01`, `2026-W01`), as Open Geo Service names it. |
 | `features(dataset)` | A feature collection's features as a GeoPandas `GeoDataFrame`, in the reference system its file declares. |
 | `processes()` | The openEO processes the instance offers. |

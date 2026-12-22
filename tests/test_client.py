@@ -114,6 +114,8 @@ def test_reads_the_published_catalog_as_the_javascript_library_does(catalog_serv
         )
 
         assert service.datasets() == json.loads(catalog_server.local(json.dumps(expected["datasets"])))
+        for dataset_id, titles in expected.get("tables", {}).items():
+            assert [table["title"] for table in service.tables(dataset_id)] == titles
         for dataset_id, points in expected.get("values", {}).items():
             with service.open_dataset(dataset_id) as raster:
                 variable = raster[next(iter(raster.data_vars))]
@@ -337,6 +339,17 @@ def test_an_unknown_collection_names_what_was_missing(client: TestClient) -> Non
 
     assert raised.value.response.status_code == 404
     assert "POST http://testserver/result" in str(raised.value)
+
+
+def test_tables_leave_out_a_refused_link_and_raise_any_other_failure() -> None:
+    raster = {
+        "assets": {},
+        "links": [{"rel": "source_for", "href": "http://ogs.example/stac/tables/t/collection.json"}],
+    }
+
+    assert _service_replying(403).tables(raster) == []
+    with pytest.raises(httpx.HTTPStatusError, match="500"):
+        _service_replying(500).tables(raster)
 
 
 def test_an_openeo_error_message_reaches_the_caller() -> None:

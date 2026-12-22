@@ -27,6 +27,11 @@
         "kind": "table"
       }
     ],
+    "tables": {
+      "rain": [
+        "Rain by district"
+      ]
+    },
     "values": {
       "rain": [
         {
