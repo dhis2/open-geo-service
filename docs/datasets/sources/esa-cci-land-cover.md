@@ -5,6 +5,10 @@ System (LCCS) classes. This is a categorical dataset which uses categorical **mo
 resampling when building overviews rather than averaging the class codes. The no-data code (0) is
 stored as missing data.
 
+Its share of each class per org unit or other feature comes from the
+[`aggregate_classes_by_features`](../../analysis/workflows.md#built-in-workflows) workflow, as a
+pipeline or a saved table; a facility point takes the class of the cell it falls in.
+
 | Property               | Value                                                                 |
 | ---------------------- | --------------------------------------------------------------------- |
 | **Dataset ID**         | `esacci_landcover_class_yearly`                                       |

@@ -547,7 +547,7 @@ published in STAC as `classification:classes` on the data assets. The pyramid is
 viewer and the dataset page list the classes as a legend; a class without a `color` takes one
 from a categorical palette, and `display` is not used. A categorical dataset is aggregated per class, with `aggregate_spatial_classes`: the area
 `share` of each class, the `majority` class, or a `total` of a weight such as population per
-class.
+class. The built-in workflow `aggregate_classes_by_features` runs it for a pipeline or a saved table.
 `aggregate_spatial_weighted` refuses it, since a mean or sum of codes is not a class. A template
 with duplicate values, a non-integer value, an empty label or a malformed colour is refused when
 it is loaded.

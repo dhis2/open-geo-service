@@ -2921,7 +2921,7 @@ def test_only_workflows_that_meet_the_contract_are_offered() -> None:
     ready = {
         record.id for record in workflow_store.list_workflows().processes if workflow_binding.pipeline_ready(record)
     }
-    assert ready == {"aggregate_by_features", "values_from_table"}
+    assert ready == {"aggregate_by_features", "aggregate_classes_by_features", "values_from_table"}
 
 
 def test_an_update_driven_pipeline_must_bind_a_source_dataset(instance: None, monkeypatch: pytest.MonkeyPatch) -> None:

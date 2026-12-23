@@ -1,0 +1,79 @@
+{
+  "id": "aggregate_classes_by_features",
+  "summary": "Aggregate a categorical GeoZarr dataset, such as land cover, per class within each feature",
+  "description": "Zonal aggregation for a categorical dataset, one whose template declares classes. Averaging class codes gives a plausible but wrong class, so `aggregate_by_features` refuses such a dataset; this workflow gives the share of each feature's area in each class, or the majority class, area-weighted. A point feature, such as a health facility, takes the class of the cell it falls in. The result is a vector cube with one value per feature, class and time step (one per feature and time step for `majority`), which a pipeline or `POST /tables` saves with the class in its `class` column.\n\nUsage:\n\n{\n  \"agg\": {\n    \"process_id\": \"aggregate_classes_by_features\",\n    \"arguments\": {\n      \"dataset_id\": \"esacci_landcover_class_yearly\",\n      \"temporal_extent\": [\n        \"2025-01-01\",\n        \"2025-12-31\"\n      ],\n      \"geometries\": {\n        \"type\": \"FeatureCollection\",\n        \"features\": [\n          \"...\"\n        ]\n      },\n      \"reducer\": \"share\"\n    }\n  }\n}",
+  "parameters": [
+    {
+      "name": "dataset_id",
+      "description": "ID of the published categorical GeoZarr collection to aggregate, one whose template declares classes, such as land cover (as listed under /datasets).",
+      "schema": {
+        "type": "string",
+        "subtype": "collection-id"
+      }
+    },
+    {
+      "name": "temporal_extent",
+      "description": "Time range to load as [start, end] ISO-8601 date strings. Leave it out for a dataset with no time axis, such as elevation, or to load every period.",
+      "schema": [
+        {
+          "type": "array",
+          "subtype": "temporal-interval"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "optional": true
+    },
+    {
+      "name": "geometries",
+      "description": "GeoJSON FeatureCollection to aggregate within. Each feature's `id` identifies its row in the result.",
+      "schema": {
+        "type": "object",
+        "subtype": "geojson"
+      }
+    },
+    {
+      "name": "reducer",
+      "description": "share (default): the fraction of each feature's area in each class, one value per class; majority: the class covering most of each feature. A point takes the class of the cell it falls in.",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "share",
+          "majority"
+        ]
+      },
+      "default": "share",
+      "optional": true
+    }
+  ],
+  "process_graph": {
+    "load": {
+      "process_id": "load_collection",
+      "arguments": {
+        "id": {
+          "from_parameter": "dataset_id"
+        },
+        "temporal_extent": {
+          "from_parameter": "temporal_extent"
+        }
+      }
+    },
+    "zonal": {
+      "process_id": "aggregate_spatial_classes",
+      "arguments": {
+        "data": {
+          "from_node": "load"
+        },
+        "geometries": {
+          "from_parameter": "geometries"
+        },
+        "reducer": {
+          "from_parameter": "reducer"
+        }
+      },
+      "result": true
+    }
+  }
+}

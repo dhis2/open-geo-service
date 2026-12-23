@@ -10,7 +10,7 @@ weights each cell by the share of it the geometry covers:
 
 `share` and `total` return one value per class and geometry, on a `class` dimension labelled by
 `class_label`; `majority` returns one class code per geometry. A missing (NaN) cell is not a class
-and counts towards none.
+and counts towards none. A point takes the cell it falls in, as in aggregate_spatial_weighted.
 """
 
 from typing import Any
@@ -93,11 +93,26 @@ def _read_chunks(classes: xr.DataArray, grid_cells: int) -> tuple[str | None, li
 
 
 def _zonal(raster: xr.DataArray, frame: Any, stat: str) -> xr.DataArray:
-    """One exactextract statistic of *raster* per geometry in *frame*."""
-    result: xr.DataArray = raster.xvec.zonal_stats(
-        frame.geometry, x_coords="x", y_coords="y", method="exactextract", stats=stat
-    )
-    return result
+    """One exactextract statistic of *raster* per polygon in *frame*, and of its cell per point.
+
+    A point's statistic is that of its one cell, as exactextract would give for a polygon inside
+    it: the cell's value for `mean` and `majority`, so a point's share is 1 for its class and 0
+    for the others, and for `sum` the value or 0 where the cell has none.
+    """
+    from open_geo_service.shared.vectors import COVERAGE_COORD
+    from open_geo_service.shared.zonal import areas_and_points, sample_points
+
+    def areas(polygons: Any) -> xr.DataArray:
+        result: xr.DataArray = raster.xvec.zonal_stats(
+            polygons.geometry, x_coords="x", y_coords="y", method="exactextract", stats=stat
+        )
+        return result
+
+    def points(points: Any) -> xr.DataArray:
+        cell = sample_points(raster, points).drop_vars(COVERAGE_COORD)
+        return cell.fillna(0.0) if stat == "sum" else cell
+
+    return areas_and_points(frame, "aggregate_spatial_classes", areas=areas, points=points)
 
 
 def _per_class(stats: list[xr.DataArray], codes: list[int], labels: list[str]) -> xr.DataArray:
@@ -146,8 +161,8 @@ def _total(
         "population, per class in each geometry: the class raster is first resampled onto the weight "
         "grid by nearest neighbour, since a weight is only meaningful on its own grid. `share` gives "
         "the fraction of each geometry's area in each class, and `majority` the class covering most "
-        "of it. Pixels are weighted by their overlap with the geometry. A missing cell is not a class "
-        "and counts towards none."
+        "of it. Pixels are weighted by their overlap with the geometry. A point takes the cell it falls "
+        "in: all of its share in that cell's class. A missing cell is not a class and counts towards none."
     ),
     parameters={
         "data": {
@@ -280,6 +295,8 @@ def aggregate_spatial_classes(
     record_spatial_aggregation(reducer)
     aggregated = vector_result(result, reference, frame.index)
     aggregated.attrs[SPATIAL_REDUCER_ATTR] = reducer
+    # The input's unit, such as land cover's dimensionless "1", came along with its attributes.
+    aggregated.attrs.pop("units", None)
     if units:
         aggregated.attrs["units"] = units
     return aggregated
