@@ -22,11 +22,8 @@ CF_EXTENSION = "https://stac-extensions.github.io/cf/v1.0.0/schema.json"
 
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
 
-TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.3.0/schema.json"
-"""The table extension, from v1.3.0 for `table:primary_datetime`.
-
-`table:primary_key` is merged after v1.3.0, whose schema rejects it: move to the first release
-that has it (CLIM-2356, stac-extensions/table#15)."""
+TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.4.0/schema.json"
+"""The table extension, from v1.4.0 for `table:primary_key`."""
 
 
 # v2.0.0, whose `proj:code` is the field written here; v1.1.0 named it `proj:epsg`.

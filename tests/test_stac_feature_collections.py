@@ -36,7 +36,7 @@ from .conftest import store_records, stub_records
 DATACUBE_FIELDS = ("cube:dimensions", "cube:variables")
 ZARR_EXTENSION = "https://stac-extensions.github.io/zarr/v1.1.0/schema.json"
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
-TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.3.0/schema.json"
+TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.4.0/schema.json"
 
 
 def _feature(code: str, level: int, geometry: dict[str, Any]) -> dict[str, Any]:
