@@ -48,7 +48,7 @@ nothing more. To store other columns, declare a schema of your own (see
 [Table schemas](#table-schemas)). A template names its schema by id; it cannot declare one inline, so a schema is written once
 and shared. The schema must have a column representing `period_start`, since rows are fetched and
 synced per period, and `collection` is required when it has one representing `collection_id`.
-The template's description, source, licence and providers are the table's, on `/datasets`, its
+The template's description, source, licence and providers are the table's, in its
 STAC collection, README and page, and its `source_url` is the collection's `via` link.
 
 `POST /ingestions` with the template's id fetches the periods from `start` to `end` and writes

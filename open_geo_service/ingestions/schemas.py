@@ -16,7 +16,6 @@ from pydantic import (
 )
 
 from open_geo_service.shared.crs import canonical_crs_code
-from open_geo_service.shared.licences import STAC_LICENSE_OTHER
 
 
 class ArtifactFormat(StrEnum):
@@ -591,7 +590,8 @@ class ArtifactRecord(BaseModel):
             "Bytes stored at `path` when this record was written, recorded at the end of the ingest, "
             "sync, publish or refresh that wrote it: for a raster sync that only appended, the "
             "previous size plus what it wrote; otherwise measured in full. None on records written "
-            "before sizes were recorded, which count as nothing towards the stored total until re-ingested."
+            "before sizes were recorded. The datasets listing sums them, and the catalog publishes a "
+            "raster's as its `icechunk` asset's `file:size`, so neither measures a store."
         ),
     )
     data_checksum: str | None = Field(
@@ -772,17 +772,6 @@ class DatasetAccessLink(BaseModel):
     title: str = Field(description="Human-readable label for the link target.")
 
 
-class DatasetProvider(BaseModel):
-    """An organisation that made or published a dataset's data, as its template declares it."""
-
-    name: str = Field(description="Name of the organisation.")
-    description: str | None = Field(default=None, description="What the organisation did for this data.")
-    roles: list[str] = Field(
-        default_factory=list, description="STAC provider roles, such as producer or licensor, when declared."
-    )
-    url: str | None = Field(default=None, description="The organisation's home page.")
-
-
 class DatasetPublication(BaseModel):
     """Public publication summary for a managed dataset."""
 
@@ -791,20 +780,17 @@ class DatasetPublication(BaseModel):
 
 
 class DatasetRecord(BaseModel):
-    """Native FastAPI view of a managed dataset."""
+    """A managed dataset's operator state.
+
+    What the dataset is (description, licence, providers, units) is not repeated here: a published
+    dataset's STAC collection says it, and an unpublished one's dataset template.
+    """
 
     model_config = ConfigDict(populate_by_name=True)
 
     dataset_id: str = Field(description="Stable public identifier for the managed dataset.")
     source_dataset_id: str = Field(description="Id of the data source this managed dataset was created from.")
     dataset_name: str = Field(description="Full display name of the dataset.")
-    short_name: str | None = Field(default=None, description="Short display name of the dataset.")
-    description: str | None = Field(
-        default=None,
-        description=(
-            "Longer prose description from the dataset template, where the caveats about what the values mean belong."
-        ),
-    )
     item_type: DatasetItemType = Field(
         validation_alias="itemType",
         serialization_alias="itemType",
@@ -828,28 +814,6 @@ class DatasetRecord(BaseModel):
         description=(
             "Temporal period type of the dataset, for example daily or yearly. None for a "
             "dataset with no temporal axis, such as a boundary set."
-        ),
-    )
-    units: str | None = Field(default=None, description="Units of the primary variable.")
-    resolution: str | None = Field(default=None, description="Native spatial resolution summary.")
-    source: str | None = Field(default=None, description="Upstream source name.")
-    source_url: str | None = Field(default=None, description="Upstream source documentation URL.")
-    license: str = Field(
-        default=STAC_LICENSE_OTHER,
-        description=(
-            "SPDX identifier for the dataset's licence, or 'other' when the licence has no "
-            "SPDX identifier. A table computed from several sources is bound by each, so it reports "
-            "an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared "
-            "licence reports 'other' rather than "
-            "something that reads as permissive."
-        ),
-    )
-    license_url: str | None = Field(default=None, description="URL of the licence text, when known.")
-    providers: list[DatasetProvider] = Field(
-        default_factory=list,
-        description=(
-            "Organisations that made the data, from its template; for a computed table, from the "
-            "datasets it was computed from."
         ),
     )
     extent: ArtifactCoverage = Field(description="Current covered spatial and temporal extent of the dataset.")
@@ -980,14 +944,9 @@ class DatasetListResponse(BaseModel):
                     "dataset_id": "chirps3_precipitation_daily_sle",
                     "source_dataset_id": "chirps3_precipitation_daily",
                     "dataset_name": "Total precipitation (CHIRPS3)",
-                    "short_name": "Total precipitation",
                     "itemType": "coverage",
                     "variable": "precip",
                     "period_type": "daily",
-                    "units": "mm",
-                    "resolution": "5 km x 5 km",
-                    "source": "CHIRPS v3",
-                    "source_url": "https://www.chc.ucsb.edu/data/chirps3",
                     "extent": {
                         "spatial": {"xmin": -13.5, "ymin": 6.9, "xmax": -10.1, "ymax": 10.0},
                         "temporal": {"start": "2024-01-01", "end": "2024-01-31"},
@@ -1016,6 +975,22 @@ class DatasetListResponse(BaseModel):
         description=(
             "Restricted datasets the caller may not read, by id and title only; reading them "
             "needs sign-in as one of their readers."
+        ),
+    )
+    stored_bytes: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Bytes the listed datasets store, published or not, as recorded when each was last "
+            "written; nothing is measured on request. A dataset counted in `unsized` adds nothing."
+        ),
+    )
+    unsized: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Listed datasets with no recorded size, written before sizes were recorded or from a "
+            "store that could not be read, so `stored_bytes` is a lower bound when this is not 0."
         ),
     )
 

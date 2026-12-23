@@ -127,14 +127,9 @@ def _dataset_detail(dataset_id: str) -> DatasetDetailRecord:
         dataset_id=dataset_id,
         source_dataset_id="chirps3_precipitation_daily",
         dataset_name="CHIRPS3 precipitation",
-        short_name="CHIRPS3 precip",
         item_type=DatasetItemType.COVERAGE,
         variable="precip",
         period_type="daily",
-        units="mm",
-        resolution="5 km x 5 km",
-        source="CHIRPS v3",
-        source_url="https://example.com/chirps",
         extent=ArtifactCoverage(
             temporal=CoverageTemporal(start="2026-01-01", end="2026-01-11"),
             spatial=CoverageSpatial(xmin=1.0, ymin=2.0, xmax=3.0, ymax=4.0),
@@ -179,7 +174,6 @@ def test_list_datasets_groups_artifacts_by_managed_dataset_id(monkeypatch: pytes
     # The template's current name, not the one stored at ingest, so a rename needs no re-ingest.
     assert dataset.dataset_name == "Precipitation rate (CHIRPS3)"
     assert dataset.period_type == "daily"
-    assert dataset.units == "mm"
     assert dataset.extent.temporal.end == "2026-01-11"
     assert dataset.publication.status == PublicationStatus.PUBLISHED
     assert any(link.href == f"/stac/rasters/{dataset.dataset_id}/collection.json" for link in dataset.links)

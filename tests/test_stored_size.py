@@ -1,9 +1,9 @@
-"""Stored sizes and statistics: recorded when a store is written, read (never measured) by the listing.
+"""Stored sizes and statistics: recorded when a store is written, read (never measured) by the listing and catalog.
 
 The overview used to walk every file of every store on a page load. On an instance with
 hundreds of thousands of chunk files, during a heavy job, that took the page from seconds to
 many minutes. These tests pin the replacement: each place that writes a store records its size,
-driven through its real entry point, and the dataset listing reads records and never touches the stores.
+driven through its real entry point, and the listing and catalog read the recorded size without touching the store.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio
 import xarray as xr
+from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
 from open_geo_service.data_manager.services import downloader
@@ -25,6 +26,7 @@ from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactStatistics
 from open_geo_service.shared.storage_size import stored_bytes
 from open_geo_service.storage import layout
+from tests.conftest import store_records
 
 
 @pytest.fixture(autouse=True)
@@ -177,7 +179,7 @@ def test_a_streaming_ingest_records_the_size_and_statistics_of_the_published_sto
 
 
 def test_an_openeo_publish_records_the_size_and_statistics_of_the_store_it_wrote(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     from open_geo_service.data_registry.services import datasets as registry
     from open_geo_service.openeo import jobs
@@ -199,6 +201,16 @@ def test_an_openeo_publish_records_the_size_and_statistics_of_the_store_it_wrote
     assert len(records) == 1 and records[0].path is not None
     assert records[0].size_bytes == stored_bytes(records[0].path) > 0
     assert _min_max(records[0].statistics) == (-4.0, 7.0)
+    # Published as the store's file:size, from the record rather than measured again.
+    monkeypatch.setattr("open_geo_service.shared.storage_size.stored_bytes", _no_walking)
+    collection = client.get("/stac/rasters/published_sized/collection.json").json()
+    assert collection["assets"]["icechunk"]["file:size"] == records[0].size_bytes
+
+    # The listing sums the recorded sizes, and counts a dataset recorded without one apart.
+    unsized = records[0].model_copy(update={"artifact_id": "unsized", "dataset_id": "unsized", "size_bytes": None})
+    store_records([*records, unsized])
+    listing = client.get("/datasets").json()
+    assert (listing["stored_bytes"], listing["unsized"]) == (records[0].size_bytes, 1)
 
 
 def test_a_failed_append_that_keeps_its_commits_refreshes_the_recorded_size(

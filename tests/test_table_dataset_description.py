@@ -81,44 +81,45 @@ def _computed(*inputs: str, dataset_id: str = "precip_districts", publish: bool 
     )
 
 
-def _listed(client: TestClient, dataset_id: str = "precip_districts") -> dict[str, Any]:
-    return next(item for item in client.get("/datasets").json()["items"] if item["dataset_id"] == dataset_id)
+def _described(client: TestClient, dataset_id: str = "precip_districts") -> dict[str, Any]:
+    """The table's STAC collection, where a published dataset is described."""
+    return client.get(f"/stac/tables/{dataset_id}/collection.json").json()
+
+
+def _licence_links(collection: dict[str, Any]) -> list[str]:
+    return [link["href"] for link in collection["links"] if link["rel"] == "license"]
 
 
 def test_a_computed_table_takes_the_licences_and_providers_of_its_sources(client: TestClient) -> None:
     """The boundaries count: each row names a feature, so their licence binds the table too."""
     _computed("precip", "districts")
 
-    listed = _listed(client)
-    assert listed["license"] == "CC-BY-4.0 AND ODbL-1.0"
-    assert listed["license_url"] is None
-    assert listed["source"] == "CHIRPS3, Overture Maps"
-    assert [provider["name"] for provider in listed["providers"]] == ["UCSB Climate Hazards Center", "Overture Maps"]
-    assert listed["providers"][1]["roles"] == ["producer", "licensor"]
+    # Its licences' links are checked with the rest of the collection below.
+    providers = {provider["name"]: provider for provider in _described(client)["providers"]}
+    assert {"UCSB Climate Hazards Center", "Overture Maps"} <= providers.keys()
+    assert providers["Overture Maps"]["roles"] == ["producer", "licensor"]
 
 
 def test_one_source_licence_is_the_tables_licence(client: TestClient) -> None:
     _computed("precip")
-    listed = _listed(client)
-    assert listed["license"] == "CC-BY-4.0"
-    assert [provider["name"] for provider in listed["providers"]] == ["UCSB Climate Hazards Center"]
+    collection = _described(client)
+    assert collection["license"] == "CC-BY-4.0"
+    assert "Overture Maps" not in {provider["name"] for provider in collection["providers"]}
 
 
 def test_a_source_licence_without_an_spdx_identifier_makes_the_table_other_and_links_it(client: TestClient) -> None:
     _computed("temperature", "districts")
 
-    assert _listed(client)["license"] == "other"
-    collection = client.get("/stac/tables/precip_districts/collection.json").json()
+    collection = _described(client)
     assert collection["license"] == "other"
-    assert [link["href"] for link in collection["links"] if link["rel"] == "license"] == [
-        COPERNICUS_LICENCE,
-        "https://spdx.org/licenses/ODbL-1.0.html",
-    ]
+    assert _licence_links(collection) == [COPERNICUS_LICENCE, "https://spdx.org/licenses/ODbL-1.0.html"]
 
 
-def test_a_source_that_declares_no_licence_leaves_the_table_undeclared(client: TestClient) -> None:
+def test_a_source_that_declares_no_licence_links_only_the_declared_ones(client: TestClient) -> None:
     _computed("unknown_raster", "districts")
-    assert _listed(client)["license"] == "other"
+    collection = _described(client)
+    assert collection["license"] == "other"
+    assert _licence_links(collection) == ["https://spdx.org/licenses/ODbL-1.0.html"]
 
 
 def test_a_derived_source_without_a_licence_is_followed_to_the_datasets_it_was_computed_from(
@@ -136,7 +137,10 @@ def test_a_derived_source_without_a_licence_is_followed_to_the_datasets_it_was_c
     )
     _computed("precip_normal", "districts")
 
-    assert _listed(client)["license"] == "CC-BY-4.0 AND ODbL-1.0"
+    assert _licence_links(_described(client)) == [
+        "https://spdx.org/licenses/CC-BY-4.0.html",
+        "https://spdx.org/licenses/ODbL-1.0.html",
+    ]
 
 
 def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
@@ -152,7 +156,7 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
         "rel": "stac",
         "href": "/stac/tables/precip_districts/collection.json",
         "title": "STAC collection",
-    } in _listed(client)["links"]
+    } in client.get("/datasets/precip_districts").json()["links"]
 
     collection = client.get("/stac/tables/precip_districts/collection.json").json()
     # STAC and Portolan take an SPDX identifier or `other`, not an expression: `other`, and a link to each.

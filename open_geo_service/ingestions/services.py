@@ -42,7 +42,6 @@ from open_geo_service.ingestions.schemas import (
     DatasetItemType,
     DatasetListResponse,
     DatasetProvenance,
-    DatasetProvider,
     DatasetPublication,
     DatasetRecord,
     DatasetVersionRecord,
@@ -65,7 +64,6 @@ from open_geo_service.publications.services import managed_dataset_id_for, publi
 from open_geo_service.shared.branches import PUBLISHED_BRANCH, WRITE_BRANCH
 from open_geo_service.shared.compute import get_job_slots
 from open_geo_service.shared.crs import transform_bbox
-from open_geo_service.shared.licences import DatasetLicence, declared_providers
 from open_geo_service.shared.provisional import provisional_periods, refresh_after_from_template
 from open_geo_service.shared.raster_contract import TIME_ALIASES
 from open_geo_service.shared.statistics import measure_statistics, summary_rows
@@ -428,7 +426,14 @@ def list_datasets() -> DatasetListResponse:
     """Return managed datasets grouped by stable dataset id, and the restricted ones the reader may only name."""
     grouped = group_datasets()
     items = [_build_dataset_record(dataset_id, artifacts) for dataset_id, artifacts in sorted(grouped.items())]
-    return DatasetListResponse(items=items, restricted=unreadable_datasets())
+    # Each dataset's newest record holds the size of its store when that was last written.
+    sizes = [max(artifacts, key=lambda artifact: artifact.created_at).size_bytes for artifacts in grouped.values()]
+    return DatasetListResponse(
+        items=items,
+        restricted=unreadable_datasets(),
+        stored_bytes=sum(size for size in sizes if size),
+        unsized=sum(1 for size in sizes if not size),
+    )
 
 
 def unreadable_datasets(formats: Set[ArtifactFormat] | None = None) -> list[RestrictedDataset]:
@@ -2924,41 +2929,40 @@ def _temporal_coverage_matches_streaming_request_scope(
     return True
 
 
-def _build_dataset_record(dataset_id: str, artifacts: list[ArtifactRecord]) -> DatasetRecord:
-    latest = max(artifacts, key=lambda artifact: artifact.created_at)
+def _template_of(latest: ArtifactRecord) -> dict[str, Any]:
+    """The template *latest* was made from, of its own kind; a computed table's, from its sources."""
     if latest.format == ArtifactFormat.PARQUET:
         from open_geo_service.tables.sources import table_sources
 
-        # A table from a data source takes its metadata from its template; a computed table, from
-        # the datasets it was computed from.
-        sources = table_sources(latest)
-        source_dataset = {**sources.template(), "description": sources.description(latest)}
-        licence_id, licence_url = sources.license, sources.license_url
-    else:
-        if latest.format == ArtifactFormat.GEOPARQUET:
-            source_dataset = feature_templates.get_feature_template(latest.dataset_id) or {}
-        else:
-            source_dataset = registry_datasets.get_dataset(latest.dataset_id) or {}
-        licence = _licence_for(source_dataset)
-        licence_id, licence_url = licence.stac_license, licence.url
+        return table_sources(latest).template()
+    if latest.format == ArtifactFormat.GEOPARQUET:
+        return feature_templates.get_feature_template(latest.dataset_id) or {}
+    return registry_datasets.get_dataset(latest.dataset_id) or {}
+
+
+def dataset_units(dataset_id: str) -> str | None:
+    """Units of the dataset's values: its template's, else those a table stored with its rows."""
+    artifacts = dataset_artifacts(dataset_id)
+    if not artifacts:
+        return None
+    latest = max(artifacts, key=lambda artifact: artifact.created_at)
+    return _as_optional_str(_template_of(latest).get("units")) or latest.units
+
+
+def _build_dataset_record(dataset_id: str, artifacts: list[ArtifactRecord]) -> DatasetRecord:
+    latest = max(artifacts, key=lambda artifact: artifact.created_at)
+    source_dataset = _template_of(latest)
+    # Operator state only: what a dataset is (description, licence, providers, units) is in its
+    # STAC collection when published, and in its template otherwise (CLIM-2137).
     return DatasetRecord(
         dataset_id=dataset_id,
         source_dataset_id=latest.source_dataset_id or latest.dataset_id,
-        # From the template like the fields below, so renaming one needs no re-ingest; a computed
-        # table has no template and keeps the name it was stored with.
+        # From the template, so renaming one needs no re-ingest; a computed table has no template
+        # and keeps the name it was stored with.
         dataset_name=_as_optional_str(source_dataset.get("name")) or latest.dataset_name,
-        short_name=_as_optional_str(source_dataset.get("short_name")),
-        description=_as_optional_text(source_dataset.get("description")),
         item_type=_item_type_for(latest),
         variable=latest.variable,
         period_type=_dataset_period_type(latest, source_dataset),
-        units=_as_optional_str(source_dataset.get("units")) or latest.units,
-        resolution=_as_optional_str(source_dataset.get("resolution")),
-        source=_template_source(source_dataset),
-        source_url=_as_optional_str(source_dataset.get("source_url")),
-        license=licence_id,
-        license_url=licence_url,
-        providers=[DatasetProvider(**provider) for provider in declared_providers(source_dataset)],
         extent=latest.coverage,
         provisional_periods=latest.provisional_periods,
         last_updated=latest.created_at,
@@ -3189,47 +3193,3 @@ def _dataset_links(
 
 def _as_optional_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
-
-
-def _licence_for(source_dataset: dict[str, Any]) -> "DatasetLicence":
-    """The dataset's parsed licence (CLIM-946), never None — undeclared resolves to `other`."""
-    from open_geo_service.shared.licences import parse_licence
-
-    return parse_licence(source_dataset.get("license"))
-
-
-def _template_source(template: Mapping[str, Any]) -> str | None:
-    """The short name of where a dataset comes from, for the listing and its tiles.
-
-    A raster template says it in ``source``; a feature template declares structured
-    ``providers`` instead, so the first declared provider's name stands in for it.
-    """
-    source = _as_optional_str(template.get("source"))
-    if source is not None:
-        return source
-    providers = template.get("providers")
-    if isinstance(providers, list):
-        for provider in providers:
-            if isinstance(provider, dict):
-                name = _as_optional_str(provider.get("name"))
-                if name is not None:
-                    return name
-    return None
-
-
-def _as_optional_text(value: object) -> str | None:
-    """A prose field, normalised the way the STAC path normalises it.
-
-    `_as_optional_str` passes a string through untouched, which is right for an identifier but
-    wrong for prose: `description: >-` folded YAML leaves a trailing newline, and a
-    whitespace-only value is a mistake rather than a description. Without this, `/datasets`
-    would publish "   " where the STAC collection falls back to the generated sentence — two
-    public catalogue surfaces disagreeing about the same template field.
-
-    Deliberately not applied to `short_name`, `units` and the rest: widening the change would
-    alter fields this ticket has no reason to touch.
-    """
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    return stripped or None

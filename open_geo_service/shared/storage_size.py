@@ -1,10 +1,12 @@
 """Measure how much disk a stored artifact takes.
 
 Measured when an ingest, sync, openEO publish or feature refresh has finished writing, and
-recorded on the artifact as `size_bytes`; a raster sync that only appended adds what it wrote to
+recorded on the artifact as `size_bytes`, which the catalog publishes as a raster's `file:size`;
+a raster sync that only appended adds what it wrote to
 the previous size instead (`_size_after_update` in `ingestions/services.py`). Never measured on
 a page load: a store can be hundreds of thousands of chunk files, and walking them while a heavy
-job holds the GIL took the overview page from seconds to many minutes.
+job holds the GIL took the overview page from seconds to many minutes, and on every catalog
+write it would list every store in a bucket.
 """
 
 from __future__ import annotations

@@ -1923,11 +1923,6 @@ export interface components {
              * @description Full display name of the dataset.
              */
             dataset_name: string;
-            /**
-             * Description
-             * @description Longer prose description from the dataset template, where the caveats about what the values mean belong.
-             */
-            description?: string | null;
             /** @description Current covered spatial and temporal extent of the dataset. */
             extent: components["schemas"]["ArtifactCoverage"];
             /** @description What this dataset holds: 'feature' for a feature collection, 'coverage' for a raster, 'table' for a table of rows, such as values per feature and period. The one field that lets a client filter a listing without a request per row — `format` sits on the nested version record, which only the detail endpoint returns. Spelled in OGC API - Features' camelCase because the name is borrowed from that specification rather than invented here. */
@@ -1938,17 +1933,6 @@ export interface components {
              * @description Timestamp when Open Geo Service last materialized or updated the dataset.
              */
             last_updated: string;
-            /**
-             * License
-             * @description SPDX identifier for the dataset's licence, or 'other' when the licence has no SPDX identifier. A table computed from several sources is bound by each, so it reports an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.
-             * @default other
-             */
-            license: string;
-            /**
-             * License Url
-             * @description URL of the licence text, when known.
-             */
-            license_url?: string | null;
             /**
              * Links
              * @description Available API access links for this managed dataset.
@@ -1962,11 +1946,6 @@ export interface components {
             /** @description How the dataset was produced, for one produced by a workflow; None when ingested. */
             provenance?: components["schemas"]["DatasetProvenance"] | null;
             /**
-             * Providers
-             * @description Organisations that made the data, from its template; for a computed table, from the datasets it was computed from.
-             */
-            providers?: components["schemas"]["DatasetProvider"][];
-            /**
              * Provisional Periods
              * @description Periods whose values come from the source's preliminary product and will be replaced by a sync once the final version is expected.
              */
@@ -1974,35 +1953,10 @@ export interface components {
             /** @description Publication summary for this managed dataset. */
             publication: components["schemas"]["DatasetPublication"];
             /**
-             * Resolution
-             * @description Native spatial resolution summary.
-             */
-            resolution?: string | null;
-            /**
-             * Short Name
-             * @description Short display name of the dataset.
-             */
-            short_name?: string | null;
-            /**
-             * Source
-             * @description Upstream source name.
-             */
-            source?: string | null;
-            /**
              * Source Dataset Id
              * @description Id of the data source this managed dataset was created from.
              */
             source_dataset_id: string;
-            /**
-             * Source Url
-             * @description Upstream source documentation URL.
-             */
-            source_url?: string | null;
-            /**
-             * Units
-             * @description Units of the primary variable.
-             */
-            units?: string | null;
             /**
              * Variable
              * @description Primary raster variable stored in the dataset. None for a feature collection, which has properties rather than a measured variable.
@@ -2111,12 +2065,7 @@ export interface components {
              *           "published_at": "2026-03-27T08:40:24.346357Z",
              *           "status": "published"
              *         },
-             *         "resolution": "5 km x 5 km",
-             *         "short_name": "Total precipitation",
-             *         "source": "CHIRPS v3",
              *         "source_dataset_id": "chirps3_precipitation_daily",
-             *         "source_url": "https://www.chc.ucsb.edu/data/chirps3",
-             *         "units": "mm",
              *         "variable": "precip"
              *       }
              *     ]
@@ -2134,6 +2083,18 @@ export interface components {
              * @description Restricted datasets the caller may not read, by id and title only; reading them needs sign-in as one of their readers.
              */
             restricted?: components["schemas"]["RestrictedDataset"][];
+            /**
+             * Stored Bytes
+             * @description Bytes the listed datasets store, published or not, as recorded when each was last written; nothing is measured on request. A dataset counted in `unsized` adds nothing.
+             * @default 0
+             */
+            stored_bytes: number;
+            /**
+             * Unsized
+             * @description Listed datasets with no recorded size, written before sizes were recorded or from a store that could not be read, so `stored_bytes` is a lower bound when this is not 0.
+             * @default 0
+             */
+            unsized: number;
         };
         /**
          * DatasetProvenance
@@ -2179,32 +2140,6 @@ export interface components {
             producer_kind: "openeo_job" | "workflow_run";
         };
         /**
-         * DatasetProvider
-         * @description An organisation that made or published a dataset's data, as its template declares it.
-         */
-        DatasetProvider: {
-            /**
-             * Description
-             * @description What the organisation did for this data.
-             */
-            description?: string | null;
-            /**
-             * Name
-             * @description Name of the organisation.
-             */
-            name: string;
-            /**
-             * Roles
-             * @description STAC provider roles, such as producer or licensor, when declared.
-             */
-            roles?: string[];
-            /**
-             * Url
-             * @description The organisation's home page.
-             */
-            url?: string | null;
-        };
-        /**
          * DatasetPublication
          * @description Public publication summary for a managed dataset.
          */
@@ -2219,7 +2154,10 @@ export interface components {
         };
         /**
          * DatasetRecord
-         * @description Native FastAPI view of a managed dataset.
+         * @description A managed dataset's operator state.
+         *
+         *     What the dataset is (description, licence, providers, units) is not repeated here: a published
+         *     dataset's STAC collection says it, and an unpublished one's dataset template.
          */
         DatasetRecord: {
             /**
@@ -2232,11 +2170,6 @@ export interface components {
              * @description Full display name of the dataset.
              */
             dataset_name: string;
-            /**
-             * Description
-             * @description Longer prose description from the dataset template, where the caveats about what the values mean belong.
-             */
-            description?: string | null;
             /** @description Current covered spatial and temporal extent of the dataset. */
             extent: components["schemas"]["ArtifactCoverage"];
             /** @description What this dataset holds: 'feature' for a feature collection, 'coverage' for a raster, 'table' for a table of rows, such as values per feature and period. The one field that lets a client filter a listing without a request per row — `format` sits on the nested version record, which only the detail endpoint returns. Spelled in OGC API - Features' camelCase because the name is borrowed from that specification rather than invented here. */
@@ -2248,17 +2181,6 @@ export interface components {
              */
             last_updated: string;
             /**
-             * License
-             * @description SPDX identifier for the dataset's licence, or 'other' when the licence has no SPDX identifier. A table computed from several sources is bound by each, so it reports an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.
-             * @default other
-             */
-            license: string;
-            /**
-             * License Url
-             * @description URL of the licence text, when known.
-             */
-            license_url?: string | null;
-            /**
              * Links
              * @description Available API access links for this managed dataset.
              */
@@ -2269,11 +2191,6 @@ export interface components {
              */
             period_type?: string | null;
             /**
-             * Providers
-             * @description Organisations that made the data, from its template; for a computed table, from the datasets it was computed from.
-             */
-            providers?: components["schemas"]["DatasetProvider"][];
-            /**
              * Provisional Periods
              * @description Periods whose values come from the source's preliminary product and will be replaced by a sync once the final version is expected.
              */
@@ -2281,35 +2198,10 @@ export interface components {
             /** @description Publication summary for this managed dataset. */
             publication: components["schemas"]["DatasetPublication"];
             /**
-             * Resolution
-             * @description Native spatial resolution summary.
-             */
-            resolution?: string | null;
-            /**
-             * Short Name
-             * @description Short display name of the dataset.
-             */
-            short_name?: string | null;
-            /**
-             * Source
-             * @description Upstream source name.
-             */
-            source?: string | null;
-            /**
              * Source Dataset Id
              * @description Id of the data source this managed dataset was created from.
              */
             source_dataset_id: string;
-            /**
-             * Source Url
-             * @description Upstream source documentation URL.
-             */
-            source_url?: string | null;
-            /**
-             * Units
-             * @description Units of the primary variable.
-             */
-            units?: string | null;
             /**
              * Variable
              * @description Primary raster variable stored in the dataset. None for a feature collection, which has properties rather than a measured variable.
