@@ -44,6 +44,7 @@ Some Earth Data Hub datasets, such as Climate DT, also need upgraded access to t
     | ERA5-Land daily | [reanalysis-era5-land](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=download) |
     | ERA5-Heat | [derived-utci-historical](https://cds.climate.copernicus.eu/datasets/derived-utci-historical?tab=download) |
     | ESA CCI land cover | [satellite-land-cover](https://cds.climate.copernicus.eu/datasets/satellite-land-cover?tab=download) |
+    | C3S seasonal forecast | [seasonal-postprocessed-single-levels](https://cds.climate.copernicus.eu/datasets/seasonal-postprocessed-single-levels?tab=download) |
 
 Without the licence the key is valid but every read of that dataset is refused with HTTP 403. Your CDS profile lists the licences you have accepted.
 

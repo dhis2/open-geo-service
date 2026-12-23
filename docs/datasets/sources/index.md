@@ -15,6 +15,8 @@ need free registration and a key, named in the Key column; see
 | [ESA CCI / C3S](esa-cci-land-cover.md) | Land cover class | Yearly | 300 m | [CDS](../../setup/credentials.md#cds) |
 | [Copernicus DEM](copernicus-dem.md) | Elevation | None | ~30 m, ~90 m | [EDH](../../setup/credentials.md#edh) |
 | [Copernicus CLMS](clms-ndvi.md) | Vegetation index (NDVI) | Dekadal | ~300 m | [CDSE](../../setup/credentials.md#cdse) |
+| [NOAA GEFS](gefs.md) | Temperature and precipitation forecast, 31-member ensemble | Daily, 35 days ahead | ~28 km | None |
+| [C3S seasonal forecast](c3s-seasonal.md) | Temperature and precipitation anomaly forecast | Monthly, 6 months ahead | ~110 km | [CDS](../../setup/credentials.md#cds) |
 | [Overture Maps](overture-maps.md) | Administrative divisions (boundaries) | None | Vector | None |
 | [DHIS2](dhis2-org-units.md) | Organisation units with their geometry | None | Vector | A connection to your DHIS2 |
 

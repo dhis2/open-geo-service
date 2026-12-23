@@ -99,6 +99,8 @@ nav:
               - ESA CCI land cover: datasets/sources/esa-cci-land-cover.md
               - Copernicus DEM: datasets/sources/copernicus-dem.md
               - Copernicus CLMS NDVI: datasets/sources/clms-ndvi.md
+              - NOAA GEFS forecast: datasets/sources/gefs.md
+              - C3S seasonal forecast: datasets/sources/c3s-seasonal.md
               - Overture Maps: datasets/sources/overture-maps.md
               - DHIS2 organisation units: datasets/sources/dhis2-org-units.md
           - Derived datasets: datasets/derived-datasets.md
