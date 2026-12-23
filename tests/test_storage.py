@@ -126,7 +126,7 @@ def test_a_write_stopped_between_file_and_record_is_removed_at_the_writers_next_
     assert unrecorded.exists(), "a folder no record names is left alone"
     assert replaced.exists(), "a file the record lists as replaced stays for its grace period"
     assert districts.exists() and table.exists(), "the files the records name stay"
-    assert TestClient(service).get("/features/districts/data.parquet").status_code == 200
+    assert TestClient(service).get(f"/stac/vectors/districts/{districts.name}").status_code == 200
 
     # Without the records, as when `catalog/` is restored before them, no file is removed.
     store_records([])

@@ -189,7 +189,7 @@ def test_a_static_raster_is_saved_as_one_row_per_feature_and_a_save_again_replac
     assert f"{prefix}_elevation" in collection.text
     # With no period, it is drawn over the stations as one period: colours, and its values drawn.
     assert "renders" in collection.json() and "thumbnail" in collection.json()["assets"]
-    assert client.get(f"/datasets/{table}/thumbnail.png").headers["content-type"] == "image/png"
+    assert client.get(f"/stac/tables/{table}/thumbnail.png").headers["content-type"] == "image/png"
     provenance = client.get(f"/datasets/{table}").json()["provenance"]
     assert provenance["producer_kind"] == "workflow_run" and provenance["producer_job_id"] is None
     assert _stations_input(client, table, prefix)["changed"] is False

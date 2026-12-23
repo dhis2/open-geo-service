@@ -225,7 +225,7 @@ def path_segment(value: str) -> str:
 
     A dataset or collection id reaches a URL by interpolation, and an id holding `?`, `#` or a
     space silently changes what the URL *means* rather than producing a broken-looking one:
-    `/features/districts?west/data.parquet` parses as the path `/features/districts` with a
+    `/features/districts?west/names` parses as the path `/features/districts` with a
     query string, so the link resolves to a different resource and nothing reports an error.
     Escaping those three makes the URL mean what it says, and they survive the round trip —
     ASGI decodes the path, and `districts?west` is still one segment once decoded.

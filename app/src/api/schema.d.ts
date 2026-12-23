@@ -332,33 +332,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/datasets/{dataset_id}/thumbnail.png": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Dataset Thumbnail
-         * @description Serve a dataset's thumbnail, the image its STAC collection points at.
-         *
-         *     404 only when no thumbnail has ever been produced: a dataset not yet ingested, or a first
-         *     render that failed or found nothing to draw. It is a "no preview" answer rather than a
-         *     server fault. A later run that fails to render, or whose chosen slice is entirely missing,
-         *     leaves the previous image in place, so a 200 here can be a run or more stale — see
-         *     `write_dataset_thumbnail`. The STAC collection only advertises the asset when the file is
-         *     there, so a client following a published href does not meet the 404.
-         */
-        get: operations["get_dataset_thumbnail_datasets__dataset_id__thumbnail_png_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/exports/{export_id}": {
         parameters: {
             query?: never;
@@ -458,56 +431,6 @@ export interface paths {
          * @description Return one registered feature collection.
          */
         get: operations["get_feature_collection_features__collection_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features/{collection_id}/data.parquet": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Feature Collection
-         * @description Serve the GeoParquet a published collection is stored as.
-         *
-         *     The href its STAC collection advertises as the `data` asset, so a client that reads the
-         *     catalogue can fetch the bytes it describes. The whole file: windowed reads are the reader's
-         *     job inside a workflow, and a query surface over collections is not this ticket's.
-         *
-         *     The path comes from the registered record — see `published_collection_file_or_404`.
-         */
-        get: operations["download_feature_collection_features__collection_id__data_parquet_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features/{collection_id}/data.pmtiles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Feature Tiles
-         * @description Serve the PMTiles archive the map viewer draws a published collection from.
-         *
-         *     Range requests are answered by `FileResponse`, which is all a PMTiles reader needs: it
-         *     fetches the header and the tiles in view, never the whole archive. Advertised as the
-         *     collection's `tiles` STAC asset whenever it exists.
-         */
-        get: operations["download_feature_tiles_features__collection_id__data_pmtiles_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1574,28 +1497,6 @@ export interface paths {
          *     with 400 for a request the workflow cannot run or the table cannot take.
          */
         post: operations["save_to_table_tables_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/tables/{dataset_id}/data.parquet": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Table
-         * @description Serve the Parquet file holding a published table dataset's current values.
-         *
-         *     The `data` asset of its STAC collection: the one file the store keeps, as the record names it.
-         */
-        get: operations["download_table_tables__dataset_id__data_parquet_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4564,35 +4465,6 @@ export interface operations {
             };
         };
     };
-    get_dataset_thumbnail_datasets__dataset_id__thumbnail_png_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     deliver_export_exports__export_id__post: {
         parameters: {
             query?: never;
@@ -4723,64 +4595,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FeatureCollectionRecord"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_feature_collection_features__collection_id__data_parquet_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_feature_tiles_features__collection_id__data_pmtiles_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -7301,35 +7115,6 @@ export interface operations {
             };
             /** @description Queued; follow the Location header to the job. */
             202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_table_tables__dataset_id__data_parquet_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
                 headers: {
                     [name: string]: unknown;
                 };

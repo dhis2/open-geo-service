@@ -190,7 +190,6 @@ def test_a_failed_tile_build_does_not_fail_the_refresh(
     assert not tiles.archive_path(Path(str(record.path))).exists()
     assert not list(layout.staging_dir().glob("*.writing"))
     # Nothing advertises or serves an archive that is not there.
-    assert client.get("/features/districts/data.pmtiles").status_code == 404
     collection = client.get("/stac/vectors/districts/collection.json").json()
     assert "tiles" not in collection["assets"] and "style" not in collection["assets"]
     assert "data" in collection["assets"]
@@ -207,12 +206,13 @@ def test_the_archive_is_served_by_range_and_advertised_in_stac(client: TestClien
     assert asset["type"] == tiles.PMTILES_MEDIA_TYPE
 
     # A PMTiles reader starts with the 127-byte header, never the whole archive.
-    response = client.get("/features/districts/data.pmtiles", headers={"Range": "bytes=0-126"})
+    # Served beside the collection, by range, as a static host of the folder would.
+    response = client.get(f"/stac/vectors/districts/{archive.name}", headers={"Range": "bytes=0-126"})
     assert response.status_code == 206
     assert response.headers["content-type"] == tiles.PMTILES_MEDIA_TYPE
     assert response.content == archive.read_bytes()[:127]
 
-    head = client.head("/features/districts/data.pmtiles")
+    head = client.head(f"/stac/vectors/districts/{archive.name}")
     assert head.status_code == 200 and head.content == b""
     assert int(head.headers["content-length"]) == archive.stat().st_size
 
@@ -225,9 +225,6 @@ def test_the_archive_is_linked_for_web_map_clients(client: TestClient) -> None:
 
     (link,) = [link for link in collection["links"] if link["rel"] == "pmtiles"]
     assert link["href"] == f"./{tiles.archive_path(Path(str(record.path))).name}"
-    # Served beside the collection, by range, as a static host of the folder would.
-    served = client.get(f"/stac/vectors/districts/{link['href'].removeprefix('./')}", headers={"Range": "bytes=0-126"})
-    assert served.status_code == 206 and served.headers["content-type"] == tiles.PMTILES_MEDIA_TYPE
     assert link["type"] == tiles.PMTILES_MEDIA_TYPE
     assert link["pmtiles:layers"] == [tiles.TILE_LAYER]
     assert "https://stac-extensions.github.io/web-map-links/v1.3.0/schema.json" in collection["stac_extensions"]
@@ -238,10 +235,11 @@ def test_the_style_draws_the_tiles_with_the_collections_attribution(
 ) -> None:
     template = {**TEMPLATE, "providers": [{"name": "Overture Maps"}]}
     monkeypatch.setattr(feature_services.feature_templates, "get_feature_template", lambda _id: template)
-    feature_services.refresh_feature_collection(
+    record = feature_services.refresh_feature_collection(
         template=template,
         features={"type": "FeatureCollection", "features": [_box("W", "Western", -13.3, 8.0, -12.5, 8.8)]},
     )
+    archive = tiles.archive_path(Path(str(record.path)))
 
     # Generated on request with the archive's absolute URL, so the written catalog leaves it out.
     assert "style" not in client.get("/stac/vectors/districts/collection.json").json()["assets"]
@@ -253,7 +251,8 @@ def test_the_style_draws_the_tiles_with_the_collections_attribution(
     assert style["sources"] == {
         "features": {
             "type": "vector",
-            "url": "pmtiles://http://testserver/features/districts/data.pmtiles",
+            # The archive in the catalog, the one address it is served at.
+            "url": f"pmtiles://http://testserver/stac/vectors/districts/{archive.name}",
             "attribution": "Overture Maps",
         }
     }
@@ -265,9 +264,9 @@ def test_the_style_draws_the_tiles_with_the_collections_attribution(
 
 def test_an_unpublished_collection_serves_no_tiles(client: TestClient) -> None:
     """The same gate as its GeoParquet: STAC withholds it, so these routes do too."""
-    _refresh(publish=False)
+    record = _refresh(publish=False)
 
-    assert client.get("/features/districts/data.pmtiles").status_code == 404
+    assert client.get(f"/stac/vectors/districts/{tiles.archive_path(Path(str(record.path))).name}").status_code == 404
     assert client.get("/features/districts/styles/default.json").status_code == 404
 
 

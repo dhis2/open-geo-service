@@ -100,8 +100,8 @@ Fetch the collection with **Fetch** on the data source's page in the web app (**
 `POST /features/{id}/refresh` (add `Prefer: respond-async` to run it as a background job). Fetch
 again when the source changes.
 
-The collection is then listed at `GET /features/{id}`, its features served as GeoParquet at
-`GET /features/{id}/data.parquet`, published in the catalog like any dataset, and loaded in a process graph with `load_features`, for example to
+The collection is then listed at `GET /features/{id}`, its features served as GeoParquet
+beside its STAC collection, published in the catalog like any dataset, and loaded in a process graph with `load_features`, for example to
 aggregate a raster to each district.
 
 To share a provider across instances, package it (see [Plugin packages](packages.md)).

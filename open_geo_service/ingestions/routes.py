@@ -3,7 +3,6 @@
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import FileResponse
 from starlette.responses import Response
 
 from open_geo_service import storage
@@ -219,25 +218,6 @@ def delete_dataset(dataset_id: str) -> Response:
     except deletion.DeleteUnfinished as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return Response(status_code=204)
-
-
-@datasets_router.get("/{dataset_id}/thumbnail.png", response_class=FileResponse)
-@datasets_router.head("/{dataset_id}/thumbnail.png", response_class=FileResponse, include_in_schema=False)
-def get_dataset_thumbnail(dataset_id: str) -> Response:
-    """Serve a dataset's thumbnail, the image its STAC collection points at.
-
-    404 only when no thumbnail has ever been produced: a dataset not yet ingested, or a first
-    render that failed or found nothing to draw. It is a "no preview" answer rather than a
-    server fault. A later run that fails to render, or whose chosen slice is entirely missing,
-    leaves the previous image in place, so a 200 here can be a run or more stale — see
-    `write_dataset_thumbnail`. The STAC collection only advertises the asset when the file is
-    there, so a client following a published href does not meet the 404.
-    """
-    artifact = services.get_latest_artifact_for_dataset_or_404(dataset_id)
-    path = layout.find_thumbnail(artifact.format, dataset_id)
-    if path is None:
-        raise HTTPException(status_code=404, detail=f"No thumbnail for dataset '{dataset_id}'")
-    return storage.file_response(path, media_type="image/png")
 
 
 @datasets_router.get("/{dataset_id}/credentials", response_model=S3ReadCredentials)

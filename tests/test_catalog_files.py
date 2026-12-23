@@ -470,7 +470,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     # A read writes nothing, so a data folder mounted read-only serves it without `tmp/`.
     shutil.rmtree(data / "tmp", ignore_errors=True)
     storage._objects_at.cache_clear()  # pyright: ignore[reportPrivateUsage]
-    assert client.get("/features/districts/data.parquet").status_code == 200
+    assert client.get(f"/stac/vectors/districts/{data_file.name}").status_code == 200
     assert not (data / "tmp").exists()
 
     # Not served before it is published.
@@ -508,7 +508,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
     for kind in ("vectors", "tables"):
         (data / "catalog" / kind).rename(elsewhere.parent / kind)
         (data / "catalog" / kind).symlink_to(elsewhere.parent / kind, target_is_directory=True)
-    feature_services.refresh_feature_collection(
+    refreshed = feature_services.refresh_feature_collection(
         template=DISTRICTS, features={"type": "FeatureCollection", "features": [_box("D1"), _box("D2")]}
     )
     table_store.write_rows(
@@ -520,7 +520,7 @@ def test_stac_serves_the_folder_as_a_static_host_would(
             for feature_id in ("D1", "D2")
         ],
     )
-    assert client.get("/features/districts/data.parquet").status_code == 200
+    assert client.get(f"/stac/vectors/districts/{Path(str(refreshed.path)).name}").status_code == 200
     assert len(client.get("/tables/rain_districts/rows").json()["items"]) == 2
 
 

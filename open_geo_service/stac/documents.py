@@ -207,20 +207,18 @@ def _providers(template: dict[str, Any], artifact: ArtifactRecord, where: stac_l
     return lines
 
 
-def _data_file(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord, route: str | None) -> str:
-    """Where a reader reads the collection's data file or store: in the catalog, else the route.
+def _data_file(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord) -> str:
+    """Where a reader reads the collection's data file or store: in the catalog.
 
-    A raster has no route: its store is read in the catalog only, as its collection says.
+    A dataset whose data is outside its folder cannot be described, so the catalog leaves it out.
     """
     key = stac_links.data_key(dataset_id, artifact)
-    if key is not None:
-        return where.file(key)
-    if route is None:
+    if key is None:
         raise ValueError(f"The data of '{dataset_id}' is outside its folder")
-    return where.shown(route)
+    return where.file(key)
 
 
-def _data_url(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord, route: str | None) -> str:
+def _data_url(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord) -> str:
     """The data file or store as a code example reads it: its absolute URL where one can be named.
 
     Prose names the file relative to the document, so a copied folder stays complete; an example
@@ -228,7 +226,7 @@ def _data_url(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord
     """
     key = stac_links.data_key(dataset_id, artifact)
     url = where.published(key) if key is not None else None
-    return url or _data_file(where, dataset_id, artifact, route)
+    return url or _data_file(where, dataset_id, artifact)
 
 
 def _collection_document(where: stac_links.Links, artifact: ArtifactRecord) -> str:
@@ -242,8 +240,8 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.
     """
     # The same group the STAC `icechunk` asset names in its `xarray:open_kwargs`.
     data_group = raster_collection.data_group(artifact)
-    icechunk_href = _data_file(where, dataset_id, artifact, None)
-    url = _data_url(where, dataset_id, artifact, None)
+    icechunk_href = _data_file(where, dataset_id, artifact)
+    url = _data_url(where, dataset_id, artifact)
     if url != icechunk_href:
         how = "With the Icechunk library and xarray, over HTTP:"
         storage = f'icechunk.http_storage("{url}")'
@@ -292,9 +290,8 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
     crs = detail.crs if detail is not None else "EPSG:4326"
     # The covering bbox is in the stored CRS, which a collection can set to a projected one.
     units = "longitude and latitude" if crs == "EPSG:4326" else f"{crs} coordinates"
-    route = f"/features/{path_segment(dataset_id)}/data.parquet"
-    data = _data_file(where, dataset_id, artifact, route)
-    url_literal = _data_url(where, dataset_id, artifact, route).replace("'", "''")
+    data = _data_file(where, dataset_id, artifact)
+    url_literal = _data_url(where, dataset_id, artifact).replace("'", "''")
     # The collection's own extent, in the stored CRS as the covering column is, rounded outward
     # and compared inclusively, so a point on its edge is still read.
     extent = artifact.coverage.spatial
@@ -372,8 +369,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         lines.append(f"- Source: {source_url}")
     lines.append(f"- Last updated: {artifact.created_at.isoformat()}")
 
-    route = f"/tables/{path_segment(dataset_id)}/data.parquet"
-    data = _data_file(where, dataset_id, artifact, route)
+    data = _data_file(where, dataset_id, artifact)
     lines += [
         "",
         "## Data",
@@ -391,7 +387,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         cells = (str(column["type"]), str(column.get("unit", "")), str(column.get("description", "")))
         lines.append(f"| `{column['name']}` | {' | '.join(cells)} |")
 
-    join = _join_example(_data_url(where, dataset_id, artifact, route), summary.collection_ids, declared, where)
+    join = _join_example(_data_url(where, dataset_id, artifact), summary.collection_ids, declared, where)
     if join:
         collection, feature = declared.represented_by("collection_id"), declared.represented_by("feature_id")
         lines += [
@@ -432,9 +428,9 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, w
     # The published record, as the collection's own document names its file from it.
     for collection_id in collection_ids:
         record = ingestion_services.stac_eligible_artifact(collection_id)
-        if record is None or record.features is None:
+        if record is None or record.features is None or stac_links.data_key(collection_id, record) is None:
             continue
-        features = _data_url(where, collection_id, record, f"/features/{path_segment(collection_id)}/data.parquet")
+        features = _data_url(where, collection_id, record)
         id_column = _sql_identifier(record.features.id_property)
         geometry = _sql_identifier(record.features.primary_geometry)
         return [
@@ -454,8 +450,7 @@ def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.L
     from open_geo_service.tables.store import schema_of
 
     declared = schema_of(artifact)
-    route = f"/tables/{path_segment(dataset_id)}/data.parquet"
-    data = _data_file(where, dataset_id, artifact, route)
+    data = _data_file(where, dataset_id, artifact)
     rows = where.shown(f"/tables/{path_segment(dataset_id)}/rows")
     key = ", ".join(f"`{name}`" for name in declared.key)
     about = [f"- The rows are {declared.holds(artifact.period_type)}, one per key: {key}."]
@@ -478,7 +473,7 @@ def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.L
             "",
             "```python",
             "import pandas as pd",
-            f'rows = pd.read_parquet("{_data_url(where, dataset_id, artifact, route)}")',
+            f'rows = pd.read_parquet("{_data_url(where, dataset_id, artifact)}")',
             "```",
             "",
             f"Or as JSON or CSV, filtered by feature, collection or period: {rows}?feature=<feature_id>"
