@@ -123,7 +123,9 @@ When writing a Jira epic or issue, follow the [write-issue guide](https://github
 - Sprint: the current sprint for work being done now; no sprint for work filed for later.
 - Assignee: none.
 
-To install the guide as a skill in Claude Code, Codex, Copilot or another agent: `npx skills add dhis2-chap/claude-plugins --skill write-issue`.
+To add a user story or a plain summary to an existing issue, follow the [update-issue-with-story guide](https://github.com/dhis2-chap/claude-plugins/blob/main/plugins/write-issue/skills/update-issue-with-story/SKILL.md). Put the section in the description, not a comment, add no change history, and leave issues assigned to someone else alone.
+
+To install the guides as skills in Claude Code, Codex, Copilot or another agent: `npx skills add dhis2-chap/claude-plugins --skill write-issue update-issue-with-story`.
 
 ## Commit conventions
 
