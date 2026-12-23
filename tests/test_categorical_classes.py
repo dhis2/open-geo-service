@@ -145,16 +145,34 @@ def test_a_categorical_dataset_is_pyramided_by_mode_unless_it_says_otherwise() -
 # --- statistics per class ----------------------------------------------------------------------
 
 
+def _point(x: float, y: float) -> dict[str, Any]:
+    return {"type": "Point", "coordinates": [x, y]}
+
+
+def _collection(**geometries: dict[str, Any]) -> dict[str, Any]:
+    """The geometries as features with their names as ids, in order."""
+    features = [{"type": "Feature", "id": id_, "properties": {}, "geometry": g} for id_, g in geometries.items()]
+    return {"type": "FeatureCollection", "features": features}
+
+
 def test_share_is_the_fraction_of_each_geometry_in_each_class() -> None:
+    """A point among the polygons, as a facility among districts, is the one cell it falls in:
+    all of it in that cell's class, and no class in a missing cell or off the grid."""
     # West half level 0, east half level 2; the missing cell counts towards no class.
     heat = _heat([[0, 0, 2, 2], [0, 0, 2, 2], [0, 0, 2, float("nan")], [0, 0, 2, 2]])
+    features = _collection(
+        in_level_2=_point(3.2, 3.2), whole=_box(0, 0, 4, 4), missing=_point(3.5, 1.5), off=_point(9, 9)
+    )
 
-    out = aggregate_spatial_classes(heat, _box(0, 0, 4, 4), "share")
+    out = aggregate_spatial_classes(heat, features, "share")
 
-    shares = dict(zip(out["class"].values.tolist(), out.isel(geometry=0).values.tolist(), strict=True))
+    assert out["feature_id"].values.tolist() == ["in_level_2", "whole", "missing", "off"]
+    shares = dict(zip(out["class"].values.tolist(), out.isel(geometry=1).values.tolist(), strict=True))
     assert shares[0] == pytest.approx(8 / 15)
     assert shares[2] == pytest.approx(7 / 15)
     assert shares[1] == pytest.approx(0) and shares[3] == pytest.approx(0)
+    np.testing.assert_array_equal(out.isel(geometry=0).values, [0, 0, 1, 0])
+    assert np.isnan(out.isel(geometry=[2, 3]).values).all()
     assert out["class_label"].values.tolist() == [
         "No_warning",
         "Caution_35-38_C",
@@ -166,20 +184,12 @@ def test_share_is_the_fraction_of_each_geometry_in_each_class() -> None:
 def test_majority_is_the_class_covering_most_of_each_geometry() -> None:
     heat = _heat([[1, 1, 3, 3], [1, 1, 3, 3], [1, 1, 1, 3], [1, 1, 1, 1]])
 
-    out = aggregate_spatial_classes(
-        heat,
-        {
-            "type": "FeatureCollection",
-            "features": [
-                {"type": "Feature", "id": "whole", "properties": {}, "geometry": _box(0, 0, 4, 4)},
-                {"type": "Feature", "id": "north_east", "properties": {}, "geometry": _box(2, 2, 4, 4)},
-            ],
-        },
-        "majority",
-    )
+    features = _collection(whole=_box(0, 0, 4, 4), north_east=_box(2, 2, 4, 4), point=_point(3.5, 2.5))
 
-    assert out.values.tolist() == [1, 3]
-    assert out["feature_id"].values.tolist() == ["whole", "north_east"]
+    out = aggregate_spatial_classes(heat, features, "majority")
+
+    assert out.values.tolist() == [1, 3, 3]
+    assert out["feature_id"].values.tolist() == ["whole", "north_east", "point"]
 
 
 def test_total_sums_people_per_level_on_the_population_grid() -> None:
@@ -191,10 +201,14 @@ def test_total_sums_people_per_level_on_the_population_grid() -> None:
     heat = _heat([[0, 3], [1, 2]], cell=2.0)  # quadrants, north row first
     people = _grid([[10, 20, 30, 40], [50, 60, 70, 80], [1, 2, 3, 4], [5, 6, 7, 8]], name="population")
 
-    out = aggregate_spatial_classes(heat, _box(0, 0, 4, 4), "total", weights=people)
+    features = _collection(whole=_box(0, 0, 4, 4), point=_point(0.5, 0.5))
+
+    out = aggregate_spatial_classes(heat, features, "total", weights=people)
 
     totals = dict(zip(out["class"].values.tolist(), out.isel(geometry=0).values.tolist(), strict=True))
     assert totals == pytest.approx({0: 10 + 20 + 50 + 60, 3: 30 + 40 + 70 + 80, 1: 1 + 2 + 5 + 6, 2: 3 + 4 + 7 + 8})
+    # A point counts the people of its own cell, under level 1, and none at the other levels.
+    np.testing.assert_array_equal(out.isel(geometry=1).values, [0, 5, 0, 0])
     assert out.name == "level"
 
 
@@ -321,10 +335,14 @@ class HeatLevelsPlugin:
 def test_an_ingested_categorical_dataset_loads_with_its_classes(
     client: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    """The classes reach the cube through the store, written at ingest, with nothing added at load."""
+    """The classes reach the cube through the store, written at ingest, with nothing added at load,
+    and the built-in workflow saves a share per class to a table, for a district and a facility."""
     import yaml
 
     from open_geo_service.data_registry.services import datasets as registry
+    from open_geo_service.features import store as feature_store
+    from open_geo_service.features import templates as feature_templates
+    from open_geo_service.ingestions import services as ingestion_services
     from open_geo_service.openeo.execution import _load_collection_impl
 
     dataset_id = "heat_levels_ingest_test"
@@ -360,6 +378,45 @@ def test_an_ingested_categorical_dataset_loads_with_its_classes(
         [0, 1, 2, 3],
         ["No_warning", "Caution_35-38_C", "Warning_38-40_C", "Danger_40_C_and_above"],
     )
-    share = aggregate_spatial_classes(cube, _box(0, 0, 4, 4), "share")
-    shares = dict(zip(share["class"].values.tolist(), share.isel(t=0, geometry=0).values.tolist(), strict=True))
-    assert shares[0] == pytest.approx(0.5) and shares[3] == pytest.approx(0.5)
+
+    # A table keeps the collection it was computed from, so the org units are a registered one.
+    units = f"{dataset_id}_units"
+    org_units = _collection(district=_box(0, 0, 4, 4), facility=_point(3, 1))
+    for feature in org_units["features"]:
+        feature["properties"]["code"] = feature.pop("id")
+    (tmp_path / "vectors").mkdir()
+    (tmp_path / "vectors" / "units.yaml").write_text(
+        f"- id: {units}\n  name: Org units\n  id_property: code\n  source_url: https://example.org/units\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(feature_templates, "CONFIGS_DIR", tmp_path / "vectors")
+    feature_templates.reset_feature_template_caches()
+    path, _count, geometry, _checksum = feature_store.write_feature_collection(
+        dataset_id=units, features=org_units, id_property="code"
+    )
+    ingestion_services.create_feature_artifact(
+        template={"id": units, "name": "Org units", "id_property": "code"},
+        features=org_units,
+        store_path=path,
+        crs=feature_store.WGS84,
+        primary_geometry=geometry,
+    )
+
+    saved = client.post(
+        "/tables",
+        json={
+            "dataset_id": f"{dataset_id}_shares",
+            "workflow": {
+                "id": "aggregate_classes_by_features",
+                "arguments": {"dataset_id": dataset_id, "geometries": {"from_features": units}},
+            },
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    rows = client.get(f"/tables/{dataset_id}_shares/rows").json()["items"]
+    shares = {(row["feature_id"], row["class"]): row["value"] for row in rows}
+    assert shares == pytest.approx(
+        {("district", "0"): 0.5, ("district", "3"): 0.5, ("facility", "0"): 0.0, ("facility", "3"): 1.0}
+        | {(feature, level): 0.0 for feature in ("district", "facility") for level in ("1", "2")}
+    )
+    assert {row["reducer"] for row in rows} == {"share"}

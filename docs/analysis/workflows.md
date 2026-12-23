@@ -19,6 +19,7 @@ Open Geo Service ships with ready-to-use workflows for aggregating **any publish
 | `aggregate_to_dhis2_json` | DHIS2 `dataValueSet` JSON through a pipeline's [named export](../plugins/exports.md), with a delivery manifest |
 | `aggregate_to_chap_csv` | Chap wide CSV (`time_period`, `location`, one column per variable) |
 | `aggregate_by_features` | The aggregated vector cube itself, saved by the caller; the workflow [pipelines](../automation/pipelines.md) use |
+| `aggregate_classes_by_features` | The same for a categorical dataset, such as land cover: the share of each feature's area in each class, or its majority class |
 | `values_from_table` | A table dataset's stored values per feature and period, as the same vector cube, computed once already |
 
 `values_from_table` reads the values a table dataset already stores per feature and period,
@@ -28,15 +29,18 @@ current.
 
 The first two run `load_collection → aggregate_spatial_weighted → save_result`, and `aggregate_by_features` stops before `save_result`, so a pipeline or a process graph decides the format: they load the dataset over a time range, compute a spatial statistic of the variable within each feature, with each cell weighted by the share of it the feature covers, and emit one value per feature per time step. A point feature takes the value of the cell it falls in. Each value comes with its `coverage`, the share of the feature, from 0 to 1, with valid cells; a feature without valid cells has no value, for `sum` too, never 0. Each feature's GeoJSON `id` becomes the DHIS2 `orgUnit` (Chap `location`), and each time step becomes the DHIS2 `period` (Chap `time_period`).
 
+`aggregate_classes_by_features` runs `load_collection → aggregate_spatial_classes` for a dataset whose template declares classes, which `aggregate_by_features` refuses, since a mean of class codes is not a class. With `share` it gives one value per feature, class and time step, the fraction of the feature's area in that class, which a saved table keeps in its `class` column; with `majority`, one class code per feature and time step. A point feature takes the class of the cell it falls in.
+
 ### Parameters
 
 | Name | Workflows | Default | Description |
 |---|---|---|---|
-| `dataset_id` | all four | — | Published collection to read (see `/datasets`); a table dataset for `values_from_table` |
-| `temporal_extent` | all four | — | `[start, end]` ISO-8601 dates |
-| `geometries` | all four | — | GeoJSON `FeatureCollection`; each feature's `id` is the org unit / location |
+| `dataset_id` | all | — | Published collection to read (see `/datasets`); a categorical dataset for `aggregate_classes_by_features`, a table dataset for `values_from_table` |
+| `temporal_extent` | all | — | `[start, end]` ISO-8601 dates |
+| `geometries` | all | — | GeoJSON `FeatureCollection`; each feature's `id` is the org unit / location |
 | `export` | `aggregate_to_dhis2_json` | — | ID of a pipeline whose destination is DHIS2; its named export is used |
 | `method` | `aggregate_to_dhis2_json`, `aggregate_to_chap_csv`, `aggregate_by_features` | `mean` | Spatial aggregation method: `mean`, `min`, `max`, `sum`, or `median` |
+| `reducer` | `aggregate_classes_by_features` | `share` | `share`, one value per class, or `majority`, the class covering most of the feature |
 | `period_type` | `aggregate_to_chap_csv` | `month` | Period type used to format each time step: `day`, `week`, `month`, `quarter`, `year` |
 
 The DHIS2 workflow takes no data element or period type. The pipeline's named export supplies
