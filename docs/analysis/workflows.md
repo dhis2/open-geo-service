@@ -36,7 +36,7 @@ The first two run `load_collection → aggregate_spatial_weighted → save_resul
 | Name | Workflows | Default | Description |
 |---|---|---|---|
 | `dataset_id` | all | — | Published collection to read (see `/datasets`); a categorical dataset for `aggregate_classes_by_features`, a table dataset for `values_from_table` |
-| `temporal_extent` | all | — | `[start, end]` ISO-8601 dates |
+| `temporal_extent` | all | — | `[start, end]` ISO-8601 dates. Optional for `aggregate_by_features` and `aggregate_classes_by_features`: without it they load every period, and a dataset with no time axis, such as elevation, takes none |
 | `geometries` | all | — | GeoJSON `FeatureCollection`; each feature's `id` is the org unit / location |
 | `export` | `aggregate_to_dhis2_json` | — | ID of a pipeline whose destination is DHIS2; its named export is used |
 | `method` | `aggregate_to_dhis2_json`, `aggregate_to_chap_csv`, `aggregate_by_features` | `mean` | Spatial aggregation method: `mean`, `min`, `max`, `sum`, or `median` |

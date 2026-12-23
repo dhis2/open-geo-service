@@ -99,8 +99,8 @@ def _zonal(raster: xr.DataArray, frame: Any, stat: str) -> xr.DataArray:
     it: the cell's value for `mean` and `majority`, so a point's share is 1 for its class and 0
     for the others, and for `sum` the value or 0 where the cell has none.
     """
-    from open_geo_service.plugins.processes.aggregate_spatial_weighted import areas_and_points, sample_points
     from open_geo_service.shared.vectors import COVERAGE_COORD
+    from open_geo_service.shared.zonal import areas_and_points, sample_points
 
     def areas(polygons: Any) -> xr.DataArray:
         result: xr.DataArray = raster.xvec.zonal_stats(
