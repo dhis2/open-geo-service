@@ -242,9 +242,7 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
     schemas = Path(__file__).parent / "data"
     jsonschema.validate(served, json.loads((schemas / "portolan_v0.3.0.json").read_text()))
     jsonschema.validate(served, json.loads((schemas / "stac_processing_v1.3.0.json").read_text()))
-    # The table extension's schema at main (517c3ca), which adds `table:primary_key` to v1.3.0;
-    # pinned until a release has it.
-    jsonschema.validate(served, json.loads((schemas / "stac_table_unreleased.json").read_text()))
+    jsonschema.validate(served, json.loads((schemas / "stac_table_v1.4.0.json").read_text()))
     jsonschema.validate(served, json.loads((schemas / "stac_datacube_v2.3.0.json").read_text()))
 
 

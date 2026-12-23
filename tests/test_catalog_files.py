@@ -184,16 +184,7 @@ def _rashid(catalog: Path) -> list[dict[str, Any]]:
         check=False,
     )
     findings: list[dict[str, Any]] = json.loads(result.stdout)["findings"]
-    # Table extension v1.3.0 predates `table:primary_key`, which we publish before its release
-    # (stac-extensions/table#15); the description test validates it against the schema at main.
-    # Drop this filter once TABLE_EXTENSION names the release that has it.
-    return [finding for finding in findings if not _unreleased_primary_key(finding)]
-
-
-def _unreleased_primary_key(finding: dict[str, Any]) -> bool:
-    return finding["rule_id"] == "PTL-EXT-001" and "Table v1.3.0 schema validation failed: 'table:primary_key'" in str(
-        finding["message"]
-    )
+    return findings
 
 
 def _documents(catalog: Path) -> dict[str, Any]:
