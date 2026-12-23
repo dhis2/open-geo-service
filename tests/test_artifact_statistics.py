@@ -245,7 +245,8 @@ def test_percentiles_stay_close_across_parts_that_differ(merged: str) -> None:
     """Rural parts of a few people a cell beside a city part with a long tail: the case where
     merging percentiles goes wrong. As dask chunks of one period, merged from the seven alone,
     these were off by 1 to 95 people; from the dense grid, by under 0.01. As periods, each
-    summarised exactly and merged from its row, by under 0.01 too."""
+    summarised exactly and merged from its row, by under 0.01 too. The minimum and maximum are
+    exact either way: dask's own 0th percentile was above the minimum."""
     rng = np.random.default_rng(0)
     values = np.concatenate([rng.uniform(0.0, 5.0, 900_000), rng.lognormal(3.0, 1.0, 100_000)])
     values[::50] = np.nan
@@ -257,6 +258,7 @@ def test_percentiles_stay_close_across_parts_that_differ(merged: str) -> None:
         measured = statistics.merge_summaries(np.stack([statistics.summarise(part) for part in parts]))
 
     assert measured is not None
+    assert (measured.min, measured.max) == (np.nanmin(values), np.nanmax(values))
     assert measured.mean == pytest.approx(np.nanmean(values))
     for name in ("p2", "p5", "p25", "p50", "p75", "p95", "p98"):
         assert getattr(measured, name) == pytest.approx(np.nanpercentile(values, float(name[1:])), abs=0.01), name

@@ -84,13 +84,20 @@ def summarise(values: Any) -> np.ndarray:
     finite = da.isfinite(flat)
     try:
         # In one pass, so the data is read once.
-        count, total, dense = compute(
-            finite.sum(), da.where(finite, flat, 0.0).sum(), da.percentile(flat[finite], _DASK_PERCENTILES)
+        count, total, dense, low, high = compute(
+            finite.sum(),
+            da.where(finite, flat, 0.0).sum(),
+            da.percentile(flat[finite], _DASK_PERCENTILES),
+            da.where(finite, flat, np.inf).min(),
+            da.where(finite, flat, -np.inf).max(),
         )
     except ValueError:
         # Every value is missing, so `da.percentile` has no chunk summary to merge.
         return _empty_row()
-    return np.array([count, total, *np.interp(_LEVELS, _DASK_PERCENTILES, dense)])
+    percentiles = np.interp(_LEVELS, _DASK_PERCENTILES, dense)
+    # Merged from each chunk's own, dask's 0th and 100th percentiles are not the extremes.
+    percentiles[0], percentiles[-1] = low, high
+    return np.array([count, total, *percentiles])
 
 
 def _empty_row() -> np.ndarray:
