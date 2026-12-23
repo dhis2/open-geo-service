@@ -356,6 +356,7 @@ def test_an_ingested_categorical_dataset_loads_with_its_classes(
         "source_url": "https://example.org/source",
         "ingestion": {"plugin": "tests.test_categorical_classes.HeatLevelsPlugin"},
         "display": {"colormap": "viridis", "range": [0, 3]},
+        "units": "1",  # as land cover declares it; a share is not in it
     }
     (tmp_path / "heat.yaml").write_text(yaml.safe_dump([template]), encoding="utf-8")
     monkeypatch.setattr(registry, "CONFIGS_DIR", tmp_path)
@@ -419,4 +420,4 @@ def test_an_ingested_categorical_dataset_loads_with_its_classes(
         {("district", "0"): 0.5, ("district", "3"): 0.5, ("facility", "0"): 0.0, ("facility", "3"): 1.0}
         | {(feature, level): 0.0 for feature in ("district", "facility") for level in ("1", "2")}
     )
-    assert {row["reducer"] for row in rows} == {"share"}
+    assert {(row["reducer"], row["unit"]) for row in rows} == {("share", None)}

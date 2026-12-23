@@ -295,6 +295,8 @@ def aggregate_spatial_classes(
     record_spatial_aggregation(reducer)
     aggregated = vector_result(result, reference, frame.index)
     aggregated.attrs[SPATIAL_REDUCER_ATTR] = reducer
+    # The input's unit, such as land cover's dimensionless "1", came along with its attributes.
+    aggregated.attrs.pop("units", None)
     if units:
         aggregated.attrs["units"] = units
     return aggregated
