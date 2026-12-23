@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]  # activates .rio
 import xarray as xr
+import zarr
 
 from open_geo_service import config as api_config
 from open_geo_service.data_manager.services import downloader
@@ -252,7 +253,7 @@ def test_publish_against_a_preregistered_absolute_template_is_refused(managed_in
 
     An instance's anomaly template declaring `units: mm/d` would have mm/d stamped over the
     percentages of a relative anomaly published into it. Pre-register such a template and check
-    the publish stops.
+    the publish stops, and that a result in its units publishes with the template's licence.
     """
     registry.write_dataset_template(
         {
@@ -264,18 +265,29 @@ def test_publish_against_a_preregistered_absolute_template_is_refused(managed_in
             "period_type": "daily",
             "sync": {"kind": "static"},
             "display": {"colormap": "rdbu_r", "range": [-20.0, 20.0]},
+            "license": "CC-BY-4.0",
+            "attribution": "Anomaly of the example precipitation.",
         }
     )
+    options = {
+        "dataset_id": "preregistered_anomaly",
+        "variable": "tp",
+        "source_dataset_id": "chirps3_precipitation_daily",
+    }
 
     with pytest.raises(ValueError, match="measures a different quantity"):
-        jobs._write_managed_zarr(
-            _cube("%"),
-            {
-                "dataset_id": "preregistered_anomaly",
-                "variable": "tp",
-                "source_dataset_id": "chirps3_precipitation_daily",
-            },
-        )
+        jobs._write_managed_zarr(_cube("%"), options)
+
+    # A result in the template's units publishes, with its licence and attribution at the root.
+    jobs._write_managed_zarr(_cube("mm/d"), options)
+    repo = icechunk.Repository.open(
+        icechunk.local_filesystem_storage(str(downloader.get_icechunk_path({"id": "preregistered_anomaly"})))
+    )
+    root = zarr.open_group(repo.readonly_session("ingest").store, mode="r")
+    assert {key: root.attrs.get(key) for key in ("license", "attribution")} == {
+        "license": "CC-BY-4.0",
+        "attribution": "Anomaly of the example precipitation.",
+    }
 
 
 def test_absolute_anomaly_publishes_with_the_observed_unit_end_to_end(

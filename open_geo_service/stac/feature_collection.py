@@ -74,6 +74,10 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     # WGS 84 even though the extent above is — `spatial_wgs84` exists for exactly that split.
     collection.extra_fields["proj:code"] = detail.crs
     collection.stac_extensions.extend([document_parts.PROJECTION_EXTENSION, document_parts.PORTOLAN_SCHEMA])
+    citation = document_parts.citation_fields(source_dataset)
+    if citation:
+        collection.extra_fields.update(citation)
+        collection.stac_extensions.append(document_parts.SCIENTIFIC_EXTENSION)
 
     # When the collection was last refreshed, which for a mirror of an upstream source is when
     # it was last synced from it.

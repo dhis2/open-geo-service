@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
@@ -5,6 +6,7 @@ from types import SimpleNamespace
 from urllib.parse import urljoin
 
 import icechunk
+import jsonschema
 import numpy as np
 import pandas as pd
 import pystac
@@ -1225,10 +1227,17 @@ def _stub_with_template(monkeypatch: pytest.MonkeyPatch, artifact: ArtifactRecor
     stub_records(monkeypatch, [artifact])
 
 
-def test_collection_publishes_an_spdx_licence(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    _stub_with_template(monkeypatch, _artifact(artifact_id="lic1"), {"period_type": "daily", "license": "CC-BY-4.0"})
+def test_collection_publishes_an_spdx_licence_and_its_citation(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    template = {"period_type": "daily", "license": "CC-BY-4.0", "attribution": "Cite  the\n source."}
+    _stub_with_template(monkeypatch, _artifact(artifact_id="lic1"), template)
     payload = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
     assert payload["license"] == "CC-BY-4.0"
+    assert payload["sci:citation"] == "Cite the source." and "sci:doi" not in payload
+    assert document_parts.SCIENTIFIC_EXTENSION in payload["stac_extensions"]
+    schema = json.loads((Path(__file__).parent / "data" / "stac_scientific_v1.0.0.json").read_text())
+    jsonschema.validate(payload, schema)
 
 
 def test_collection_publishes_other_and_a_licence_link_for_a_bespoke_licence(

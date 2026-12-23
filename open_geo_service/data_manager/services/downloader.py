@@ -12,6 +12,7 @@ import zarr
 from geozarr_toolkit import MultiscalesConventionMetadata, create_geozarr_attrs
 from topozarr import CoarseningMethod
 from topozarr.coarsen import create_pyramid
+from topozarr.metadata import strip_geozarr_attrs
 from xarray.backends.zarr import FillValueCoder
 
 from open_geo_service import storage
@@ -767,9 +768,10 @@ def write_to_icechunk_store(
         for level_encoding in pyramid.encoding.values():
             for name in time_coords:
                 level_encoding[name] = _time_coord_encoding(ds, name, _ROOT_TIME_COORD_MAX_CHUNK)
-        # Pyramid.write() writes the root group attributes from ``pyramid.attrs``,
-        # so merge the GeoZarr conventions (multiscales / proj / spatial) in here.
-        pyramid.attrs.update(geozarr_attrs)
+        # Pyramid.write() writes the root group attributes from ``pyramid.attrs`` alone, so merge
+        # in the dataset's own (a template's licence and attribution), as the flat write keeps
+        # them, and the GeoZarr conventions (multiscales / proj / spatial).
+        pyramid.attrs.update({**strip_geozarr_attrs(ds.attrs), **pyramid.attrs, **geozarr_attrs})
 
         # Keep the no-data sentinel consistent across pyramid levels so the map
         # renders the same pixels transparent at every zoom. topozarr keeps an integer

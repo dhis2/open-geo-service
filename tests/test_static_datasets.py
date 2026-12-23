@@ -34,7 +34,9 @@ class ElevationPlugin(BaseDatasetPlugin):
         x = np.arange(bbox[0] + 0.05, bbox[2], 0.1)
         y = np.arange(bbox[3] - 0.05, bbox[1], -0.1)
         data = np.full((y.size, x.size), value, dtype="float32")
-        return xr.Dataset({"elevation": (("y", "x"), data)}, coords={"y": y, "x": x})
+        # The source's own product, which the store must not claim to be.
+        attrs = {"title": "Global elevation"}
+        return xr.Dataset({"elevation": (("y", "x"), data)}, coords={"y": y, "x": x}, attrs=attrs)
 
 
 class SeriesInDisguisePlugin(BaseDatasetPlugin):
@@ -81,6 +83,8 @@ _TEMPLATES = """
     spatial:
       bbox: [-180, -90, 180, 90]
   source_url: https://example.org/source
+  license: CC-BY-4.0
+  attribution: Elevation from the example source.
   ingestion:
     plugin: tests.test_static_datasets.ElevationPlugin
   units: m
@@ -152,6 +156,9 @@ def test_a_static_dataset_is_ingested_without_a_time_axis(client: TestClient, st
     assert response.status_code in (200, 201), response.text
     store = _store(dataset_id)
     assert set(store["elevation"].dims) == {"y", "x"} and "t" not in store.coords
+    assert "title" not in store.attrs
+    assert store.attrs["license"] == "CC-BY-4.0"
+    assert store.attrs["attribution"] == "Elevation from the example source."
     listed = client.get(f"/datasets/{dataset_id}").json()
     assert listed["extent"]["temporal"] == {"start": None, "end": None}
     assert listed.get("period_type") is None

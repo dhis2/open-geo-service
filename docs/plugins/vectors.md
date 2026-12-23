@@ -89,7 +89,7 @@ id, since values aggregated to the wrong feature would otherwise go unnoticed.
 | `provider` | no | The `@feature_provider` name to call |
 | `params` | no | Keyword arguments for the provider |
 | `source_url` | with `provider` | The source's own page, published as the collection's `via` link |
-| `description`, `license`, `attribution`, `providers` | no | Shown on the data source's page in the web app and in the catalog |
+| `description`, `license`, `attribution`, `providers` | no | Shown on the data source's page in the web app and in the catalog, `attribution` as the collection's `sci:citation` |
 
 A template without a `provider` only describes a collection that an operator registers by hand;
 nothing refreshes it. A template with the same `id` as a built-in one replaces it.

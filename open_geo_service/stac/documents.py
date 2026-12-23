@@ -17,6 +17,7 @@ from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
+from open_geo_service.shared.cf import template_attribution
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import path_segment
 from open_geo_service.stac import feature_collection, provenance, raster_collection, services, table_collection
@@ -148,9 +149,9 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
         else feature_collection._feature_collection_description(dataset_id, artifact, template)
     )
     lines = [f"# {artifact.dataset_name}", "", description, "", "## Licence", "", licence_text]
-    attribution = template.get("attribution")
-    if isinstance(attribution, str) and attribution.strip():
-        lines += ["", f"Attribution: {attribution.strip()}"]
+    attribution = template_attribution(template)
+    if attribution:
+        lines += ["", f"Attribution: {attribution}"]
     lines += ["", "## Provenance", ""]
     # The providers the STAC document publishes, this instance last as processor and host, so the
     # two documents agree.
