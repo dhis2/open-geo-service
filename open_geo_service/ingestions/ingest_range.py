@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from fastapi import HTTPException
 
 from open_geo_service.data_registry.services import datasets as registry_datasets
-from open_geo_service.shared.time import datetime_to_period_string, has_calendar_periods
+from open_geo_service.shared.time import (
+    datetime_to_period_string,
+    has_calendar_periods,
+    parse_period_string_to_datetime,
+)
 from open_geo_service.tables.templates import is_table_template
 
 _log = logging.getLogger(__name__)
@@ -71,6 +75,69 @@ def ensure_start_given(template: dict[str, Any], start: str | None) -> None:
                 "Only data sources declaring 'temporal_direction: future' (e.g. forecasts) may omit it."
             ),
         )
+
+
+def ensure_not_shortened(dataset_id: str, start: str | None, end: str | None, *, overwrite: bool) -> None:
+    """Raise 409 when an overwrite would start after the published dataset's first period or end before its last.
+
+    A published dataset is never shortened, by a sync or an openEO publication either, so what
+    is computed or delivered from it never keeps periods it no longer has (CLIM-2071).
+    The same range or a wider one is allowed, so an overwrite can still fetch the held periods
+    again. Checked before an ingestion is queued, as `ensure_start_given` is.
+    """
+    if not overwrite:
+        return
+    from open_geo_service.ingestions.services import latest_published_raster_artifact
+
+    published = latest_published_raster_artifact(dataset_id)
+    if published is None:
+        return
+    held = published.coverage.temporal
+    side = shortened_side(held.start, held.end, (start or "").strip() or None, (end or "").strip() or None)
+    if side is None:
+        return
+    raise HTTPException(
+        status_code=409,
+        detail=(
+            f"Overwriting '{dataset_id}' from {start or 'its first period'} to {end or 'the latest'} would shorten it: "
+            f"it is published with {held.start} to {held.end}. Overwrite at least that range, or, to keep a "
+            "shorter one, delete the dataset and ingest it again."
+        ),
+    )
+
+
+def shortened_side(
+    held_start: str | None, held_end: str | None, start: str | None, end: str | None
+) -> Literal["starts", "ends"] | None:
+    """Where ``start`` to ``end`` would leave out part of ``held_start`` to ``held_end``.
+
+    "starts" when it starts later, "ends" when it ends earlier, None when it covers all of it. A
+    boundary missing on either side is not compared. Periods compare by when they start, so a
+    range held as dates (``2025-12-29``) and one given as weeks (``2026-W01``) compare correctly;
+    labels that name no date (a climatology's ordinal days) compare as text.
+    """
+    sides: tuple[tuple[Literal["starts", "ends"], str | None, str | None], ...] = (
+        ("starts", held_start, start),
+        ("ends", held_end, end),
+    )
+    for side, held, new in sides:
+        if held is None or new is None:
+            continue
+        held_at, new_at = _period_start(held), _period_start(new)
+        if held_at is not None and new_at is not None:
+            shorter = new_at > held_at if side == "starts" else new_at < held_at
+        else:
+            shorter = new > held if side == "starts" else new < held
+        if shorter:
+            return side
+    return None
+
+
+def _period_start(label: str) -> datetime | None:
+    try:
+        return parse_period_string_to_datetime(label)
+    except (ValueError, TypeError):
+        return None
 
 
 def period_value(value: str, period: str) -> str:
