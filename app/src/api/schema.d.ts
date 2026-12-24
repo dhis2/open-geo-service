@@ -2903,6 +2903,40 @@ export interface components {
          */
         JobType: "process";
         /**
+         * ListedWorkflow
+         * @description A workflow as GET /process_graphs lists it: the record, and where it comes from.
+         */
+        ListedWorkflow: {
+            /** Description */
+            description?: string | null;
+            /** Id */
+            id: string;
+            /** Links */
+            links?: {
+                [key: string]: unknown;
+            }[];
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            }[];
+            /** Process Graph */
+            process_graph?: {
+                [key: string]: unknown;
+            };
+            /** Returns */
+            returns?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Stored
+             * @description True for a workflow saved through PUT /process_graphs and kept in this instance's state; false for a built-in or plugin workflow, read from its file.
+             * @default false
+             */
+            stored: boolean;
+            /** Summary */
+            summary?: string | null;
+        };
+        /**
          * LookupChoice
          * @description One choice: the value stored and how the destination names it.
          */
@@ -4124,7 +4158,7 @@ export interface components {
                 [key: string]: unknown;
             }[];
             /** Processes */
-            processes: components["schemas"]["WorkflowRecord"][];
+            processes: components["schemas"]["ListedWorkflow"][];
         };
         /**
          * WorkflowRecord

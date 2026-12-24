@@ -2329,6 +2329,81 @@
     "title": "JobType",
     "type": "string"
    },
+   "ListedWorkflow": {
+    "description": "A workflow as GET /process_graphs lists it: the record, and where it comes from.",
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "links": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Links",
+      "type": "array"
+     },
+     "parameters": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Parameters",
+      "type": "array"
+     },
+     "process_graph": {
+      "additionalProperties": true,
+      "title": "Process Graph",
+      "type": "object"
+     },
+     "returns": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Returns"
+     },
+     "stored": {
+      "default": false,
+      "description": "True for a workflow saved through PUT /process_graphs and kept in this instance's state; false for a built-in or plugin workflow, read from its file.",
+      "title": "Stored",
+      "type": "boolean"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Summary"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "ListedWorkflow",
+    "type": "object"
+   },
    "LookupChoice": {
     "description": "One choice: the value stored and how the destination names it.",
     "properties": {
@@ -4988,7 +5063,7 @@
      },
      "processes": {
       "items": {
-       "$ref": "#/components/schemas/WorkflowRecord"
+       "$ref": "#/components/schemas/ListedWorkflow"
       },
       "title": "Processes",
       "type": "array"

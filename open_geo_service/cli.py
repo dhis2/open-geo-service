@@ -1,17 +1,38 @@
-"""Command-line entry point for running the Open Geo Service with uvicorn."""
+"""Command-line entry point: run the Open Geo Service with uvicorn, or export and apply an instance manifest."""
 
+from __future__ import annotations
+
+import argparse
 import logging
 import os
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import uvicorn
 
 import open_geo_service.startup  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
+if TYPE_CHECKING:
+    from open_geo_service.instance_manifest.instance import Instance
+
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 9000
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    """Start the server, or run the subcommand named in *argv* (the command line by default).
+
+    With no subcommand it serves, as it always has, so a container's command needs no change.
+    """
+    args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    if args.command in (None, "serve"):
+        serve()
+    else:
+        sys.exit(args.run(args))
+
+
+def serve() -> None:
     """Start the Open Geo Service server.
 
     Host, port and trusted proxy addresses come from HOST, PORT and FORWARDED_ALLOW_IPS,
@@ -36,3 +57,87 @@ def main() -> None:
         port=port,
         forwarded_allow_ips=forwarded_allow_ips,
     )
+
+
+def _parser() -> argparse.ArgumentParser:
+    from open_geo_service.instance_manifest.instance import default_address
+
+    parser = argparse.ArgumentParser(
+        prog="geoservice", description="Run Open Geo Service, or copy an instance's setup."
+    )
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("serve", help="Start the server (the default).")
+    address = argparse.ArgumentParser(add_help=False)
+    address.add_argument(
+        "--url",
+        default=default_address(),
+        help="The instance's address (default: GEOSERVICE_URL, else http://127.0.0.1:$PORT). "
+        "An operator's token is read from GEOSERVICE_TOKEN.",
+    )
+    export = commands.add_parser(
+        "export",
+        parents=[address],
+        help="Write the instance's manifest: its datasets, feature collections, access, schedules and pipelines.",
+    )
+    export.add_argument("-o", "--output", type=Path, help="The file to write (default: standard output).")
+    export.set_defaults(run=_export)
+    apply = commands.add_parser(
+        "apply", parents=[address], help="Make a running writer hold and run what a manifest lists."
+    )
+    apply.add_argument("manifest", type=Path, help="The manifest file, as export writes it.")
+    apply.add_argument("--dry-run", action="store_true", help="Only say what would change.")
+    apply.set_defaults(run=_apply)
+    return parser
+
+
+def _instance(args: argparse.Namespace) -> Instance:
+    from open_geo_service.instance_manifest.instance import Instance
+
+    return Instance(args.url, token=os.environ.get("GEOSERVICE_TOKEN") or None)
+
+
+def _export(args: argparse.Namespace) -> int:
+    from pydantic import ValidationError
+
+    from open_geo_service.instance_manifest.export import export
+    from open_geo_service.instance_manifest.instance import InstanceError
+    from open_geo_service.instance_manifest.manifest import dump
+
+    try:
+        with _instance(args) as instance:
+            text = dump(export(instance, report=lambda line: print(line, file=sys.stderr)))
+    except (InstanceError, ValidationError) as exc:
+        print(f"geoservice export: {exc}", file=sys.stderr)
+        return 1
+    if args.output is None:
+        sys.stdout.write(text)
+        return 0
+    try:
+        args.output.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"geoservice export: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _apply(args: argparse.Namespace) -> int:
+    from pydantic import ValidationError
+
+    from open_geo_service.instance_manifest.apply import apply
+    from open_geo_service.instance_manifest.instance import InstanceError
+    from open_geo_service.instance_manifest.manifest import read
+
+    try:
+        manifest = read(args.manifest)
+    except (OSError, ValueError, ValidationError) as exc:
+        print(f"geoservice apply: {args.manifest} is not a manifest: {exc}", file=sys.stderr)
+        return 2
+    try:
+        with _instance(args) as instance:
+            failed = apply(manifest, instance, dry_run=args.dry_run, report=lambda line: print(line, flush=True))
+    except InstanceError as exc:
+        print(f"geoservice apply: {exc}", file=sys.stderr)
+        return 1
+    for failure in failed:
+        print(f"Failed: {failure}", file=sys.stderr)
+    return 1 if failed else 0
