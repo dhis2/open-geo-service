@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -11,8 +10,6 @@ from open_geo_service.shared.import_lock import IMPORT_LOCK
 
 if TYPE_CHECKING:
     import xarray as xr
-
-logger = logging.getLogger(__name__)
 
 
 def convert_to(data: xr.DataArray, units: str) -> xr.DataArray:
@@ -64,22 +61,28 @@ def convert_to_declared(data: xr.DataArray, units: str, *, template: str) -> xr.
     """Return *data* converted to the *units* its dataset template declares.
 
     Converts with `convert_to` when the `units` attribute measures the same quantity on another
-    scale (`K` to `degC`, `m` to `mm`, dimensionless `""` to `%`). A source without a `units`
-    attribute, or with units the registry does not know, is returned unchanged for the caller to
-    label with *units*. A converted variable's no-data sentinel becomes NaN, so call this before
-    its `_FillValue` is read or stripped.
+    scale (`K` to `degC`, `m` to `mm`, dimensionless `""` to `%`). Units the registry does not
+    know (`people`) are returned unchanged when they match *units* exactly. A converted variable's
+    no-data sentinel becomes NaN, so call this before its `_FillValue` is read or stripped.
 
-    Raises ValueError naming the variable, both units and *template* when the units measure
-    different quantities (`mm` declared as `mm/d`): labelling would change what the values mean.
+    Raises ValueError naming the variable, its units and *template* when it has no `units`
+    attribute, when unknown units do not match exactly, or when the units measure different
+    quantities (`mm` declared as `mm/d`): labelling would change what the values mean.
     """
     current = data.attrs.get("units")
     if not isinstance(current, str):
-        logger.debug("%s declares no units, so it is labelled %r without conversion", data.name, units)
-        return data
+        raise ValueError(
+            f"{data.name} has no units, so it cannot be converted to the '{units}' dataset template "
+            f"'{template}' declares; set the units the source gives on the variable in the plugin"
+        )
     relation = compare_units(current, units)
     if relation is None:
-        logger.debug("%s: %r or %r is not a known unit, so it is labelled unconverted", data.name, current, units)
-        return data
+        if current.strip() == units.strip():
+            return data
+        raise ValueError(
+            f"{data.name} is in '{current}', which cannot be compared with the '{units}' dataset template "
+            f"'{template}' declares, as one is not a known unit; units the registry does not know must match exactly"
+        )
     if relation == "different":
         raise ValueError(
             f"{data.name} is in '{current}', which measures a different quantity from the '{units}' "

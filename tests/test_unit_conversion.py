@@ -57,9 +57,7 @@ def test_amount_as_rate_leaves_a_variable_without_units() -> None:
         ({"units": "m"}, {"units": "mm"}, [0.0, 273150.0, 300000.0]),
         ({"units": "mm/day"}, {"units": "mm/d"}, [0.0, 273.15, 300.0]),  # another spelling of the same unit
         ({"units": ""}, {"units": "%"}, [0.0, 27315.0, 30000.0]),  # dimensionless
-        ({}, {"units": "degC"}, [0.0, 273.15, 300.0]),  # no units
-        ({"units": "m of water equivalent"}, {"units": "mm"}, [0.0, 273.15, 300.0]),  # unknown units
-        ({"units": "K"}, {"units": "people"}, [0.0, 273.15, 300.0]),
+        ({"units": "people"}, {"units": "people"}, [0.0, 273.15, 300.0]),  # unknown units that match exactly
         # Class codes: never converted, whatever the units say.
         ({"units": "%"}, {"units": "1", "classes": [{"value": 10, "label": "Cropland"}]}, [0.0, 273.15, 300.0]),
     ],
@@ -77,17 +75,28 @@ def test_a_variable_is_converted_to_its_templates_units_only_when_they_measure_t
     assert out.attrs["GRIB_stepType"] == "instant"
 
 
+_OTHER_QUANTITY = "which measures a different quantity"
+_NOT_COMPARABLE = "which cannot be compared"
+
+
 @pytest.mark.parametrize(
-    ("source", "template"),
+    ("source", "template", "reason"),
     [
-        ("mm", "mm/d"),  # an amount per step declared as a rate
-        ("m", "mm/d"),
-        ("kg m-2 s-1", "mm/d"),  # a flux, which labelling would scale by 1/86400
-        ("", "degC"),  # dimensionless
+        ({"units": "mm"}, "mm/d", _OTHER_QUANTITY),  # an amount per step declared as a rate
+        ({"units": "m"}, "mm/d", _OTHER_QUANTITY),
+        ({"units": "kg m-2 s-1"}, "mm/d", _OTHER_QUANTITY),  # a flux, which labelling would scale by 1/86400
+        ({"units": ""}, "degC", _OTHER_QUANTITY),  # dimensionless
+        # Labelled unconverted, 300 K would be stored as 300 degC.
+        ({}, "degC", "v has no units"),
+        ({"units": "unknown"}, "degC", _NOT_COMPARABLE),  # a placeholder, as GRIB leaves
+        ({"units": "m of water equivalent"}, "mm", _NOT_COMPARABLE),
+        ({"units": "K"}, "people", _NOT_COMPARABLE),
     ],
 )
-def test_a_variable_in_units_of_another_quantity_is_refused(source: str, template: str) -> None:
-    ds = xr.Dataset({"v": ("x", np.array([1.0]), {"units": source})})
+def test_a_variable_whose_units_cannot_be_converted_to_its_templates_is_refused(
+    source: dict[str, str], template: str, reason: str
+) -> None:
+    ds = xr.Dataset({"v": ("x", np.array([1.0]), source)})
 
-    with pytest.raises(ValueError, match=rf"v is in '{source}', .* from the '{template}' dataset template 't'"):
+    with pytest.raises(ValueError, match=rf"{reason}.* the '{template}' dataset template 't' declares"):
         convert_to_template_units(ds, {"id": "t", "variable": "v", "units": template})
