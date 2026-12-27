@@ -1503,6 +1503,11 @@ def test_the_variants_of_a_dataset_link_each_other_and_its_template_adds_keyword
     monkeypatch.setattr(
         raster_collection.registry_datasets, "get_dataset", lambda dataset_id: templates.get(dataset_id)
     )
+    monkeypatch.setattr(
+        raster_collection.registry_datasets,
+        "list_datasets",
+        lambda: [{"id": dataset_id, **template} for dataset_id, template in templates.items()],
+    )
     monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
 
     def related(dataset_id: str) -> list[str]:

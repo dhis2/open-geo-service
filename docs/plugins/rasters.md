@@ -307,7 +307,10 @@ The dataset it names and its variants are one group, named by that dataset. A va
 variant joins the group of the first. Each published collection of a group links the others as
 `related`, so a client can offer them as one layer with a choice of period and statistic: what
 sets them apart is the period in the time dimension's `step` and the statistic in the variable's
-`cf:cell_methods`, so declare `cell_methods` on each. The web interface lists a group as one
+`cf:cell_methods`, so declare `cell_methods` on each. A variant that differs in neither, such as
+another resolution or a preliminary release, is told apart by its name. A `variant_of` that
+names no template, or leads round in a loop, is warned about at startup and its template listed
+on its own. The web interface lists a group as one
 entry, and the [Python client](../interfaces/python.md) and
 [JavaScript library](../interfaces/javascript.md) read it with `variants()`.
 

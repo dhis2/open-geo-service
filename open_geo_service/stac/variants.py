@@ -16,7 +16,8 @@ def variant_links(dataset_id: str, where: stac_links.Links) -> list[dict[str, st
     of them. The catalog is rewritten from the records on each publish, so a variant published
     later is linked from the collections published before it.
     """
-    template_of = registry_datasets.get_dataset
+    # One read of the templates per collection: each lookup through `get_dataset` reads them all.
+    template_of = {template["id"]: template for template in registry_datasets.list_datasets()}.get
     main = main_of(dataset_id, template_of)
     links: list[dict[str, str]] = []
     for other_id, other in sorted(ingestion_services.stac_eligible_artifacts_by_dataset().items()):

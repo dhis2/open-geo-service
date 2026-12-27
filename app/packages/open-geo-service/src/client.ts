@@ -70,7 +70,7 @@ export class GeoService {
         return (
             [collection, ...others]
                 .map(describeVariant)
-                // By code point, as the Python client sorts
+                // As the Python client sorts, for any title written in the Basic Multilingual Plane
                 .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
         )
     }

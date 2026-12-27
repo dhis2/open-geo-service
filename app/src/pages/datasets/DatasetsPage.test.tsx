@@ -63,13 +63,21 @@ test('lists the variants of a dataset with it, from the data sources they were i
     ]
     renderApp('/datasets?type=raster', {
         ...FRAME,
-        'GET /datasets': { items: [datasets.items[0], daily] },
+        // Two datasets made from a data source in no group are listed apart.
+        'GET /datasets': {
+            items: [
+                datasets.items[0],
+                daily,
+                { ...daily, dataset_id: 'pop_a', dataset_name: 'Population A', source_dataset_id: 'worldpop' },
+                { ...daily, dataset_id: 'pop_b', dataset_name: 'Population B', source_dataset_id: 'worldpop' },
+            ],
+        },
         'GET /data-sources': sources,
     })
     const variant = await screen.findByText('monthly sum')
     expect(variant.getAttribute('href')).toBe('/datasets/chirps3_precipitation_monthly')
     expect(screen.getByText('Precipitation (CHIRPS3, daily)')).toBeTruthy()
-    expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
+    expect(screen.getByText('Showing 1–3 of 3')).toBeTruthy()
 })
 
 test('searches by name, source or variable', async () => {

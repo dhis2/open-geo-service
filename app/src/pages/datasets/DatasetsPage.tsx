@@ -19,7 +19,8 @@ import { instanceUrl } from '../../app/config'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, periodRange, type DatasetKind } from '../../format'
-import { groupVariants, mainOf, statisticOf, variantLabels, type Grouped } from '../../variants'
+import { timeStatistic } from 'open-geo-service'
+import { groupVariants, mainOf, variantLabels, type Grouped } from '../../variants'
 import type { DataSource } from '../dataSources/dataSource'
 import styles from './DatasetsPage.module.css'
 
@@ -76,17 +77,17 @@ function Browser({ items, sources }: { items: Schemas['DatasetRecord'][]; source
     const source = useMemo(() => new Map((sources ?? []).map((s) => [s.id, s])), [sources])
     const datasets = useMemo(() => items.map((item) => describe(item, source)), [items, source])
     const variantOf = (id: string) => source.get(id)?.variant_of
+    // A dataset whose data source is in no group stands alone, even beside another made from it.
+    const named = new Set((sources ?? []).map((s) => s.variant_of).filter(Boolean))
+    const groupOf = (d: Dataset) =>
+        variantOf(d.sourceId) || named.has(d.sourceId) ? mainOf(d.sourceId, variantOf) : `dataset:${d.id}`
     const shown = datasets.filter(
         (d) =>
             (!text || d.search.includes(text.toLowerCase())) &&
             (kind === 'all' || d.kind === kind) &&
             (status === 'all' || d.status === status),
     )
-    const groups = groupVariants(
-        shown,
-        (d) => d.sourceId,
-        (id) => mainOf(id, variantOf),
-    )
+    const groups = groupVariants(shown, (d) => d.sourceId, groupOf)
     return (
         <>
             <div className={styles.toolbar}>
@@ -150,7 +151,7 @@ function describe(item: Schemas['DatasetRecord'], sources: Map<string, DataSourc
         status: item.publication.status === 'published' ? 'published' : 'unpublished',
         period: periodRange(item.extent),
         periodType: item.period_type ?? null,
-        statistic: statisticOf(sources.get(sourceId)?.cell_methods),
+        statistic: timeStatistic(sources.get(sourceId)?.cell_methods),
         sourceId,
         units: item.units ?? null,
         source: item.source ?? null,

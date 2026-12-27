@@ -13,8 +13,13 @@ export type Variant = {
     collection: Collection
 }
 
-// `time: maximum`, or `t: mean` from a store that names its axis `t`, among other methods.
-const TIME_METHOD = /(?:^|\s)(?:time|t):\s*([a-z_]+)/
+/**
+ * The statistic over time in CF cell methods, such as `maximum` in `time: maximum` (or `t: mean`
+ * from a store that names its axis `t`); null when none is over time.
+ */
+export function timeStatistic(cellMethods: string | null | undefined): string | null {
+    return /(?:^|\s)(?:time|t):\s*([a-z_]+)/.exec(cellMethods ?? '')?.[1] ?? null
+}
 
 /** What tells one variant of a group from the others, read from its collection. */
 export function describeVariant(collection: Collection): Variant {
@@ -24,7 +29,7 @@ export function describeVariant(collection: Collection): Variant {
         (variable) => (variable.type ?? 'data') === 'data',
     )
     const methods = variables.flatMap((variable) => variable['cf:cell_methods'] ?? [])
-    const statistic = methods.map((method) => TIME_METHOD.exec(method)?.[1]).find(Boolean) ?? null
+    const statistic = methods.map(timeStatistic).find(Boolean) ?? null
     return {
         title: collection.title ?? collection.id ?? '',
         period: typeof step === 'string' ? step : null,

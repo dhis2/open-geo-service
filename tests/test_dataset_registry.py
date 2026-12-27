@@ -5,6 +5,7 @@ import pytest
 
 from open_geo_service import config as api_config
 from open_geo_service import plugin_discovery
+from open_geo_service.data_registry import variants
 from open_geo_service.data_registry.services import datasets
 
 
@@ -143,6 +144,21 @@ def test_dataset_registry_rejects_a_malformed_variant_of_or_keywords(
 
     with pytest.raises(ValueError, match=message.replace("[", r"\[")):
         datasets.list_datasets()
+
+
+def test_a_variant_of_that_leads_nowhere_is_found() -> None:
+    templates = [
+        {"id": "a", "variant_of": "b"},
+        {"id": "b", "variant_of": "a"},
+        {"id": "typo", "variant_of": "missing"},
+        {"id": "daily"},
+        {"id": "monthly", "variant_of": "daily"},
+    ]
+    assert variants.unresolved(templates) == {
+        "a": "'variant_of' leads round in a loop",
+        "b": "'variant_of' leads round in a loop",
+        "typo": "'variant_of' names 'missing', which no dataset template has",
+    }
 
 
 def test_dataset_registry_rejects_blank_sync_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

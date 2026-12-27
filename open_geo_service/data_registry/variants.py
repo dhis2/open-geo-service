@@ -36,6 +36,21 @@ def check_keywords(template: dict[str, Any], *, where: str) -> None:
         raise ValueError(f"{where}: 'keywords' must be a list of words")
 
 
+def unresolved(templates: list[dict[str, Any]]) -> dict[str, str]:
+    """The templates whose `variant_of` leads nowhere, each with why: an id no template has, or a loop."""
+    by_id = {template["id"]: template for template in templates}
+    problems: dict[str, str] = {}
+    for template in templates:
+        main = template.get("variant_of")
+        if not isinstance(main, str):
+            continue
+        if main not in by_id:
+            problems[template["id"]] = f"'variant_of' names '{main}', which no dataset template has"
+        elif by_id.get(main_of(template["id"], by_id.get), {}).get("variant_of"):
+            problems[template["id"]] = "'variant_of' leads round in a loop"
+    return problems
+
+
 def main_of(dataset_id: str, template_of: Callable[[str], dict[str, Any] | None]) -> str:
     """The dataset a group is named by: *dataset_id*, or the one its `variant_of` leads to.
 

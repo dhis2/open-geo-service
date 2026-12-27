@@ -19,4 +19,4 @@ export {
 export { featureCollection, type Feature, type FeatureCollection } from './tables/export.js'
 export { type Geometry } from './tables/geometry.js'
 export { type TableStyle, type TableValues } from './tables/style.js'
-export { type Variant } from './variants.js'
+export { timeStatistic, type Variant } from './variants.js'

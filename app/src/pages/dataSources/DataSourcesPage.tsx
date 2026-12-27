@@ -20,7 +20,8 @@ import { useDatasets, useDataSources } from '../../api/queries'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, type DatasetKind } from '../../format'
-import { groupVariants, mainOf, statisticOf, variantLabels, type Grouped } from '../../variants'
+import { timeStatistic } from 'open-geo-service'
+import { groupVariants, mainOf, variantLabels, type Grouped } from '../../variants'
 import {
     featureLevel,
     ingestedFrom,
@@ -108,7 +109,7 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
         groupVariants(
             items,
             (c) => c.id,
-            (id) => mainOf(id, (other) => variantOf.get(other)),
+            (c) => mainOf(c.id, (other) => variantOf.get(other)),
         )
     const fetched = grouped(shown.filter((c) => !c.derived))
     const derived = grouped(shown.filter((c) => c.derived))
@@ -215,7 +216,7 @@ function describe(source: DataSource, ingested: boolean): Item {
             Boolean,
         ),
         period,
-        statistic: statisticOf(source.cell_methods),
+        statistic: timeStatistic(source.cell_methods),
         variantOf: source.variant_of,
         derived,
         status: source.status,
