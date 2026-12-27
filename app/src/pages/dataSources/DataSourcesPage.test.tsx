@@ -10,8 +10,34 @@ const sources = [
         variable: 'precip',
         period_type: 'daily',
         units: 'mm',
+        cell_methods: 'time: sum',
         source: 'CHIRPS v3',
         ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3DailyPlugin' },
+        itemType: 'coverage',
+        ingestable: true,
+        license: { label: 'CC-BY-4.0', url: null, obligations: ['attribution'] },
+    },
+    // Its variants, listed with it rather than on their own.
+    {
+        id: 'chirps3_precipitation_monthly',
+        name: 'Precipitation (CHIRPS3, monthly)',
+        variant_of: 'chirps3_precipitation_daily',
+        period_type: 'monthly',
+        ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3DailyPlugin' },
+        cell_methods: 'time: sum',
+        source: 'CHIRPS v3',
+        itemType: 'coverage',
+        ingestable: true,
+        license: { label: 'CC-BY-4.0', url: null, obligations: ['attribution'] },
+    },
+    {
+        id: 'chirps3_precipitation_daily_prelim',
+        name: 'Precipitation (CHIRPS3, preliminary)',
+        variant_of: 'chirps3_precipitation_daily',
+        period_type: 'daily',
+        ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3DailyPlugin' },
+        cell_methods: 'time: sum',
+        source: 'CHIRPS v3',
         itemType: 'coverage',
         ingestable: true,
         license: { label: 'CC-BY-4.0', url: null, obligations: ['attribution'] },
@@ -97,6 +123,9 @@ test('lists what can be fetched or derived, of every kind, and marks what is ing
     expect(screen.getByText('ODbL-1.0')).toBeTruthy()
     expect(screen.getByText('Unknown provider')).toBeTruthy()
     expect(await screen.findByText('Ingested')).toBeTruthy()
+    // Variants are named by their period and statistic, or by their name where those match another's.
+    expect(screen.getByText('monthly sum').getAttribute('href')).toBe('/data-sources/chirps3_precipitation_monthly')
+    expect(screen.getByText('Precipitation (CHIRPS3, preliminary)').closest('p')?.textContent).toContain('Also:')
 
     // A derived dataset says what produced it in place of a provider, and whether it can be created.
     fireEvent.click(screen.getByText('Derived (2)'))
@@ -110,6 +139,12 @@ test('lists what can be fetched or derived, of every kind, and marks what is ing
     expect(screen.getByText('Fetched (1)')).toBeTruthy()
     expect(screen.getByText('Derived (0)')).toBeTruthy()
     expect(screen.getByText('No derived data sources match.')).toBeTruthy()
+    // A variant the search finds without the dataset it is a variant of is listed on its own.
+    fireEvent.click(screen.getByText('Fetched (1)'))
+    fireEvent.change(screen.getByPlaceholderText('Name, provider or variable'), { target: { value: 'monthly' } })
+    expect(screen.getByText('Precipitation (CHIRPS3, monthly)').closest('a')?.getAttribute('href')).toBe(
+        '/data-sources/chirps3_precipitation_monthly',
+    )
 })
 
 test('filters by type from the address, and shows the list view', async () => {

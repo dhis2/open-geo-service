@@ -216,6 +216,8 @@ from the dimension's metadata, so there's nothing extra to configure.
 | `attribution` | No      | The credit or citation the licence asks for, as the source gives it. Published as the STAC collection's `sci:citation`, and written with the licence to the root of the dataset's store, so a reader that opens the store without the catalogue still has both |
 | `description` | No      | What the dataset holds, in a sentence or two. Published in `GET /data-sources`, `/datasets/{id}` and the STAC collection, so write it for whoever uses the data |
 | `produced_by` | No      | The workflow that produces a non-ingestable template, or its recipe. See [Derived datasets](#derived-datasets) |
+| `variant_of` | No       | The id of the template this one is a variant of: the same variable from the same source at another period, statistic or resolution. See [Variants](#variants) |
+| `keywords`   | No       | Words that describe the data's subject, such as `air temperature` or `drought`, added to the STAC collection's `keywords`. Not the licence, units or period, which have fields of their own |
 
 **Period and sync**
 
@@ -287,6 +289,31 @@ class ElevationPlugin(BaseDatasetPlugin):
 
 A template without `ingestion.plugin` is not fetched but produced by a workflow, such as an
 anomaly, a normal or a change raster. See [Derived datasets](../datasets/derived-datasets.md).
+
+### Variants
+
+The daily maximum of a variable is the same data as its daily mean, summarised another way, and
+its monthly mean is the same data at another period. Each is a dataset of its own, with its own
+template and store, and a template says which dataset it is a variant of:
+
+```yaml
+- id: era5land_temperature_daily_max
+  name: 2m temperature daily maximum (ERA5-Land)
+  variant_of: era5land_temperature_daily
+  cell_methods: "time: maximum"
+```
+
+The dataset it names and its variants are one group, named by that dataset. A variant of a
+variant joins the group of the first. Each published collection of a group links the others as
+`related`, so a client can offer them as one layer with a choice of period and statistic: what
+sets them apart is the period in the time dimension's `step` and the statistic in the variable's
+`cf:cell_methods`, so declare `cell_methods` on each. The web interface lists a group as one
+entry, and the [Python client](../interfaces/python.md) and
+[JavaScript library](../interfaces/javascript.md) read it with `variants()`.
+
+The values of each variant stay in a store of their own rather than as variables of one store:
+daily and monthly data have different time axes, an array holds one cell method as CF requires,
+and each variant can be ingested and made available on its own.
 
 ### Dekads: a period type with no fixed length
 

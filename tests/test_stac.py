@@ -1478,3 +1478,40 @@ def test_a_workflow_output_links_the_sources_of_its_inputs(client: TestClient, m
 
     assert [link["href"] for link in payload["links"] if link["rel"] == "via"] == [source_page]
     assert payload["providers"][-1]["roles"] == ["processor", "host"]
+
+
+def test_the_variants_of_a_dataset_link_each_other_and_its_template_adds_keywords(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every published collection of a group links the others as `related`; a variant of a variant
+    joins the group of the first."""
+    templates: dict[str, dict] = {
+        "temp_daily": {"period_type": "daily", "keywords": ["air temperature", " heat "]},
+        "temp_daily_max": {"period_type": "daily", "variant_of": "temp_daily"},
+        "temp_monthly": {"period_type": "monthly", "variant_of": "temp_daily_max"},
+        "precip_daily": {"period_type": "daily"},
+    }
+    artifacts = {
+        dataset_id: _artifact(
+            artifact_id=f"a-{dataset_id}", dataset_id=dataset_id, dataset_name=dataset_id, managed_dataset_id=dataset_id
+        )
+        for dataset_id in templates
+    }
+    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=list(artifacts.values())))
+    monkeypatch.setattr(ingestion_services, "stac_eligible_artifacts_by_dataset", lambda: artifacts)
+    monkeypatch.setattr(ingestion_services, "recorded_inputs", lambda record: [])
+    monkeypatch.setattr(
+        raster_collection.registry_datasets, "get_dataset", lambda dataset_id: templates.get(dataset_id)
+    )
+    monkeypatch.setattr(raster_collection, "_build_collection_with_xstac", lambda **_: _minimal_xstac_payload())
+
+    def related(dataset_id: str) -> list[str]:
+        payload = client.get(f"/stac/rasters/{dataset_id}/collection.json").json()
+        return [link["title"] for link in payload["links"] if link["rel"] == "related"]
+
+    assert related("temp_daily") == ["temp_daily_max", "temp_monthly"]
+    assert related("temp_monthly") == ["temp_daily", "temp_daily_max"]
+    assert related("precip_daily") == []
+
+    keywords = raster_collection._keywords(artifacts["temp_daily"], templates["temp_daily"])
+    assert keywords == ["temp_daily", "precip", "air temperature", "heat"]

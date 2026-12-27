@@ -114,6 +114,37 @@ def test_dataset_registry_rejects_unsupported_sync_kind(
         datasets.list_datasets()
 
 
+@pytest.mark.parametrize(
+    ("declared", "message"),
+    [
+        ("variant_of: grouped", "'variant_of' names the template itself"),
+        ("variant_of: [daily]", "'variant_of' must be the id of another dataset template"),
+        ("variant_of: a/b", "invalid variant_of 'a/b'"),
+        ("keywords: heat", "'keywords' must be a list of words"),
+        ("keywords: [heat, '']", "'keywords' must be a list of words"),
+    ],
+)
+def test_dataset_registry_rejects_a_malformed_variant_of_or_keywords(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, declared: str, message: str
+) -> None:
+    (tmp_path / "grouped.yaml").write_text(
+        f"""
+- id: grouped
+  name: Grouped
+  variable: value
+  period_type: daily
+  {declared}
+  sync:
+    kind: static
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(datasets, "CONFIGS_DIR", tmp_path)
+
+    with pytest.raises(ValueError, match=message.replace("[", r"\[")):
+        datasets.list_datasets()
+
+
 def test_dataset_registry_rejects_blank_sync_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A blank version reads as 'none declared' and would silently disable release detection."""
     registry_file = tmp_path / "blank_sync_version.yaml"

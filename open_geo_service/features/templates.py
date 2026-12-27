@@ -25,6 +25,7 @@ from typing import Any
 import yaml
 
 from open_geo_service import config as api_config
+from open_geo_service.data_registry import variants
 from open_geo_service.shared.urls import has_refused_id, require_segment_safe_id
 
 logger = logging.getLogger(__name__)
@@ -247,6 +248,7 @@ def _validate_feature_template(template: object, *, source: str) -> None:
     # (`store.validate_collection_id`); checked here too so the error names the template file
     # rather than surfacing only much later, at the first refresh.
     require_segment_safe_id(template_id, "feature template id", where=source)
+    variants.check_keywords(template, where=f"Feature template '{template_id}' in {source}")
 
     name = template.get("name")
     if not isinstance(name, str) or not name.strip():

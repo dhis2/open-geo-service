@@ -20,6 +20,7 @@ import { useDatasets, useDataSources } from '../../api/queries'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, type DatasetKind } from '../../format'
+import { groupVariants, mainOf, statisticOf, variantLabels, type Grouped } from '../../variants'
 import {
     featureLevel,
     ingestedFrom,
@@ -42,6 +43,8 @@ type Item = {
     kind: DatasetKind
     chips: string[]
     period: string
+    statistic: string | null
+    variantOf?: string
     derived: boolean
     status: DataSource['status']
     ingested: boolean
@@ -100,8 +103,15 @@ function Browser({ sources, ingested }: { sources: DataSource[]; ingested: (id: 
             (kind === 'all' || c.kind === kind) &&
             (period === 'all' || c.period === period),
     )
-    const fetched = shown.filter((c) => !c.derived)
-    const derived = shown.filter((c) => c.derived)
+    const variantOf = new Map(cards.map((c) => [c.id, c.variantOf]))
+    const grouped = (items: Item[]) =>
+        groupVariants(
+            items,
+            (c) => c.id,
+            (id) => mainOf(id, (other) => variantOf.get(other)),
+        )
+    const fetched = grouped(shown.filter((c) => !c.derived))
+    const derived = grouped(shown.filter((c) => c.derived))
     const tab = params.get('tab') === 'derived' ? 'derived' : 'fetched'
 
     if (cards.length === 0) {
@@ -205,15 +215,27 @@ function describe(source: DataSource, ingested: boolean): Item {
             Boolean,
         ),
         period,
+        statistic: statisticOf(source.cell_methods),
+        variantOf: source.variant_of,
         derived,
         status: source.status,
         ingested,
-        search: [source.name, source.id, provider, source.variable].join(' ').toLowerCase(),
+        search: [source.name, source.id, provider, source.variable, ...(source.keywords ?? [])].join(' ').toLowerCase(),
     }
 }
 
 /** One tab of the list, fetched or derived, with its own count and paging. */
-function Results({ lead, cards, empty, view }: { lead: string; cards: Item[]; empty: string; view: 'tiles' | 'list' }) {
+function Results({
+    lead,
+    cards,
+    empty,
+    view,
+}: {
+    lead: string
+    cards: Grouped<Item>[]
+    empty: string
+    view: 'tiles' | 'list'
+}) {
     const [page, setPage] = useState(0)
     const pages = Math.max(1, Math.ceil(cards.length / PAGE_SIZE))
     const current = Math.min(page, pages - 1)
@@ -248,11 +270,11 @@ function Results({ lead, cards, empty, view }: { lead: string; cards: Item[]; em
 }
 const href = (item: Item) => `/data-sources/${encodeURIComponent(item.id)}`
 
-function Tiles({ cards }: { cards: Item[] }) {
+function Tiles({ cards }: { cards: Grouped<Item>[] }) {
     return (
         <div className={styles.tiles}>
-            {cards.map((c) => (
-                <Card key={c.id}>
+            {cards.map(({ item: c, variants }) => (
+                <Card key={c.id} className={styles.card}>
                     <Link className={styles.tile} to={href(c)}>
                         <SourceStatus
                             derived={c.derived}
@@ -267,13 +289,14 @@ function Tiles({ cards }: { cards: Item[] }) {
                         {c.description && <p className={styles.description}>{c.description}</p>}
                         <Chips card={c} />
                     </Link>
+                    <Variants item={c} variants={variants} />
                 </Card>
             ))}
         </div>
     )
 }
 
-function List({ cards }: { cards: Item[] }) {
+function List({ cards }: { cards: Grouped<Item>[] }) {
     return (
         <DataTable>
             <DataTableHead>
@@ -285,11 +308,12 @@ function List({ cards }: { cards: Item[] }) {
                 </DataTableRow>
             </DataTableHead>
             <DataTableBody>
-                {cards.map((c) => (
+                {cards.map(({ item: c, variants }) => (
                     <DataTableRow key={c.id}>
                         <DataTableCell>
                             <Link to={href(c)}>{c.name}</Link>{' '}
                             <SourceStatus derived={c.derived} status={c.status} held={c.ingested} />
+                            <Variants item={c} variants={variants} />
                         </DataTableCell>
                         <DataTableCell>{c.provider}</DataTableCell>
                         <DataTableCell>{c.kind}</DataTableCell>
@@ -308,5 +332,22 @@ function Chips({ card }: { card: Item }) {
                 <Tag key={index}>{chip}</Tag>
             ))}
         </span>
+    )
+}
+
+/** The other data sources of a group, each by what tells it apart, such as `daily maximum`. */
+function Variants({ item, variants }: { item: Item; variants: Item[] }) {
+    if (variants.length === 0) return null
+    const labels = variantLabels([item, ...variants]).slice(1)
+    return (
+        <p className={styles.variants}>
+            Also:{' '}
+            {variants.map((v, i) => (
+                <span key={v.id}>
+                    {i > 0 && ', '}
+                    <Link to={href(v)}>{labels[i]}</Link>
+                </span>
+            ))}
+        </p>
     )
 }

@@ -50,6 +50,28 @@ test('lists the datasets, filters them by the address, and shows them as a list'
     expect(screen.getByRole('table')).toBeTruthy()
 })
 
+test('lists the variants of a dataset with it, from the data sources they were ingested from', async () => {
+    const daily = {
+        ...datasets.items[0],
+        dataset_id: 'chirps3_precipitation_daily',
+        dataset_name: 'Precipitation (CHIRPS3, daily)',
+        period_type: 'daily',
+    }
+    const sources = [
+        { id: 'chirps3_precipitation_daily', cell_methods: 'time: sum' },
+        { id: 'chirps3_precipitation_monthly', variant_of: 'chirps3_precipitation_daily', cell_methods: 'time: sum' },
+    ]
+    renderApp('/datasets?type=raster', {
+        ...FRAME,
+        'GET /datasets': { items: [datasets.items[0], daily] },
+        'GET /data-sources': sources,
+    })
+    const variant = await screen.findByText('monthly sum')
+    expect(variant.getAttribute('href')).toBe('/datasets/chirps3_precipitation_monthly')
+    expect(screen.getByText('Precipitation (CHIRPS3, daily)')).toBeTruthy()
+    expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
+})
+
 test('searches by name, source or variable', async () => {
     renderApp('/datasets', { ...FRAME, 'GET /datasets': datasets })
     await screen.findByText('Districts')

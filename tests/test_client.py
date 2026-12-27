@@ -116,6 +116,9 @@ def test_reads_the_published_catalog_as_the_javascript_library_does(catalog_serv
         assert service.datasets() == json.loads(catalog_server.local(json.dumps(expected["datasets"])))
         for dataset_id, titles in expected.get("tables", {}).items():
             assert [table["title"] for table in service.tables(dataset_id)] == titles
+        for dataset_id, variants in expected.get("variants", {}).items():
+            found = [{key: v[key] for key in ("title", "period", "statistic")} for v in service.variants(dataset_id)]
+            assert found == variants
         for dataset_id, points in expected.get("values", {}).items():
             with service.open_dataset(dataset_id) as raster:
                 variable = raster[next(iter(raster.data_vars))]

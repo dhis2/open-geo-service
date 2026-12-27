@@ -14,11 +14,13 @@ import {
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Schemas } from '../../api/client'
-import { useDatasets } from '../../api/queries'
+import { useDatasets, useDataSources } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, periodRange, type DatasetKind } from '../../format'
+import { groupVariants, mainOf, statisticOf, variantLabels, type Grouped } from '../../variants'
+import type { DataSource } from '../dataSources/dataSource'
 import styles from './DatasetsPage.module.css'
 
 type Dataset = {
@@ -28,6 +30,9 @@ type Dataset = {
     status: 'published' | 'unpublished'
     period: string | null
     periodType: string | null
+    statistic: string | null
+    // The data source this dataset was ingested from.
+    sourceId: string
     units: string | null
     source: string | null
     description: string | null
@@ -38,17 +43,21 @@ type Dataset = {
 /** The datasets this instance holds, from GET /datasets. The filters are kept in the address. */
 export function DatasetsPage() {
     const query = useDatasets()
+    // Only to gather variants; the list does not wait for it.
+    const sources = useDataSources()
     return (
         <>
             <PageHeader title="Datasets" lead="Data this instance holds." />
             <Loaded query={query} what="the datasets">
-                {(data) => <Browser items={data.items ?? []} />}
+                {(data) => (
+                    <Browser items={data.items ?? []} sources={sources.data as unknown as DataSource[] | undefined} />
+                )}
             </Loaded>
         </>
     )
 }
 
-function Browser({ items }: { items: Schemas['DatasetRecord'][] }) {
+function Browser({ items, sources }: { items: Schemas['DatasetRecord'][]; sources: DataSource[] | undefined }) {
     const [params, setParams] = useSearchParams()
     const text = params.get('q') ?? ''
     const kind = params.get('type') ?? 'all'
@@ -64,12 +73,19 @@ function Browser({ items }: { items: Schemas['DatasetRecord'][] }) {
             { replace: true },
         )
 
-    const datasets = useMemo(() => items.map(describe), [items])
+    const source = useMemo(() => new Map((sources ?? []).map((s) => [s.id, s])), [sources])
+    const datasets = useMemo(() => items.map((item) => describe(item, source)), [items, source])
+    const variantOf = (id: string) => source.get(id)?.variant_of
     const shown = datasets.filter(
         (d) =>
             (!text || d.search.includes(text.toLowerCase())) &&
             (kind === 'all' || d.kind === kind) &&
             (status === 'all' || d.status === status),
+    )
+    const groups = groupVariants(
+        shown,
+        (d) => d.sourceId,
+        (id) => mainOf(id, variantOf),
     )
     return (
         <>
@@ -107,7 +123,7 @@ function Browser({ items }: { items: Schemas['DatasetRecord'][] }) {
                     ]}
                 />
                 <span className={styles.count} aria-live="polite">
-                    {showing(0, shown.length, shown.length)}
+                    {showing(0, groups.length, groups.length)}
                 </span>
             </div>
             {datasets.length === 0 ? (
@@ -115,16 +131,17 @@ function Browser({ items }: { items: Schemas['DatasetRecord'][] }) {
                     Nothing is ingested yet. <Link to="/data-sources">Pick a data source</Link> to fetch data from.
                 </p>
             ) : view === 'tiles' ? (
-                <Tiles datasets={shown} />
+                <Tiles datasets={groups} />
             ) : (
-                <List datasets={shown} />
+                <List datasets={groups} />
             )}
         </>
     )
 }
 
-function describe(item: Schemas['DatasetRecord']): Dataset {
+function describe(item: Schemas['DatasetRecord'], sources: Map<string, DataSource>): Dataset {
     const kind = datasetKind(item.itemType)
+    const sourceId = item.source_dataset_id || item.dataset_id
     const id = encodeURIComponent(item.dataset_id)
     return {
         id: item.dataset_id,
@@ -133,6 +150,8 @@ function describe(item: Schemas['DatasetRecord']): Dataset {
         status: item.publication.status === 'published' ? 'published' : 'unpublished',
         period: periodRange(item.extent),
         periodType: item.period_type ?? null,
+        statistic: statisticOf(sources.get(sourceId)?.cell_methods),
+        sourceId,
         units: item.units ?? null,
         source: item.source ?? null,
         description: item.description?.split(/\s+/).join(' ').trim() || null,
@@ -144,11 +163,11 @@ function describe(item: Schemas['DatasetRecord']): Dataset {
     }
 }
 
-function Tiles({ datasets }: { datasets: Dataset[] }) {
+function Tiles({ datasets }: { datasets: Grouped<Dataset>[] }) {
     return (
         <div className={styles.tiles}>
-            {datasets.map((d) => (
-                <Card key={d.id}>
+            {datasets.map(({ item: d, variants }) => (
+                <Card key={d.id} className={styles.card}>
                     <Link className={styles.tile} to={`/datasets/${encodeURIComponent(d.id)}`}>
                         <div className={styles.thumb}>
                             {d.thumbnail && (
@@ -166,13 +185,14 @@ function Tiles({ datasets }: { datasets: Dataset[] }) {
                             <Chips dataset={d} />
                         </div>
                     </Link>
+                    <Variants dataset={d} variants={variants} />
                 </Card>
             ))}
         </div>
     )
 }
 
-function List({ datasets }: { datasets: Dataset[] }) {
+function List({ datasets }: { datasets: Grouped<Dataset>[] }) {
     return (
         <DataTable>
             <DataTableHead>
@@ -185,10 +205,11 @@ function List({ datasets }: { datasets: Dataset[] }) {
                 </DataTableRow>
             </DataTableHead>
             <DataTableBody>
-                {datasets.map((d) => (
+                {datasets.map(({ item: d, variants }) => (
                     <DataTableRow key={d.id}>
                         <DataTableCell>
                             <Link to={`/datasets/${encodeURIComponent(d.id)}`}>{d.name}</Link>
+                            <Variants dataset={d} variants={variants} />
                         </DataTableCell>
                         <DataTableCell>{d.kind}</DataTableCell>
                         <DataTableCell>{d.period ?? ''}</DataTableCell>
@@ -211,5 +232,24 @@ function Chips({ dataset }: { dataset: Dataset }) {
             {dataset.units && <Tag>{dataset.units}</Tag>}
             {dataset.status === 'unpublished' && <Tag neutral>unpublished</Tag>}
         </span>
+    )
+}
+
+/** The other datasets of a group, each by what tells it apart, such as `daily maximum`. */
+function Variants({ dataset, variants }: { dataset: Dataset; variants: Dataset[] }) {
+    if (variants.length === 0) return null
+    const labels = variantLabels(
+        [dataset, ...variants].map((d) => ({ name: d.name, period: d.periodType, statistic: d.statistic })),
+    ).slice(1)
+    return (
+        <p className={styles.variants}>
+            Also:{' '}
+            {variants.map((v, i) => (
+                <span key={v.id}>
+                    {i > 0 && ', '}
+                    <Link to={`/datasets/${encodeURIComponent(v.id)}`}>{labels[i]}</Link>
+                </span>
+            ))}
+        </p>
     )
 }

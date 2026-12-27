@@ -40,6 +40,7 @@
 
 - id: era5heat_utci_daily_max
   name: Universal Thermal Climate Index (ERA5-Heat, daily maximum)
+  variant_of: era5heat_utci_daily
   short_name: Maximum UTCI
   variable: utci
   description: >-
@@ -77,6 +78,7 @@
 
 - id: era5heat_utci_daily_min
   name: Universal Thermal Climate Index (ERA5-Heat, daily minimum)
+  variant_of: era5heat_utci_daily
   short_name: Minimum UTCI
   variable: utci
   description: >-

@@ -1,0 +1,45 @@
+{
+  "type": "Collection",
+  "id": "rasters/rain_max",
+  "title": "Rain maximum",
+  "links": [
+    {
+      "rel": "related",
+      "href": "../rain/collection.json",
+      "type": "application/json",
+      "title": "Rain"
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "../rain/data.icechunk/",
+      "type": "application/vnd.zarr+icechunk",
+      "roles": [
+        "data"
+      ]
+    }
+  },
+  "cube:variables": {
+    "precip": {
+      "dimensions": [
+        "t",
+        "y",
+        "x"
+      ],
+      "type": "data",
+      "cf:cell_methods": [
+        "t: maximum"
+      ]
+    }
+  },
+  "cube:dimensions": {
+    "t": {
+      "type": "temporal",
+      "step": "P1M",
+      "values": [
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z"
+      ]
+    }
+  }
+}

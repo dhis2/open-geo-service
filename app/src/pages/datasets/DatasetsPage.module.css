@@ -78,3 +78,19 @@
 .toolbar .count {
     margin-left: auto;
 }
+/* A tile's card holds its link and, below it, the group's other datasets. */
+.card {
+    display: flex;
+    flex-direction: column;
+}
+.card .tile {
+    flex: 1;
+}
+.variants {
+    margin: 0;
+    font-size: 13px;
+    color: var(--colors-grey700);
+}
+.card .variants {
+    padding: 0 var(--spacers-dp12) var(--spacers-dp12);
+}

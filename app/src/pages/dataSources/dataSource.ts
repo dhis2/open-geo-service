@@ -68,6 +68,9 @@ export type DataSource = {
     standard_name?: string
     units?: string
     cell_methods?: string
+    /** The data source this one is a variant of: the same variable at another period or statistic. */
+    variant_of?: string
+    keywords?: string[]
     period_type?: string | null
     temporal_direction?: string
     resolution?: string

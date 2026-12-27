@@ -14,6 +14,7 @@ type Catalog = {
     restricted?: string[]
     datasets: unknown[]
     tables?: Record<string, string[]>
+    variants?: Record<string, { title: string; period: string | null; statistic: string | null }[]>
     values?: Record<string, { lon_lat: [number, number]; step?: number; value: number | null }[]>
     rows: Record<string, Record<string, unknown[]>>
     features: Record<string, Record<string, unknown[]>>
@@ -67,6 +68,10 @@ test('reads the published catalog as the Python client does', async () => {
         for (const [id, titles] of Object.entries(expected.tables ?? {})) {
             const tables = await service.tables(await service.dataset(id))
             expect(tables.map((table) => table.title)).toEqual(titles)
+        }
+        for (const [id, variants] of Object.entries(expected.variants ?? {})) {
+            const found = await service.variants(await service.dataset(id))
+            expect(found.map(({ title, period, statistic }) => ({ title, period, statistic }))).toEqual(variants)
         }
         for (const [id, points] of Object.entries(expected.values ?? {})) {
             const raster = await service.dataset(id)
