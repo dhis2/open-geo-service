@@ -53,14 +53,14 @@ def _column_descriptions(params: object) -> dict[str, str]:
 
 
 @feature_provider("dhis2", columns=_column_descriptions)
-def dhis2_org_units(connection: str, level: int | None = None, parent: str | None = None) -> dict[str, Any]:
+def dhis2_org_units(connection: str, level: int | list[int] | None = None, parent: str | None = None) -> dict[str, Any]:
     """Return an organisation-unit hierarchy as a GeoJSON FeatureCollection.
 
-    `connection` names a `dhis2_connections` entry (CLIM-840); `level` and/or `parent` narrow
-    the selection the same way DHIS2's own organisation unit queries do. Each feature's UID
-    lands at `properties.id`, so a template using this provider declares `id_property: id`.
-    DHIS2 itself puts the UID at the feature's top-level `id`; see `_normalise_feature` for
-    why it is copied into `properties`.
+    `connection` names a `dhis2_connections` entry (CLIM-840). `level` is one level or a list
+    of them; without it, every level of the hierarchy is fetched. `parent` keeps the units
+    below one organisation unit. Each feature's UID lands at `properties.id`, so a template
+    using this provider declares `id_property: id`. DHIS2 itself puts the UID at the feature's
+    top-level `id`; see `_normalise_feature` for why it is copied into `properties`.
 
     Org units with no geometry are DHIS2's own doing -- the `.geojson` endpoint omits them
     before this ever sees them -- so they are counted by a second, geometry-free request rather
@@ -70,39 +70,42 @@ def dhis2_org_units(connection: str, level: int | None = None, parent: str | Non
         return _fetch_org_units(client, level=level, parent=parent)
 
 
-def _fetch_org_units(client: _OrgUnitClient, *, level: int | None, parent: str | None) -> dict[str, Any]:
+def _fetch_org_units(client: _OrgUnitClient, *, level: int | list[int] | None, parent: str | None) -> dict[str, Any]:
     """The injectable body of `dhis2_org_units`, for testing without a live connection.
 
     Not reachable through a template's `params` -- YAML cannot carry a live client object --
     so a test calls this directly with a fake one, while a separate test proves the public
     function resolves and closes a real connection through `exports.dhis2.get_connection`.
     """
-    selection = {key: value for key, value in {"level": level, "parent": parent}.items() if value is not None}
+    levels = _requested_levels(level)
 
+    # The metadata endpoint lists every selected unit, with or without geometry: the count of
+    # units the GeoJSON endpoint leaves out, and the levels to ask it for when none are given,
+    # since without `level` it returns level 1 only. Its `level` parameter takes one value and
+    # it does not know the GeoJSON endpoint's `parent`, so both are written as filters. One
+    # unpaged request, as a page of 50 would take hundreds of requests for a whole hierarchy.
+    filters: list[str] = []
+    if levels:
+        filters.append(f"level:in:[{','.join(str(value) for value in levels)}]")
+    if parent is not None:
+        filters.append(f"path:like:/{parent}/")
+    metadata_selection: dict[str, Any] = {"filter": filters} if filters else {}
+    units = list(client.get_organisation_units(fields="id,displayName,level", paging="false", **metadata_selection))
+    if not levels:
+        levels = sorted({int(unit["level"]) for unit in units if unit.get("level") is not None})
+        if not levels:
+            raise ValueError(f"no DHIS2 organisation units found for parent={parent!r}")
+
+    selection: dict[str, Any] = {"level": levels}
+    if parent is not None:
+        selection["parent"] = parent
     collection: dict[str, Any] = client.get_org_units_geojson(fields=_GEOJSON_FIELDS, **selection)
     features = collection.get("features", [])
     for feature in features:
         _normalise_feature(feature)
     _require_unique_ids(features)
 
-    # The GeoJSON endpoint has its own selection vocabulary: `level` defaults to 1 and
-    # `parent` means a subtree boundary. The ordinary metadata endpoint understands level,
-    # but not that boundary parameter, so translate it to the equivalent path filter rather
-    # than forwarding the same-looking query and comparing two different populations.
-    metadata_selection: dict[str, Any] = {}
-    if level is not None:
-        metadata_selection["level"] = level
-    elif parent is None:
-        # With no selection the GeoJSON endpoint defaults to the hierarchy root. Preserve that
-        # default in the metadata audit, but do not combine it with a descendant path filter:
-        # a level-1 root cannot itself be below `parent`.
-        metadata_selection["level"] = 1
-    if parent is not None:
-        metadata_selection["filter"] = f"path:like:/{parent}/"
-    all_units = {
-        str(unit["id"]): unit.get("displayName")
-        for unit in client.get_organisation_units(fields="id,displayName", **metadata_selection)
-    }
+    all_units = {str(unit["id"]): unit.get("displayName") for unit in units}
     returned_ids = {feature["properties"]["id"] for feature in features}
     missing = {uid: name for uid, name in all_units.items() if uid not in returned_ids}
     if missing:
@@ -110,7 +113,7 @@ def _fetch_org_units(client: _OrgUnitClient, *, level: int | None, parent: str |
         more = f", and {len(missing) - _SAMPLE_SIZE} more" if len(missing) > _SAMPLE_SIZE else ""
         logger.warning(
             "DHIS2 organisation units (level=%r, parent=%r): %d of %d have no geometry and were skipped: %s%s",
-            level,
+            levels,
             parent,
             len(missing),
             len(all_units),
@@ -120,10 +123,25 @@ def _fetch_org_units(client: _OrgUnitClient, *, level: int | None, parent: str |
 
     if not features:
         raise ValueError(
-            f"no DHIS2 organisation units with geometry found for level={level!r}, parent={parent!r}; "
+            f"no DHIS2 organisation units with geometry found for level={levels!r}, parent={parent!r}; "
             f"{len(all_units)} matched the selection but none had geometry"
         )
     return collection
+
+
+def _requested_levels(level: object) -> list[int]:
+    """The levels a template asks for, sorted; empty for the whole hierarchy."""
+    if level is None:
+        return []
+    values: list[object] = list(level) if isinstance(level, list) else [level]
+    if not values:
+        raise ValueError("level must not be an empty list; leave it out to fetch every level")
+    levels: set[int] = set()
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"level must be a level number of 1 or more, or a list of them; got {level!r}")
+        levels.add(value)
+    return sorted(levels)
 
 
 def _normalise_feature(feature: Any) -> None:

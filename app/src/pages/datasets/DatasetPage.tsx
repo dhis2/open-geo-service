@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
 import { useDatasets } from '../../api/queries'
-import { useDerivedFrom, useStacCollection, useStacProcessing, useStacThumbnail } from '../../api/stac'
+import { stacKey, useSourceFor, useStacCollection, useStacProcessing, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
@@ -260,19 +260,16 @@ function Refresh({ dataset, template }: { dataset: Dataset; template: Template |
 
 const KINDS = { raster: 'Raster', vector: 'Vector', table: 'Table' }
 
-/** The published datasets computed from this one, by the `derived_from` links in their STAC collections. */
+/** The published datasets computed from this one, by the `source_for` links in its STAC collection. */
 function Derived({ dataset }: { dataset: Dataset }) {
-    const others = (useDatasets().data?.items ?? []).flatMap((item) => {
-        const path = stacPath(item)
-        return path && item.dataset_id !== dataset.dataset_id ? [{ item, path }] : []
-    })
-    const derived = useDerivedFrom(
-        stacPath(dataset),
-        others.map((other) => other.path),
-    )
-    const rows = others
-        .filter((_, index) => derived[index])
-        .map(({ item }): [string, ReactNode] => [
+    const derived = new Set(useSourceFor(stacPath(dataset)).data ?? [])
+    const items = useDatasets().data?.items ?? []
+    const rows = items
+        .filter((item) => {
+            const path = stacPath(item)
+            return path !== undefined && derived.has(stacKey(path))
+        })
+        .map((item): [string, ReactNode] => [
             KINDS[datasetKind(item.itemType)],
             <Link to={datasetPath(item.dataset_id)}>{item.dataset_name || item.dataset_id}</Link>,
         ])
@@ -306,6 +303,8 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const query = `?dataset=${encodeURIComponent(id)}`
     // DHIS2 takes a value per period, so a table with no period has nothing it can send.
     const sendsToDhis2 = published && mayOperate && kind === 'table' && Boolean(dataset.period_type)
+    // The other maps the dataset opens in, such as Portolan Browser, go under the map viewer.
+    const elsewhere = (dataset.links ?? []).filter((link) => link.rel === 'alternate')
     return (
         <Section title="Access">
             <LinkButtons>
@@ -314,6 +313,11 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                         View as map
                     </Link>
                 )}
+                {elsewhere.map((link) => (
+                    <a key={link.href} href={link.href}>
+                        {link.title}
+                    </a>
+                ))}
                 {/* A table's or feature collection's stored rows; a raster has none. */}
                 {published && kind !== 'raster' && <Link to={`/table${query}`}>View as table</Link>}
                 {/* A pipeline's dataset input takes a raster; a feature collection is its geometries. */}
@@ -329,7 +333,7 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     </Link>
                 )}
                 {(dataset.links ?? [])
-                    .filter((link) => link.rel !== 'self')
+                    .filter((link) => link.rel !== 'self' && link.rel !== 'alternate')
                     .map((link) => (
                         <a key={link.href} href={instanceUrl(link.href)}>
                             {link.title}

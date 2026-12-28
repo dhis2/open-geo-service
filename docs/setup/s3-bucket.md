@@ -164,7 +164,8 @@ issued only for what needs sign-in.
 
 A web page reads the bucket only if the bucket's CORS allows the page's
 origin: the map viewer at the instance's own address, DHIS2's Maps app at the DHIS2 instance's,
-and GeoLibre on the web. Without it the browser refuses every read, and RustFS, like AWS S3, sends
+GeoLibre on the web, and [Portolan Browser](https://browser.portolan-sdi.org/), which a dataset's
+page links to. Without it the browser refuses every read, and RustFS, like AWS S3, sends
 no CORS headers until a rule is set. Readers fetch parts of files, so the rule allows the `Range`
 header and exposes `Content-Range` and `ETag`:
 
@@ -172,7 +173,11 @@ header and exposes `Content-Range` and `ETag`:
 {
   "CORSRules": [
     {
-      "AllowedOrigins": ["https://geoservice.example.org", "https://dhis2.example.org"],
+      "AllowedOrigins": [
+        "https://geoservice.example.org",
+        "https://dhis2.example.org",
+        "https://browser.portolan-sdi.org"
+      ],
       "AllowedMethods": ["GET", "HEAD"],
       "AllowedHeaders": ["*"],
       "ExposeHeaders": ["Content-Range", "Content-Length", "ETag"],

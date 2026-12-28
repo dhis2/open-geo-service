@@ -388,6 +388,13 @@ class FeatureDetail(BaseModel):
             "collection's version, its `created_at`, changes only when its content does."
         ),
     )
+    tiles_checksum: str | None = Field(
+        default=None,
+        description=(
+            "sha256 multihash of the collection's PMTiles archive, taken as it was written, for "
+            "the tiles asset's `file:checksum`. None when no archive was built."
+        ),
+    )
 
     @field_validator("provider")
     @classmethod
@@ -587,6 +594,15 @@ class ArtifactRecord(BaseModel):
             "before sizes were recorded, which count as nothing towards the stored total until re-ingested."
         ),
     )
+    data_checksum: str | None = Field(
+        default=None,
+        description=(
+            "sha256 multihash of a feature collection's GeoParquet file or a table's Parquet "
+            "file, taken as it was written. The catalog publishes it as the data asset's "
+            "`file:checksum`, so no catalog write or request reads the file to hash it. None for "
+            "a raster, and for a file written before checksums were recorded."
+        ),
+    )
     statistics: ArtifactStatistics | None = Field(
         default=None,
         description=(
@@ -751,7 +767,7 @@ class ArtifactListResponse(BaseModel):
 class DatasetAccessLink(BaseModel):
     """Access link for a managed dataset."""
 
-    href: str = Field(description="Relative API path for this dataset access mode.")
+    href: str = Field(description="API path for this dataset access mode, or an absolute URL for one elsewhere.")
     rel: str = Field(description="Relationship type of the link.")
     title: str = Field(description="Human-readable label for the link target.")
 

@@ -60,10 +60,15 @@ def _without_shadowed_children(plan: writer.WritePlan, documents: Mapping[str, A
                 return any(href.endswith(f"/stac/{target}") for href in hrefs)
 
             document["links"] = [link for link in document["links"] if not shadowed(link)]
-            content = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode()
+            content = encoded(document)
             operation = dataclasses.replace(operation, content=content)
         operations.append(operation)
     return dataclasses.replace(plan, operations=tuple(operations))
+
+
+def encoded(document: Mapping[str, Any]) -> bytes:
+    """*document* as portolan-core writes a JSON document or a style, so its size and checksum can be declared."""
+    return (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode()
 
 
 def managed_keys(keys: Iterable[str]) -> list[str]:

@@ -191,14 +191,17 @@ known about it — variable, units, period, coverage, resolution and bounding bo
 licence, providers and how it is made (fetched, or produced by a named workflow); publication
 and update status; colour scale; and its version history. Links lead to the map viewer
 (**View as map**), the table viewer for a table or feature collection (**View as table**), the
-Zarr store, the STAC collection and the JSON metadata.
+Zarr store, the STAC collection and the JSON metadata. A dataset anyone may read, on an instance
+with a public https address (`GEOSERVICE_BASE_URL`) or a public bucket, also opens in
+[Portolan Browser](https://browser.portolan-sdi.org/), which reads its STAC collection from your
+browser. A bucket must let it read there ([browser clients](../setup/s3-bucket.md#browser-clients)).
 
 The dataset's metadata is at `/datasets/{dataset_id}`.
 
 #### Derived datasets
 
-A published dataset's page lists the published datasets derived from it, by the `derived_from`
-links in their STAC collections: a table a pipeline computed from a raster, a normal or anomaly
+A published dataset's page lists the published datasets derived from it, by the `source_for`
+links in its STAC collection: a table a pipeline computed from a raster, a normal or anomaly
 computed from it, or a table computed over a feature collection.
 
 A raster's page also offers to create a pipeline from it. A feature collection is a pipeline's

@@ -95,7 +95,7 @@ def _register(
     """Write a collection to the store and register it, the way a provider run will."""
     collection = features if features is not None else _collection()
     template = {**DISTRICTS_TEMPLATE, "id": dataset_id}
-    path, _count, geometry = store.write_feature_collection(
+    path, _count, geometry, _checksum = store.write_feature_collection(
         dataset_id=dataset_id,
         features=collection,
         id_property="orgUnitCode",
@@ -222,7 +222,7 @@ def test_a_collection_may_carry_its_features_in_any_sequence(members: Any) -> No
     collection = {"type": "FeatureCollection", "features": members()}
 
     assert validate_feature_ids(collection, id_property="orgUnitCode") == ["SL-W", "SL-E"]
-    path, count, _geometry = store.write_feature_collection(
+    path, count, _geometry, _checksum = store.write_feature_collection(
         dataset_id="districts", features=collection, id_property="orgUnitCode"
     )
 
@@ -346,7 +346,7 @@ def test_a_file_a_killed_refresh_left_is_removed_by_the_next_refresh_whatever_it
     """A file no record ever named goes, while the file the refresh replaced stays listed."""
     current = feature_services.refresh_feature_collection(template=DISTRICTS_TEMPLATE, features=_collection())
     _age(Path(str(current.path)), 1000)
-    orphan, _count, _geometry = store.write_feature_collection(
+    orphan, _count, _geometry, _checksum = store.write_feature_collection(
         dataset_id="districts", features=_collection(), id_property="orgUnitCode"
     )
     _age(orphan, 500)
@@ -648,7 +648,7 @@ def test_a_write_replaces_the_previous_collection_atomically() -> None:
     _register()
     grown = _collection(WEST, EAST, _box("SL-N", -12.5, 8.5, -11.5, 9.5))
 
-    path, count, _geometry = store.write_feature_collection(
+    path, count, _geometry, _checksum = store.write_feature_collection(
         dataset_id="districts", features=grown, id_property="orgUnitCode"
     )
 
@@ -1010,7 +1010,7 @@ def test_a_refresh_refuses_a_template_that_cannot_identify_its_features(
 
 def test_registering_a_file_as_a_crs_it_does_not_store_is_refused() -> None:
     """Declaring a degrees file as metres publishes wrong coverage and windows every later read."""
-    path, _count, geometry = store.write_feature_collection(
+    path, _count, geometry, _checksum = store.write_feature_collection(
         dataset_id="districts", features=_collection(), id_property="orgUnitCode"
     )
 

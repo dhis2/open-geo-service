@@ -413,7 +413,7 @@ _OUTER: dict[str, Any] = {
 
 
 def test_a_queued_run_keeps_the_workflow_it_was_approved_with(instance: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    from openeo_pg_parser_networkx import OpenEOProcessGraph
+    from openeo_pg_parser_networkx.graph import OpenEOProcessGraph
 
     builtin = workflow_store.get_workflow("aggregate_by_features")
     assert builtin is not None
@@ -3245,7 +3245,7 @@ def test_end_to_end_a_table_pipeline_keeps_rows_in_ogs_and_replaces_revised_valu
             for ou, name, geometry in zip(_OU, ("Bo", "Bombali"), geometries, strict=True)
         ],
     }
-    path, _count, geometry_column = feature_store.write_feature_collection(
+    path, _count, geometry_column, _checksum = feature_store.write_feature_collection(
         dataset_id="districts", features=collection, id_property="code"
     )
     ingestion_services.create_feature_artifact(

@@ -7,7 +7,9 @@ GeoService serves by its path, such as `/datasets/rain`. A `Links` turns each in
 - `CatalogLinks`, for the catalog written into `catalog/`: a key becomes a path relative to the
   document, so a copied folder is a complete catalog wherever it is hosted. A route becomes the
   instance's address only where a written document may name it (the instance itself, and a
-  dataset's bucket credentials), and only when `GEOSERVICE_BASE_URL` is set.
+  dataset's bucket credentials), and only when `GEOSERVICE_BASE_URL` is set. Where a reader
+  needs an absolute URL (a style's tiles, a code example), `published` gives the key's URL in
+  the bucket or on that address.
 - `RequestLinks`, for a document built on request (openEO `/collections`): a key becomes its URL
   under `/stac/`, or in the bucket while anyone may read the dataset there (`bucket_reads.py`).
 
@@ -18,7 +20,7 @@ from __future__ import annotations
 
 import posixpath
 import urllib.parse
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Protocol
@@ -125,6 +127,14 @@ class Links(Protocol):
         """Whether *href* is read from this instance or its catalog, and so behind its sign-in."""
         ...
 
+    def published(self, key: str) -> str | None:
+        """A data file's absolute URL, for a reader outside the catalog; None where none can be named."""
+        ...
+
+
+def _no_bucket(dataset_id: str) -> str | None:  # noqa: ARG001 - the signature `bucket` takes
+    return None
+
 
 @dataclass(frozen=True)
 class WrittenCatalog:
@@ -132,15 +142,24 @@ class WrittenCatalog:
 
     *base* is the instance's address when configured. *bucket_is_public* says the bucket lets
     anyone read the published datasets anyone may read. *styled* are the feature collections whose
-    style this write puts in their folder.
+    style this write puts in their folder. *bucket* gives a dataset's `catalog/` address in the
+    bucket while anyone may read it there.
     """
 
     base: str | None
     bucket_is_public: bool
     styled: Collection[str]
+    bucket: Callable[[str], str | None] = _no_bucket
 
     def at(self, key: str) -> CatalogLinks:
         return CatalogLinks(self, key)
+
+    def published(self, key: str) -> str | None:
+        """The key's URL in the bucket, else on the configured address; None without either."""
+        bucket = self.bucket(PurePosixPath(key).parts[1])
+        if bucket:
+            return f"{bucket}/{key}"
+        return f"{self.base}/stac/{key}" if self.base else None
 
 
 @dataclass(frozen=True)
@@ -186,6 +205,9 @@ class CatalogLinks:
         split = urllib.parse.urlsplit(href)
         base = self.catalog.base
         return not (split.scheme or split.netloc) or (base is not None and href.startswith(f"{base}/"))
+
+    def published(self, key: str) -> str | None:
+        return self.catalog.published(key)
 
     def _relative(self, target: str) -> str:
         here = posixpath.dirname(self.key) or "."
@@ -248,6 +270,9 @@ class RequestLinks:
     def on_instance(self, href: str) -> bool:
         split = urllib.parse.urlsplit(href)
         return not (split.scheme or split.netloc) or href.startswith(f"{absolute_base(self.request)}/")
+
+    def published(self, key: str) -> str:
+        return self.file(key)
 
 
 def _credentials_route(dataset_id: str) -> str:

@@ -2,6 +2,20 @@
   "type": "Collection",
   "id": "rasters/rain",
   "title": "Rain",
+  "links": [
+    {
+      "rel": "source_for",
+      "href": "../../tables/rain_by_district/collection.json",
+      "type": "application/json",
+      "title": "rain_by_district"
+    },
+    {
+      "rel": "source_for",
+      "href": "../rain_monthly/collection.json",
+      "type": "application/json",
+      "title": "rain_monthly"
+    }
+  ],
   "assets": {
     "data": {
       "href": "./data.icechunk/",

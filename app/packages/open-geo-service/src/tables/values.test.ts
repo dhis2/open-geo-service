@@ -31,7 +31,7 @@ const collection: Collection = {
     links: [
         { rel: 'derived_from', href: 'https://geoservice.example/stac/rasters/landcover/collection.json' },
         { rel: 'derived_from', href: 'https://geoservice.example/stac/rasters/population/collection.json' },
-        { rel: 'derived_from', href: '../../vectors/districts/collection.json' },
+        { rel: 'derived_from', href: 'https://geoservice.example/stac/vectors/districts/collection.json' },
         { rel: 'related', href: '../../vectors/districts/collection.json' },
     ],
 }

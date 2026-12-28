@@ -1,4 +1,4 @@
-import { headersFor, readCatalog, readCollection, readDataset, type ReadOptions } from './catalog.js'
+import { headersFor, readCatalog, readCollection, readDataset, readLinked, type ReadOptions } from './catalog.js'
 import type { DimensionState } from './rasters/dimensions.js'
 import type { OpenedRaster } from './rasters/value.js'
 import { rasterSource } from './rasters/source.js'
@@ -46,6 +46,14 @@ export class GeoService {
     /** The STAC collection at `href`, such as a catalog entry's, with its files' addresses made absolute. */
     collection(href: string): Promise<Collection> {
         return readCollection<Collection>(href, this.#options())
+    }
+
+    /**
+     * The tables computed from a dataset, such as a raster's values per org unit: the collections
+     * its `source_for` links lead to that are tables. One the reader may not open is left out.
+     */
+    tables(collection: Collection): Promise<Collection[]> {
+        return readLinked(collection, 'source_for', 'table', this.#options())
     }
 
     /**

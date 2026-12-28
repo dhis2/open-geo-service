@@ -25,6 +25,11 @@ const chirps = {
     links: [
         { href: '/datasets/chirps3_monthly', rel: 'self', title: 'Dataset detail' },
         { href: '/stac/rasters/chirps3_monthly/collection.json', rel: 'stac', title: 'STAC collection' },
+        {
+            href: 'https://browser.portolan-sdi.org/#/external/geo.example.org/stac/rasters/chirps3_monthly/collection.json',
+            rel: 'alternate',
+            title: 'Open in Portolan Browser',
+        },
     ],
     publication: { status: 'published', published_at: '2026-09-01T07:58:03Z' },
     versions: [],
@@ -89,16 +94,11 @@ const derivedTable = {
 test('describes a raster dataset with what its template adds, and syncs it as a job', async () => {
     const requests = renderApp('/datasets/chirps3_monthly', {
         ...raster,
-        // Derived datasets are found by the `derived_from` links in the published collections,
-        // which may name the source in the bucket while its own link is on the instance.
+        // Derived datasets are found by the `source_for` links in the dataset's own collection.
         'GET /datasets': { items: [chirps, derivedTable] },
-        'GET /stac/tables/precip_districts/collection.json': {
-            links: [
-                {
-                    rel: 'derived_from',
-                    href: 'https://bucket.example.org/catalog/rasters/chirps3_monthly/collection.json',
-                },
-            ],
+        'GET /stac/rasters/chirps3_monthly/collection.json': {
+            ...raster['GET /stac/rasters/chirps3_monthly/collection.json'],
+            links: [{ rel: 'source_for', href: '../../tables/precip_districts/collection.json' }],
         },
         'GET /schedules': noSchedules,
         'POST /sync/chirps3_monthly': new Response(JSON.stringify({ status: 'accepted', message: 'Sync queued' }), {
@@ -135,6 +135,12 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('View as map').getAttribute('href')).toBe('/map?dataset=chirps3_monthly')
     // A raster has no rows to list.
     expect(screen.queryByText('View as table')).toBeNull()
+    // Another map the dataset opens in comes next, under the map viewer.
+    const portolan = screen.getByText('Open in Portolan Browser')
+    expect(screen.getByText('View as map').nextElementSibling).toBe(portolan)
+    expect(portolan.getAttribute('href')).toBe(
+        'https://browser.portolan-sdi.org/#/external/geo.example.org/stac/rasters/chirps3_monthly/collection.json',
+    )
     expect(screen.getByText('Create pipeline').closest('a')?.getAttribute('href')).toBe(
         '/new-pipeline?dataset=chirps3_monthly',
     )

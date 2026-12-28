@@ -74,6 +74,10 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     # WGS 84 even though the extent above is — `spatial_wgs84` exists for exactly that split.
     collection.extra_fields["proj:code"] = detail.crs
     collection.stac_extensions.extend([document_parts.PROJECTION_EXTENSION, document_parts.PORTOLAN_SCHEMA])
+    citation = document_parts.citation_fields(source_dataset)
+    if citation:
+        collection.extra_fields.update(citation)
+        collection.stac_extensions.append(document_parts.SCIENTIFIC_EXTENSION)
 
     # When the collection was last refreshed, which for a mirror of an upstream source is when
     # it was last synced from it.
@@ -100,7 +104,11 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
                     "Every feature with all its properties, in one GeoParquet file; table:columns describes them."
                 ),
                 roles=["data"],
-                extra_fields=file_fields.file_size(data_path) if storage.exists(data_path) else None,
+                extra_fields=(
+                    file_fields.recorded_file_fields(data_path, artifact.data_checksum)
+                    if storage.exists(data_path)
+                    else None
+                ),
             ),
         )
     # Vector tiles for display, when the refresh built them, and the style the viewer draws them
@@ -116,7 +124,7 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
                 title="Vector tiles (PMTiles)",
                 description="The features as vector tiles in one PMTiles archive, for drawing on a map.",
                 roles=["visual"],
-                extra_fields=file_fields.file_size(tiles_path),
+                extra_fields=file_fields.recorded_file_fields(tiles_path, detail.tiles_checksum),
             ),
         )
         style_href = where.style(layout.Kind.VECTOR, dataset_id)
@@ -260,7 +268,7 @@ def _add_feature_collection_links(
             collection.add_link(
                 pystac.Link(rel="canonical", target=href, media_type="application/json", title="Source STAC collection")
             )
-    for link in document_parts._document_links():
+    for link in [*provenance._source_for(dataset_id, where), *document_parts._document_links()]:
         collection.add_link(
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )

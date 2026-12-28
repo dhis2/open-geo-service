@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { expect, onTestFinished, test, vi } from 'vitest'
-import { featureTiles, GeoService, rasterStyle, ReadError } from '.'
+import { featureTiles, GeoService, rasterStyle, ReadError, type Collection } from '.'
 
 // The published catalog the Python client reads too (tests/test_client.py, CLIM-2346): both
 // suites assert expected.json, so the two clients read alike.
@@ -13,6 +13,7 @@ type Catalog = {
     token?: string
     restricted?: string[]
     datasets: unknown[]
+    tables?: Record<string, string[]>
     values?: Record<string, { lon_lat: [number, number]; step?: number; value: number | null }[]>
     rows: Record<string, Record<string, unknown[]>>
     features: Record<string, Record<string, unknown[]>>
@@ -63,6 +64,10 @@ test('reads the published catalog as the Python client does', async () => {
         const service = new GeoService(expected.address, { headers })
 
         expect(await service.datasets()).toEqual(expected.datasets)
+        for (const [id, titles] of Object.entries(expected.tables ?? {})) {
+            const tables = await service.tables(await service.dataset(id))
+            expect(tables.map((table) => table.title)).toEqual(titles)
+        }
         for (const [id, points] of Object.entries(expected.values ?? {})) {
             const raster = await service.dataset(id)
             for (const { lon_lat, step, value } of points) {
@@ -101,6 +106,27 @@ test('reads the published catalog as the Python client does', async () => {
     // A Portolan collection's vector tiles are found by their media type.
     const districts = await new GeoService(EXPECTED.portolan!.address).dataset('districts')
     expect(featureTiles(districts)).toBe(`${EXPECTED.portolan!.root}/districts/districts.pmtiles`)
+})
+
+test('leaves out a linked table the server refuses, and throws on any other failure', async () => {
+    const raster = { links: [{ rel: 'source_for', href: 'https://geoservice.example/stac/tables/t/collection.json' }] }
+    const service = new GeoService('https://geoservice.example')
+    for (const [status, expected] of [
+        [403, 'left out'],
+        [500, 'thrown'],
+    ] as const) {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(null, { status })),
+        )
+        const tables = service.tables(raster as Collection)
+        if (expected === 'left out') {
+            expect(await tables).toEqual([])
+        } else {
+            await expect(tables).rejects.toEqual(new ReadError(status))
+        }
+    }
+    vi.unstubAllGlobals()
 })
 
 test('reads a raster value in one request once its repository is open, and opens it again for a step added since', async () => {

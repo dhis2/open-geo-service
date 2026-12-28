@@ -76,7 +76,6 @@ class C3SSeasonalAnomalyPlugin(BaseDatasetPlugin):
         system: str = _DEFAULT_SYSTEM,
         max_lead_months: int = _MAX_LEAD_MONTHS,
         quantiles: list[float] | None = None,
-        unit_transform: str | None = None,
     ) -> None:
         if not 1 <= max_lead_months <= _MAX_LEAD_MONTHS:
             raise ValueError(f"max_lead_months must lie in 1..{_MAX_LEAD_MONTHS}, got {max_lead_months}")
@@ -87,7 +86,6 @@ class C3SSeasonalAnomalyPlugin(BaseDatasetPlugin):
         self._system = system
         self._max_lead_months = max_lead_months
         self._quantiles = quantiles
-        self._unit_transform = unit_transform
 
     async def periods(self, start: str, end: str) -> list[str]:
         """Issue months in ``[start, end]`` as ``YYYY-MM``, oldest first.
@@ -173,36 +171,17 @@ class C3SSeasonalAnomalyPlugin(BaseDatasetPlugin):
 
         leads = forecast.lead_values(renamed) - _UPSTREAM_FIRST_LEAD
         renamed = renamed.assign_coords({forecast.LEAD_DIM: leads})
-        return self._store_ready(self._apply_unit_transform(forecast.as_run(renamed, issued, "month")))
+        return self._store_ready(self._mark_differences(forecast.as_run(renamed, issued, "month")))
 
-    def _apply_unit_transform(self, ds: xr.Dataset) -> xr.Dataset:
-        """Convert the stored values to the template's units, as the ERA5-Land plugins do.
+    @staticmethod
+    def _mark_differences(ds: xr.Dataset) -> xr.Dataset:
+        """Mark temperatures as differences, so the ingest converts K to degC without the offset.
 
-        Converted at ingest rather than on read, so the store holds the units the catalogue
-        advertises and every consumer — viewer, openEO export, DHIS2 push — agrees without each
-        having to know the source's.
-
-        Note ``kelvin_difference_to_celsius`` rather than ``kelvin_to_celsius`` for temperature:
-        these are anomalies, so the values are already degrees Celsius of difference and
-        subtracting 273.15 would turn +1.4 into −271.75.
+        Every value here is an anomaly: subtracting 273.15 would turn +1.4 K into -271.75 degC.
         """
-        if self._unit_transform in (None, "", "none"):
-            return ds
-        from open_geo_service.transforms import unit_conversion
-
-        known = {
-            "kelvin_difference_to_celsius": unit_conversion.kelvin_difference_to_celsius,
-            "metres_per_second_to_mm_per_day": unit_conversion.metres_per_second_to_mm_per_day,
-            "kelvin_to_celsius": unit_conversion.kelvin_to_celsius,
-            "metres_to_mm": unit_conversion.metres_to_mm,
-        }
-        convert = known.get(str(self._unit_transform))
-        if convert is None:
-            raise ValueError(f"Unknown unit_transform {self._unit_transform!r}; expected one of {sorted(known)}")
-        # Keyed on the store's variable name, which for a GRIB source is the short name cfgrib
-        # produced (`t2a`, `tpara`) rather than the long CDS request name.
-        for name in list(ds.data_vars):
-            ds = convert(ds, {"variable": name})
+        for variable in ds.data_vars.values():
+            if variable.attrs.get("units") == "K":
+                variable.attrs["units_metadata"] = "temperature: difference"
         return ds
 
     @staticmethod

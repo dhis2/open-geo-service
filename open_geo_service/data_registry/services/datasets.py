@@ -278,9 +278,13 @@ GENERATED = "generated"
 def remove_generated_template(dataset_id: str) -> bool:
     """Remove *dataset_id*'s template if GeoService generated it (`GENERATED`); True when one was removed.
 
-    One written by hand, or before generated templates were marked, stays.
+    One written by hand, or before generated templates were marked, stays. An instance without a
+    template folder has none to remove.
     """
-    path = get_instance_datasets_dir() / f"{dataset_id}.yaml"
+    try:
+        path = get_instance_datasets_dir() / f"{dataset_id}.yaml"
+    except ValueError:
+        return False
     try:
         parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, NotADirectoryError):
@@ -624,6 +628,13 @@ def _validate_dataset_template(dataset: object, *, source: str) -> None:
             raise ValueError(
                 f"Dataset template '{dataset_id}' in {source} must define 'source_url', the page of the "
                 "source its data is fetched from"
+            )
+        # The ingest converts each fetched variable to these units, so they are what the store
+        # holds; "1" or "" for dimensionless values and class codes.
+        if not isinstance(dataset.get("units"), str):
+            raise ValueError(
+                f"Dataset template '{dataset_id}' in {source} must define 'units', the units its data is "
+                'stored in ("1" for dimensionless values and class codes)'
             )
 
     # Surface non-CF/udunits units so unit-aware processes (xclim indices) don't fail

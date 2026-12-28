@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from open_geo_service import storage
 from open_geo_service.shared import geoparquet
+from open_geo_service.shared.checksums import multihash_of_file
 from open_geo_service.shared.crs import canonical_crs_code
 from open_geo_service.shared.thumbnails import FEATURE_POINT_PIXELS
 from open_geo_service.storage import layout
@@ -52,8 +53,8 @@ def archive_path(collection_path: Path) -> Path:
     return collection_path.with_suffix(".pmtiles")
 
 
-def build_archive(collection_path: Path, collection_id: str, crs: str) -> Path | None:
-    """Build the PMTiles archive for one stored collection file, returning it, or None.
+def build_archive(collection_path: Path, collection_id: str, crs: str) -> str | None:
+    """Build the PMTiles archive for one stored collection file, returning its multihash, or None.
 
     **Never raises.** A collection that cannot be tiled is still registered.
 
@@ -96,6 +97,7 @@ def build_archive(collection_path: Path, collection_id: str, crs: str) -> Path |
             tylertoo.export_pmtiles(
                 str(overview), str(staging), layer_name=TILE_LAYER, no_simplification_of_shared_nodes=shared
             )
+        checksum = multihash_of_file(staging)
         storage.write_file(target, staging)
     except Exception:
         logger.warning("Could not build vector tiles for feature collection '%s'", collection_id, exc_info=True)
@@ -103,7 +105,7 @@ def build_archive(collection_path: Path, collection_id: str, crs: str) -> Path |
     finally:
         if staging is not None:
             staging.unlink(missing_ok=True)
-    return target
+    return checksum
 
 
 # Both spellings: MapLibre reports a multi-part feature as `MultiPolygon` and so on.

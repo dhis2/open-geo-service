@@ -229,9 +229,9 @@ no inputs is held to every restricted dataset. Delivery of restricted data to an
 comes with the first one that needs it, with a decision per pipeline and connection, and an
 output's readers no wider than its inputs'.
 
-The written catalog stays one set of files for every reader. A restricted dataset's `child` link
-and its collection's links and assets carry `auth:refs`, and its README entry says it is
-restricted.
+The written catalog stays one set of files for every reader. A restricted dataset's `child` link,
+a `derived_from` or `source_for` link to it from another collection, and its collection's links
+and assets carry `auth:refs`, and every README that names it says it is restricted.
 
 A restriction would admit everyone while authentication is off, since every caller then has the
 operator tier, and would admit no one with authentication on through `enabled` alone. So setting

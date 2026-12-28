@@ -138,6 +138,11 @@ plugin import surface), alongside `BaseDatasetPlugin`.
   that says why, or a `504` when the HTTP client reports that the source did not answer in time, and an async job
   records the same message
   ([Ingestion failures](../reference/api.md#ingestion-failures)).
+- **Units** — give the data variable a `units` attribute saying what the values are in, as the
+  source states them (`K`, `kg m-3`). The ingest converts them to the template's `units`, and
+  fails when the attribute is missing: labelled unconverted, 300 K would be stored as 300 °C. A
+  source that states none, such as most GeoTIFFs, gets them from the plugin
+  (`ds["population"].attrs["units"] = "people"`). Class codes need none.
 - **Tuning** — set the class attributes `max_concurrency` (default 1) and
   `commit_batch_size` (default 1) only when the defaults don't fit. `commit_batch_size` is how many
   periods are written between commits: set it for a daily or finer source (the built-in plugins
@@ -300,6 +305,7 @@ aggregation processes use — they need no forecast awareness.
 | `source`     | No       | Name of the upstream data source                                               |
 | `source_url` | Yes, with an `ingestion` plugin | The upstream dataset's landing page. Published as the STAC collection's `via` link, which Portolan requires of a collection this instance hosts but did not produce. A derived template (one with `produced_by`) may leave it out: its collection links its inputs' sources |
 | `license`    | No       | The data's licence: an SPDX identifier (`CC-BY-4.0`), or `name` and `url` where none exists (`Licence to Use Copernicus Products`). Published on the STAC collection; without it the collection is published as `other`. Take it from the licence the source names, not from how its page describes the data |
+| `attribution` | No      | The credit or citation the licence asks for, as the source gives it. Published as the STAC collection's `sci:citation`, and written with the licence to the root of the dataset's store, so a reader that opens the store without the catalogue still has both |
 | `description` | No      | What the dataset holds, in a sentence or two. Published in `GET /data-sources`, `/datasets/{id}` and the STAC collection, so write it for whoever uses the data |
 | `produced_by` | No      | The workflow that produces a non-ingestable template, or its recipe. See [Derived datasets](#derived-datasets) |
 
@@ -554,9 +560,13 @@ keeps its own attributes:
 
 | Field           | Required | Description                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `units`         | No       | Physical units, as a **CF/udunits** string (e.g. `mm`, `mm/d`, `degC`, `kg m-2 s-1`). Validated at registration — a non-udunits value (e.g. `people`) is logged as a warning. Use `""` for a dimensionless quantity (e.g. a standardized index). The unit must be _dimensionally_ correct for unit-aware processes: precipitation totals are `mm`, which processes such as SPI take after [`amount2rate`](../analysis/climate-indices.md#precipitation-totals-and-rates) turns them into a rate (`mm/d`). |
+| `units`         | Yes      | Physical units, as a **CF/udunits** string (e.g. `mm`, `mm/d`, `degC`, `kg m-2 s-1`). Validated at registration — a non-udunits value (e.g. `people`) is logged as a warning. Use `""` for a dimensionless quantity (e.g. a standardized index). The unit must be _dimensionally_ correct for unit-aware processes: precipitation totals are `mm`, which processes such as SPI take after [`amount2rate`](../analysis/climate-indices.md#precipitation-totals-and-rates) turns them into a rate (`mm/d`). These are the units the dataset stores. Values the plugin returns in compatible units are converted to them at ingest (kelvin to `degC`, `m` to `mm`), so the plugin's `units` attribute must describe the values it returns. Values in units that measure something else (a daily amount in `mm` for a template declaring `mm/d`) are refused, and the ingest fails. Values with no units, or units the registry does not know (`people`) that differ from these, are refused too. Use `"1"` for dimensionless values and class codes; only a template without `ingestion.plugin`, whose data a workflow produces, may omit it. Integer values converted to other units are stored as floats. A categorical dataset is never converted. |
 | `standard_name` | No       | CF [standard name](https://cfconventions.org/Data/cf-standard-names/current/build/cf-standard-name-table.html) (e.g. `air_temperature`, `lwe_thickness_of_precipitation_amount`). Set it to `null` when the variable has none, so one a source or process left is removed: CF has no standard name for many derived quantities, and xclim, for one, labels a count of hot days `number_of_days_with_air_temperature_above_threshold` whatever it was counted from. |
 | `cell_methods`  | No       | CF cell methods describing the temporal aggregation (e.g. `time: mean`, `time: sum`).                                                                                                                                                                                                                                                                                              |
+
+The source's dataset-level attributes are not kept, as they describe the source's product rather
+than the stored one, which covers less ground and time and may be aggregated from it. The store's
+root carries the template's `license` and `attribution` instead.
 
 ### Display
 

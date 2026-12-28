@@ -6,14 +6,6 @@ build-backend = "uv_build"
 module-root = ""
 module-name = "open_geo_service"
 
-[tool.uv]
-override-dependencies = [
-    # openeo-pg-parser-networkx 2026.3.3 requires geojson-pydantic<2.0.0; 2.x works with it
-    # at runtime. Remove once a release relaxes the bound
-    # (Open-EO/openeo-pg-parser-networkx#123, #124).
-    "geojson-pydantic>=2.1.0",
-]
-
 [project]
 name = "open-geo-service"
 version = "0.2.0"
@@ -104,7 +96,7 @@ server = [
     "pyarrow>=21",
     # Exclusive locks only: on Windows a shared lock needs the `win32` extra (pywin32).
     "portalocker>=4",
-    "openeo-pg-parser-networkx>=2026.3.3",
+    "openeo-pg-parser-networkx>=2026.12.1",
     # We depend on the base package and hand-pick the implementation deps rather than
     # using the [implementations] extra. The extra pulls the `gdal` Python bindings,
     # which are never imported by the library yet fail to build unless the system

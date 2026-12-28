@@ -728,6 +728,8 @@ def create_feature_artifact(
     publish: bool = True,
     replaced_files: Sequence[ReplacedFile] = (),
     content_sha256: str | None = None,
+    data_checksum: str | None = None,
+    tiles_checksum: str | None = None,
 ) -> ArtifactRecord:
     """Register one already-written feature collection as a managed dataset.
 
@@ -769,6 +771,8 @@ def create_feature_artifact(
 
     `replaced_files` are the files the new record lists as replaced (`shared.versions`), and
     `content_sha256` is the refresh's digest of what it wrote (`FeatureDetail.content_sha256`).
+    `data_checksum` and `tiles_checksum` are the multihashes of the file and its tile archive,
+    taken as they were written.
     """
     dataset_id = _require_template_str(template, "id")
     dataset_name = _require_template_str(template, "name")
@@ -812,7 +816,9 @@ def create_feature_artifact(
             crs=stored_crs,
             provider=provider,
             content_sha256=content_sha256,
+            tiles_checksum=tiles_checksum,
         ),
+        data_checksum=data_checksum,
         replaced_files=list(replaced_files),
     )
     # Overwrite semantics, which is what a refresh is: replace this collection's name, extent
@@ -3171,11 +3177,14 @@ def _dataset_links(
     # collection could not be described (logged).
     if published is not None and published.format in CATALOGUED_FORMATS:
         from open_geo_service.stac import bucket_reads
+        from open_geo_service.stac.browsers import portolan_browser_url
         from open_geo_service.stac.services import collection_path
 
         kind = layout.kind_of(published.format)
         href = bucket_reads.collection_url(kind, dataset_id) or collection_path(kind, dataset_id)
         links.append(DatasetAccessLink(href=href, rel="stac", title="STAC collection"))
+        if browser := portolan_browser_url(kind, dataset_id):
+            links.append(DatasetAccessLink(href=browser, rel="alternate", title="Open in Portolan Browser"))
     if published is not None and published.format == ArtifactFormat.GEOPARQUET:
         links.append(
             DatasetAccessLink(

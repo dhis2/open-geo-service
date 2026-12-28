@@ -154,9 +154,11 @@ def _refresh_feature_collection_locked(
         and latest is not None
         and latest.features is not None
         and latest.features.content_sha256 == digest
+        # A record from before checksums were recorded is written once more, so its files get them.
+        and latest.data_checksum is not None
     ):
         return latest
-    written, _count, geometry = store.write_feature_collection(
+    written, _count, geometry, data_checksum = store.write_feature_collection(
         dataset_id=dataset_id,
         features=features,
         id_property=id_property,
@@ -168,6 +170,9 @@ def _refresh_feature_collection_locked(
         except BaseException:
             storage.remove(written)  # no record names it yet
             raise
+    # Before the record, so it names the archive's checksum. The archive belongs to `written`, a
+    # new file no record names yet, and goes with it if the record is not stored. Never raises.
+    tiles_checksum = tiles.build_archive(written, dataset_id, store_crs)
     try:
         record = ingestion_services.create_feature_artifact(
             template=template,
@@ -181,6 +186,8 @@ def _refresh_feature_collection_locked(
             publish=publish,
             replaced_files=versions.replaced_files(latest, replaced),
             content_sha256=digest,
+            data_checksum=data_checksum,
+            tiles_checksum=tiles_checksum,
         )
     except BaseException:
         # Records first, then the file. `create_feature_artifact` stores the record before it
@@ -202,10 +209,9 @@ def _refresh_feature_collection_locked(
     # Only now, with the record durable and pointing at `written`, can the files it
     # superseded go. A failure here leaves an orphan, not a wrong answer.
     store.prune_superseded_files(record)
-    # Last, and never raising: a collection that cannot be drawn is still registered.
-    tiles.build_archive(written, dataset_id, store_crs)
+    # Last, and never raising: a collection without a thumbnail is still registered.
     write_feature_thumbnail(written, dataset_id)
-    # The catalog was rewritten with the record, before the tiles and thumbnail it describes.
+    # The catalog was rewritten with the record, before the thumbnail it describes.
     ingestion_services.rewrite_catalog()
     return record
 

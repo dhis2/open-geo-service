@@ -206,8 +206,27 @@ def build_collection_for_artifact(
         collection = raster_collection._build_raster_collection(dataset_id, artifact, where)
     collection["id"] = dataset_id if bare_id else collection_id(layout.kind_of(artifact.format), dataset_id)
     _drop_renders_of_missing_assets(collection)
-    declared = _declare_authentication(collection, where, restricted=dataset_id in access.restricted_datasets())
+    restricted = access.restricted_datasets()
+    declared = _declare_authentication(
+        collection,
+        where,
+        restricted=dataset_id in restricted,
+        restricted_children=_restricted_collections(restricted.keys(), where),
+    )
+    # A public collection that only links to a restricted one declares sign-in for those links alone.
+    if dataset_id not in restricted and not auth_required_for_read():
+        return declared
     return credentials.with_credentials(declared, dataset_id, where)
+
+
+def _restricted_collections(restricted: Set[str], where: stac_links.Links) -> set[str]:
+    """The hrefs of the published restricted collections, so a link to one is marked as needing sign-in."""
+    published = ingestion_services.stac_eligible_artifacts_by_dataset()
+    return {
+        where.document(stac_links.collection(layout.kind_of(artifact.format), dataset_id))
+        for dataset_id, artifact in published.items()
+        if dataset_id in restricted
+    }
 
 
 def _drop_renders_of_missing_assets(collection: dict[str, Any]) -> None:
@@ -268,10 +287,13 @@ def _declare_authentication(
     With reads gated, every link and asset on this instance needs it; a source page or licence
     elsewhere does not. With reads public, only what reaches a restricted dataset
     (`ingestions/access.py`) does: the assets and links of its own collection (*restricted*), other
-    than those up to the catalogs, and the `child` links to it (*restricted_children*, by href).
+    than those up to the catalogs, and the links to its collection from others, a sub-catalog's
+    `child` or a collection's `derived_from` and `source_for` (*restricted_children*, by href). A
+    document with none of these is returned unchanged.
     """
     gated = auth_required_for_read()
-    if not (gated or restricted or restricted_children):
+    linked = {str(link.get("href", "")) for link in document.get("links", [])} & restricted_children
+    if not (gated or restricted or linked):
         return document
     schemes = _auth_schemes()
     refs = list(schemes)

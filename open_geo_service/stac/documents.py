@@ -7,6 +7,8 @@ templates the catalogue is already built from, so they never say anything the ST
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from open_geo_service.data_registry.services import datasets as registry_datasets
@@ -15,6 +17,7 @@ from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord
+from open_geo_service.shared.cf import template_attribution
 from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.urls import path_segment
 from open_geo_service.stac import feature_collection, provenance, raster_collection, services, table_collection
@@ -34,6 +37,7 @@ def catalog_readme(where: stac_links.Links) -> str:
         "GeoParquet, and tables as Parquet.",
         "",
         "Each collection declares its own licence in its STAC document, and its providers where they are known.",
+        f"{_AGENTS} says how to read each kind of collection from code.",
         "",
     ]
     artifacts = services._eligible_artifacts_by_dataset()
@@ -49,15 +53,29 @@ def subcatalog_readme(kind: layout.Kind, where: stac_links.Links) -> str:
     """What one sub-catalog holds: its collections."""
     artifacts = services.published_of_kind_or_404(kind)
     title, description = services.SUBCATALOGS[kind]
-    lines = [f"# {title}", "", f"{description} Part of the {_instance_name()} catalog.", "", "## Collections", ""]
+    lines = [
+        f"# {title}",
+        "",
+        f"{description} Part of the {_instance_name()} catalog. {_AGENTS} says how to read them from code.",
+        "",
+        "## Collections",
+        "",
+    ]
     return "\n".join([*lines, *_collection_list(kind, artifacts, where)]) + "\n"
+
+
+_AGENTS = "[AGENTS.md](./AGENTS.md)"
+"""The link from a README to the AGENTS.md beside it, which every README carries."""
+
+_RESTRICTED = " (restricted: sign in as one of its readers)"
+"""Marks a listed dataset only its readers may read."""
 
 
 def _collection_list(kind: layout.Kind, artifacts: dict[str, ArtifactRecord], where: stac_links.Links) -> list[str]:
     restricted = access.restricted_datasets()
     return [
         f"- [{artifact.dataset_name}]({where.document(stac_links.collection(kind, dataset_id))})"
-        + (" (restricted: sign in as one of its readers)" if dataset_id in restricted else "")
+        + (_RESTRICTED if dataset_id in restricted else "")
         for dataset_id, artifact in artifacts.items()
         if layout.kind_of(artifact.format) is kind
     ]
@@ -131,9 +149,9 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
         else feature_collection._feature_collection_description(dataset_id, artifact, template)
     )
     lines = [f"# {artifact.dataset_name}", "", description, "", "## Licence", "", licence_text]
-    attribution = template.get("attribution")
-    if isinstance(attribution, str) and attribution.strip():
-        lines += ["", f"Attribution: {attribution.strip()}"]
+    attribution = template_attribution(template)
+    if attribution:
+        lines += ["", f"Attribution: {attribution}"]
     lines += ["", "## Provenance", ""]
     # The providers the STAC document publishes, this instance last as processor and host, so the
     # two documents agree.
@@ -144,6 +162,7 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
     if artifact.version is not None:
         lines.append(f"- Version: {artifact.version.value} ({artifact.version.authority})")
     lines.append(f"- Last refreshed: {artifact.created_at.isoformat()}")
+    lines += _computed_from_this(dataset_id, where)
     lines += ["", "## Data", ""]
     if raster:
         units = template.get("units")
@@ -153,7 +172,7 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
         if temporal.start and temporal.end:
             period = f"{artifact.period_type.capitalize()} data" if artifact.period_type else "Data"
             lines.append(f"- {period} from {temporal.start} to {temporal.end}.")
-        lines.append("- A Zarr v3 store with GeoZarr metadata; its `AGENTS.md` link says how to open it.")
+        lines.append(f"- A Zarr v3 store with GeoZarr metadata; {_AGENTS} says how to open it.")
     elif artifact.features is not None:
         detail = artifact.features
         try:
@@ -164,6 +183,7 @@ def collection_readme(kind: layout.Kind, dataset_id: str, where: stac_links.Link
             f"- {detail.feature_count} features, geometry types: {types}.",
             f"- Identifier property: `{detail.id_property}`.",
             f"- Stored in {detail.crs}.",
+            f"- One GeoParquet file; {_AGENTS} says how to read it with DuckDB or GeoPandas.",
         ]
     return "\n".join(lines) + "\n"
 
@@ -201,6 +221,17 @@ def _data_file(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecor
     return where.shown(route)
 
 
+def _data_url(where: stac_links.Links, dataset_id: str, artifact: ArtifactRecord, route: str | None) -> str:
+    """The data file or store as a code example reads it: its absolute URL where one can be named.
+
+    Prose names the file relative to the document, so a copied folder stays complete; an example
+    run anywhere else needs the published URL.
+    """
+    key = stac_links.data_key(dataset_id, artifact)
+    url = where.published(key) if key is not None else None
+    return url or _data_file(where, dataset_id, artifact, route)
+
+
 def _collection_document(where: stac_links.Links, artifact: ArtifactRecord) -> str:
     return where.document(stac_links.collection(layout.kind_of(artifact.format), artifact.dataset_id))
 
@@ -213,6 +244,16 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.
     # The same group the STAC `icechunk` asset names in its `xarray:open_kwargs`.
     data_group = raster_collection.data_group(artifact)
     icechunk_href = _data_file(where, dataset_id, artifact, None)
+    url = _data_url(where, dataset_id, artifact, None)
+    if url != icechunk_href:
+        how = "With the Icechunk library and xarray, over HTTP:"
+        storage = f'icechunk.http_storage("{url}")'
+    else:
+        how = (
+            "With the Icechunk library and xarray, from a copy of this folder; over HTTP, use "
+            "`icechunk.http_storage` with the store's URL instead:"
+        )
+        storage = f'icechunk.local_filesystem_storage("{icechunk_href}")'
     lines = [
         f"# Reading {artifact.dataset_name}",
         "",
@@ -222,13 +263,12 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.
         "",
         f"The data is an Icechunk repository of a Zarr v3 store with GeoZarr metadata: {icechunk_href}",
         "",
-        "With the Icechunk library and xarray, from a copy of this folder; over HTTP, use "
-        "`icechunk.http_storage` with the store's URL instead:",
+        how,
         "",
         "```python",
         "import icechunk",
         "import xarray as xr",
-        f'repo = icechunk.Repository.open(icechunk.local_filesystem_storage("{icechunk_href}"))',
+        f"repo = icechunk.Repository.open({storage})",
         'session = repo.readonly_session("main")',
         "ds = xr.open_zarr(session.store, consolidated=False"
         + "".join(f", {name}={value!r}" for name, value in data_group.items())
@@ -239,6 +279,7 @@ def _raster_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.
     ]
     lines += [
         f"The licence, providers and extent are in the STAC collection: {_collection_document(where, artifact)}",
+        *_computed_from_this(dataset_id, where),
         "",
     ]
     return "\n".join(lines)
@@ -252,8 +293,14 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
     crs = detail.crs if detail is not None else "EPSG:4326"
     # The covering bbox is in the stored CRS, which a collection can set to a projected one.
     units = "longitude and latitude" if crs == "EPSG:4326" else f"{crs} coordinates"
-    data = _data_file(where, dataset_id, artifact, f"/features/{path_segment(dataset_id)}/data.parquet")
-    url_literal = data.replace("'", "''")
+    route = f"/features/{path_segment(dataset_id)}/data.parquet"
+    data = _data_file(where, dataset_id, artifact, route)
+    url_literal = _data_url(where, dataset_id, artifact, route).replace("'", "''")
+    # The collection's own extent, in the stored CRS as the covering column is, rounded outward
+    # and compared inclusively, so a point on its edge is still read.
+    extent = artifact.coverage.spatial
+    west, south = _sql_bound(extent.xmin, math.floor), _sql_bound(extent.ymin, math.floor)
+    east, north = _sql_bound(extent.xmax, math.ceil), _sql_bound(extent.ymax, math.ceil)
     return "\n".join(
         [
             f"# Reading {artifact.dataset_name}",
@@ -263,21 +310,35 @@ def _feature_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links
             f"- One row per feature, identified by `{id_property}`; the geometry is in `{geometry}`.",
             "- A `bbox` covering column holds each feature's bounds, for filtering by area.",
             "",
-            f"With DuckDB, reading only one area (replace the four bounds, in {units}):",
+            f"With DuckDB, reading only the features within bounds in {units}; these are the collection's "
+            "extent, so narrow them to read one area:",
             "",
             "```sql",
             "INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs;",
             f"SELECT {_sql_identifier(id_property)}, ST_AsText({_sql_identifier(geometry)}) FROM '{url_literal}'",
-            "WHERE bbox.xmin < <east> AND bbox.xmax > <west> AND bbox.ymin < <north> AND bbox.ymax > <south>;",
+            f"WHERE bbox.xmin <= {east} AND bbox.xmax >= {west} AND bbox.ymin <= {north} AND bbox.ymax >= {south};",
             "```",
             "",
             f"With GeoPandas: `geopandas.read_parquet(path, bbox=(west, south, east, north))` on a downloaded "
             f"copy, with the bounds in {units}.",
             "",
             f"The licence, providers and extent are in the STAC collection: {_collection_document(where, artifact)}",
+            *_computed_from_this(dataset_id, where),
             "",
         ]
     )
+
+
+def _computed_from_this(dataset_id: str, where: stac_links.Links) -> list[str]:
+    """A section listing the published datasets computed from this one, as its `source_for` links name them."""
+    restricted = access.restricted_datasets()
+    published = ingestion_services.stac_eligible_artifacts_by_dataset()
+    listed = [
+        f"- [{published[link['title']].dataset_name}]({link['href']})"
+        + (_RESTRICTED if link["title"] in restricted else "")
+        for link in provenance._source_for(dataset_id, where)
+    ]
+    return ["", "## Computed from this dataset", "", *listed] if listed else []
 
 
 def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str, Any], where: stac_links.Links) -> str:
@@ -304,14 +365,22 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
             lines.append(f"- [{text}]({licence.url})" if licence.url else f"- {text}")
     lines += ["", "## Provenance", ""]
     lines += _providers(template, artifact, where)
+    restricted = access.restricted_datasets()
     for link in provenance._derived_from(artifact, where):
-        lines.append(f"- Computed from: [{link['title']}]({link['href']})")
+        marker = _RESTRICTED if link["title"] in restricted else ""
+        lines.append(f"- Computed from: [{link['title']}]({link['href']}){marker}")
     for source_url in provenance._source_pages(dataset_id, template):
         lines.append(f"- Source: {source_url}")
     lines.append(f"- Last updated: {artifact.created_at.isoformat()}")
 
-    data = _data_file(where, dataset_id, artifact, f"/tables/{path_segment(dataset_id)}/data.parquet")
-    lines += ["", "## Data", "", f"One Parquet file, {data}, of {declared.holds(artifact.period_type)}."]
+    route = f"/tables/{path_segment(dataset_id)}/data.parquet"
+    data = _data_file(where, dataset_id, artifact, route)
+    lines += [
+        "",
+        "## Data",
+        "",
+        f"One Parquet file, {data}, of {declared.holds(artifact.period_type)}. {_AGENTS} says how to read it.",
+    ]
     lines.append("")
     if summary.first_period is not None and summary.last_period is not None:
         period = f"{artifact.period_type.capitalize()} periods" if artifact.period_type else "Periods"
@@ -323,7 +392,7 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
         cells = (str(column["type"]), str(column.get("unit", "")), str(column.get("description", "")))
         lines.append(f"| `{column['name']}` | {' | '.join(cells)} |")
 
-    join = _join_example(data, summary.collection_ids, declared, where)
+    join = _join_example(_data_url(where, dataset_id, artifact, route), summary.collection_ids, declared, where)
     if join:
         collection, feature = declared.represented_by("collection_id"), declared.represented_by("feature_id")
         lines += [
@@ -366,7 +435,7 @@ def _join_example(data: str, collection_ids: list[str], declared: TableSchema, w
         record = ingestion_services.stac_eligible_artifact(collection_id)
         if record is None or record.features is None:
             continue
-        features = _data_file(where, collection_id, record, f"/features/{path_segment(collection_id)}/data.parquet")
+        features = _data_url(where, collection_id, record, f"/features/{path_segment(collection_id)}/data.parquet")
         id_column = _sql_identifier(record.features.id_property)
         geometry = _sql_identifier(record.features.primary_geometry)
         return [
@@ -386,7 +455,8 @@ def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.L
     from open_geo_service.tables.store import schema_of
 
     declared = schema_of(artifact)
-    data = _data_file(where, dataset_id, artifact, f"/tables/{path_segment(dataset_id)}/data.parquet")
+    route = f"/tables/{path_segment(dataset_id)}/data.parquet"
+    data = _data_file(where, dataset_id, artifact, route)
     rows = where.shown(f"/tables/{path_segment(dataset_id)}/rows")
     key = ", ".join(f"`{name}`" for name in declared.key)
     about = [f"- The rows are {declared.holds(artifact.period_type)}, one per key: {key}."]
@@ -409,7 +479,7 @@ def _table_agents(dataset_id: str, artifact: ArtifactRecord, where: stac_links.L
             "",
             "```python",
             "import pandas as pd",
-            f'rows = pd.read_parquet("{data}")',
+            f'rows = pd.read_parquet("{_data_url(where, dataset_id, artifact, route)}")',
             "```",
             "",
             f"Or as JSON or CSV, filtered by feature, collection or period: {rows}?feature=<feature_id>"
@@ -432,6 +502,12 @@ def _published_collection(kind: layout.Kind, dataset_id: str) -> tuple[ArtifactR
 
         return artifact, table_sources(artifact).template()
     return artifact, registry_datasets.get_dataset(artifact.dataset_id) or {}
+
+
+def _sql_bound(value: float, rounding: Callable[[float], int]) -> str:
+    """A bound as SQL reads it: a plain decimal of at most 7 places, rounded by *rounding*."""
+    scale = 10**7
+    return f"{rounding(value * scale) / scale:.7f}".rstrip("0").rstrip(".")
 
 
 def _sql_identifier(name: str) -> str:

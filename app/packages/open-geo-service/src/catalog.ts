@@ -163,3 +163,32 @@ export async function readDataset(address: string, id: string, options?: ReadOpt
     }
     return readCollection<Collection>(entry.href, options)
 }
+
+// A linked collection the server refuses: one the reader may not open, or that is gone.
+const REFUSED = new Set([401, 403, 404])
+
+/**
+ * The collections of one kind a collection links to by `rel`, such as the tables computed from a
+ * raster (`source_for`) or the rasters a table was computed from (`derived_from`). One the server
+ * refuses, such as a restricted dataset the reader may not open, is left out; any other failure
+ * throws.
+ */
+export async function readLinked(
+    collection: Collection,
+    rel: string,
+    kind: Kind,
+    options?: ReadOptions,
+): Promise<Collection[]> {
+    const links = (collection.links ?? []).filter((link) => link.rel === rel && link.href)
+    const read = await Promise.all(
+        links.map((link) =>
+            readCollection<Collection>(link.href ?? '', options).catch((error: unknown) => {
+                if (error instanceof ReadError && REFUSED.has(error.status)) {
+                    return null
+                }
+                throw error
+            }),
+        ),
+    )
+    return read.filter((linked): linked is Collection => linked !== null && kindOf(linked) === kind)
+}

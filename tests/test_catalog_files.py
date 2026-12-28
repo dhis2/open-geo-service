@@ -7,8 +7,10 @@ rather than the `client` fixture writing it before a `/stac` request.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -182,16 +184,7 @@ def _rashid(catalog: Path) -> list[dict[str, Any]]:
         check=False,
     )
     findings: list[dict[str, Any]] = json.loads(result.stdout)["findings"]
-    # Table extension v1.3.0 predates `table:primary_key`, which we publish before its release
-    # (stac-extensions/table#15); the description test validates it against the schema at main.
-    # Drop this filter once TABLE_EXTENSION names the release that has it.
-    return [finding for finding in findings if not _unreleased_primary_key(finding)]
-
-
-def _unreleased_primary_key(finding: dict[str, Any]) -> bool:
-    return finding["rule_id"] == "PTL-EXT-001" and "Table v1.3.0 schema validation failed: 'table:primary_key'" in str(
-        finding["message"]
-    )
+    return findings
 
 
 def _documents(catalog: Path) -> dict[str, Any]:
@@ -236,12 +229,26 @@ def test_the_written_catalog_passes_rashid_and_links_only_inside_itself(data: Pa
     (source,) = json.loads((districts / "styles" / "default.json").read_text())["sources"].values()
     tiles_name = source["url"].removeprefix(f"pmtiles://{PUBLIC}/stac/vectors/districts/")
     assert tiles_name.endswith(".pmtiles") and (districts / tiles_name).is_file(), source["url"]
+    # Each file's size and checksum are of the bytes written, the style's too.
+    for key, asset in _documents(catalog)["vectors/districts/collection.json"]["assets"].items():
+        written = (districts / asset["href"]).read_bytes()
+        assert asset["file:size"] == len(written), key
+        assert asset["file:checksum"] == "1220" + hashlib.sha256(written).hexdigest(), key
+    for path in catalog.rglob("README.md"):
+        assert "[AGENTS.md](./AGENTS.md)" in path.read_text(), path
     for path in catalog.rglob("*.md"):
-        # Only this instance named as a provider, as in the JSON.
-        assert PUBLIC not in path.read_text().replace(f"({PUBLIC}/)", ""), path
-    # A table's example reads the file beside it, and says what its path is relative to.
-    agents = (catalog / "tables" / "rain_districts" / "AGENTS.md").read_text()
-    assert 'pd.read_parquet("./' in agents and catalog_files.RELATIVE_PATHS_NOTE in agents
+        # Prose names only this instance as a provider, as in the JSON; a code example reads the
+        # published URL, as it runs anywhere.
+        prose = re.sub(r"```.*?```", "", path.read_text(), flags=re.DOTALL)
+        assert PUBLIC not in prose.replace(f"({PUBLIC}/)", ""), path
+    agents = {
+        kind: (catalog / kind / name / "AGENTS.md").read_text()
+        for kind, name in (("rasters", "rain"), ("vectors", "districts"), ("tables", "rain_districts"))
+    }
+    assert f'icechunk.http_storage("{PUBLIC}/stac/rasters/rain/data.icechunk/")' in agents["rasters"]
+    assert f"FROM '{PUBLIC}/stac/vectors/districts/" in agents["vectors"]
+    assert f'pd.read_parquet("{PUBLIC}/stac/tables/rain_districts/' in agents["tables"]
+    assert not [kind for kind, text in agents.items() if catalog_files.RELATIVE_PATHS_NOTE in text]
     # No field of our own in anything written: the documents, the stores' metadata, the Parquet
     # footers and the records all use standard or plain names (CLIM-2356).
     assert [path for path in data.rglob("*") if path.is_file() and b"ogs:" in path.read_bytes()] == []
@@ -397,6 +404,7 @@ def test_the_style_follows_the_configured_address(
     assert [provider.get("url") for provider in written["providers"] if "host" in provider["roles"]] == [None]
     # The raster's AGENTS.md opens the store beside it, run in its folder as it says.
     agents = (collection.parent / "AGENTS.md").read_text()
+    assert catalog_files.RELATIVE_PATHS_NOTE in agents
     example = agents.split("```python\n")[1].split("```")[0]
     monkeypatch.chdir(collection.parent)
     namespace: dict[str, Any] = {}
@@ -657,7 +665,8 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
             template=lakes, features={"type": "FeatureCollection", "features": [_box("L1")]}
         )
     assert data_href("lakes") == f"{PUBLIC}/stac/{parquet('lakes').removeprefix('catalog/')}"
-    # Nor to its style before that is written: a new collection's first write comes before its tiles.
+    # Nor to its style: a new collection's first write has its tiles and style, so until a write
+    # with its style succeeds, the style is read through GeoService too.
     write = catalog_files.portolan.write
 
     def without_its_style(documents: dict[str, Any], prior_keys: Any, sink: Any) -> None:
@@ -672,7 +681,7 @@ def test_the_bucket_lets_anyone_read_what_is_published_and_unrestricted(
             features={"type": "FeatureCollection", "features": [_box("V1")]},
         )
     assets = TestClient(service).get("/collections/rivers").json()["assets"]
-    assert assets["data"]["href"].startswith(f"{catalog}/vectors/rivers/")
+    assert assets["data"]["href"].startswith(f"{PUBLIC}/stac/vectors/rivers/")
     assert assets["style"]["href"] == f"{PUBLIC}/features/rivers/styles/default.json"
     with monkeypatch.context() as patched:
         patched.setattr(catalog_files.documents, "collection_readme", fail)

@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from open_geo_service.client.assets import parquet_asset
+from open_geo_service.client.assets import kind_of, parquet_asset
 from open_geo_service.client.catalog import read_catalog, with_absolute_hrefs
 from open_geo_service.client.rasters import open_icechunk, raster_source
 from open_geo_service.client.tables import read_features, read_rows
@@ -25,6 +25,8 @@ _FALLBACK_ADDRESS = "http://127.0.0.1:9000"
 _DEFAULT_TIMEOUT = 30.0
 # Synchronous process graphs (POST /result) can run for minutes — allow more headroom.
 _RESULT_TIMEOUT = 300.0
+# A linked collection the server refuses: one the reader may not open, or that is gone.
+_REFUSED = {401, 403, 404}
 
 
 def _default_address() -> str:
@@ -160,6 +162,27 @@ class GeoService:
     def collection(self, href: str) -> dict[str, Any]:
         """The STAC collection at *href*, such as a dataset's ``href``, with its files' addresses made absolute."""
         return with_absolute_hrefs(self._get_json(href), href)
+
+    def tables(self, dataset: str | dict[str, Any]) -> list[dict[str, Any]]:
+        """The tables computed from a dataset, by its id or collection, such as a raster's values per org unit.
+
+        The collections its ``source_for`` links lead to that are tables. One the server
+        refuses, such as a restricted table the reader may not open, is left out; any other
+        failure raises.
+        """
+        tables: list[dict[str, Any]] = []
+        for link in self._collection_of(dataset).get("links") or []:
+            if link.get("rel") != "source_for" or not link.get("href"):
+                continue
+            try:
+                linked = self.collection(link["href"])
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code in _REFUSED:
+                    continue
+                raise
+            if kind_of(linked) == "table":
+                tables.append(linked)
+        return tables
 
     def _collection_of(self, dataset: str | dict[str, Any]) -> dict[str, Any]:
         """A dataset's collection, from its id, its entry in ``datasets()``, or the collection itself."""

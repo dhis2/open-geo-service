@@ -78,7 +78,7 @@ from open_geo_service.shared.cancellation import (
     enter_publication,
     raise_if_cancelled,
 )
-from open_geo_service.shared.cf import is_temperature_like
+from open_geo_service.shared.cf import is_temperature_like, store_attrs_from_template
 from open_geo_service.shared.compute import get_job_slots, max_concurrent_jobs, max_jobs_per_principal
 from open_geo_service.shared.display import display_midpoint, display_range, range_spec
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
@@ -1917,11 +1917,13 @@ def _write_managed_zarr(
                     changes=changes,
                 ),
             )
+        # The template's licence and attribution at the store's root, as an ingested store has.
+        result = _strip_non_serializable_attrs(ds).assign_attrs(store_attrs_from_template(template))
         try:
             if changes is not None:
                 assert period_type is not None  # checked by _plan_merge
                 snapshot_id = downloader.merge_into_icechunk_store(
-                    _strip_non_serializable_attrs(ds),
+                    result,
                     store_path,
                     x_dim,
                     y_dim,
@@ -1936,7 +1938,7 @@ def _write_managed_zarr(
                 )
             else:
                 snapshot_id = downloader.write_to_icechunk_store(
-                    _strip_non_serializable_attrs(ds),
+                    result,
                     store_path,
                     x_dim,
                     y_dim,
@@ -2159,26 +2161,16 @@ def _reject_incompatible_template_units(ds: Any, variable: str, cf_attrs: dict[s
     declared = declared.strip()
     if declared == produced:
         return
-    from open_geo_service.shared.import_lock import IMPORT_LOCK
+    from open_geo_service.shared.units import compare_units
 
-    try:
-        with IMPORT_LOCK:  # see shared/import_lock (CLIM-1549)
-            from xclim.core.units import units2pint
-    except ImportError:
-        return  # client-only install; validate_units() makes the same allowance
-    try:
-        declared_unit = units2pint(declared)
-        produced_unit = units2pint(produced)
-    except Exception:  # noqa: BLE001 — an unparseable unit is validate_units()' problem, not ours
+    # An unparseable unit is validate_units()' problem, not ours.
+    relation = compare_units(produced, declared)
+    if relation is None or relation == "same":
         return
-    if declared_unit == produced_unit:
-        return
-    if declared_unit.dimensionality != produced_unit.dimensionality:
+    if relation == "different":
         raise ValueError(
             f"dataset template declares units '{declared or 'dimensionless'}' but the result carries "
-            f"'{produced}', which measures a different quantity "
-            f"({declared_unit.dimensionality or 'dimensionless'} vs "
-            f"{produced_unit.dimensionality or 'dimensionless'}). Publishing would relabel the values "
+            f"'{produced}', which measures a different quantity. Publishing would relabel the values "
             "rather than convert them. Use a template whose units match the process output (a relative "
             "anomaly is a percentage, not the observed variable's unit)."
         )

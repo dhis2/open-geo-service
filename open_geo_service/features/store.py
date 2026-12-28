@@ -20,6 +20,7 @@ from open_geo_service import storage
 from open_geo_service.features import tiles
 from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.shared import geoparquet
+from open_geo_service.shared.checksums import multihash_of_file
 from open_geo_service.shared.crs import canonical_crs_code, transform_bbox
 from open_geo_service.shared.urls import require_segment_safe_id
 from open_geo_service.shared.versions import remove_unneeded
@@ -175,12 +176,13 @@ def write_feature_collection(
     features: object,
     id_property: str,
     store_crs: str = WGS84,
-) -> tuple[Path, int, str]:
-    """Write one GeoJSON FeatureCollection to the store, returning (path, count, geometry column).
+) -> tuple[Path, int, str, str]:
+    """Write one GeoJSON FeatureCollection to the store, returning (path, count, geometry column, checksum).
 
-    Returns exactly what `create_feature_artifact` needs to build a record, because those three
-    facts are the store's to report: it is the thing that knows how many rows it wrote and what
-    it called the geometry column. Nothing is registered here, and nothing existing is touched —
+    Returns exactly what `create_feature_artifact` needs to build a record, because those facts
+    are the store's to report: it is the thing that knows how many rows it wrote, what it called
+    the geometry column and the file's multihash, taken from the staging copy so the stored file
+    is never read back to hash it. Nothing is registered here, and nothing existing is touched —
     each write lands on its own path (see `new_collection_file`), so a caller that writes and
     then fails to register has left an unreferenced file the listing ignores, with the previous
     collection still in place and still correctly described by its record.
@@ -224,10 +226,11 @@ def write_feature_collection(
             compression=geoparquet.PARQUET_COMPRESSION,
             compression_level=geoparquet.FEATURE_COMPRESSION_LEVEL,
         )
+        checksum = multihash_of_file(staging)
         storage.write_file(path, staging)
     finally:
         staging.unlink(missing_ok=True)
-    return path, len(frame), str(frame.geometry.name)
+    return path, len(frame), str(frame.geometry.name), checksum
 
 
 def read_feature_collection(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ from .conftest import store_records, stub_records
 DATACUBE_FIELDS = ("cube:dimensions", "cube:variables")
 ZARR_EXTENSION = "https://stac-extensions.github.io/zarr/v1.1.0/schema.json"
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
-TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.3.0/schema.json"
+TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.4.0/schema.json"
 
 
 def _feature(code: str, level: int, geometry: dict[str, Any]) -> dict[str, Any]:
@@ -308,6 +309,7 @@ def test_a_declared_licence_and_attribution_reach_the_collection(
         monkeypatch,
         {
             "license": "CC-BY-4.0",
+            "attribution": "District boundaries courtesy of the Ministry of Health.",
             "description": "District boundaries from the national hierarchy.",
             "providers": [
                 {"name": "Ministry of Health", "roles": ["producer", "licensor"], "url": "https://moh.example"}
@@ -318,6 +320,8 @@ def test_a_declared_licence_and_attribution_reach_the_collection(
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
     assert doc["license"] == "CC-BY-4.0"
+    assert doc["sci:citation"] == "District boundaries courtesy of the Ministry of Health."
+    assert document_parts.SCIENTIFIC_EXTENSION in doc["stac_extensions"]
     assert doc["description"] == "District boundaries from the national hierarchy."
     assert doc["providers"] == [
         {"name": "Ministry of Health", "url": "https://moh.example", "roles": ["producer", "licensor"]},
@@ -468,6 +472,13 @@ def test_the_catalog_and_a_feature_collection_link_a_readme_and_agents_guide(
     agents = client.get("/stac/vectors/districts/AGENTS.md").text
     # The file beside it, which a copy of the folder still has.
     assert f"./{Path(str(districts.path)).name}" in agents and "`orgUnitCode`" in agents
+    # The query runs as written, within bounds that hold the whole extent, its edges included.
+    extent = districts.coverage.spatial
+    bounds = r"WHERE bbox.xmin <= (\S+) AND bbox.xmax >= (\S+) AND bbox.ymin <= (\S+) AND bbox.ymax >= (\S+);"
+    where = re.search(bounds, agents)
+    assert where is not None, agents
+    east, west, north, south = (float(bound) for bound in where.groups())
+    assert west <= extent.xmin and south <= extent.ymin and east >= extent.xmax and north >= extent.ymax
     catalog = client.get("/stac/README.md").text
     assert "## [Vector datasets](./vectors/catalog.json)" in catalog
     assert "- [District boundaries](./vectors/districts/collection.json)" in catalog
@@ -538,31 +549,29 @@ def test_an_unknown_collection_has_no_readme(client: TestClient) -> None:
         assert response.json()["detail"] == f"No file 'vectors/nothing_here/{name}' in the catalog"
 
 
-def test_a_feature_collections_data_files_carry_their_size_but_are_not_hashed(
+def test_a_feature_collections_data_carries_the_checksum_recorded_when_it_was_written(
     client: TestClient, districts: ArtifactRecord, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Hashing on request would read every GeoParquet and PMTiles file on a cold cache; only thumbnails are hashed."""
+    """Building the collection never reads the GeoParquet file to hash it, however large it is."""
     import hashlib
+    from urllib.parse import urljoin
 
-    from open_geo_service.storage import layout
+    read: list[Path] = []
+    original = file_fields.storage.read
 
-    hashed: list[int] = []
-    sha256 = hashlib.sha256
+    def reading(path: Path) -> bytes:
+        read.append(Path(path))
+        return original(path)
 
-    def counting_sha256(*args: object) -> object:
-        hashed.append(1)
-        return sha256(*args)  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(file_fields.storage, "read", reading)
+    url = "http://testserver/stac/vectors/districts/collection.json"
 
-    monkeypatch.setattr(file_fields.hashlib, "sha256", counting_sha256)
-    monkeypatch.setattr(file_fields, "_CHECKSUMS", {})
-    layout.thumbnail(layout.Kind.VECTOR, "districts").unlink(missing_ok=True)
-
-    doc = client.get("/stac/vectors/districts/collection.json").json()
-    data = Path(str(districts.path))
-
-    assert doc["assets"]["data"]["file:size"] == data.stat().st_size
-    assert all("file:checksum" not in doc["assets"][key] for key in ("data", "tiles") if key in doc["assets"])
-    assert hashed == []
+    doc = client.get(url).json()
+    data = doc["assets"]["data"]
+    served = client.get(urljoin(url, data["href"])).content
+    assert data["file:size"] == len(served)
+    assert data["file:checksum"] == "1220" + hashlib.sha256(served).hexdigest()
+    assert not [path for path in read if path.suffix in (".parquet", ".pmtiles")]
     assert "https://stac-extensions.github.io/file/v2.1.0/schema.json" in doc["stac_extensions"]
     assert "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json" in doc["stac_extensions"]
 
@@ -686,7 +695,7 @@ def test_the_asset_route_resolves_through_the_record_not_the_directory(
     """A file nothing registered is not a collection, so it cannot be fetched through this route."""
     from open_geo_service.features import store
 
-    written, _count, _geometry = store.write_feature_collection(
+    written, _count, _geometry, _checksum = store.write_feature_collection(
         dataset_id="unregistered", features=_collection_payload(), id_property="orgUnitCode"
     )
 
