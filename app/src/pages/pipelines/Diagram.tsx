@@ -75,7 +75,10 @@ export function PipelineDiagram({ pipelineId, workflowId }: { pipelineId: string
     }
 
     const columns = Math.max(...[...places.values()].map((p) => p.column)) + 1
-    const rows = Math.max(...[...places.values()].map((p) => p.row)) + 1
+    const lanes = new Map(chain.edges.map((edge) => [edge, laneOf(places, edge.source, edge.target)]))
+    // An arrow can run along a spare row below the lowest box.
+    const rows =
+        Math.max(...[...places.values()].map((p) => p.row), ...[...lanes.values()].map((lane) => lane ?? 0)) + 1
     const width = columns * NODE_W + (columns - 1) * COL_GAP
     const height = HEAD + rows * NODE_H + (rows - 1) * ROW_GAP
     const box = (id: string) => {
@@ -128,7 +131,7 @@ export function PipelineDiagram({ pipelineId, workflowId }: { pipelineId: string
                     const from = box(edge.source)
                     const to = box(edge.target)
                     const [x1, y1, x2, y2] = [from.x + NODE_W, from.y + NODE_H / 2, to.x - 2, to.y + NODE_H / 2]
-                    const { d, labelX, labelY } = route(x1, y1, x2, y2, laneOf(places, edge.source, edge.target))
+                    const { d, labelX, labelY } = route(x1, y1, x2, y2, lanes.get(edge) ?? null)
                     const on = lit?.edges.has(edge) ? ' ag-lit' : ''
                     // A lit arrow gets the lit head, except a delivery, which keeps its own colour.
                     const marker = on && edge.kind !== 'delivers' ? 'lit' : edge.kind

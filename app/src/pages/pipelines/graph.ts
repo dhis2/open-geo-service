@@ -148,8 +148,8 @@ export function layout(graph: Required<Graph>): Map<string, { column: number; ro
 
 /**
  * The row an arrow that skips columns runs along, so no box it passes hides it: its source's
- * row, else its target's, else any row free in every column between. Null for an arrow to the
- * next column, or when no row is free.
+ * row, else its target's, else any row free in every column between, else a spare row below the
+ * lowest box. Null for an arrow to the next column.
  */
 export function laneOf(
     places: Map<string, { column: number; row: number }>,
@@ -172,7 +172,7 @@ export function laneOf(
         }
         return true
     }
-    return candidates.find(free) ?? null
+    return candidates.find(free) ?? rows
 }
 
 /** The heading over a column, singular when the column holds one box. */

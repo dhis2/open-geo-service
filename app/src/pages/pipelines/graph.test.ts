@@ -45,4 +45,8 @@ test('an arrow that skips columns runs along a row free in every column it passe
     expect(laneOf(places, 'rain', 'reader')).toBe(0)
     // An arrow to the next column needs no lane.
     expect(laneOf(places, 'table', 'reader')).toBeNull()
+    // With a box in every row between, the arrow runs below them all.
+    places.delete('stations')
+    places.set('other', { column: 1, row: 0 })
+    expect(laneOf(places, 'rain', 'reader')).toBe(2)
 })

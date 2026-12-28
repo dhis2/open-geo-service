@@ -12,11 +12,14 @@ const unfed = {
     latest_run: null,
 }
 
+// Skips the middle column, where every row holds a box.
+const past = { source: 'source:rain_monthly', target: 'workflow:pipeline:rain-to-dhis2', kind: 'input' }
+
 test('draws each pipeline as its diagram, lights up a chain, and lists them as a table', async () => {
     const requests = renderApp('/pipelines', {
         ...FRAME,
         'GET /pipelines': { kind: 'PipelineList', items: [pipeline, unfed] },
-        'GET /automation/graph': graph,
+        'GET /automation/graph': { ...graph, edges: [...graph.edges, past] },
     })
     expect((await screen.findByText('Rain to DHIS2')).closest('a')?.getAttribute('href')).toBe(
         '/pipelines/rain-to-dhis2',
@@ -68,6 +71,17 @@ test('draws each pipeline as its diagram, lights up a chain, and lists them as a
             expect(right).toBeLessThanOrEqual(Number(box.getAttribute('x')) + Number(box.getAttribute('width')) - 10)
         }
     }
+    // The arrow past the middle column runs below its boxes, inside the drawing.
+    const lane = Number(
+        /,([\d.]+) H/.exec(
+            drawing.querySelector(`[data-source="${past.source}"][data-target="${past.target}"]`)!.getAttribute('d')!,
+        )?.[1],
+    )
+    const bottoms = [...drawing.querySelectorAll('.ag-node > rect')].map(
+        (rect) => Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')),
+    )
+    expect(lane).toBeGreaterThan(Math.max(...bottoms))
+    expect(lane).toBeLessThan(Number(drawing.getAttribute('height')))
     // Arrows that start a step carry its symbol and label.
     const titles = [...drawing.querySelectorAll('.ag-icon title')].map((title) => title.textContent)
     expect(titles).toEqual(['Runs on its sync schedule', 'Runs when the dataset updates'])
