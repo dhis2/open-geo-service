@@ -1,26 +1,78 @@
 # Quick start
 
-This is the fastest way to try Open Geo Service locally with the built-in datasets: start an
-instance, then ingest and view data from the web interface.
+This is the fastest way to get an Open Geo Service instance running on Windows, macOS or Linux: set
+it up, start it, then ingest and view data from the web interface. The only thing to install first is
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-!!! warning "Before you ingest real data"
-    An open local trial is fine for public sample data. Before others use an instance, decide who
-    may read, publish and run jobs, and turn on [authentication](../security/authentication.md).
-    Who may read a dataset can change later: a [restriction](../security/restricting-data-access.md)
-    applies to every version of the dataset. Who owns a saved workflow or a batch job is recorded
-    when it is created: those created while authentication is off have no owner and stay with
-    operators.
+!!! info "Developing Open Geo Service"
+    If you are a developer and want to make core contributions to Open Geo Service, see
+    [Developer setup](developer-setup.md).
 
-## Step 1: Start an instance
+## Step 1: Set up the environment
 
-Set up and start an instance as the [instance guide](instance-guide.md) describes. To run the
-service from its source code instead, see [Developer setup](developer-setup.md).
+Create a new folder where you want your instance to live, and open a terminal in it.
 
-The service starts on `http://127.0.0.1:9000`. Open it in a browser — the overview reports what
-the instance holds and links to the data sources you can ingest, the datasets you hold, and
-the map viewer.
+Set up a virtual environment for your instance, specifying which Python version to use:
 
-## Step 2: Ingest and view data
+```bash
+uv init --bare --python 3.12
+```
+
+Then add Open Geo Service, and which version to install:
+
+```bash
+uv add "open-geo-service[server,dhis2]==0.3.0"
+```
+
+This also installs the `geoservice` command, which we will use in the next steps.
+
+## Step 2: Set up and configure the instance
+
+An instance needs its configuration in `geoservice.yaml`, and a `plugins/` folder if you want to add
+your own data sources, processes or workflows. You can create these by hand, following the
+[instance guide](instance-guide.md), or let the `geoservice` command write a starting point:
+
+```bash
+uv run geoservice init
+```
+
+This also includes a `.env` file, to easily set your local environment variables for settings and
+credentials, and a `.gitignore` for developers who keep the instance in git. Files that already exist
+are left alone.
+
+The new instance covers Sierra Leone, as an example, and you can start it as it is. For another area,
+change these lines in `geoservice.yaml` before you download any data:
+
+```yaml
+extent:
+  name: Sierra Leone
+  bbox: [-13.5, 6.9, -10.1, 10.0]   # [xmin, ymin, xmax, ymax] in WGS84
+  country_code: SLE                 # ISO 3166-1 alpha-3, required by some plugins
+```
+
+To find a bounding box, [bboxfinder.com](http://bboxfinder.com) is a useful tool. Give the instance
+its own `id` and `name` too. The other fields are in the
+[instance guide](instance-guide.md#configuration).
+
+Some of the built-in data sources require a free user registration and API key, see
+[Data source credentials](credentials.md).
+
+## Step 3: Start the instance
+
+```bash
+uv run geoservice serve
+```
+
+The first start can take a minute or two. When the log says `Uvicorn running`, open
+**`http://127.0.0.1:9000`** in a browser. The overview reports what the instance holds and links
+to the data sources you can ingest, the datasets you hold, and the map viewer. Stop the instance with
+Ctrl+C, and start it again after changing `geoservice.yaml` or `.env`.
+
+!!! warning "Others on your network can open it too"
+    To keep the instance to your own computer, set `HOST=127.0.0.1` in `.env`. See
+    [Who can reach the instance](instance-guide.md#who-can-reach-the-instance).
+
+## Step 4: Ingest and view data
 
 Open **Data sources** from the navigation and ingest your first dataset from its page.
 CHIRPS3 (daily precipitation) requires no API key and is a good one to start with — open
@@ -40,8 +92,10 @@ and map-viewer pages.
 
 ## Next steps
 
-- **[Instance guide](instance-guide.md)** — set up a versioned instance repository for your
-  country, with custom datasets and deliberate upgrades (the recommended path for operators).
+- **[Instance guide](instance-guide.md)** — configure the instance, add plugins, upgrade it and run
+  it on a server.
+- **[Authentication](../security/authentication.md)** — decide who may read, publish and run jobs, before
+  others use the instance or you ingest data that is not public.
 - **[Using the web interface](../interfaces/web-interface.md)** — manage ingestion, sync, and the map viewer.
 - **[Accessing data](../interfaces/accessing-data.md)** — discover and open datasets from Python or any tool.
 - **[Raster plugins](../plugins/rasters.md)** — add sources beyond the built-in templates.

@@ -6,14 +6,6 @@ help: ## Show this help
 sync: ## Install all dependencies with uv (client + server + xarray extras)
 	uv sync --all-extras
 
-sync-gdal: ## Pin gdal override to the installed system libgdal version, then sync
-	@GDAL_VERSION=$$(gdal-config --version 2>/dev/null) && \
-		[ -n "$$GDAL_VERSION" ] || (echo "gdal-config not found — install libgdal-dev first" && exit 1) && \
-		echo "System GDAL: $$GDAL_VERSION" && \
-		sed -i.bak "s/\"gdal==[^\"]*\"/\"gdal==$$GDAL_VERSION\"/" pyproject.toml && \
-		rm -f pyproject.toml.bak && \
-		uv sync --all-extras
-
 run: ## Start the app with uvicorn (honors PORT, default 9000)
 	uv run uvicorn open_geo_service.main:service --port $${PORT:-9000} --reload --reload-include "*.html" --reload-include "*.css" --reload-include "*.js" --reload-include "*.yaml" --reload-include "*.yml"
 
@@ -60,16 +52,3 @@ test-app: ## Vitest on the web app (after make build-app)
 
 build-openeo-editor: ## Build the openEO Web Editor served at /openeo/ into the package (needs Node.js 22)
 	node openeo-editor/build.mjs
-
-# Compose bind-mounts this into the container; a missing file would make Docker
-# create a directory at the mount point, so fail early with guidance instead.
-geoservice.yaml:
-	@echo "ERROR: geoservice.yaml is missing. Create it from the example:" >&2
-	@echo "  cp geoservice.yaml.example geoservice.yaml" >&2
-	@exit 1
-
-start: geoservice.yaml ## Start the Docker stack (builds images first)
-	docker compose up --build --remove-orphans
-
-restart: geoservice.yaml ## Tear down, rebuild, and start the Docker stack from scratch
-	docker compose down -v && docker compose build --no-cache && docker compose up --remove-orphans

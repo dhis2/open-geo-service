@@ -3,21 +3,9 @@
 This page is for whoever sets up and runs an Open Geo Service instance for a country, a region or
 an organisation.
 
-An **instance repository** packages the configuration and plugins for a specific operational context — a country, a region, or an organisation — and references open-geo-service as a versioned dependency rather than including it directly.
-
-This keeps the core service separate from context-specific concerns, and means your configuration lives in its own repository that can be versioned, shared, and deployed independently.
-
-## When to use this pattern
-
-Use an instance repository when you:
-
-- Want to add custom datasets not included in open-geo-service (e.g. national meteorological data)
-- Want to track your configuration in version control separately from the open-geo-service codebase
-- Want to pin your service to a specific version of open-geo-service and upgrade deliberately
-- Want to share your configuration with others, or deploy across multiple environments
-
-This is the recommended path for running an actual geoservice instance. If you only want to
-develop Open Geo Service itself, see [Developer setup](developer-setup.md).
+An **instance** is a folder with the configuration and plugins for one context. It installs
+open-geo-service as a dependency with a pinned version, so you upgrade when you choose, and your
+configuration stays separate from the service's code.
 
 !!! warning "Before you ingest real data"
     An open local trial is fine for public sample data. Before others use an instance, decide who
@@ -29,103 +17,56 @@ develop Open Geo Service itself, see [Developer setup](developer-setup.md).
 
 ---
 
-## Repository structure
+## Set up an instance
+
+Follow the [quick start](quick-start.md): it creates the folder, installs Open Geo Service, writes
+the files with `geoservice init` and starts the instance. The folder then holds:
 
 ```
 my-geoservice/
 ├── pyproject.toml          # declares open-geo-service as a dependency
 ├── uv.lock                 # locked dependency tree for reproducible installs
-├── Makefile                # install / run shortcuts
-├── geoservice.yaml        # instance config: extent, data_dir, plugins_dir
-├── .env                    # gitignored — environment variables, data source keys among them
+├── geoservice.yaml         # instance config: extent, data_dir, plugins_dir
+├── .env                    # settings and data source keys; not for version control
 ├── .gitignore
-├── plugins/
-│   ├── rasters/           # raster dataset templates (.yaml) + plugin classes (.py)
-│   │   ├── enacts_rainfall.yaml
-│   │   └── enacts.py
-│   ├── vectors/           # vector dataset templates (.yaml) + feature providers (.py)
-│   │   └── districts.yaml
-│   ├── processes/          # @process-decorated functions (.py)
-│   │   └── my_process.py
-│   └── workflows/          # reusable process graph compositions (.json)
-│       └── my_workflow.json
-└── data/                   # gitignored — downloaded files and Zarr stores
+├── plugins/                # your own data sources, processes and workflows
+└── data/                   # downloaded data and the instance's state
 ```
 
----
+To set it up like another instance, with the same datasets, schedules and pipelines, apply that
+instance's manifest — see [Copy an instance's setup](copy-an-instance.md).
 
-## Step 1: Create the repository
+### Keep it in a git repository
+
+An instance does not have to be a git repository. Make it one to track changes to its configuration
+and plugins, share them, or set up the same instance in several places:
 
 ```bash
-mkdir my-geoservice
-cd my-geoservice
 git init
+git add .
+git commit -m "Set up the instance"
 ```
 
-## Step 2: Declare open-geo-service as a dependency
+`geoservice init` wrote a `.gitignore` that leaves out `.env`, which holds your keys, and `data/`.
+Commit `uv.lock`, so that everyone working with the repository installs exactly the same versions.
 
-Create `pyproject.toml`:
+### Run unreleased code
+
+To track the latest unreleased code instead of a release, point open-geo-service at git in
+`pyproject.toml`, and remove the version from the dependency (`open-geo-service[server,dhis2]`):
 
 ```toml
-[project]
-name = "my-geoservice"
-version = "0.1.0"
-requires-python = ">=3.12"
-description = "Open Geo Service instance for [context]"
-dependencies = [
-    "open-geo-service[server,dhis2]==0.2.0",  # dhis2: the DHIS2 org unit provider and delivery
-]
-
-[tool.uv]
-package = false
-
-# Open Geo Service 0.2.0 predates its own xarray cap: xvec cannot yet aggregate on xarray 2026.12
-# (xarray-contrib/xvec#161). A constraint narrows a requirement, unlike an override.
-# Drop it when you pin a release that caps xarray itself.
-constraint-dependencies = [
-    "xarray<2026.12",
-]
+[tool.uv.sources]
+open-geo-service = { git = "https://github.com/dhis2/open-geo-service.git", branch = "main" }
 ```
 
-The `package = false` setting tells uv that this repository is not itself a Python package — it only declares dependencies. It depends on `open-geo-service[server,dhis2]` from PyPI, pinned here to `0.2.0`; the `dhis2` extra is available from that release. Bump the version to upgrade. The `constraint-dependencies` block only narrows what Open Geo Service allows. Add no `override-dependencies`: an override replaces the requirement it names, so a copied bound can loosen what Open Geo Service itself requires. To track the latest unreleased code instead of a release, add a `[tool.uv.sources]` entry pinning open-geo-service to git (`open-geo-service = { git = "https://github.com/dhis2/open-geo-service.git", branch = "main" }`) and change the dependency to `open-geo-service[server,dhis2]`.
+Installed this way, it has no web interface or openEO editor: only releases and the Docker image
+include their builds. Add no `override-dependencies` to `pyproject.toml`: an override replaces the
+requirement it names, so a copied bound can loosen what Open Geo Service itself requires.
 
-Install dependencies:
+## Configuration
 
-```bash
-uv sync
-```
-
-This creates a `.venv` and a `uv.lock` file. Commit `uv.lock` so that everyone working with this repository installs exactly the same versions.
-
-## Step 3: Add a Makefile
-
-```makefile
-.DEFAULT_GOAL := help
-
-help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
-
-install: ## Install dependencies with uv
-	uv sync
-
-run: ## Start the API, restarting when a template or the config changes
-	set -a && . ./.env && set +a && \
-		uv run uvicorn open_geo_service.main:service --reload --reload-include "*.yaml" --reload-include "*.yml" --port 9000
-
-serve: ## Start the API without restarting, for an instance that holds data
-	set -a && . ./.env && set +a && \
-		uv run uvicorn open_geo_service.main:service --port 9000
-```
-
-`make run` suits setting an instance up: it restarts the server when you edit a template or
-`geoservice.yaml`. The restart watches every file under the directory, data folder included, so
-once the instance holds data, use `make serve`. On an instance with hundreds of thousands of
-chunk files, the watcher alone takes most of a core, and each restart it triggers interrupts the
-jobs that are running.
-
-## Step 4: Configure the instance
-
-Create `geoservice.yaml`:
+`geoservice.yaml` describes the instance:
 
 ```yaml
 id: sierra-leone-geo-service       # unique identifier for this instance
@@ -134,7 +75,7 @@ name: Sierra Leone Geo Service     # display name shown in the web UI
 extent:
   name: Sierra Leone
   bbox: [-13.5, 6.9, -10.1, 10.0]   # [xmin, ymin, xmax, ymax] in WGS84
-  country_code: SLE                   # ISO 3166-1 alpha-3, required for WorldPop
+  country_code: SLE                   # ISO 3166-1 alpha-3, required by some plugins
 
 data_dir: ./data
 plugins_dir: ./plugins/
@@ -146,7 +87,7 @@ plugins_dir: ./plugins/
 | `name` | No | Display name shown in the web UI. Defaults to `Open Geo Service` |
 | `extent.bbox` | Yes | Bounding box in WGS84 decimal degrees |
 | `extent.name` | No | Human-readable label shown in API responses |
-| `extent.country_code` | No | ISO 3166-1 alpha-3 — required for WorldPop downloads |
+| `extent.country_code` | No | ISO 3166-1 alpha-3 — required by some plugins |
 | `data_dir` | Yes | Directory for downloaded files and Zarr stores, resolved relative to the config file |
 | `storage` | No | Where `catalog/` is: in `data_dir` without it, or in an S3-compatible bucket with `backend: s3` — see [In an S3 bucket](../reference/data-folder-layout.md#in-an-s3-bucket) and [Run on an S3 bucket](s3-bucket.md). The rest of `data_dir` stays on the local disk |
 | `crs` | No | The CRS that thumbnails of feature collections and tables are drawn in. Datasets are always stored in their own CRS. Defaults to `EPSG:4326` |
@@ -160,39 +101,14 @@ plugins_dir: ./plugins/
 
 To find the bounding box for a region, [bboxfinder.com](http://bboxfinder.com) is a useful tool.
 
-Create `.env`, which the Makefile loads:
+`.env` holds the settings read when the server starts, such as the port and the
+[compute limits](#compute-limits), and the keys of the data sources you ingest (see
+[Data source credentials](credentials.md)). Keep it out of version control. A variable already set in
+the environment takes precedence over `.env`.
 
-```bash
-GEOSERVICE_CONFIG=/absolute/path/to/my-geoservice/geoservice.yaml
-```
-
-Add the keys of the data sources you ingest to it: see [Data source credentials](credentials.md).
-`.env` holds those keys, so keep it out of version control ([step 5](#step-5-add-a-gitignore)).
-
-## Step 5: Add a .gitignore
-
-```
-.env
-.venv/
-data/
-__pycache__/
-*.pyc
-.DS_Store
-```
-
-## Step 6: Run the instance
-
-```bash
-make install
-make run
-```
-
-Visit `http://127.0.0.1:9000` to confirm the service is running. From there, open a data
-source to ingest it and `/app/map` to view the result — see [Using the web interface](../interfaces/web-interface.md).
-The `/extent` endpoint should return your configured bounding box.
-
-To set it up like another instance, with the same datasets, schedules and pipelines, apply that
-instance's manifest — see [Copy an instance's setup](copy-an-instance.md).
+The server reads `geoservice.yaml` from the folder it starts in. To keep it elsewhere, set
+`GEOSERVICE_CONFIG` to its path. Restart the server after changing either file. For plugins, see
+[When a change takes effect](../plugins/index.md#when-a-change-takes-effect).
 
 ---
 
@@ -298,7 +214,7 @@ bucket, the bucket moves on with the new release, so fix forward instead.
 
 ### Troubleshooting
 
-- **Always run inside the synced environment** — use `make run` or `uv run uvicorn …`, never a bare `uvicorn`/`python`. If a stray virtual environment is activated (`echo $VIRTUAL_ENV`), deactivate it; uv warns when `VIRTUAL_ENV` doesn't match the project's `.venv`.
+- **Always run inside the synced environment** — use `uv run geoservice serve`, never a bare `uvicorn`/`python`. If a stray virtual environment is activated (`echo $VIRTUAL_ENV`), deactivate it; uv warns when `VIRTUAL_ENV` doesn't match the project's `.venv`.
 
 - **Never `pip install` into the venv.** `uv sync` makes the environment *exactly* match the lockfile and removes anything else — so hand-installed packages disappear on the next sync, and a missing package "comes back" after every upgrade. If something is genuinely needed, add it to `[project] dependencies` (or the right extra/group) and re-lock.
 
@@ -316,21 +232,44 @@ bucket, the bucket moves on with the new release, so fix forward instead.
 
 ## Deployment
 
-For production deployments, the same repository can be used directly on a server:
+There are two ways to get an instance onto a server:
 
-```bash
-git clone https://github.com/your-org/my-geoservice.git
-cd my-geoservice
-uv sync
-make serve
-```
+- **Set it up there**, with the commands in the [quick start](quick-start.md).
+- **Set it up on your computer first**, in a [git repository](#keep-it-in-a-git-repository), then
+  clone it on the server:
 
-`.env` is not in the repository, so create it on the server first, as in
-[step 4](#step-4-configure-the-instance).
+    ```bash
+    git clone https://github.com/your-org/my-geoservice.git
+    cd my-geoservice
+    uv sync
+    uv run geoservice init
+    uv run geoservice serve
+    ```
+
+    `.env` is not in the repository. `geoservice init` writes a new one and leaves the files you
+    cloned alone. Add your settings and keys to it before you start the server.
+
+Either way, [`geoservice export` and `apply`](copy-an-instance.md) can then give it the same datasets,
+schedules and pipelines as an existing instance. They do not copy its configuration or plugins, and
+the data is fetched again from its sources.
 
 For containerised deployment, the core open-geo-service repository ships a `Dockerfile`
 and a `compose.yml` that can serve as a starting point for packaging an instance. A
-dedicated instance Docker guide is planned.
+dedicated instance Docker guide is planned. In a container the server has to listen on `0.0.0.0`, which
+`compose.yml` sets: with `127.0.0.1`, nothing outside the container can reach it. To keep the instance
+to one computer, publish its port as `127.0.0.1:9000:9000` instead.
+
+### Who can reach the instance
+
+By default, anyone who can reach the computer on the network can open the instance, and
+authentication is off. `geoservice serve` logs a warning while both are true. Choose who should reach
+it:
+
+| Who should reach it | What to do |
+| --- | --- |
+| Only you, on the same computer | Set `HOST=127.0.0.1` in `.env`, and open `http://127.0.0.1:9000` |
+| Others on your network | Turn on [authentication](../security/authentication.md), and share `http://<your computer's address>:9000`. Signing in to the web interface from another computer needs HTTPS |
+| Anyone on the internet | Turn on [authentication](../security/authentication.md), put a reverse proxy with HTTPS in front, and set `GEOSERVICE_BASE_URL` to the public address. With the proxy on the same computer, also set `HOST=127.0.0.1`, so that the instance is reached only through it |
 
 ### Compute limits
 

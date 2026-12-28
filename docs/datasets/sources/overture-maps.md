@@ -28,7 +28,7 @@ A name that matches no division is refused, so check its spelling against Overtu
 
 **One country by default.** The bounding box is a rectangle, not a border, so it also covers
 neighbouring countries. The provider keeps only the instance's own country, `extent.country_code`
-in the [instance configuration](../../setup/instance-guide.md#step-4-configure-the-instance), when one is
+in the [instance configuration](../../setup/instance-guide.md#configuration), when one is
 set. Set `country` in `params` to name another country, or `country: any` to keep the neighbours
 for an extent that is deliberately transboundary. The shipped template:
 

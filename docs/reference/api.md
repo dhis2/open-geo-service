@@ -4,7 +4,7 @@ This page is for developers who call the Open Geo Service API from a script, a n
 another system. It lists every endpoint, then describes the main resources: what a request
 takes, what it answers, and the status codes worth handling.
 
-- **Base URL.** The instance's address, `http://127.0.0.1:9000` on a local instance (`make run`).
+- **Base URL.** The instance's address, `http://127.0.0.1:9000` on a local instance (`uv run geoservice serve`).
   Paths below are relative to it.
 - **Authentication.** Send a token as `Authorization: Bearer <secret>` where the instance requires
   one; see [Authentication](../security/authentication.md).

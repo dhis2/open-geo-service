@@ -56,7 +56,7 @@ data_dir: ./data
 
 `bbox` is required; `country_code` is required by some plugins. To find a bounding
 box, [bboxfinder.com](http://bboxfinder.com) is a useful tool. For the full list of
-configuration fields, see the [instance guide](instance-guide.md#step-4-configure-the-instance).
+configuration fields, see the [instance guide](instance-guide.md#configuration).
 
 ## Step 4: Configure environment variables
 

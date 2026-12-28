@@ -117,7 +117,7 @@ derived dataset needs nothing special.
   fragment, where presigned and token URLs carry their secret. A STAC search URL therefore
   shows its endpoint, not its filter. The process digest names the exact process that ran. An
   instance that sets `publish_processes: false` publishes the lineage alone (see the
-  [instance guide](../setup/instance-guide.md#step-4-configure-the-instance)). The dataset page shows
+  [instance guide](../setup/instance-guide.md#configuration)). The dataset page shows
   both from the collection, the graph in place of its digest; an unpublished dataset, or one
   whose process is not published, shows the digest. The inputs' producers made the data, so
   the collection has a `via` link to each input's source page (its template's `source_url`).

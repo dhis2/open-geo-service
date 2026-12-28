@@ -6,7 +6,7 @@ The web interface (see [Using the web interface](../interfaces/web-interface.md)
 
 The app is at `/app/`: its pages (`/app/datasets/chirps3_precipitation_monthly`) and its files are served there (`system/app.py`). The API is everywhere else and answers JSON only; the app reads it as any client would (`GET /datasets/chirps3_precipitation_monthly`). A browser opening the instance's address (`/`) is sent on to `/app/`.
 
-The Docker image and the published package include the app. With the instance started from the repository (`make run`), build it once:
+The Docker image and the published package include the app. With the instance started from a clone of the repository (`uv run geoservice serve`), build it once:
 
 ```bash
 make build-app   # needs Node.js 22

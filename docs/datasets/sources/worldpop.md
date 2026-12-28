@@ -18,7 +18,7 @@ WorldPop Global2 provides gridded population estimates and projections at 100 m 
 
 **Coverage** — WorldPop publishes one file per country and year, so the data source needs
 `extent.country_code` (ISO 3166-1 alpha-3) in the
-[instance configuration](../../setup/instance-guide.md#step-4-configure-the-instance). Each year is
+[instance configuration](../../setup/instance-guide.md#configuration). Each year is
 ingested for the whole country, not cropped to the extent's bounding box.
 
 **Sync behaviour** — the dataset template declares the release it reads, `worldpop:R2025A`, and
