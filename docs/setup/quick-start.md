@@ -94,15 +94,15 @@ make run
 ```
 
 The service starts on `http://127.0.0.1:9000`. Open it in a browser — the overview reports what
-the instance holds and links to the data sources you can ingest, the datasets you hold, and
+the instance holds and links to the datasets you hold, the datasets you can add, and
 the map viewer.
 
 ## Step 6: Ingest and view data
 
-Open **Data sources** from the navigation and ingest your first dataset from its page.
+Open **Datasets** from the navigation, choose **Add dataset** and add your first dataset from its page.
 CHIRPS3 (daily precipitation) requires no API key and is a good one to start with — open
-it, enter a start date, and ingest (leave **Publish** checked). Progress streams live, and
-the dataset's page opens when it finishes.
+it, enter a start date, and add it (leave **Publish** checked). The page shows the progress, and
+the dataset when it finishes.
 
 Then open **`http://127.0.0.1:9000/app/map`** to view it on the map, stepping through time with
 the slider.

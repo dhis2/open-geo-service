@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, unwrap, type Schemas } from '../../api/client'
-import { isDerived, producingWorkflow, type DataSource } from '../dataSources/dataSource'
+import { isDerived, producingWorkflow, type DataSource } from '../datasets/dataSource'
 
 // The area's queries and how it words what they return.
 

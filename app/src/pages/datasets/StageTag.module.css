@@ -1,0 +1,6 @@
+/* Doubled to outrank Tag's own `div` rule. */
+.notAdded.notAdded {
+    background: transparent;
+    border: 1px dashed var(--colors-grey500);
+    color: var(--colors-grey700);
+}

@@ -19,6 +19,8 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: var(--spacers-dp16);
+    /* Room for the cards' shadows, which the scrolling content would cut off. */
+    padding: 2px;
 }
 .tiles .tile {
     display: flex;
@@ -62,29 +64,19 @@
 .state {
     align-self: flex-start;
 }
-.tabs {
-    margin-bottom: var(--spacers-dp16);
-}
-.groupHead {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--spacers-dp12);
-    margin-bottom: var(--spacers-dp12);
-}
-.groupLead {
-    margin: 0;
+.lead {
+    margin: 0 0 var(--spacers-dp12);
     color: var(--colors-grey700);
     font-size: 14px;
 }
-.pager {
+.actions {
     display: flex;
+    width: 100%;
     align-items: center;
-    gap: var(--spacers-dp8);
-    margin-top: var(--spacers-dp16);
+    justify-content: space-between;
+    gap: var(--spacers-dp16);
 }
-/* At the toolbar's right end, apart from the filters. */
-.toolbar .count {
-    margin-left: auto;
+/* Wider than the modal's own large size, for three tiles a row; tripled to outrank its rule. */
+.modal.modal.modal {
+    width: 960px;
 }

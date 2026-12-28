@@ -8,7 +8,7 @@ which answers JSON.
 
 | Page           | URL       | What it does                                                                       |
 | -------------- | --------- | ---------------------------------------------------------------------------------- |
-| Overview       | `/app/`   | Instance overview, the datasets it holds, the data sources and workflows it offers |
+| Overview       | `/app/`   | Instance overview, the datasets it holds and can add, and the workflows it offers  |
 | **Map viewer** | `/app/map` | View published datasets on an interactive map                                    |
 | **Table viewer** | `/app/table` | List the stored rows of a published table or feature collection                |
 | openEO editor  | `/openeo/` | The openEO Web Editor, served by the instance and connected to it                 |
@@ -27,9 +27,9 @@ entry is a page of its own, an address that can be bookmarked and shared.
 
 | Page                      | What it shows                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, data sources and workflows, plus access mode and version |
-| **Datasets** (`/app/datasets`) | The data this instance holds, with temporal coverage and publication status                                                        |
-| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters, feature collections and tables, and the datasets it derives from them, in two tabs, *Fetched* and *Derived*, each with its count; titled by dataset with the provider beneath, or for a derived one the workflow that produced it, or that an openEO job saved it. Selecting one opens its [dataset page](#the-dataset-page-appdatasetsdataset_id). A pill above the title says *Ingested* or *Created*, and for a derived one not created yet, as a warning, *Missing recipe*, *Missing workflow* or *Invalid workflow*, when the workflow as it stands cannot run the recipe. One that can be created, or is waiting for its inputs, has no pill: its page says what to do |
+| **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, of those that can be added and of workflows, plus access mode and version |
+| **Datasets** (`/app/datasets`) | The data this instance holds or is adding, with temporal coverage and status |
+| **Add a dataset** (`/app/add-dataset`) | The datasets this instance can add and does not hold yet, in a window over the Datasets page, opened with **Add dataset**. Selecting one opens its [dataset page](#the-dataset-page-appdatasetsdataset_id), which has the form that adds it |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
 | **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file. Datasets saved by openEO jobs, and those of workflows not registered here, are listed below the workflows |
 | **Processes** (`/app/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
@@ -37,11 +37,22 @@ entry is a page of its own, an address that can be bookmarked and shared.
 The overview counts the collections and links to them rather than listing them, so the root
 stays small however much the instance holds.
 
-The Datasets and Data sources lists can be searched and filtered, and are shown a page at a
-time. The search and filters are kept in the address, so a filtered list can be shared.
+The Datasets list can be searched and filtered, and the search and filters are kept in the address,
+so a filtered list can be shared. It can be shown as **tiles** or as a **list**, and narrowed to the
+*primary* datasets, fetched from a provider, or the *derived* ones, computed from other datasets,
+which are tagged *derived*.
 
-Datasets and data sources can be shown as **tiles** or as a **list**. Data sources show their provider, description and details, with no
-preview, since they hold no data yet.
+A dataset is listed from the moment someone starts adding it, tagged *adding*, and becomes an
+ordinary entry when its data has arrived, without reloading the page. If the first attempt fails it
+stays listed, tagged *failed*, for operators, who can open it to see why and try again.
+
+**Add dataset** offers rasters, feature collections and tables by name with their provider,
+description and details, searched and filtered by provider, type and period. It leaves out what the
+Datasets list has. A derived dataset whose template holds a recipe is offered too, tagged *derived*,
+with the workflow that computes it in place of the provider. A warning above its title says
+*missing workflow* or *invalid workflow* when the recipe cannot run as it stands. The former Data
+sources address, `/app/data-sources`, leads here.
+
 Each dataset shows its thumbnail, source, a short description, publication status, period,
 temporal coverage and units. A dataset ingested before thumbnails existed shows its colour
 scale instead, until its next sync renders one. A table drawn over the features it reports on
@@ -212,8 +223,8 @@ computed from it, or a table computed over a feature collection.
 A raster's page also offers to create a pipeline from it. A feature collection is a pipeline's
 geometries rather than its dataset, so its page does not.
 
-Data sources lists every data source registered on the instance, ingested or derived. A derived
-one is also listed under the workflow that writes it (see [Derived datasets](../datasets/derived-datasets.md)).
+A derived dataset is also listed under the workflow that writes it (see
+[Derived datasets](../datasets/derived-datasets.md)).
 
 ---
 
@@ -221,7 +232,7 @@ one is also listed under the workflow that writes it (see [Derived datasets](../
 
 There is no separate console: data is added from the page of the thing it concerns.
 
-- **Add** a dataset from its page (`/app/datasets/{dataset_id}`), as
+- **Add** a dataset: choose **Add dataset** on the Datasets page, then the dataset, and add it from its page, as
   [described above](#adding-a-dataset), and choose whether to publish it. The page follows the job's
   progress and shows the dataset when it finishes.
 - **Ingest a range again**, folded away on the page of a raster or table fetched from a provider:

@@ -1,5 +1,5 @@
 import { Section } from '../../components/Page'
-import type { Licence } from '../dataSources/dataSource'
+import type { Licence } from './dataSource'
 import { linked } from './facts'
 import styles from './LicencePanel.module.css'
 

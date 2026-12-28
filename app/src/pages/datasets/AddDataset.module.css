@@ -74,12 +74,6 @@
     gap: var(--spacers-dp4);
     color: var(--colors-yellow900);
 }
-/* Doubled to outrank Tag's own `div` rule. */
-.notAdded.notAdded {
-    background: transparent;
-    border: 1px dashed var(--colors-grey500);
-    color: var(--colors-grey700);
-}
 /* The frame the dataset's map will have, holding the progress of what adds it now. Doubled to
    outrank the frame's own background. */
 .progress.progress {

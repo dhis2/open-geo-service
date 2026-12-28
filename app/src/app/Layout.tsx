@@ -11,8 +11,7 @@ import styles from './Layout.module.css'
 // The app's own pages; the openEO editor stays a page of the instance.
 const SECTIONS = [
     { to: '/', label: 'Overview', end: true },
-    { to: '/datasets', label: 'Datasets' },
-    { to: '/data-sources', label: 'Data sources' },
+    { to: '/datasets', label: 'Datasets', also: '/add-dataset' },
     // The Schedules page is a tab of Pipelines, so the rail marks Pipelines there too.
     { to: '/pipelines', label: 'Pipelines', also: '/schedules' },
     { to: '/workflows', label: 'Workflows' },

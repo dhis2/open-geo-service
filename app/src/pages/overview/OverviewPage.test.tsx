@@ -12,8 +12,10 @@ const routes = {
             { dataset_id: 'districts', dataset_name: 'Districts', itemType: 'feature' },
         ],
         restricted: [],
+        pending: [{ id: 'stations', name: 'Stations', itemType: 'feature', status: 'adding' }],
     },
     'GET /data-sources': [
+        { id: 'stations', itemType: 'feature', ingestable: true },
         { id: 'chirps3_precipitation_daily', itemType: 'coverage', ingestable: true },
         { id: 'spi_monthly', itemType: 'coverage', ingestable: false },
         { id: 'districts', itemType: 'feature', ingestable: true },
@@ -32,8 +34,8 @@ test('counts what the instance holds and describes the instance, with its extent
     renderApp('/', routes)
     expect(await screen.findByText('Sierra Leone')).toBeTruthy()
     expect(stat('Datasets')).toBe('2')
-    // Only the data sources this instance can fetch.
-    expect(stat('Data sources')).toBe('3')
+    // What can be added here and is not held or being added: not the districts, nor a template with no recipe.
+    expect(stat('Datasets to add')).toBe('2')
     expect(stat('Workflows')).toBe('1')
 
     expect(screen.getByText('-13.5, 6.9, -10.1, 10.0')).toBeTruthy()

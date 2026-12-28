@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { UPDATES } from '../../components/Display'
-import { isDerived, releaseLabel, type DataSource } from '../dataSources/dataSource'
+import { isDerived, releaseLabel, type DataSource } from './dataSource'
 
 /** A fact as a link: an app page for a path, the address itself for a URL. */
 export function linked(value: string, href: string | null | undefined): ReactNode {

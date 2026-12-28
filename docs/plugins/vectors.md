@@ -96,7 +96,7 @@ nothing refreshes it. A template with the same `id` as a built-in one replaces i
 
 ## Fetch and use it
 
-Fetch the collection with **Add dataset** on its page in the web app (listed under **Data sources**), or with
+Fetch the collection with **Add dataset** on its page in the web app (listed under **Datasets**, **Add dataset**), or with
 `POST /features/{id}/refresh` (add `Prefer: respond-async` to run it as a background job). Fetch
 again when the source changes.
 

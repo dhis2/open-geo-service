@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { api, ApiError } from '../../api/client'
 import { useExtent } from '../../api/queries'
 import { Code } from '../../components/Page'
-import type { DataSource, IngestForm as Defaults } from '../dataSources/dataSource'
+import type { DataSource, IngestForm as Defaults } from './dataSource'
 import { useJobControl } from './job'
 import styles from './AddDataset.module.css'
 

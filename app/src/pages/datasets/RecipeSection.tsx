@@ -8,9 +8,10 @@ import { instanceUrl } from '../../app/config'
 import { Actions } from '../../components/Actions'
 import { Facts } from '../../components/Page'
 import { periodRange } from '../../format'
-import { ingestedFrom, type DataSource, type Recipe, type RecipeParameter } from '../dataSources/dataSource'
+import { ingestedFrom, type DataSource, type Recipe, type RecipeParameter } from './dataSource'
 import { datasetPath } from './dataset'
 import { useJobControl } from './job'
+import { StageTag } from './StageTag'
 import styles from './AddDataset.module.css'
 
 type Datasets = Schemas['DatasetRecord'][] | undefined
@@ -133,7 +134,7 @@ function InputDataset({ id, name, state }: { id: string; name: string; state: 'a
             ) : state === 'draft' ? (
                 <Tag neutral>unpublished</Tag>
             ) : (
-                <Tag>not added</Tag>
+                <StageTag stage="not added" />
             )}
         </span>
     )

@@ -11,7 +11,7 @@ import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
 import { capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
-import { isDerived, isPrimary, producingWorkflow, releaseLabel } from '../dataSources/dataSource'
+import { isDerived, isPrimary, originOf, producingWorkflow, releaseLabel } from './dataSource'
 import { datasetPath, licenceOf, stacPath, useDataset, useTemplate, type Dataset, type Template } from './dataset'
 import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
 import { AddDataset } from './AddDataset'
@@ -80,9 +80,12 @@ function Detail({ dataset, template, job }: { dataset: Dataset; template: Templa
                 crumbs={[{ to: '/datasets', label: 'Datasets' }]}
                 current={dataset.dataset_id}
                 tags={
-                    <Tag positive={published} neutral={!published}>
-                        {published ? 'published' : 'unpublished'}
-                    </Tag>
+                    <>
+                        <Tag positive={published} neutral={!published}>
+                            {published ? 'published' : 'unpublished'}
+                        </Tag>
+                        {originOf(dataset, template ? [template] : []) === 'derived' && <Tag>derived</Tag>}
+                    </>
                 }
                 lead={
                     coverage && (

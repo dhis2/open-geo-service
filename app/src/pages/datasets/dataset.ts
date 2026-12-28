@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError, unwrap, type Schemas } from '../../api/client'
-import { fetchDataSource, type DataSource, type Licence } from '../dataSources/dataSource'
+import { fetchDataSource, type DataSource, type Licence } from './dataSource'
 
 // The queries the dataset and schedules pages share, and how they read what the API returns.
 

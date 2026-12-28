@@ -66,7 +66,7 @@ Datasets come in three kinds:
 
 ## How data comes in and stays current
 
-1. **Ingest.** Choose a data source and a time range, from its page in the
+1. **Ingest.** Choose a dataset to add and a time range, from its page in the
    [web app](../interfaces/web-interface.md#ingesting-and-syncing-data) or through the API. The service fetches it for
    the instance's area and stores it as a dataset.
 2. **Publish.** A published dataset is listed in the catalog and on the map; an unpublished

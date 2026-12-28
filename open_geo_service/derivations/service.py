@@ -233,7 +233,7 @@ def recipe_workflow(recipe: Recipe) -> WorkflowRecord:
     """The workflow a run of the recipe would submit now, nested workflows inlined.
 
     Raises RecipeWorkflowError when it cannot run the recipe: the check `POST /ingestions` and
-    every refresh make, so the Data sources list and the page say the same.
+    every refresh make, so the list of data sources and the page say the same.
     """
     return _definition(recipe).snapshot
 

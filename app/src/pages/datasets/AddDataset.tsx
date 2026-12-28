@@ -6,8 +6,7 @@ import { instanceUrl } from '../../app/config'
 import { Actions } from '../../components/Actions'
 import { Code, Columns, Facts, LinkButtons, Loaded, Muted, PageHeader, Section } from '../../components/Page'
 import { capitalise, paragraphs } from '../../format'
-import { isDerived, useDataSource, type DataSource } from '../dataSources/dataSource'
-import { SourceStatus } from '../dataSources/SourceStatus'
+import { isDerived, useDataSource, type DataSource } from './dataSource'
 import { DisplayPanel } from './DisplayPanel'
 import { linked, providerLinks, updateFacts } from './facts'
 import { FetchForm } from './FetchForm'
@@ -16,11 +15,10 @@ import { isActive, type FollowedJob } from './job'
 import { LatestJob } from './LatestJob'
 import { LicencePanel } from './LicencePanel'
 import { RecipeSection, RunRecipe } from './RecipeSection'
+import { SourceStatus } from './SourceStatus'
+import { StageTag, type Stage } from './StageTag'
 import styles from './AddDataset.module.css'
 import page from './DatasetPage.module.css'
-
-/** How far a dataset without data is, by its latest job. */
-type Stage = 'not added' | 'adding' | 'failed'
 
 function stageOf({ job, ended }: FollowedJob): Stage {
     // Still being added when its job has just succeeded: the dataset itself is on its way.
@@ -57,7 +55,8 @@ function Detail({ source, followed }: { source: DataSource; followed: FollowedJo
                     <>
                         <StageTag stage={stage} />
                         {feature && <Tag>vector</Tag>}
-                        <SourceStatus derived={isDerived(source)} status={source.status} held={false} />
+                        {isDerived(source) && <Tag>derived</Tag>}
+                        <SourceStatus status={source.status} />
                     </>
                 }
                 lead={lead(source)}
@@ -98,18 +97,6 @@ function Detail({ source, followed }: { source: DataSource; followed: FollowedJo
                 />
             </Columns>
         </>
-    )
-}
-
-export function StageTag({ stage }: { stage: Stage }) {
-    return (
-        <Tag
-            neutral={stage === 'adding'}
-            negative={stage === 'failed'}
-            className={stage === 'not added' ? styles.notAdded : undefined}
-        >
-            {stage}
-        </Tag>
     )
 }
 

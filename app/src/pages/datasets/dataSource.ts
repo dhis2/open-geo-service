@@ -104,11 +104,19 @@ export function useDataSource(id: string) {
 }
 
 /**
- * Whether the list offers a data source: one this instance can fetch, one it derives from other
- * datasets, or one whose plugin fails to load, to say why.
+ * The data sources whose dataset can be added: those this instance can fetch, or derive by a recipe
+ * (`ingestable` says which), and does not hold, a restricted one included, nor lists as being
+ * added or failed. One whose plugin fails to load is kept, and its page says why.
  */
-export function isOffered(source: DataSource): boolean {
-    return source.ingestable || Boolean(source.ingestion_error) || isDerived(source)
+export function addable(
+    sources: DataSource[],
+    { items, restricted, pending }: Schemas['DatasetListResponse'],
+): DataSource[] {
+    const held = new Set([
+        ...(items ?? []).map((d) => d.source_dataset_id || d.dataset_id),
+        ...[...(restricted ?? []), ...(pending ?? [])].map((d) => d.id),
+    ])
+    return sources.filter((s) => (s.ingestable || Boolean(s.ingestion_error)) && !held.has(s.id))
 }
 
 /**
@@ -123,6 +131,23 @@ export function isDerived(source: Pick<DataSource, 'ingestion' | 'produced_by' |
 /** Whether a data source is fetched from a provider: a raster or table with a plugin, or a feature collection. */
 export function isPrimary(source: Pick<DataSource, 'itemType' | 'ingestion'>): boolean {
     return source.itemType === 'feature' || Boolean(source.ingestion?.plugin?.trim())
+}
+
+/**
+ * Whether a dataset was fetched from a provider or computed from other datasets, by its template.
+ * A table without one was computed, by a pipeline or a workflow run; null for a raster without one,
+ * whose template has been removed.
+ */
+export function originOf(
+    dataset: Pick<Schemas['DatasetRecord'], 'dataset_id' | 'source_dataset_id' | 'itemType'>,
+    sources: DataSource[],
+): 'primary' | 'derived' | null {
+    const id = dataset.source_dataset_id || dataset.dataset_id
+    const template = sources.find((s) => s.id === id && s.itemType === dataset.itemType)
+    if (dataset.itemType === 'feature' || (template && isPrimary(template))) {
+        return 'primary'
+    }
+    return dataset.itemType === 'table' || (template && isDerived(template)) ? 'derived' : null
 }
 
 /** Who provides the data: the provider's name, or a feature template's provider plugin. */

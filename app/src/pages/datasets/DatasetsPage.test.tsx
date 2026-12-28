@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { FRAME, renderApp } from '../../test/render'
 
@@ -32,6 +32,84 @@ const datasets = {
         },
     ],
 }
+
+// Templates as GET /data-sources answers them; the table has none, since a pipeline computes it.
+const templates = [
+    {
+        id: 'chirps3_precipitation_monthly',
+        itemType: 'coverage',
+        ingestable: true,
+        ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3MonthlyPlugin' },
+    },
+    { id: 'rain_hotspots', itemType: 'coverage', ingestable: false, generated: true },
+]
+const hotspots = {
+    dataset_id: 'rain_hotspots',
+    dataset_name: 'Rain hotspots',
+    itemType: 'coverage',
+    extent: {},
+    publication: { status: 'published' },
+}
+
+test.each([
+    ['primary', ['Precipitation (CHIRPS3, monthly)', 'Districts']],
+    ['derived', ['Rain by district', 'Rain hotspots']],
+])('filters the %s datasets', async (origin, names) => {
+    renderApp(`/datasets?origin=${origin}`, {
+        ...FRAME,
+        'GET /datasets': { items: [...datasets.items, hotspots] },
+        'GET /data-sources': templates,
+    })
+    await screen.findByText(names[0]!)
+    await screen.findByText('Showing 1–2 of 2')
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(names)
+    // Tagged when derived; nothing says primary but the filter.
+    expect(screen.queryAllByText('derived')).toHaveLength(origin === 'derived' ? 2 : 0)
+    expect(screen.queryByText('primary')).toBeNull()
+})
+
+test('lists what is being added or failed to be, out of the catalog, until it is a dataset', async () => {
+    const [monthly] = datasets.items
+    const pending = [
+        { id: monthly!.dataset_id, name: monthly!.dataset_name, itemType: 'coverage', status: 'adding' },
+        { id: 'rain_normal', name: 'Rain normal', itemType: 'coverage', status: 'failed' },
+    ]
+    const routes: Record<string, unknown> = {
+        ...FRAME,
+        'GET /datasets': { items: [], pending },
+        'GET /data-sources': [
+            { ...templates[0], period_type: 'monthly' },
+            { id: 'rain_normal', itemType: 'coverage', ingestable: true, produced_by: 'climate_normal' },
+        ],
+    }
+    renderApp('/datasets', routes)
+    const adding = (await screen.findByText('adding')).closest('a')!
+    expect(adding.getAttribute('href')).toBe('/datasets/chirps3_precipitation_monthly')
+    expect(await within(adding).findByText('monthly')).toBeTruthy()
+    const failed = screen.getByText('failed').closest('a')!
+    expect(failed.textContent).toContain('Rain normal')
+    expect(within(failed).getByText('derived')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
+    expect(await screen.findByText('Every dataset this instance can add has been added.')).toBeTruthy()
+
+    // The list asks again while something is being added, whoever started it.
+    routes['GET /datasets'] = { items: [monthly], pending: [pending[1]] }
+    expect(await screen.findByText('published', undefined, { timeout: 5000 })).toBeTruthy()
+    expect(screen.queryByText('adding')).toBeNull()
+}, 10_000)
+
+test('leads to the datasets that can be added, but not on a reader', async () => {
+    const empty = { ...FRAME, 'GET /datasets': { items: [] }, 'GET /data-sources': templates }
+    renderApp('/datasets', empty)
+    expect((await screen.findByText('Add the first one')).getAttribute('href')).toBe('/add-dataset')
+    fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
+    expect(await screen.findByText('1 of 1 shown')).toBeTruthy()
+    cleanup()
+
+    renderApp('/datasets', { ...empty, 'GET /account': { ...FRAME['GET /account'], actions_closed: 'reader' } })
+    expect(await screen.findByText('This instance holds no datasets yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add dataset' })).toBeNull()
+})
 
 test('lists the datasets, filters them by the address, and shows them as a list', async () => {
     renderApp('/datasets?type=raster', { ...FRAME, 'GET /datasets': datasets })

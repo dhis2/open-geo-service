@@ -1,7 +1,7 @@
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { ClassLegend, RangeLabel } from '../../components/Display'
 import { Facts, Section } from '../../components/Page'
-import type { DataSource } from '../dataSources/dataSource'
+import type { DataSource } from './dataSource'
 
 /** What the colours of a raster mean: its classes, or its display range and colour scale. */
 export function DisplayPanel({ template }: { template: Pick<DataSource, 'display' | 'classes'> | null }) {
