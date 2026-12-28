@@ -155,9 +155,15 @@ def test_sync_appends_to_every_level_and_matches_a_rebuild(
     state = pyramid_sync
     if one_period_per_batch:
         monkeypatch.setattr(downloader, "_PYRAMID_MAX_REGION_BYTES", 1)
+    state["dataset"] = {**state["dataset"], "license": "CC-BY-4.0", "attribution": "Temperature from the example."}
     _ingest(state, "2026-01-03")
     assert state["rebuilds"] == 1, "a first ingest builds the pyramid"
     synced = state["store"]
+    # The build keeps the template's licence and attribution at the root, as a flat store does.
+    assert {key: _root(synced).attrs.get(key) for key in ("license", "attribution")} == {
+        "license": "CC-BY-4.0",
+        "attribution": "Temperature from the example.",
+    }
 
     state["plugin"].available += ["2026-01-04", "2026-01-05"]
     artifact = _ingest(state, "2026-01-05")
