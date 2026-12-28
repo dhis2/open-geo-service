@@ -141,7 +141,8 @@ With `Prefer: respond-async` the ingestion runs as a background job. The answer 
 `successful`, `failed` or `cancelled`), its progress, and its result or `error`.
 `DELETE /ingestions/jobs/{job_id}` asks it to stop, and answers `202`: a job stops at its next
 checkpoint. Syncs and feature collection
-refreshes sent with the same header are jobs at the same path.
+refreshes sent with the same header are jobs at the same path. To follow a dataset rather than one
+job, use [`GET /datasets/{dataset_id}/latest-job`](#the-latest-job).
 
 A [derived data source](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe), such as an anomaly an instance defines in its `plugins_dir`,
 with a recipe is created the same way, after its inputs have been ingested and published:
@@ -249,6 +250,22 @@ serve the newest published one, as does `main` in a raster's repository.
 only; see [Private data](../security/restricting-data-access.md#private-data). `PUT` is `409` while authentication is
 off, and works on an id nothing has been ingested to yet, so data can be restricted before its
 first version exists.
+
+### The latest job
+
+`GET /datasets/{dataset_id}/latest-job` returns the job that is writing the dataset, or else the
+last one that did: an ingestion, a sync, a feature collection refresh, a table save, or a run of a
+derived dataset's recipe. It works before the dataset exists, so a first ingestion can be followed,
+and a failed one explained, by anyone who may read the dataset. The answer is `null` when no job has
+written it, and otherwise has:
+
+- `job_id`, and `href`, the job's own address;
+- `process`: what the job does, such as `ingestion`, `sync` or `derivation` (a recipe's run);
+- `status`: as on `/ingestions/jobs/{job_id}`, also for a recipe's run, which is an openEO job;
+- `created_at`, and `progress`, which is empty for a recipe's run;
+- `error`: why a failed job failed. A recipe's run gives it to operators only, as `/jobs/{job_id}` does.
+
+A cancelled job is returned only when the dataset has no other, so it does not hide a failure.
 
 ### Thumbnails
 

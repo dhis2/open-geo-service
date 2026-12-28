@@ -767,6 +767,62 @@
     "title": "DatasetItemType",
     "type": "string"
    },
+   "DatasetJob": {
+    "description": "The latest job writing a dataset: an ingestion, sync, refresh or table save, or a run of its recipe.",
+    "properties": {
+     "created_at": {
+      "description": "When the job was created.",
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why a failed job failed; null for a caller the job itself does not show it to.",
+      "title": "Error"
+     },
+     "href": {
+      "description": "Where the job itself is; a recipe's run is an openEO job, for operators only.",
+      "title": "Href",
+      "type": "string"
+     },
+     "job_id": {
+      "description": "The job's id.",
+      "title": "Job Id",
+      "type": "string"
+     },
+     "process": {
+      "description": "What the job does, such as 'ingestion', 'sync' or 'derivation'.",
+      "title": "Process",
+      "type": "string"
+     },
+     "progress": {
+      "$ref": "#/components/schemas/JobProgress",
+      "description": "How far the job is; empty for a recipe's run, which reports none."
+     },
+     "status": {
+      "$ref": "#/components/schemas/JobStatus",
+      "description": "The job's status, in the terms of `/ingestions/jobs` for either kind."
+     }
+    },
+    "required": [
+     "job_id",
+     "href",
+     "process",
+     "status",
+     "created_at",
+     "progress"
+    ],
+    "title": "DatasetJob",
+    "type": "object"
+   },
    "DatasetListResponse": {
     "description": "Envelope response for managed datasets.",
     "properties": {
@@ -5817,6 +5873,57 @@
      }
     },
     "summary": "Get Dataset Credentials",
+    "tags": [
+     "Datasets"
+    ]
+   }
+  },
+  "/datasets/{dataset_id}/latest-job": {
+   "get": {
+    "description": "The job writing the dataset now, or else the last that did, to whoever may read the dataset.\n\nAn ingestion, a sync, a feature collection refresh, a table save, or a run of a derived\ndataset's recipe. The dataset need not exist yet, so a first ingestion can be followed, and\nwhy it failed is known. Null when no job has written the dataset. A job that was cancelled is\nreturned only when there is no other. The error of a recipe's run is given to operators only,\nas `/jobs/{job_id}` gives it.",
+    "operationId": "get_dataset_latest_job_datasets__dataset_id__latest_job_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "dataset_id",
+      "required": true,
+      "schema": {
+       "title": "Dataset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/DatasetJob"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Response Get Dataset Latest Job Datasets  Dataset Id  Latest Job Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Dataset Latest Job",
     "tags": [
      "Datasets"
     ]

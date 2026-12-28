@@ -332,6 +332,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/latest-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dataset Latest Job
+         * @description The job writing the dataset now, or else the last that did, to whoever may read the dataset.
+         *
+         *     An ingestion, a sync, a feature collection refresh, a table save, or a run of a derived
+         *     dataset's recipe. The dataset need not exist yet, so a first ingestion can be followed, and
+         *     why it failed is known. Null when no job has written the dataset. A job that was cancelled is
+         *     returned only when there is no other. The error of a recipe's run is given to operators only,
+         *     as `/jobs/{job_id}` gives it.
+         */
+        get: operations["get_dataset_latest_job_datasets__dataset_id__latest_job_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/thumbnail.png": {
         parameters: {
             query?: never;
@@ -2068,6 +2094,42 @@ export interface components {
          * @enum {string}
          */
         DatasetItemType: "feature" | "coverage" | "table";
+        /**
+         * DatasetJob
+         * @description The latest job writing a dataset: an ingestion, sync, refresh or table save, or a run of its recipe.
+         */
+        DatasetJob: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the job was created.
+             */
+            created_at: string;
+            /**
+             * Error
+             * @description Why a failed job failed; null for a caller the job itself does not show it to.
+             */
+            error?: string | null;
+            /**
+             * Href
+             * @description Where the job itself is; a recipe's run is an openEO job, for operators only.
+             */
+            href: string;
+            /**
+             * Job Id
+             * @description The job's id.
+             */
+            job_id: string;
+            /**
+             * Process
+             * @description What the job does, such as 'ingestion', 'sync' or 'derivation'.
+             */
+            process: string;
+            /** @description How far the job is; empty for a recipe's run, which reports none. */
+            progress: components["schemas"]["JobProgress"];
+            /** @description The job's status, in the terms of `/ingestions/jobs` for either kind. */
+            status: components["schemas"]["JobStatus"];
+        };
         /**
          * DatasetListResponse
          * @description Envelope response for managed datasets.
@@ -4695,6 +4757,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["S3ReadCredentials"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dataset_latest_job_datasets__dataset_id__latest_job_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetJob"] | null;
                 };
             };
             /** @description Validation Error */

@@ -44,6 +44,14 @@ def store_list_jobs() -> list[OpenEOJobRecord]:
     return [_decode(row[0]) for row in rows]
 
 
+def store_list_triggered_jobs(trigger_id: str) -> list[OpenEOJobRecord]:
+    """The jobs one automation trigger created, in the order they were created."""
+    rows = db.connection().execute(
+        "SELECT record FROM openeo_jobs WHERE json_extract(record, '$.trigger_id') = ? ORDER BY seq", (trigger_id,)
+    )
+    return [_decode(row[0]) for row in rows]
+
+
 def store_get_job(job_id: str) -> OpenEOJobRecord | None:
     """Return one job record, or None if not found."""
     row = db.connection().execute("SELECT record FROM openeo_jobs WHERE job_id = ?", (job_id,)).fetchone()

@@ -25,6 +25,16 @@ def list_job_records() -> list[JobRecord]:
     return [_decode(row[0]) for row in rows]
 
 
+def list_dataset_job_records(dataset_id: str) -> list[JobRecord]:
+    """The jobs whose request names *dataset_id* (or a feature refresh's collection), in the order they were created."""
+    rows = db.connection().execute(
+        "SELECT record FROM jobs WHERE json_extract(record, '$.request.dataset_id') = ? "
+        "OR json_extract(record, '$.request.collection_id') = ? ORDER BY seq",
+        (dataset_id, dataset_id),
+    )
+    return [_decode(row[0]) for row in rows]
+
+
 def get_job_record(job_id: str) -> JobRecord | None:
     """Return one job record if present."""
     row = db.connection().execute("SELECT record FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
