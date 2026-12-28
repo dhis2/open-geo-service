@@ -17,8 +17,7 @@ Use an instance repository when you:
 - Want to share your configuration with others, or deploy across multiple environments
 
 This is the recommended path for running an actual geoservice instance. If you only want to
-try Open Geo Service locally with the built-in datasets, the [quick start](quick-start.md)
-(cloning open-geo-service directly) is faster.
+develop Open Geo Service itself, see [Developer setup](developer-setup.md).
 
 !!! warning "Before you ingest real data"
     An open local trial is fine for public sample data. Before others use an instance, decide who
