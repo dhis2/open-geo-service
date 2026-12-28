@@ -312,7 +312,7 @@ def test_a_pipeline_that_writes_a_table_ends_in_that_table_which_further_steps_r
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     table = SimpleNamespace(
-        **vars(_dataset("district_temperature", "District temperature", "Derived", "2026-01-01", "2026-10-15")),
+        **vars(_dataset("district_temperature", "District temperature", "2026-01-01", "2026-10-15")),
         item_type="table",
     )
     monkeypatch.setattr(ingestion_services, "list_datasets", lambda: SimpleNamespace(items=[*DATASETS, table]))
