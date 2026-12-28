@@ -354,6 +354,7 @@ def test_an_ingested_categorical_dataset_loads_with_its_classes(
         "period_type": "daily",
         "sync": {"kind": "temporal"},
         "source_url": "https://example.org/source",
+        "units": "1",
         "ingestion": {"plugin": "tests.test_categorical_classes.HeatLevelsPlugin"},
         "display": {"colormap": "viridis", "range": [0, 3]},
         "units": "1",  # as land cover declares it; a share is not in it

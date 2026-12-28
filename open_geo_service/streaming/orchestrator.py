@@ -31,7 +31,12 @@ import xarray as xr
 
 from open_geo_service import storage
 from open_geo_service.shared.branches import WRITE_BRANCH
-from open_geo_service.shared.cf import apply_cf_metadata, cf_attrs_from_template
+from open_geo_service.shared.cf import (
+    apply_cf_metadata,
+    cf_attrs_from_template,
+    convert_to_template_units,
+    store_attrs_from_template,
+)
 from open_geo_service.shared.crs import write_spatial_ref
 from open_geo_service.shared.missing import all_values_missing, nodata_of
 from open_geo_service.shared.provisional import FETCHED_AT, FETCHED_AT_ENCODING
@@ -152,15 +157,18 @@ def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> No
 
     Source datasets frequently carry CF encoding hints that are useful for
     one-off writes but unstable across repeated append sessions. The streaming
-    path strips them to keep later commits shape-compatible, and with them what a
-    netCDF file read over OPeNDAP leaves behind: its chunk sizes on each variable and
-    its ``DODS_EXTRA`` attributes on the dataset.
+    path strips them to keep later commits shape-compatible, and with them the
+    chunk sizes a netCDF file read over OPeNDAP leaves on each variable.
+
+    The source's dataset attributes are dropped too: they describe the source's product, such
+    as dynamical.org's daily, global CHIRPS3 on a monthly sum over one country. The store's own
+    are written from the grid spec, with the template's licence and attribution.
     """
     cf_keys = frozenset({"scale_factor", "add_offset", "missing_value", "_FillValue", "coordinates", "_ChunkSizes"})
     for name in list(ds.data_vars) + list(ds.coords):
         ds[name].encoding.clear()
         ds[name].attrs = {key: value for key, value in ds[name].attrs.items() if key not in cf_keys}
-    ds.attrs = {key: value for key, value in ds.attrs.items() if not str(key).startswith("DODS")}
+    ds.attrs = {}
     # Only force datetime CF encoding for an actual datetime axis. An ordinal step
     # dimension (e.g. an integer day-of-year climatology) is left as-is.
     if time_dim in ds.coords and ds[time_dim].dtype.kind == "M":
@@ -168,12 +176,15 @@ def _strip_cf_encoding(ds: xr.Dataset, period_type: str, *, time_dim: str) -> No
         ds[time_dim].encoding.update({"units": units, "dtype": "int32"})
 
 
-def _grid_spec_from_dataset(ds: xr.Dataset, *, time_dim: str, x_dim: str, y_dim: str, crs: str) -> GridSpec:
+def _grid_spec_from_dataset(
+    ds: xr.Dataset, *, time_dim: str, x_dim: str, y_dim: str, crs: str, dataset: dict[str, Any] | None = None
+) -> GridSpec:
     """Infer the store `GridSpec` from the first fetched period.
 
     Reads dtype/nodata before CF encoding is stripped, so the no-data sentinel survives into the
     store's fill value. ``crs`` comes from :func:`prepare_for_publication`, which is the single
-    place a dataset's CRS is decided — a second inference here would be a second answer.
+    place a dataset's CRS is decided — a second inference here would be a second answer. The
+    root attributes are the template's ``license`` and ``attribution``.
     """
     try:
         primary = next(iter(ds.data_vars))
@@ -196,6 +207,7 @@ def _grid_spec_from_dataset(ds: xr.Dataset, *, time_dim: str, x_dim: str, y_dim:
         time_dim=time_dim,
         x_dim=x_dim,
         y_dim=y_dim,
+        attrs=store_attrs_from_template(dataset),
     )
 
 
@@ -318,10 +330,10 @@ async def run_streaming_ingest(
     last_kind = ""
     # CF attributes (units / standard_name / cell_methods) declared on the template,
     # stamped onto each written period so the store is CF-compliant on disk (#280).
-    # The template is authoritative for the fields it declares, so we overwrite any
-    # generic or placeholder value the source/transform left behind (e.g. GRIB's
-    # standard_name="unknown", or a unit conversion's dimensionally-generic "mm" for
-    # what the template declares as a rate "mm/d"). Fields the template omits are kept.
+    # Each period is first converted to the template's units where its own measure the same
+    # quantity; the stamping then overwrites any generic or placeholder value the source left
+    # behind (e.g. GRIB's standard_name="unknown", or an amount per step "mm" for what the
+    # template declares as a rate "mm/d"). Fields the template omits are kept.
     cf_attrs = cf_attrs_from_template(dataset)
     template_variable = (dataset or {}).get("variable")
 
@@ -435,7 +447,9 @@ async def run_streaming_ingest(
                 # Infer the grid from the first fetched period, before _strip_cf_encoding
                 # so the nodata sentinel survives into the spec.
                 if spec is None:
-                    spec = _grid_spec_from_dataset(ds, time_dim=time_dim, x_dim=x_dim, y_dim=y_dim, crs=prepared.crs)
+                    spec = _grid_spec_from_dataset(
+                        ds, time_dim=time_dim, x_dim=x_dim, y_dim=y_dim, crs=prepared.crs, dataset=dataset
+                    )
 
                 # Before _strip_cf_encoding, which removes the _FillValue the check needs.
                 # to_zarr reads a variable without dask chunks whole anyway, so loading it first
@@ -469,6 +483,8 @@ async def run_streaming_ingest(
                     elif empty_tail:
                         tail_ended = True
 
+                # Before _strip_cf_encoding, so a converted no-data sentinel becomes NaN, not a value.
+                ds = convert_to_template_units(ds, dataset)
                 _strip_cf_encoding(ds, period_type, time_dim=spec.time_dim)
                 apply_cf_metadata(ds, cf_attrs, variable=template_variable, overwrite=True)
                 # Under one name in every store, so a finished ingest need not rewrite it to add it.
@@ -705,7 +721,12 @@ def run_static_ingest_sync(
                 )
             prepared = prepare_for_publication(ds, fallback_crs=fallback_crs, time_dim=None, x_dim=x_dim, y_dim=y_dim)
             ds = prepared.dataset
-            spec = _grid_spec_from_dataset(ds, time_dim="t", x_dim=x_dim, y_dim=y_dim, crs=prepared.crs)
+            spec = _grid_spec_from_dataset(
+                ds, time_dim="t", x_dim=x_dim, y_dim=y_dim, crs=prepared.crs, dataset=dataset
+            )
+            cf_attrs = cf_attrs_from_template(dataset)
+            # Before the fill values are read: a converted variable's sentinel becomes NaN.
+            ds = convert_to_template_units(ds, dataset)
             # Written once and never appended to, so each variable keeps its fill value: an integer
             # raster's no-data sentinel (255, say) would otherwise be stored as an ordinary value.
             fills = {
@@ -715,9 +736,7 @@ def run_static_ingest_sync(
             for name, fill in fills.items():
                 if fill is not None:
                     ds[name].encoding["_FillValue"] = fill
-            apply_cf_metadata(
-                ds, cf_attrs_from_template(dataset), variable=(dataset or {}).get("variable"), overwrite=True
-            )
+            apply_cf_metadata(ds, cf_attrs, variable=(dataset or {}).get("variable"), overwrite=True)
             _check_cancelled()
             session = storage.open_or_create_repository(store_path).writable_session(branch)
             ds.to_zarr(session.store, mode="w", zarr_format=3)

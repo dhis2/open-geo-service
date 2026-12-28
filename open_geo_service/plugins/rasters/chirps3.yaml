@@ -28,6 +28,12 @@
   # it originates, is the producer below.
   source_url: https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/
   license: CC-BY-4.0
+  # The citation CC-BY asks for, as dynamical.org gives it on both stages; written to the store.
+  attribution: >-
+    UCSB Climate Hazards Center CHIRPS version 3.0 data processed by dynamical.org from the Climate
+    Hazards Center data archive. Funk, C., Peterson, P., Harrison, L. et al. The Climate Hazards
+    Center Infrared Precipitation with Stations, Version 3. Sci Data 13, 718 (2026), data
+    https://doi.org/10.15780/G2JQ0P.
   providers:
     - name: UCSB Climate Hazards Center
       url: https://www.chc.ucsb.edu/data/chirps
@@ -76,6 +82,12 @@
   source: CHIRPS v3 preliminary, via dynamical.org
   source_url: https://dynamical.org/catalog/ucsb-chc-chirps-analysis-preliminary/
   license: CC-BY-4.0
+  # The citation CC-BY asks for, as dynamical.org gives it on both stages; written to the store.
+  attribution: >-
+    UCSB Climate Hazards Center CHIRPS version 3.0 data processed by dynamical.org from the Climate
+    Hazards Center data archive. Funk, C., Peterson, P., Harrison, L. et al. The Climate Hazards
+    Center Infrared Precipitation with Stations, Version 3. Sci Data 13, 718 (2026), data
+    https://doi.org/10.15780/G2JQ0P.
   providers:
     - name: UCSB Climate Hazards Center
       url: https://www.chc.ucsb.edu/data/chirps
@@ -118,6 +130,12 @@
   source: CHIRPS v3 (monthly total of the daily product), via dynamical.org
   source_url: https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/
   license: CC-BY-4.0
+  # The citation CC-BY asks for, as dynamical.org gives it on both stages; written to the store.
+  attribution: >-
+    UCSB Climate Hazards Center CHIRPS version 3.0 data processed by dynamical.org from the Climate
+    Hazards Center data archive. Funk, C., Peterson, P., Harrison, L. et al. The Climate Hazards
+    Center Infrared Precipitation with Stations, Version 3. Sci Data 13, 718 (2026), data
+    https://doi.org/10.15780/G2JQ0P.
   providers:
     - name: UCSB Climate Hazards Center
       url: https://www.chc.ucsb.edu/data/chirps
