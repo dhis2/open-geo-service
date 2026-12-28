@@ -56,6 +56,8 @@ uv run uvicorn open_geo_service.main:service --reload
 
 ## Development
 
+To set up a clone, see [Developer setup](https://open-geo-service.dhis2.org/setup/developer-setup/).
+
 ```bash
 make sync   # install all dependencies (client + server + xarray)
 make run    # start the dev server with hot reload
