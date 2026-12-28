@@ -17,6 +17,7 @@ from open_geo_service.data_registry.services import datasets as registry_dataset
 from open_geo_service.shared.time import (
     datetime_to_period_string,
     has_calendar_periods,
+    normalize_period_string,
     parse_period_string_to_datetime,
 )
 from open_geo_service.tables.templates import is_table_template
@@ -77,33 +78,51 @@ def ensure_start_given(template: dict[str, Any], start: str | None) -> None:
         )
 
 
-def ensure_not_shortened(dataset_id: str, start: str | None, end: str | None, *, overwrite: bool) -> None:
+def ensure_not_shortened(template: dict[str, Any], start: str | None, end: str | None, *, overwrite: bool) -> None:
     """Raise 409 when an overwrite would start after the published dataset's first period or end before its last.
 
     A published dataset is never shortened, by a sync or an openEO publication either, so what
     is computed or delivered from it never keeps periods it no longer has (CLIM-2071).
     The same range or a wider one is allowed, so an overwrite can still fetch the held periods
-    again. Checked before an ingestion is queued, as `ensure_start_given` is.
+    again. ``start`` and ``end`` are compared as the periods the ingest will use, so a date
+    inside the first period held does not count as starting later. Checked before an
+    ingestion is queued, as `ensure_start_given` is.
     """
     if not overwrite:
         return
     from open_geo_service.ingestions.services import latest_published_raster_artifact
 
+    dataset_id = str(template["id"])
     published = latest_published_raster_artifact(dataset_id)
     if published is None:
         return
     held = published.coverage.temporal
-    side = shortened_side(held.start, held.end, (start or "").strip() or None, (end or "").strip() or None)
-    if side is None:
+    period_type = str(template.get("period_type") or "")
+    first, last = _as_period(start, period_type), _as_period(end, period_type)
+    if shortened_side(held.start, held.end, first, last) is None:
         return
     raise HTTPException(
         status_code=409,
         detail=(
-            f"Overwriting '{dataset_id}' from {start or 'its first period'} to {end or 'the latest'} would shorten it: "
-            f"it is published with {held.start} to {held.end}. Overwrite at least that range, or, to keep a "
+            f"Overwriting '{dataset_id}' from {first or 'its first period'} to {last or 'the latest'} would shorten "
+            f"it: it is published with {held.start} to {held.end}. Overwrite at least that range, or, to keep a "
             "shorter one, delete the dataset and ingest it again."
         ),
     )
+
+
+def _as_period(value: str | None, period_type: str) -> str | None:
+    """``value`` as the period of ``period_type`` the ingest reads it as; None when blank.
+
+    A value that does not parse is returned as given: the ingest refuses it with its own message.
+    """
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        return normalize_period_string(text, period_type)
+    except ValueError:
+        return text
 
 
 def shortened_side(

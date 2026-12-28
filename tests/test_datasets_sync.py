@@ -28,6 +28,7 @@ from open_geo_service.ingestions.schemas import (
     SyncKind,
     SyncResponse,
 )
+from open_geo_service.jobs import service as job_service
 from open_geo_service.shared.time import next_period_string
 from open_geo_service.storage import collection_markers, layout, retention
 
@@ -1015,26 +1016,34 @@ class _ReachedTheIngest(Exception):
 def test_an_overwrite_may_not_shorten_a_published_dataset_either(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Refused before a job is queued, so the form shows why (CLIM-2071); the same or a wider range is fetched again."""
-    stub_records(monkeypatch, [_artifact(artifact_id="held", start="2026-01-01", end="2026-01-10")])
+    """Refused before a job is queued, so the form shows why (CLIM-2071); the same or a wider range is fetched again.
 
-    def overwrite(start: str, end: str, headers: dict[str, str] | None = None) -> Any:
-        body = {"dataset_id": "chirps3_precipitation_daily", "start": start, "end": end, "overwrite": True}
-        return client.post("/ingestions", json=body, headers=headers or {})
+    Compared as the periods the ingest reads, so a date inside the first month held is not a later start.
+    """
+    dataset_id = "chirps3_precipitation_monthly"
+    held = _artifact(artifact_id="held", source_dataset_id=dataset_id, start="2026-01", end="2026-03")
+    stub_records(monkeypatch, [held])
 
-    for headers in ({}, {"Prefer": "respond-async"}):
-        for start, end in (("2026-01-02", "2026-01-10"), ("2026-01-01", "2026-01-09")):
-            response = overwrite(start, end, headers)
-            assert response.status_code == 409, response.text
-            assert "would shorten it: it is published with 2026-01-01 to 2026-01-10" in response.json()["detail"]
+    def overwrite(start: str, end: str, headers: dict[str, str]) -> Any:
+        body = {"dataset_id": dataset_id, "start": start, "end": end, "overwrite": True}
+        return client.post("/ingestions", json=body, headers=headers)
 
     def reached(**_: object) -> None:
         raise _ReachedTheIngest
 
+    class _Jobs:
+        submit_callable_job = staticmethod(reached)
+
     monkeypatch.setattr(processes, "ingest_dataset", reached)
-    for start, end in (("2026-01-01", "2026-01-10"), ("2025-12-31", "2026-01-11")):
-        with pytest.raises(_ReachedTheIngest):
-            overwrite(start, end)
+    monkeypatch.setattr(job_service, "get_job_service", _Jobs)
+    for headers in ({}, {"Prefer": "respond-async"}):
+        for start, end in (("2026-02", "2026-03"), ("2026-01", "2026-02"), ("2026-02-01", "2026-03-31")):
+            response = overwrite(start, end, headers)
+            assert response.status_code == 409, response.text
+            assert "would shorten it: it is published with 2026-01 to 2026-03" in response.json()["detail"]
+        for start, end in (("2026-01", "2026-03"), ("2025-12", "2026-04"), ("2026-01-15", "2026-03-31")):
+            with pytest.raises(_ReachedTheIngest):
+                overwrite(start, end, headers)
 
 
 def test_version_change_is_a_no_op_when_the_source_reports_no_periods(monkeypatch: pytest.MonkeyPatch) -> None:
