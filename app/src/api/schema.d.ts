@@ -235,7 +235,7 @@ export interface paths {
         };
         /**
          * List Datasets
-         * @description List managed datasets.
+         * @description List managed datasets, and those being added.
          */
         get: operations["list_datasets_datasets_get"];
         put?: never;
@@ -2202,6 +2202,11 @@ export interface components {
              */
             kind: string;
             /**
+             * Pending
+             * @description Datasets being added for the first time and, for operators, those whose latest attempt failed; `GET /datasets/{dataset_id}/latest-job` says more.
+             */
+            pending?: components["schemas"]["PendingDataset"][];
+            /**
              * Restricted
              * @description Restricted datasets the caller may not read, by id and title only; reading them needs sign-in as one of their readers.
              */
@@ -3348,6 +3353,30 @@ export interface components {
              * @enum {string}
              */
             value_kind: "string" | "integer" | "number" | "boolean";
+        };
+        /**
+         * PendingDataset
+         * @description A dataset on its way, as a listing names it: a job is adding it, or failed to.
+         */
+        PendingDataset: {
+            /**
+             * Id
+             * @description The id the dataset will have, which is its data source's.
+             */
+            id: string;
+            /** @description What the dataset will hold, as on a dataset record. */
+            itemType: components["schemas"]["DatasetItemType"];
+            /**
+             * Name
+             * @description The data source's name.
+             */
+            name: string;
+            /**
+             * Status
+             * @description `adding` while a job runs or waits to; `failed` when the latest one failed.
+             * @enum {string}
+             */
+            status: "adding" | "failed";
         };
         /**
          * PipelineChange

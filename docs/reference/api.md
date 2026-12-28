@@ -207,15 +207,22 @@ openEO publication or table write under an id a dataset of another kind holds is
 
 `GET /datasets` lists the managed datasets: rasters, feature collections and tables. A dataset
 the caller may not read is not among `items`; it is named, by id and title only, in
-`restricted`:
+`restricted`. A dataset still being added for the first time is in `pending`:
 
 ```json
 {
   "kind": "DatasetList",
   "items": [ { "dataset_id": "chirps3_precipitation_daily", "...": "as in the ingestion response" } ],
-  "restricted": []
+  "restricted": [],
+  "pending": [
+    { "id": "chirps3_precipitation_monthly", "name": "Precipitation (CHIRPS3, monthly)", "itemType": "coverage", "status": "adding" }
+  ]
 }
 ```
+
+`status` in `pending` comes from the data source's [latest job](#the-latest-job): `adding` while it
+runs or waits to, and `failed` when it failed, which only operators are told. Deleting a dataset
+keeps its jobs, so one deleted after a failed sync is listed as `failed` until it is added again.
 
 Worth knowing about a dataset record:
 

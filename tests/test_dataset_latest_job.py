@@ -1,10 +1,11 @@
-"""`GET /datasets/{id}/latest-job`: the job a dataset's page follows, of either job kind."""
+"""The latest job writing a dataset, of either kind: `GET /datasets/{id}/latest-job`, `pending` on `GET /datasets`."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
 
+import icechunk
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,12 +14,15 @@ from open_geo_service.jobs import store as jobs_store
 from open_geo_service.jobs.models import JobError, JobProgress, JobRecord, JobStatus
 from open_geo_service.openeo.job_store import store_create_job
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
+from open_geo_service.storage import layout
+from tests.conftest import store_records
 from tests.test_authentication import (
     CLIENT_SECRET,
     OPERATOR_SECRET,
     _bearer,  # pyright: ignore[reportPrivateUsage]
     _turn_on,  # pyright: ignore[reportPrivateUsage]
 )
+from tests.test_datasets import _artifact  # pyright: ignore[reportPrivateUsage]
 
 
 def _native(job_id: str, minute: int, status: JobStatus, request: dict[str, Any], **fields: Any) -> None:
@@ -98,3 +102,52 @@ def test_a_recipes_run_is_followed_by_every_reader_and_explained_to_operators(
 
     _derivation("run-2", 3, OpenEOJobStatus.QUEUED, "anomaly")
     assert latest(CLIENT_SECRET)["status"] == "accepted"
+
+
+def test_the_listing_names_what_is_being_added_or_failed_to_be(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    _turn_on(monkeypatch)
+    # After authentication, whose configuration the fixture keeps.
+    anomaly = request.getfixturevalue("derived_templates")["anomaly"]
+    operator = _bearer(OPERATOR_SECRET)
+
+    def pending(secret: str = OPERATOR_SECRET) -> dict[str, str]:
+        listed = client.get("/datasets", headers=_bearer(secret)).json()["pending"]
+        return {item["id"]: item["status"] for item in listed}
+
+    monthly, daily, divisions = "chirps3_precipitation_monthly", "chirps3_precipitation_daily", "overture_divisions"
+    assert pending() == {}
+    _native("retried", 1, JobStatus.FAILED, {"dataset_id": monthly})
+    _native("again", 2, JobStatus.RUNNING, {"dataset_id": monthly})
+    _native("refresh", 3, JobStatus.FAILED, {"collection_id": divisions})
+    _native("stopped", 4, JobStatus.CANCELLED, {"collection_id": divisions})
+    _derivation("run", 5, OpenEOJobStatus.ERROR, anomaly)
+    # Not a data source here: a table saved from an export, or a template since removed.
+    _native("table", 6, JobStatus.FAILED, {"dataset_id": "saved_table"})
+    # Added after a failure, then deleted.
+    _native("deleted-1", 7, JobStatus.FAILED, {"dataset_id": "worldpop_population_global2_100m"})
+    _native("deleted-2", 8, JobStatus.SUCCESSFUL, {"dataset_id": "worldpop_population_global2_100m"})
+    # Held, though its last sync failed.
+    store = layout.raster_store(daily)
+    store.parent.mkdir(parents=True)
+    icechunk.Repository.create(icechunk.local_filesystem_storage(str(store)))
+    held = _artifact(artifact_id="held").model_copy(update={"path": str(store), "asset_paths": [str(store)]})
+    store_records([held])
+    _native("sync", 9, JobStatus.FAILED, {"dataset_id": daily})
+
+    assert pending() == {monthly: "adding", divisions: "failed", anomaly: "failed"}
+    listing = client.get("/datasets", headers=operator).json()
+    assert [item["dataset_id"] for item in listing["items"]] == [daily]
+    assert listing["pending"][-1] == {
+        "id": anomaly,
+        "name": "Rainfall monthly anomaly",
+        "itemType": "coverage",
+        "status": "failed",
+    }
+    # A failure is for those who can act on it, and a restricted dataset for its readers.
+    assert pending(CLIENT_SECRET) == {monthly: "adding"}
+    access = {"mode": "restricted", "readers": []}
+    assert client.put(f"/datasets/{monthly}/access", json=access, headers=operator).status_code == 200
+    assert pending(CLIENT_SECRET) == {}
+    assert monthly in pending()

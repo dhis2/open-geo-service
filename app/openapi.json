@@ -913,6 +913,14 @@
       "title": "Kind",
       "type": "string"
      },
+     "pending": {
+      "description": "Datasets being added for the first time and, for operators, those whose latest attempt failed; `GET /datasets/{dataset_id}/latest-job` says more.",
+      "items": {
+       "$ref": "#/components/schemas/PendingDataset"
+      },
+      "title": "Pending",
+      "type": "array"
+     },
      "restricted": {
       "description": "Restricted datasets the caller may not read, by id and title only; reading them needs sign-in as one of their readers.",
       "items": {
@@ -3300,6 +3308,42 @@
     "title": "ParameterField",
     "type": "object"
    },
+   "PendingDataset": {
+    "description": "A dataset on its way, as a listing names it: a job is adding it, or failed to.",
+    "properties": {
+     "id": {
+      "description": "The id the dataset will have, which is its data source's.",
+      "title": "Id",
+      "type": "string"
+     },
+     "itemType": {
+      "$ref": "#/components/schemas/DatasetItemType",
+      "description": "What the dataset will hold, as on a dataset record."
+     },
+     "name": {
+      "description": "The data source's name.",
+      "title": "Name",
+      "type": "string"
+     },
+     "status": {
+      "description": "`adding` while a job runs or waits to; `failed` when the latest one failed.",
+      "enum": [
+       "adding",
+       "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "itemType",
+     "status"
+    ],
+    "title": "PendingDataset",
+    "type": "object"
+   },
    "PipelineChange": {
     "additionalProperties": false,
     "description": "A new definition for a stored pipeline; a spec read from the pipeline can be sent back as it is.",
@@ -5625,7 +5669,7 @@
   },
   "/datasets": {
    "get": {
-    "description": "List managed datasets.",
+    "description": "List managed datasets, and those being added.",
     "operationId": "list_datasets_datasets_get",
     "responses": {
      "200": {

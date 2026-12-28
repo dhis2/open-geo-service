@@ -956,6 +956,23 @@ class RestrictedDataset(BaseModel):
     title: str = Field(description="The dataset's title.")
 
 
+class PendingDataset(BaseModel):
+    """A dataset on its way, as a listing names it: a job is adding it, or failed to."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    id: str = Field(description="The id the dataset will have, which is its data source's.")
+    name: str = Field(description="The data source's name.")
+    item_type: DatasetItemType = Field(
+        validation_alias="itemType",
+        serialization_alias="itemType",
+        description="What the dataset will hold, as on a dataset record.",
+    )
+    status: Literal["adding", "failed"] = Field(
+        description="`adding` while a job runs or waits to; `failed` when the latest one failed."
+    )
+
+
 class DatasetListResponse(BaseModel):
     """Envelope response for managed datasets."""
 
@@ -1009,6 +1026,14 @@ class DatasetListResponse(BaseModel):
         description=(
             "Restricted datasets the caller may not read, by id and title only; reading them "
             "needs sign-in as one of their readers."
+        ),
+    )
+
+    pending: list[PendingDataset] = Field(
+        default_factory=list,
+        description=(
+            "Datasets being added for the first time and, for operators, those whose latest "
+            "attempt failed; `GET /datasets/{dataset_id}/latest-job` says more."
         ),
     )
 

@@ -14,6 +14,7 @@ from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.ingestions.ingest_range import ensure_not_shortened, ensure_start_given
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, prefers_async, submit_sync_job
 from open_geo_service.ingestions.latest_job import DatasetJob, latest_job
+from open_geo_service.ingestions.pending import list_datasets_with_pending
 from open_geo_service.ingestions.schemas import (
     CreateIngestionRequest,
     DatasetDetailRecord,
@@ -168,9 +169,9 @@ def get_ingestion(ingestion_id: str) -> IngestionResponse:
 # kept out of the OpenAPI schema so each operation is listed once.
 @datasets_router.get("", response_model=DatasetListResponse)
 @datasets_router.head("", response_model=DatasetListResponse, include_in_schema=False)
-def list_datasets() -> DatasetListResponse:
-    """List managed datasets."""
-    return services.list_datasets()
+def list_datasets(request: Request) -> DatasetListResponse:
+    """List managed datasets, and those being added."""
+    return list_datasets_with_pending(principal_of(request))
 
 
 @datasets_router.get("/{dataset_id}", response_model=DatasetDetailRecord)
