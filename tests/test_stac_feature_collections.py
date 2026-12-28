@@ -36,7 +36,7 @@ from .conftest import store_records, stub_records
 DATACUBE_FIELDS = ("cube:dimensions", "cube:variables")
 ZARR_EXTENSION = "https://stac-extensions.github.io/zarr/v1.1.0/schema.json"
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
-TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.3.0/schema.json"
+TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.4.0/schema.json"
 
 
 def _feature(code: str, level: int, geometry: dict[str, Any]) -> dict[str, Any]:
@@ -309,6 +309,7 @@ def test_a_declared_licence_and_attribution_reach_the_collection(
         monkeypatch,
         {
             "license": "CC-BY-4.0",
+            "attribution": "District boundaries courtesy of the Ministry of Health.",
             "description": "District boundaries from the national hierarchy.",
             "providers": [
                 {"name": "Ministry of Health", "roles": ["producer", "licensor"], "url": "https://moh.example"}
@@ -319,6 +320,8 @@ def test_a_declared_licence_and_attribution_reach_the_collection(
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
     assert doc["license"] == "CC-BY-4.0"
+    assert doc["sci:citation"] == "District boundaries courtesy of the Ministry of Health."
+    assert document_parts.SCIENTIFIC_EXTENSION in doc["stac_extensions"]
     assert doc["description"] == "District boundaries from the national hierarchy."
     assert doc["providers"] == [
         {"name": "Ministry of Health", "url": "https://moh.example", "roles": ["producer", "licensor"]},

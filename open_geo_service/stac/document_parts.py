@@ -7,9 +7,11 @@ place a collection in the catalog: `self`, `root`, `parent`, `alternate`, its RE
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 import pystac
 
+from open_geo_service.shared.cf import template_attribution
 from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 from open_geo_service.storage.headers import MARKDOWN_MEDIA_TYPE
@@ -22,11 +24,8 @@ CF_EXTENSION = "https://stac-extensions.github.io/cf/v1.0.0/schema.json"
 
 DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.json"
 
-TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.3.0/schema.json"
-"""The table extension, from v1.3.0 for `table:primary_datetime`.
-
-`table:primary_key` is merged after v1.3.0, whose schema rejects it: move to the first release
-that has it (CLIM-2356, stac-extensions/table#15)."""
+TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.4.0/schema.json"
+"""The table extension, from v1.4.0 for `table:primary_key`."""
 
 
 # v2.0.0, whose `proj:code` is the field written here; v1.1.0 named it `proj:epsg`.
@@ -53,6 +52,18 @@ AUTHENTICATION_EXTENSION = "https://stac-extensions.github.io/authentication/v1.
 
 
 PORTOLAN_SCHEMA = "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json"
+
+
+SCIENTIFIC_EXTENSION = "https://stac-extensions.github.io/scientific/v1.0.0/schema.json"
+
+
+def citation_fields(template: dict[str, Any] | None) -> dict[str, str]:
+    """The Scientific extension's ``sci:citation``, from the template's ``attribution``.
+
+    No ``sci:doi``: a DOI the attribution names is its source's data, not this collection's.
+    """
+    attribution = template_attribution(template)
+    return {"sci:citation": attribution} if attribution else {}
 
 
 DEFAULT_STAC_LICENSE = "various"
