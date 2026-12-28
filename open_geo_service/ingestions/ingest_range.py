@@ -88,7 +88,10 @@ def ensure_not_shortened(template: dict[str, Any], start: str | None, end: str |
     inside the first period held does not count as starting later. Checked before an
     ingestion is queued, as `ensure_start_given` is.
     """
-    if not overwrite:
+    period_type = str(template.get("period_type") or "")
+    # A climatology's ingest fetches every ordinal of its reference period whatever the bounds,
+    # so an overwrite cannot shorten it, and its date bounds do not compare with its ordinals.
+    if not overwrite or period_type == "climatology":
         return
     from open_geo_service.ingestions.services import latest_published_raster_artifact
 
@@ -97,7 +100,6 @@ def ensure_not_shortened(template: dict[str, Any], start: str | None, end: str |
     if published is None:
         return
     held = published.coverage.temporal
-    period_type = str(template.get("period_type") or "")
     first, last = _as_period(start, period_type), _as_period(end, period_type)
     if shortened_side(held.start, held.end, first, last) is None:
         return

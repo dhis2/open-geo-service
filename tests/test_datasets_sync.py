@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from open_geo_service import config as api_config
 from open_geo_service.ingestions import processes, services, sync_engine
+from open_geo_service.ingestions.ingest_range import ensure_not_shortened
 from open_geo_service.ingestions.schemas import (
     ArtifactCoverage,
     ArtifactFormat,
@@ -1044,6 +1045,11 @@ def test_an_overwrite_may_not_shorten_a_published_dataset_either(
         for start, end in (("2026-01", "2026-03"), ("2025-12", "2026-04"), ("2026-01-15", "2026-03-31")):
             with pytest.raises(_ReachedTheIngest):
                 overwrite(start, end, headers)
+
+    # A climatology held as ordinals, overwritten with its reference period's dates, is not shortened.
+    normal = _artifact(artifact_id="normal", source_dataset_id="normal", start="1", end="366")
+    stub_records(monkeypatch, [held, normal])
+    ensure_not_shortened({"id": "normal", "period_type": "climatology"}, "1991-01-01", "2020-12-31", overwrite=True)
 
 
 def test_version_change_is_a_no_op_when_the_source_reports_no_periods(monkeypatch: pytest.MonkeyPatch) -> None:
