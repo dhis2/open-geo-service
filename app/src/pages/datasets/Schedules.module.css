@@ -8,18 +8,19 @@
     color: var(--colors-grey700);
     font-size: 13px;
 }
-/* The schedule tab reads as the old page did: the state, then its notes close under it. */
 .status {
     margin: 0 0 var(--spacers-dp4);
     color: var(--colors-grey700);
 }
+/* A modal is outside the page's frame, which sets these for the page. */
+.modal {
+    font-size: 14px;
+}
+.modal a {
+    color: var(--colors-blue800);
+}
 .status + .hint {
     margin: 0 0 var(--spacers-dp8);
-}
-.disclosure > summary {
-    margin: var(--spacers-dp8) 0 var(--spacers-dp12);
-    color: var(--colors-blue800);
-    cursor: pointer;
 }
 .hints {
     margin: calc(-1 * var(--spacers-dp8)) 0 var(--spacers-dp12);

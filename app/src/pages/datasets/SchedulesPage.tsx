@@ -86,7 +86,9 @@ function Schedules({ status }: { status: ScheduleList }) {
             </div>
             {count === 0 ? (
                 <Section title="No schedules yet">
-                    <p className={styles.note}>Open a dataset and schedule automatic checks from its Sync panel.</p>
+                    <p className={styles.note}>
+                        Open a dataset and schedule automatic checks under Updates on its page.
+                    </p>
                     <Link to="/datasets">Datasets</Link>
                 </Section>
             ) : (

@@ -22,10 +22,9 @@ changing them takes effect without a restart.
 
 ## Set up a schedule
 
-The dataset must already have been ingested. On the dataset page, the Sync panel has two tabs:
-**Sync now** and **Schedule**. On the Schedule tab, choose **Every day**, **Every week**, or
-**Every month**, then set a check time in `scheduler.timezone`. Custom cron remains available
-under **Custom (advanced)**: a standard five-field expression interpreted in the configured
+The dataset must already have been ingested. On the dataset page, choose **Set up** beside
+Schedule, under Updates. Choose **Every day**, **Every week**, or **Every month**, then set a
+check time in `scheduler.timezone`. Custom cron remains available under **Custom (advanced)**: a standard five-field expression interpreted in the configured
 IANA timezone. A stored schedule cannot set its own timezone.
 
 The page suggests daily checks for hourly, daily and weekly data; weekly checks for dekadal

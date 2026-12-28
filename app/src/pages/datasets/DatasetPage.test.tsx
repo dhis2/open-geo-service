@@ -48,15 +48,6 @@ const chirpsTemplate = {
     license: { label: 'CHC terms of use', url: null, obligations: null },
 }
 
-const plan = {
-    source_dataset_id: 'chirps3_monthly',
-    sync_kind: 'temporal',
-    action: 'append',
-    reason: 'new periods',
-    message: 'Two new periods, 2024-04 to 2024-05, are available.',
-    target_end_source: 'source',
-}
-
 // As GET /datasets/{id}/latest-job answers for a sync that ended.
 const synced = {
     job_id: 'job-1',
@@ -97,7 +88,6 @@ const raster = {
     ...FRAME,
     'GET /datasets/chirps3_monthly': chirps,
     'GET /data-sources/chirps3_monthly': chirpsTemplate,
-    'GET /sync/chirps3_monthly/plan': plan,
     'GET /stac/rasters/chirps3_monthly/collection.json': {
         assets: { thumbnail: { href: './thumbnail.png', roles: ['thumbnail'] } },
     },
@@ -106,9 +96,63 @@ const raster = {
 const derivedTable = {
     ...chirps,
     dataset_id: 'precip_districts',
+    source_dataset_id: 'precip_districts',
     dataset_name: 'Precipitation by district',
     itemType: 'table',
     links: [{ href: '/stac/tables/precip_districts/collection.json', rel: 'stac', title: 'STAC collection' }],
+}
+
+// An anomaly by a recipe that its input's updates run again, and a normal over a fixed range.
+const anomaly = {
+    ...chirps,
+    dataset_id: 'rain_anomaly',
+    source_dataset_id: 'rain_anomaly',
+    dataset_name: 'Rain anomaly',
+    links: [{ href: '/stac/rasters/rain_anomaly/collection.json', rel: 'stac', title: 'STAC collection' }],
+}
+const normal = {
+    ...anomaly,
+    dataset_id: 'rain_normal',
+    source_dataset_id: 'rain_normal',
+    dataset_name: 'Rain normal',
+    links: [{ href: '/stac/rasters/rain_normal/collection.json', rel: 'stac', title: 'STAC collection' }],
+}
+const derivedTemplate = { itemType: 'coverage', ingestable: true, status: 'ready' }
+const templates = [
+    chirpsTemplate,
+    {
+        ...derivedTemplate,
+        id: 'rain_anomaly',
+        produced_by: {
+            workflow: 'climate_anomaly',
+            arguments: { observed_dataset_id: 'chirps3_monthly' },
+            refresh_on: 'observed_dataset_id',
+        },
+    },
+    {
+        ...derivedTemplate,
+        id: 'rain_normal',
+        produced_by: { workflow: 'climate_normal', arguments: { dataset_id: 'chirps3_monthly' } },
+    },
+]
+const computedFromChirps = { links: [{ rel: 'derived_from', href: '../../rasters/chirps3_monthly/collection.json' }] }
+
+const tablePipeline = {
+    spec: {
+        id: 'rain-districts',
+        workflow: { id: 'aggregate_to_table' },
+        destination: { plugin: 'table', settings: { dataset_id: 'precip_districts' } },
+        delivery: { mode: 'live', policy: 'on_update' },
+    },
+    workflow: { id: 'aggregate_to_table', title: 'Aggregate', arguments: {}, href: '' },
+}
+
+const other = {
+    ...derivedTable,
+    dataset_id: 'other',
+    source_dataset_id: 'other',
+    dataset_name: 'Elevation by district',
+    links: [{ href: '/stac/tables/other/collection.json', rel: 'stac', title: 'STAC collection' }],
 }
 
 test('describes a raster dataset with what its template adds, and syncs it as a job', async () => {
@@ -116,11 +160,16 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     let latest = synced
     const requests = renderApp('/datasets/chirps3_monthly', {
         ...raster,
-        // Derived datasets are found by the `source_for` links in the dataset's own collection.
-        'GET /datasets': { items: [chirps, derivedTable] },
-        'GET /stac/rasters/chirps3_monthly/collection.json': {
-            ...raster['GET /stac/rasters/chirps3_monthly/collection.json'],
-            links: [{ rel: 'source_for', href: '../../tables/precip_districts/collection.json' }],
+        // Derived datasets are found by the `derived_from` links in their own collections: the
+        // others were computed from this dataset, the last one from something else.
+        'GET /datasets': { items: [chirps, derivedTable, anomaly, normal, other] },
+        'GET /data-sources': templates,
+        'GET /pipelines': { items: [tablePipeline] },
+        'GET /stac/tables/precip_districts/collection.json': computedFromChirps,
+        'GET /stac/rasters/rain_anomaly/collection.json': computedFromChirps,
+        'GET /stac/rasters/rain_normal/collection.json': computedFromChirps,
+        'GET /stac/tables/other/collection.json': {
+            links: [{ rel: 'derived_from', href: '../../rasters/elevation/collection.json' }],
         },
         'GET /schedules': noSchedules,
         'GET /datasets/chirps3_monthly/latest-job': () => latest,
@@ -142,7 +191,8 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('Second paragraph.')).toBeTruthy()
     expect(screen.getByText('precipitation_flux')).toBeTruthy()
     expect(screen.getByText('80.0000, 26.0000, 88.0000, 30.0000')).toBeTruthy()
-    expect(screen.getByText('Fetched from its provider')).toBeTruthy()
+    // Source: who provides it, and the plugin that fetches it.
+    expect(screen.getByText('pkg.Chirps')).toBeTruthy()
     expect(screen.getByText('CHIRPS v3').closest('a')?.getAttribute('href')).toBe('https://example.org/chirps')
     expect(screen.getByText('UCSB Climate Hazards Center')).toBeTruthy()
     // The template's licence by its label, rather than the record's SPDX id.
@@ -169,20 +219,27 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('New periods are added as the source publishes them')).toBeTruthy()
     expect(screen.getByText('p98').getAttribute('title')).toBe('98th percentile')
     expect(screen.getByText('blues')).toBeTruthy()
-    expect((await screen.findByText('Precipitation by district')).getAttribute('href')).toBe(
-        '/datasets/precip_districts',
+    // Each derived dataset with the workflow that computes it, and whether updates run it again.
+    const derived = screen.getByRole('heading', { name: 'Derived datasets' }).closest('section')!
+    await waitFor(() =>
+        expect(
+            within(derived)
+                .getAllByRole('listitem')
+                .map((entry) => entry.textContent),
+        ).toEqual([
+            'Precipitation by districtkept up to dateComputed by aggregate_to_table',
+            'Rain anomalykept up to dateComputed by climate_anomaly',
+            'Rain normalfixedComputed by climate_normal',
+        ]),
     )
-    expect(screen.getByText('Table')).toBeTruthy()
+    expect(within(derived).getByText('Rain anomaly').getAttribute('href')).toBe('/datasets/rain_anomaly')
 
-    expect(await screen.findByText(plan.message)).toBeTruthy()
+    // Everything the source has published since, as published as the dataset is.
+    expect(screen.getByText('Last updated').nextElementSibling?.textContent).toBe('2026-09-01 07:58 UTC')
     expect(screen.queryByText('Done')).toBeNull()
-    fireEvent.change(screen.getByLabelText('Sync through (optional)'), { target: { value: '2024-05' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Start sync' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
     expect(await screen.findByText('Done')).toBeTruthy()
-    expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({
-        end: '2024-05',
-        publish: true,
-    })
+    expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({ end: null, publish: true })
 })
 
 test('ingests a range again, as unpublished as it was, and shows why the last one failed', async () => {
@@ -195,20 +252,34 @@ test('ingests a range again, as unpublished as it was, and shows why the last on
     })
     expect(await screen.findByText('The provider is down')).toBeTruthy()
     fireEvent.click(await screen.findByText('Ingest a range again'))
-    fireEvent.change(await screen.findByLabelText(/^Start/), { target: { value: '2024-01' } })
-    // The label leads to this form's field, not to the sync form's beside it.
-    expect((screen.getByLabelText(/^End/) as HTMLInputElement).value).toBe('2026-12')
+    // Filled in with the range it holds, not the year before today a new dataset is offered.
+    expect(((await screen.findByLabelText(/^Start/)) as HTMLInputElement).value).toBe('2024-01')
+    expect((screen.getByLabelText(/^End/) as HTMLInputElement).value).toBe('2024-03')
     fireEvent.click(screen.getByText('Overwrite if already ingested'))
     fireEvent.click(screen.getByRole('button', { name: 'Ingest again' }))
     await waitFor(() =>
         expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
             dataset_id: 'chirps3_monthly',
             start: '2024-01',
-            end: '2026-12',
+            end: '2024-03',
             publish: false,
             overwrite: true,
         }),
     )
+})
+
+test('shows why a published dataset cannot be overwritten with a shorter range', async () => {
+    const detail = "Overwriting 'chirps3_monthly' from 2024-02 to 2024-03 would shorten it"
+    renderApp('/datasets/chirps3_monthly', {
+        ...raster,
+        'GET /extent': { bbox: [80, 26, 88, 30], name: 'Nepal' },
+        'POST /ingestions': new Response(JSON.stringify({ detail }), { status: 409 }),
+    })
+    fireEvent.click(await screen.findByText('Ingest a range again'))
+    fireEvent.change(await screen.findByLabelText(/^Start/), { target: { value: '2024-02' } })
+    fireEvent.click(screen.getByText('Overwrite if already ingested'))
+    fireEvent.click(screen.getByRole('button', { name: 'Ingest again' }))
+    expect(await screen.findByText(detail)).toBeTruthy()
 })
 
 test('a derived dataset is rerun from its page', async () => {
@@ -238,11 +309,20 @@ test('a derived dataset is rerun from its page', async () => {
         },
         'POST /ingestions': accepted,
     })
-    expect(await screen.findByText('climate_anomaly workflow')).toBeTruthy()
+    // Source: its workflow and its input. Updates: what runs it again.
+    expect((await screen.findByText('climate_anomaly')).getAttribute('href')).toBe('/workflows/climate_anomaly')
+    expect(screen.getByText('observed')).toBeTruthy()
+    await waitFor(() =>
+        expect(screen.getByText(/Computed again each time/).textContent).toBe(
+            'Computed again each time Precipitation (CHIRPS3, monthly) updates.',
+        ),
+    )
     expect(screen.queryByText('Ingest a range again')).toBeNull()
     // Its template says `static`, yet an update of its input computes it again.
     expect(screen.queryByText('Does not update')).toBeNull()
-    fireEvent.click(await screen.findByRole('button', { name: 'Rerun' }))
+    expect(await screen.findByText('Nothing yet.')).toBeTruthy()
+    expect(await screen.findByText(/Replaces the dataset and publishes it/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Run again' }))
     await waitFor(() =>
         expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
             dataset_id: 'rain_anomaly',
@@ -252,13 +332,41 @@ test('a derived dataset is rerun from its page', async () => {
     )
 })
 
+test('a dataset one openEO job saved names the run and its inputs', async () => {
+    renderApp('/datasets/rain_hotspots', {
+        ...FRAME,
+        'GET /datasets/rain_hotspots': {
+            ...chirps,
+            dataset_id: 'rain_hotspots',
+            source_dataset_id: 'rain_hotspots',
+            links: [],
+            provenance: {
+                producer_kind: 'openeo_job',
+                inputs: [{ dataset_id: 'chirps3_monthly', href: '/datasets/chirps3_monthly' }],
+            },
+        },
+        'GET /data-sources/rain_hotspots': {
+            id: 'rain_hotspots',
+            itemType: 'coverage',
+            ingestable: false,
+            generated: true,
+            recipe: { workflow: null, registered: false },
+        },
+    })
+    expect(await screen.findByText('Made by a single workflow run.')).toBeTruthy()
+    expect(screen.getByText('chirps3_monthly').getAttribute('href')).toBe('/datasets/chirps3_monthly')
+    expect(screen.getByText('Made by a single workflow run, so nothing updates it.')).toBeTruthy()
+    expect(screen.queryByText('Run again')).toBeNull()
+})
+
 test('creates a schedule from the suggestion for its period type, as the simple choices', async () => {
     const requests = renderApp('/datasets/chirps3_monthly', {
         ...raster,
         'GET /schedules': noSchedules,
         'POST /schedules/sync': new Response(JSON.stringify(weekly), { status: 201 }),
     })
-    fireEvent.click(await screen.findByText('Schedule'))
+    expect(await screen.findByText('None')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up' }))
     expect(await screen.findByText(/Not synced on a schedule/)).toBeTruthy()
     expect(await screen.findByText(/Suggested starting point for monthly data: weekly/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Check time (UTC)'), { target: { value: '07:30' } })
@@ -288,6 +396,7 @@ test('edits, pauses and deletes a stored schedule, opened from the Schedules pag
     })
     // The Schedules page's Edit opens the editor at the stored schedule, as its cron expression.
     expect(await screen.findByRole('button', { name: 'Save changes' })).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBeTruthy()
     expect(screen.getByText(/next 2026-12-07 06:00 UTC/)).toBeTruthy()
     const cron = screen.getByLabelText('Custom cron expression') as HTMLInputElement
     expect(cron.value).toBe('0 */6 * * *')
@@ -307,11 +416,28 @@ test('edits, pauses and deletes a stored schedule, opened from the Schedules pag
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete schedule' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = (await screen.findByText('Delete this schedule?')).closest<HTMLElement>('[role="dialog"]')!
     expect(within(dialog).getByText('Precipitation (CHIRPS3, monthly)')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete schedule' }))
     await waitFor(() => expect(requests.some((r) => r.call === 'DELETE /schedules/sync/chirps3_monthly')).toBe(true))
+    // Deleted, so its editor has nothing left to edit.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('says when a schedule checks, that it is paused, and that no scheduler runs it', async () => {
+    const paused = { ...weekly, enabled: false, registered: false }
+    const status = { enabled: false, running: false, timezone: 'UTC', reload_error: 'bad cron', schedules: [paused] }
+    renderApp('/datasets/chirps3_monthly', { ...raster, 'GET /schedules': status })
+    expect(await screen.findByText(/Every Monday at 06:00 \(UTC\)/)).toBeTruthy()
+    expect(screen.getByText('paused')).toBeTruthy()
+    expect(screen.getByText(/The scheduler is off on this instance/)).toBeTruthy()
+    expect(screen.getByText(/bad cron/)).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(await screen.findByText(/are paused/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy()
     expect(screen.getByText('All schedules').closest('a')?.getAttribute('href')).toBe('/schedules')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
 test('refreshes a vector dataset, or says why it cannot be, and offers no colour scale', async () => {
@@ -339,7 +465,8 @@ test('refreshes a vector dataset, or says why it cannot be, and offers no colour
         'POST /features/districts/refresh': accepted,
     }
     renderApp('/datasets/districts', api)
-    expect(await screen.findByRole('heading', { name: 'Refresh' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Updates' })).toBeTruthy()
+    expect(screen.getByText('overture')).toBeTruthy()
     expect(
         await screen.findByText(
             "This collection cannot be refreshed here: it was fetched by provider 'dhis2', but its data source now names 'overture'.",

@@ -20,9 +20,10 @@ const workflowPath = (id: string) => `/workflows/${encodeURIComponent(id)}`
 
 /**
  * A derived dataset's recipe: the workflow, the datasets it reads and the values it is run with.
- * `RunRecipe` runs it, or says why it cannot be run.
+ * `RunRecipe` runs it, or says why it cannot be run. With `held`, the dataset exists, and its page
+ * says what updates it beside the recipe.
  */
-export function RecipeSection({ recipe, datasets }: { recipe: Recipe; datasets: Datasets }) {
+export function RecipeSection({ recipe, datasets, held }: { recipe: Recipe; datasets: Datasets; held?: boolean }) {
     // Inputs by name, which the recipe holds by id; an id stands in until the list loads.
     const sources = useDataSources()
     const names = new Map(((sources.data ?? []) as unknown as DataSource[]).map((s) => [s.id, s.name ?? ''] as const))
@@ -49,8 +50,8 @@ export function RecipeSection({ recipe, datasets }: { recipe: Recipe; datasets: 
     return (
         <>
             <p className={styles.note}>
-                Computed by the {workflow} workflow.{' '}
-                {recipe.input ? `Recomputed each time ${name(recipe.input)} updates.` : 'Fixed range.'}
+                Computed by the {workflow} workflow.
+                {!held && (recipe.input ? ` Recomputed each time ${name(recipe.input)} updates.` : ' Fixed range.')}
             </p>
             <div className={styles.recipe}>
                 {inputs.length > 0 && (
@@ -223,7 +224,7 @@ function RunForm({
         >
             <div className={styles.formActions}>
                 <Button primary={!held} type="submit" disabled={blocked !== null || run.isPending || busy}>
-                    {held ? 'Rerun' : 'Create dataset'}
+                    {held ? 'Run again' : 'Create dataset'}
                 </Button>
                 {blocked?.fault ? (
                     <span className={`${styles.note} ${styles.waiting}`}>

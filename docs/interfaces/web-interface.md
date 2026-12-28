@@ -203,23 +203,31 @@ been created yet.
 
 #### An existing dataset
 
-The page of a dataset has a larger preview, the full description, and everything
-known about it — variable, units, period, coverage, resolution and bounding box; source,
-licence, providers and how it is made (fetched, or produced by a named workflow); publication
-and update status; colour scale; and its version history. Links lead to the map viewer
+The page of a dataset has a larger preview, the full description, and what it measures: variable,
+units, period, coverage, resolution, bounding box and licence, with its publication status and
+colour scale. Links lead to the map viewer
 (**View as map**), the table viewer for a table or feature collection (**View as table**), the
 Zarr store, the STAC collection and the JSON metadata. A dataset anyone may read, on an instance
 with a public https address (`GEOSERVICE_BASE_URL`) or a public bucket, also opens in
 [Portolan Browser](https://browser.portolan-sdi.org/), which reads its STAC collection from your
 browser. A bucket must let it read there ([browser clients](../setup/s3-bucket.md#browser-clients)).
 
+Three panels say where the dataset comes from and how it is kept current:
+
+- **Source**: the provider and the plugin that fetches it. For a derived dataset, the workflow
+  that computed it, the datasets it read and its settings, or that a pipeline or a single workflow
+  run made it, with the openEO process that ran.
+- **Updates**: when it was last updated, its sync schedule, and how to fetch or compute it again
+  (see [Ingesting and syncing data](#ingesting-and-syncing-data)).
+- **Derived datasets**: the published datasets computed from it, by the `derived_from` links in
+  their STAC collections, such as an anomaly or a table of values per district. Each is listed with
+  the workflow that computes it, and tagged *kept up to date* when an update of the dataset it
+  follows computes it again, or *fixed* when it does not.
+
+A dataset cannot be deleted from its page; an operator deletes one with
+[`DELETE /datasets/{dataset_id}`](../reference/api.md#delete-a-dataset).
+
 The dataset's metadata is at `/datasets/{dataset_id}`.
-
-#### Derived datasets
-
-A published dataset's page lists the published datasets derived from it, by the `source_for`
-links in its STAC collection: a table a pipeline computed from a raster, a normal or anomaly
-computed from it, or a table computed over a feature collection.
 
 A raster's page also offers to create a pipeline from it. A feature collection is a pipeline's
 geometries rather than its dataset, so its page does not.
@@ -236,31 +244,33 @@ There is no separate console: data is added from the page of the thing it concer
 - **Add** a dataset: choose **Add dataset** on the Datasets page, then the dataset, and add it from its page, as
   [described above](#adding-a-dataset), and choose whether to publish it. The page follows the job's
   progress and shows the dataset when it finishes.
-- **Ingest a range again**, folded away on the page of a raster or table fetched from a provider:
-  enter a start and an optional end. A raster gains the periods it lacks, or with **Overwrite** is
-  replaced by the range; a table's rows are replaced for the periods it fetches. A published dataset
-  stays published; an unpublished one can be published with it.
+- **Ingest a range again**, folded away under Updates on the page of a raster or table fetched from
+  a provider. Start and end are filled in with the range the dataset holds. A raster gains the
+  periods it lacks, or with **Overwrite** is replaced by the range; a table's rows are replaced for
+  the periods it fetches. A published dataset stays published, and cannot be made shorter this way:
+  to keep a shorter range, delete the dataset through the API and add it again. An unpublished one
+  can be published with it.
 - **Refresh** a feature collection from its page: the provider is asked again and what it returns
   replaces the collection.
-- **Rerun** a derived dataset with a recipe from its page: the workflow runs over the whole range
-  again and replaces the dataset.
-- **Sync** from a dataset page (`/app/datasets/{dataset_id}`): the page shows what the source
-  has published since the last sync, and **Start sync** fetches it, optionally only up to a
-  cutoff date. The page shows the new coverage when it finishes. A sync keeps the
-  dataset's current publication state — a published dataset stays published — because an
-  incremental sync appends to the store the published version already points at.
-- **Schedule** the sync on the same dataset page: **Sync now** and **Schedule** are tabs in
-  one card, with Sync now shown first. On Schedule, choose daily, weekly or monthly checks,
-  a time, and up to how many attempts a sync job may make. Custom cron is available for
+- **Run again** on the page of a derived dataset with a recipe: the workflow runs over the whole
+  range again and replaces the dataset.
+- **Sync now** on the page of a raster or table fetched from a provider: fetches everything the
+  source has published since the last period held. The page shows the new coverage when it
+  finishes. A sync keeps the dataset's current publication state: a published dataset stays
+  published, because an incremental sync appends to the store the published version already points
+  at. To sync only up to a given period, use [`POST /sync/{dataset_id}`](../reference/api.md#sync).
+- **Schedule** the sync of a raster on the same page: the Schedule row says when the source is
+  checked, or *None*. **Set up** or **Edit** opens the schedule: choose daily, weekly or monthly
+  checks, a time, and up to how many attempts a sync job may make. Custom cron is available for
   advanced needs. The suggested check frequency reflects the data's period type, but the
   operator should choose a time after the source normally publishes; period type does not
-  tell Open Geo Service that release time. A schedule can be saved paused. Once saved, it shows the next
-  and last check and offers Edit, Pause or Resume, and Delete behind a confirmation.
+  tell Open Geo Service that release time. A schedule can be saved paused. A saved one
+  shows its next and last check there, and can be paused, resumed or, after a confirmation, deleted.
   Editing does not silently change its publication setting. Every schedule on the
   instance is listed on the [Schedules page](#the-schedules-page-appschedules).
 
 You do **not** enter a bounding box — ingestion always uses the spatial extent configured
-for the instance in `geoservice.yaml`. On a reader server neither form is shown.
+for the instance in `geoservice.yaml`. On a reader server none of these forms are shown.
 
 ---
 

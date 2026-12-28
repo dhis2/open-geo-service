@@ -55,7 +55,6 @@ export function useFollowedJob(id: string): FollowedJob {
             ['datasets'],
             ['data-source', id],
             ['data-sources'],
-            ['sync-plan', id],
             ['feature-collection', id],
             ['stac'],
         ]

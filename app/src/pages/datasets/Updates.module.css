@@ -1,0 +1,23 @@
+.row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacers-dp12);
+    margin-bottom: var(--spacers-dp12);
+}
+.row > button {
+    flex: none;
+}
+.label,
+.note {
+    color: var(--colors-grey700);
+}
+/* The form that ingests a range again, folded away as it is seldom needed. */
+.again {
+    margin-top: var(--spacers-dp12);
+}
+.again > summary {
+    margin-bottom: var(--spacers-dp12);
+    color: var(--colors-blue800);
+    cursor: pointer;
+}

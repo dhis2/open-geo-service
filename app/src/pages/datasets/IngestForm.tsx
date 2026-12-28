@@ -13,7 +13,7 @@ import styles from './AddDataset.module.css'
 type Values = { start: string; end: string; publish: boolean; overwrite: boolean }
 
 /** The dataset a form fetches again. A published one stays published; an unpublished one can be published with it. */
-export type Held = { published: boolean }
+export type Held = { published: boolean; start?: string | null; end?: string | null }
 
 /**
  * Ingests a raster or table data source for the instance's extent, or says why it cannot be
@@ -55,9 +55,17 @@ function IngestForm({ sourceId, defaults, held }: { sourceId: string; defaults: 
         publish: z.boolean(),
         overwrite: z.boolean(),
     })
+    // The range the dataset holds, so that fetching it again is a click away. Not for a forecast,
+    // whose range is past by then: its blank start means from now.
+    const range = held?.start && defaults.direction !== 'future' ? held : defaults
     const { control, handleSubmit } = useForm<Values>({
         resolver: zodResolver(schema),
-        defaultValues: { start: defaults.start, end: defaults.end, publish: !held, overwrite: false },
+        defaultValues: {
+            start: range.start ?? '',
+            end: range.end ?? '',
+            publish: !held,
+            overwrite: false,
+        },
     })
     const ingest = useMutation({
         mutationFn: async (values: Values) => {
@@ -120,7 +128,7 @@ function IngestForm({ sourceId, defaults, held }: { sourceId: string; defaults: 
                                 onBlur={() => field.onBlur()}
                                 placeholder={defaults.format_hint || undefined}
                                 helpText={
-                                    defaults.direction === 'spanning'
+                                    defaults.direction === 'spanning' && !held
                                         ? 'Prefilled to the end of what the source covers.'
                                         : 'Blank means as far as the source goes.'
                                 }

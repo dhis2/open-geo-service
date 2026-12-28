@@ -1,0 +1,17 @@
+.list {
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--spacers-dp12);
+    list-style: none;
+}
+.name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacers-dp4) var(--spacers-dp8);
+}
+.note {
+    color: var(--colors-grey700);
+    font-size: 13px;
+}

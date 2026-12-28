@@ -5,15 +5,6 @@
 .note {
     color: var(--colors-grey700);
 }
-/* The form that ingests a range again, folded away as it is seldom needed. */
-.again {
-    margin-top: var(--spacers-dp12);
-}
-.again > summary {
-    margin-bottom: var(--spacers-dp12);
-    color: var(--colors-blue800);
-    cursor: pointer;
-}
 /* A 2:1 frame, cropped rather than letterboxed, as on the datasets page's tiles. */
 .thumb {
     position: relative;
