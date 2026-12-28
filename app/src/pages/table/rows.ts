@@ -1,4 +1,11 @@
-import { columnMeanings, featureCollection, type Collection, type Row, type TableColumn } from 'open-geo-service'
+import {
+    columnMeanings,
+    featureCollection,
+    unitLabel,
+    type Collection,
+    type Row,
+    type TableColumn,
+} from 'open-geo-service'
 
 // What the table viewer shows of a dataset's rows: which columns, in what order, the reader's
 // filter, and the rows as a file. Columns are found by what the collection says they are, in
@@ -27,11 +34,11 @@ export function hiddenColumns(rows: Row[], collection: Collection): string[] {
     const variables = collection['cube:variables'] ?? {}
     const meanings = columnMeanings(collection)
     const start = 'period' in (rows[0] ?? {}) ? meanings.period_start : undefined
-    const kept = new Set([meanings.feature_id, 'period', ...meanings.values])
+    const kept = new Set([meanings.feature_id, meanings.feature_name, 'period', ...meanings.values])
     return columnOrder(rows[0] ?? {}, collection).filter((name) => {
         const first = rows[0]?.[name] ?? null
         return (
-            variables[name]?.type === 'auxiliary' ||
+            (variables[name]?.type === 'auxiliary' && name !== meanings.feature_name) ||
             name === start ||
             (!kept.has(name) && rows.length > 1 && rows.every((row) => (row[name] ?? null) === first))
         )
@@ -55,7 +62,7 @@ export function columnOrder(row: Row, collection: Collection): string[] {
 
 /** A column's heading: its name, and its unit where the collection declares one. */
 export function heading(name: string, columns: Columns): string {
-    const unit = columns?.find((column) => column.name === name)?.unit
+    const unit = unitLabel(columns?.find((column) => column.name === name)?.unit)
     return unit ? `${name} (${unit})` : name
 }
 
