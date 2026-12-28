@@ -12,6 +12,7 @@ import {
     Tag,
 } from '@dhis2/ui'
 import { useMemo, useState } from 'react'
+import { unitLabel } from 'open-geo-service'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Schemas } from '../../api/client'
 import { useDatasets, useDataSources } from '../../api/queries'
@@ -153,7 +154,7 @@ function describe(item: Schemas['DatasetRecord'], sources: Map<string, DataSourc
         periodType: item.period_type ?? null,
         statistic: timeStatistic(sources.get(sourceId)?.cell_methods),
         sourceId,
-        units: item.units ?? null,
+        units: unitLabel(item.units) || null,
         source: item.source ?? null,
         description: item.description?.split(/\s+/).join(' ').trim() || null,
         // A table has no picture; its dataset page shows none either.
