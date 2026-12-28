@@ -1,4 +1,4 @@
-import { NoticeBox, Tag } from '@dhis2/ui'
+import { CircularLoader, NoticeBox, Tag } from '@dhis2/ui'
 import { useQuery } from '@tanstack/react-query'
 import { isDimensionless } from 'open-geo-service'
 import type { ReactNode } from 'react'
@@ -11,33 +11,50 @@ import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
 import { capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
-import { producingWorkflow, releaseLabel } from '../dataSources/dataSource'
+import { isDerived, isPrimary, producingWorkflow, releaseLabel } from '../dataSources/dataSource'
 import { datasetPath, licenceLabel, stacPath, useDataset, useTemplate, type Dataset, type Template } from './dataset'
 import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
+import { AddDataset } from './AddDataset'
+import { FetchForm } from './FetchForm'
+import { Ingest } from './IngestForm'
+import { useFollowedJob } from './job'
+import { LatestJob } from './LatestJob'
+import { RecipeSection, RunRecipe } from './RecipeSection'
 import { SyncPanel } from './SyncPanel'
 import styles from './DatasetPage.module.css'
 
 /**
- * One dataset, from GET /datasets/{id}, with what its template (GET /data-sources/{id}) adds:
- * what it holds, where it came from, how it is kept current, and where to read it.
+ * One dataset, at one address: the form that adds it while this instance does not hold it, and the
+ * dataset once it does. The job writing it is followed here, so the page goes from one to the other
+ * when a first ingestion ends, and every visitor sees its progress or why it failed.
  */
 export function DatasetPage() {
     const { id = '' } = useParams()
     const query = useDataset(id)
+    const followed = useFollowedJob(id)
     return (
         <Loaded query={query} what="the dataset">
-            {(dataset) => <WithTemplate dataset={dataset} />}
+            {(dataset) =>
+                dataset ? (
+                    <WithTemplate dataset={dataset} job={<LatestJob {...followed} />} />
+                ) : followed.pending ? (
+                    // Its job says whether to offer the form, so the form does not flash by.
+                    <CircularLoader small />
+                ) : (
+                    <AddDataset id={id} followed={followed} />
+                )
+            }
         </Loaded>
     )
 }
 
-function WithTemplate({ dataset }: { dataset: Dataset }) {
+function WithTemplate({ dataset, job }: { dataset: Dataset; job: ReactNode }) {
     const template = useTemplate(dataset)
     if (template.isPending) {
         return null
     }
     // The page still describes the dataset when its template cannot be read.
-    return <Detail dataset={dataset} template={template.data ?? null} />
+    return <Detail dataset={dataset} template={template.data ?? null} job={job} />
 }
 
 /** A fact as a link: an app page for a path, the address itself for a URL. */
@@ -48,7 +65,12 @@ function linked(value: string, href: string | null | undefined): ReactNode {
     return href.startsWith('http') ? <a href={href}>{value}</a> : <Link to={href}>{value}</Link>
 }
 
-function Detail({ dataset, template }: { dataset: Dataset; template: Template | null }) {
+/**
+ * The dataset, from GET /datasets/{id}, with what its template (GET /data-sources/{id}) adds: what
+ * it holds, where it came from, how it is kept current, and where to read it.
+ */
+function Detail({ dataset, template, job }: { dataset: Dataset; template: Template | null; job: ReactNode }) {
+    const datasets = useDatasets().data?.items
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const coverage = periodRange(dataset.extent)
@@ -79,6 +101,7 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                     )
                 }
             />
+            {job}
             <Columns
                 side={
                     <>
@@ -101,6 +124,12 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                 <Section title="About">
                     <Facts rows={about(dataset, template, coverage !== null, rows)} />
                 </Section>
+                {template?.recipe?.workflow && (
+                    <Section title="Recipe">
+                        <RecipeSection recipe={template.recipe} datasets={datasets} />
+                        <RunRecipe sourceId={template.id} recipe={template.recipe} held />
+                    </Section>
+                )}
                 <Provenance dataset={dataset} />
                 <Derived dataset={dataset} />
             </Columns>
@@ -171,18 +200,17 @@ function origin(kind: string, template: Template | null): [string, ReactNode] {
     if (!template) {
         return ['Origin', '']
     }
-    const page = `/data-sources/${encodeURIComponent(template.id)}`
     if (kind === 'vector') {
-        // Linked, not described: a template without a provider declares a hand-registered
+        // Not said to be fetched: a template without a provider declares a hand-registered
         // collection, so a matching template does not show the collection was fetched.
-        return ['Data source', linked(template.name || template.id, page)]
+        return ['Data source', template.name || template.id]
     }
     const workflow = producingWorkflow(template)
-    if (!template.ingestable && workflow) {
+    if (isDerived(template) && workflow) {
         return ['Produced by', linked(`${workflow} workflow`, `/workflows/${encodeURIComponent(workflow)}`)]
     }
-    if (template.ingestable) {
-        return ['Origin', linked('Fetched from the data source', page)]
+    if (isPrimary(template)) {
+        return ['Origin', 'Fetched from its provider']
     }
     return ['Origin', '']
 }
@@ -190,15 +218,8 @@ function origin(kind: string, template: Template | null): [string, ReactNode] {
 /** The Sync, Refresh or Updates card: how this kind of dataset is kept current. */
 function Updates({ dataset, template }: { dataset: Dataset; template: Template | null }) {
     const kind = datasetKind(dataset.itemType)
-    const id = dataset.dataset_id
-    if (kind === 'table') {
-        return template ? (
-            <p className={styles.note}>
-                Rows come from <Link to={`/data-sources/${encodeURIComponent(template.id)}`}>its data source</Link>;
-                ingest a range there again, or sync with <Code>POST /sync/{id}</Code> to add the periods after the
-                latest. A value fetched again replaces the one before, so the table holds current values only.
-            </p>
-        ) : dataset.provenance?.producer_kind === 'workflow_run' ? (
+    if (kind === 'table' && !template) {
+        return dataset.provenance?.producer_kind === 'workflow_run' ? (
             <p className={styles.note}>
                 Saved once from a workflow run, so nothing updates it on its own: run and save it to this table again
                 from the workflow&apos;s page. A save with dates replaces the periods wholly inside them and updates
@@ -215,19 +236,32 @@ function Updates({ dataset, template }: { dataset: Dataset; template: Template |
         return <Refresh dataset={dataset} template={template} />
     }
     const syncKind = template?.sync?.kind ?? ''
-    // Static datasets and workflow outputs have no upstream to sync from.
-    if (!template || !['temporal', 'release'].includes(syncKind)) {
-        return (
-            <p className={styles.note}>
-                {syncKind === 'static'
-                    ? 'This dataset does not update from a source, so there is nothing to sync.'
-                    : 'This dataset has no source to sync from.'}
-            </p>
-        )
+    // A table is synced as a raster is, though not on a schedule; static datasets and workflow outputs
+    // have no upstream to sync from.
+    const syncs = kind === 'raster' && ['temporal', 'release'].includes(syncKind)
+    if (!template || !isPrimary(template)) {
+        return <p className={styles.note}>This dataset has no source to sync from.</p>
     }
+    const held = { published: dataset.publication.status === 'published' }
     return (
-        <Actions action="sync this dataset or schedule its sync">
-            <SyncPanel dataset={dataset} template={template} />
+        <Actions action="update this dataset">
+            {syncs ? (
+                <SyncPanel dataset={dataset} template={template} />
+            ) : (
+                <p className={styles.note}>
+                    {kind === 'table' ? (
+                        <>
+                            Sync with <Code>POST /sync/{dataset.dataset_id}</Code> to add the periods after the latest.
+                        </>
+                    ) : (
+                        'This dataset does not update from a source, so there is nothing to sync.'
+                    )}
+                </p>
+            )}
+            <details className={styles.again}>
+                <summary>Ingest a range again</summary>
+                <Ingest source={template} held={held} />
+            </details>
         </Actions>
     )
 }
@@ -242,14 +276,12 @@ function Refresh({ dataset, template }: { dataset: Dataset; template: Template |
         return null
     }
     const blocked = template ? collection.data?.refresh_blocked : 'no provider on this instance fetches it'
-    // Only where the data source page offers a fetch: a provider this instance has.
+    // Only where a provider this instance has can fetch it.
     if (template && !blocked && !collection.isError) {
         return (
-            <p className={styles.note}>
-                This collection is refreshed from{' '}
-                <Link to={`/data-sources/${encodeURIComponent(template.id)}`}>its data source</Link>, which fetches it
-                again from the provider.
-            </p>
+            <Actions action="refresh this collection">
+                <FetchForm sourceId={id} held={{ published: dataset.publication.status === 'published' }} />
+            </Actions>
         )
     }
     return (
@@ -368,7 +400,8 @@ function Status({ dataset, template }: { dataset: Dataset; template: Template | 
                     ['Publication', dataset.publication.status === 'published' ? 'published' : 'unpublished'],
                     ['Published', dateTime(dataset.publication.published_at)],
                     ['Last updated', dateTime(dataset.last_updated)],
-                    ['Updates', UPDATES[syncKind] ?? syncKind],
+                    // A derived dataset has no source to sync with; its recipe says what updates it.
+                    ['Updates', template && isDerived(template) ? '' : (UPDATES[syncKind] ?? syncKind)],
                     ['Release', releaseLabel(template)],
                     // Above the scale it describes: the range is what makes the colours mean anything.
                     ['Display range', scaled ? <RangeLabel display={template?.display} /> : ''],

@@ -1,0 +1,8 @@
+.job {
+    margin-bottom: var(--spacers-dp16);
+}
+.computing {
+    display: flex;
+    align-items: center;
+    gap: var(--spacers-dp12);
+}

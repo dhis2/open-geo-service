@@ -223,7 +223,7 @@ def _source_node(record: Any, dataset_id: str) -> GraphNode:
         id=f"source:{source_id or label}",
         kind="source",
         label=str(label),
-        href=f"{APP_PATH}/data-sources/{source_id}" if source_id else None,
+        href=f"{APP_PATH}/datasets/{source_id}" if source_id else None,
     )
 
 

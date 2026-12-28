@@ -43,7 +43,8 @@ const chirpsTemplate = {
     standard_name: 'precipitation_flux',
     sync: { kind: 'temporal' },
     display: { colormap: 'blues', range: [0, 'p98'] },
-    ingest: { format_hint: 'YYYY-MM' },
+    ingestion: { plugin: 'pkg.Chirps' },
+    ingest: { start: '2025-12', end: '2026-12', start_required: true, direction: 'past', format_hint: 'YYYY-MM' },
     license: { label: 'CHC terms of use', url: null, obligations: null },
 }
 
@@ -55,6 +56,23 @@ const plan = {
     message: 'Two new periods, 2024-04 to 2024-05, are available.',
     target_end_source: 'source',
 }
+
+// As GET /datasets/{id}/latest-job answers for a sync that ended.
+const synced = {
+    job_id: 'job-1',
+    href: '/ingestions/jobs/job-1',
+    process: 'sync',
+    status: 'successful',
+    created_at: '2026-12-05T10:00:00Z',
+    progress: { message: 'Synced through 2024-05' },
+    error: null,
+}
+
+const accepted = () =>
+    new Response(JSON.stringify({ status: 'accepted' }), {
+        status: 202,
+        headers: { Location: '/ingestions/jobs/job-2', 'Content-Type': 'application/json' },
+    })
 
 const noSchedules = { enabled: true, running: true, timezone: 'UTC', schedules: [] }
 
@@ -92,6 +110,8 @@ const derivedTable = {
 }
 
 test('describes a raster dataset with what its template adds, and syncs it as a job', async () => {
+    // The sync before was over when the page opened, so only the new one is news.
+    let latest = synced
     const requests = renderApp('/datasets/chirps3_monthly', {
         ...raster,
         // Derived datasets are found by the `source_for` links in the dataset's own collection.
@@ -101,16 +121,10 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
             links: [{ rel: 'source_for', href: '../../tables/precip_districts/collection.json' }],
         },
         'GET /schedules': noSchedules,
-        'POST /sync/chirps3_monthly': new Response(JSON.stringify({ status: 'accepted', message: 'Sync queued' }), {
-            status: 202,
-            headers: { Location: '/ingestions/jobs/job-1', 'Content-Type': 'application/json' },
-        }),
-        'GET /ingestions/jobs/job-1': {
-            jobID: 'job-1',
-            processID: 'sync',
-            status: 'successful',
-            createdAt: '2026-12-05T10:00:00Z',
-            progress: { message: 'Synced through 2024-05' },
+        'GET /datasets/chirps3_monthly/latest-job': () => latest,
+        'POST /sync/chirps3_monthly': () => {
+            latest = { ...synced, job_id: 'job-2' }
+            return accepted()
         },
     })
     expect(await screen.findByRole('heading', { name: 'Precipitation (CHIRPS3, monthly)' })).toBeTruthy()
@@ -124,9 +138,7 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('Second paragraph.')).toBeTruthy()
     expect(screen.getByText('precipitation_flux')).toBeTruthy()
     expect(screen.getByText('80.0000, 26.0000, 88.0000, 30.0000')).toBeTruthy()
-    expect(screen.getByText('Fetched from the data source').closest('a')?.getAttribute('href')).toBe(
-        '/data-sources/chirps3_monthly',
-    )
+    expect(screen.getByText('Fetched from its provider')).toBeTruthy()
     expect(screen.getByText('CHIRPS v3').closest('a')?.getAttribute('href')).toBe('https://example.org/chirps')
     expect(screen.getByText('UCSB Climate Hazards Center')).toBeTruthy()
     // The template's licence by its label, rather than the record's SPDX id.
@@ -158,13 +170,81 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('Table')).toBeTruthy()
 
     expect(await screen.findByText(plan.message)).toBeTruthy()
-    fireEvent.change(screen.getByPlaceholderText('YYYY-MM'), { target: { value: '2024-05' } })
+    expect(screen.queryByText('Synced through 2024-05')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Sync through (optional)'), { target: { value: '2024-05' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start sync' }))
     expect(await screen.findByText('Synced through 2024-05')).toBeTruthy()
     expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({
         end: '2024-05',
         publish: true,
     })
+})
+
+test('ingests a range again, as unpublished as it was, and shows why the last one failed', async () => {
+    const requests = renderApp('/datasets/chirps3_monthly', {
+        ...raster,
+        'GET /extent': { bbox: [80, 26, 88, 30], name: 'Nepal' },
+        'GET /datasets/chirps3_monthly': { ...chirps, publication: { status: 'unpublished' }, links: [] },
+        'GET /datasets/chirps3_monthly/latest-job': { ...synced, status: 'failed', error: 'The provider is down' },
+        'POST /ingestions': accepted,
+    })
+    expect(await screen.findByText('The provider is down')).toBeTruthy()
+    fireEvent.click(await screen.findByText('Ingest a range again'))
+    fireEvent.change(await screen.findByLabelText(/^Start/), { target: { value: '2024-01' } })
+    // The label leads to this form's field, not to the sync form's beside it.
+    expect((screen.getByLabelText(/^End/) as HTMLInputElement).value).toBe('2026-12')
+    fireEvent.click(screen.getByText('Overwrite'))
+    fireEvent.click(screen.getByRole('button', { name: 'Ingest again' }))
+    await waitFor(() =>
+        expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
+            dataset_id: 'chirps3_monthly',
+            start: '2024-01',
+            end: '2026-12',
+            publish: false,
+            overwrite: true,
+        }),
+    )
+})
+
+test('a derived dataset is rerun from its page', async () => {
+    const requests = renderApp('/datasets/rain_anomaly', {
+        ...FRAME,
+        'GET /datasets/rain_anomaly': {
+            ...chirps,
+            dataset_id: 'rain_anomaly',
+            source_dataset_id: 'rain_anomaly',
+            dataset_name: 'Rain anomaly',
+        },
+        'GET /datasets': { items: [chirps] },
+        'GET /data-sources/rain_anomaly': {
+            id: 'rain_anomaly',
+            itemType: 'coverage',
+            ingestable: true,
+            sync: { kind: 'static' },
+            produced_by: { workflow: 'climate_anomaly' },
+            recipe: {
+                workflow: 'climate_anomaly',
+                registered: true,
+                input: 'chirps3_monthly',
+                reads: ['chirps3_monthly'],
+                parameters: [{ name: 'observed', description: '', value: 'chirps3_monthly', source: 'recipe' }],
+                missing: { absent: [], drafts: [] },
+            },
+        },
+        'POST /ingestions': accepted,
+    })
+    expect(await screen.findByText('climate_anomaly workflow')).toBeTruthy()
+    expect(screen.queryByText('Ingest a range again')).toBeNull()
+    // Its template says `static`, yet an update of its input computes it again.
+    expect(screen.queryByText('Does not update')).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Rerun' }))
+    await waitFor(() =>
+        expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
+            dataset_id: 'rain_anomaly',
+            publish: true,
+            overwrite: false,
+        }),
+    )
 })
 
 test('creates a schedule from the suggestion for its period type, as the simple choices', async () => {
@@ -229,8 +309,8 @@ test('edits, pauses and deletes a stored schedule, opened from the Schedules pag
     expect(screen.getByText('All schedules').closest('a')?.getAttribute('href')).toBe('/schedules')
 })
 
-test('says why a vector dataset cannot be refreshed, and offers no colour scale', async () => {
-    renderApp('/datasets/districts', {
+test('refreshes a vector dataset, or says why it cannot be, and offers no colour scale', async () => {
+    const api = {
         ...FRAME,
         'GET /datasets/districts': {
             ...chirps,
@@ -251,20 +331,29 @@ test('says why a vector dataset cannot be refreshed, and offers no colour scale'
             id: 'districts',
             refresh_blocked: "it was fetched by provider 'dhis2', but its data source now names 'overture'",
         },
-    })
+        'POST /features/districts/refresh': accepted,
+    }
+    renderApp('/datasets/districts', api)
     expect(await screen.findByRole('heading', { name: 'Refresh' })).toBeTruthy()
     expect(
         await screen.findByText(
             "This collection cannot be refreshed here: it was fetched by provider 'dhis2', but its data source now names 'overture'.",
         ),
     ).toBeTruthy()
-    expect(screen.getByText('Districts', { selector: 'a' }).getAttribute('href')).toBe('/data-sources/districts')
     expect(screen.getByRole('heading', { name: 'Status' })).toBeTruthy()
     expect(screen.queryByText('Colour scale')).toBeNull()
     // A collection is a pipeline's geometries, not its dataset, so no pipeline starts here.
     expect(screen.getByText('View as map')).toBeTruthy()
     expect(screen.getByText('View as table').getAttribute('href')).toBe('/table?dataset=districts')
     expect(screen.queryByText('Create pipeline')).toBeNull()
+
+    cleanup()
+    const requests = renderApp('/datasets/districts', { ...api, 'GET /features/districts': { id: 'districts' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }))
+    // It stays published, as it is.
+    await waitFor(() =>
+        expect(requests.some((r) => r.call === 'POST /features/districts/refresh?publish=true')).toBe(true),
+    )
 })
 
 test('a table computed by a pipeline: its size and the map from its STAC collection, its rows as CSV and JSON', async () => {

@@ -4,9 +4,9 @@ import styles from './SourceStatus.module.css'
 
 /** Why a derived data source cannot be created yet: something to fix, marked as a warning. */
 const BROKEN = {
-    missing_recipe: 'Missing recipe',
-    missing_workflow: 'Missing workflow',
-    invalid_workflow: 'Invalid workflow',
+    missing_recipe: 'missing recipe',
+    missing_workflow: 'missing workflow',
+    invalid_workflow: 'invalid workflow',
 }
 
 /**
@@ -27,7 +27,7 @@ export function SourceStatus({
     if (held) {
         return (
             <Tag positive className={className}>
-                {derived ? 'Created' : 'Ingested'}
+                {derived ? 'created' : 'ingested'}
             </Tag>
         )
     }

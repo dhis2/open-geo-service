@@ -78,6 +78,8 @@ export type DataSource = {
     display?: { colormap?: unknown; range?: unknown; midpoint?: unknown }
     classes?: { value: number; label: string; color?: string }[]
     produced_by?: string | { workflow?: string }
+    /** On a template an openEO job wrote when it published the dataset. */
+    generated?: boolean
     ingestion?: { plugin?: string }
     ingest?: IngestForm
     recipe?: Recipe
@@ -91,14 +93,14 @@ export type DataSource = {
     has_data?: boolean
 }
 
+export async function fetchDataSource(id: string): Promise<DataSource> {
+    return (await unwrap(
+        api.GET('/data-sources/{dataset_id}', { params: { path: { dataset_id: id } } }),
+    )) as unknown as DataSource
+}
+
 export function useDataSource(id: string) {
-    return useQuery({
-        queryKey: ['data-source', id],
-        queryFn: async () =>
-            (await unwrap(
-                api.GET('/data-sources/{dataset_id}', { params: { path: { dataset_id: id } } }),
-            )) as unknown as DataSource,
-    })
+    return useQuery({ queryKey: ['data-source', id], queryFn: () => fetchDataSource(id) })
 }
 
 /**
@@ -110,12 +112,17 @@ export function isOffered(source: DataSource): boolean {
 }
 
 /**
- * Whether a data source is computed from other datasets by a workflow, rather than fetched: a
- * raster template with no ingestion plugin, as the server decides it (`is_fetched`). That takes in
- * the templates an openEO job writes when it publishes a dataset, which name no workflow.
+ * Whether a data source is computed from other datasets by a workflow, rather than fetched: its
+ * template names the workflow that produces it, or an openEO job wrote it when it published the
+ * dataset (`generated`). One with an ingestion plugin is fetched, whatever else it declares.
  */
-export function isDerived(source: Pick<DataSource, 'itemType' | 'ingestion'>): boolean {
-    return source.itemType === 'coverage' && !source.ingestion?.plugin?.trim()
+export function isDerived(source: Pick<DataSource, 'ingestion' | 'produced_by' | 'generated'>): boolean {
+    return !source.ingestion?.plugin?.trim() && Boolean(source.produced_by || source.generated)
+}
+
+/** Whether a data source is fetched from a provider: a raster or table with a plugin, or a feature collection. */
+export function isPrimary(source: Pick<DataSource, 'itemType' | 'ingestion'>): boolean {
+    return source.itemType === 'feature' || Boolean(source.ingestion?.plugin?.trim())
 }
 
 /** Who provides the data: the provider's name, or a feature template's provider plugin. */

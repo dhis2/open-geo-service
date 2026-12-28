@@ -29,7 +29,7 @@ entry is a page of its own, an address that can be bookmarked and shared.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, data sources and workflows, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds, with temporal coverage and publication status                                                        |
-| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters, feature collections and tables, and the datasets it derives from them, in two tabs, *Fetched* and *Derived*, each with its count; titled by dataset with the provider beneath, or for a derived one the workflow that produced it, or that an openEO job saved it. A pill above the title, and beside it on its page, says *Ingested* or *Created*, and for a derived one not created yet, as a warning, *Missing recipe*, *Missing workflow* or *Invalid workflow*, when the workflow as it stands cannot run the recipe. One that can be created, or is waiting for its inputs, has no pill: its page says what to do |
+| **Data sources** (`/app/data-sources`) | Data the instance can fetch from outside providers, rasters, feature collections and tables, and the datasets it derives from them, in two tabs, *Fetched* and *Derived*, each with its count; titled by dataset with the provider beneath, or for a derived one the workflow that produced it, or that an openEO job saved it. Selecting one opens its [dataset page](#the-dataset-page-appdatasetsdataset_id). A pill above the title says *Ingested* or *Created*, and for a derived one not created yet, as a warning, *Missing recipe*, *Missing workflow* or *Invalid workflow*, when the workflow as it stands cannot run the recipe. One that can be created, or is waiting for its inputs, has no pill: its page says what to do |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
 | **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file. Datasets saved by openEO jobs, and those of workflows not registered here, are listed below the workflows |
 | **Processes** (`/app/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
@@ -48,48 +48,6 @@ scale instead, until its next sync renders one. A table drawn over the features 
 shows its latest period, in the colours the map viewer uses, from the next write that changes its
 rows; any other table shows a picture of a table.
 
-### The data source page (`/app/data-sources/{dataset_id}`)
-
-Selecting a data source opens its page: the description, what the data is (variable, units,
-period, available range, resolution and coverage), the provider and licence, how it updates,
-and its colour scale. If it has already been ingested, the page links to that dataset.
-
-The page also has an **ingest form**. It takes a start and an optional end, prefilled for the
-kind of source — the past year for historical data, blank (meaning "from now") for a forecast,
-and the full declared range for a source that runs into the future. Progress is shown on the
-page; when ingestion finishes the page links to the new dataset, and an error is shown in place. Data is
-always fetched for the instance's configured extent. The form is not shown on a reader
-server or when no extent is configured.
-
-A **derived data source** (under *Derived* in the list), such as an anomaly, is computed from
-other datasets by a workflow rather than fetched: a raster template with no ingestion plugin. The
-list says which workflow produced it, or that an openEO job saved it. Its page shows the recipe instead of the ingest
-form: the workflow, linked, and its parameters, read-only, in two groups: the inputs it reads (the
-input and the normal it is compared with, for an anomaly) and its settings (the method, say). The time range is the input's whole coverage, which the page shows; a recipe with a
-fixed range, such as a 1991–2020 normal, shows that range instead. **Create dataset** runs
-the workflow over that whole range as an openEO job, which replaces what the dataset held and
-publishes it, and follows the job on the page; when it finishes the page links to the dataset, and
-a failed run shows its error in place. Once the dataset exists the button reads **Rerun**. From then
-on each update of the input computes it again. The button is enabled once every data source the
-recipe reads is published, the normal as well as the input for an anomaly. The recipe lists each
-input by name, linked to its data source page, where it is created or published, and tagged
-*published*, *unpublished* or *not created*, as the Datasets page tags datasets. The button is not shown on a reader server. A derived data source whose template names only its
-workflow, with no recipe, cannot be created from its page, and the page says to run the workflow
-directly through the API or the openEO editor instead. Nor can one whose template an openEO job
-wrote when it published a dataset with `save_result`: it has no recipe, as its page says.
-
-A **feature collection** data source (boundaries or points, labelled *Features* in the list) has a
-page of its own: the provider, the pinned release, any filters such as the administrative level,
-and the licence with what it requires when the data is served. Its form has no date range, since
-a collection has no time axis: **Fetch** runs the provider and opens the collection when it
-finishes, and fetching again replaces it. A data source whose provider this instance lacks is not
-listed.
-
-A **table** data source shows its table schema and the feature collection its rows report on.
-Its ingest form takes a start and an optional end period; a blank start begins at the first period
-the source has. It has no overwrite option: ingesting again replaces the rows of the periods it
-fetches and keeps the rest.
-
 ### The API page (`/app/api`)
 
 The API page is built from the instance's own OpenAPI schema, so it lists the endpoints that
@@ -102,7 +60,7 @@ a reader server the endpoints that refuse are marked.
 
 Selecting a workflow opens its page: what it does, including its usage example, whether it
 publishes a dataset or exports a file, its parameters with their types and defaults, the
-datasets it produces (linked where they have been made), and the derived datasets whose
+datasets it has produced on this instance, and the derived datasets whose
 recipe runs it again when their input is updated. The process graph itself is at
 `/process_graphs/{workflow_id}`.
 
@@ -189,7 +147,50 @@ restarting Open Geo Service. If a change cannot be applied, the page shows why.
 
 ### The dataset page (`/app/datasets/{dataset_id}`)
 
-Selecting a dataset opens its page: a larger preview, the full description, and everything
+Each dataset has one page, at one address. While the instance does not hold the dataset, the page
+shows what it would hold and the form that adds it; once the dataset exists, the same page shows the
+dataset. An address from before the two were one, `/app/data-sources/{dataset_id}`, leads here.
+
+The page follows the latest job that writes the dataset, whoever started it: an ingestion, a sync,
+a refresh or a run of a recipe. It shows the job's progress, and why it failed until a later one
+succeeds. Only an operator sees why a recipe's run failed. While the dataset does not exist, a tag
+beside its name says how far it is:
+
+- **not added**: the form adds it.
+- **adding**: the progress is shown where the map will be, and the page turns into the dataset's page
+  when the job ends.
+- **failed**: the first attempt failed. The page says why, and the form can be used again.
+
+#### Adding a dataset
+
+Before the dataset exists its page has the form that adds it, a description, what the data is
+(variable, units, resolution and coverage), its source, the licence with what it requires, how it
+updates and its colour scale. **Add dataset** always fetches data for the instance's
+configured extent. The form is not shown on a reader server or when no extent is configured.
+
+- A **raster** takes a start and an optional end, prefilled for the kind of source: the past year
+  for historical data, blank (meaning "from now") for a forecast, and the full declared range for a
+  source that runs into the future.
+- A **feature collection** (boundaries or points) has no date range, since it has no time axis. Its
+  page shows the provider, the pinned release and any filters such as the administrative level.
+- A **table** takes an optional start and end period; a blank start begins at the first period the
+  source has. Its page shows its table schema and the feature collection its rows report on.
+- A **derived dataset** whose template holds a recipe, such as an anomaly, is computed from other
+  datasets by a workflow rather than fetched. Its source is the recipe: the workflow, linked, the
+  inputs it reads, and its settings. The time range is the input's whole coverage, which the page
+  shows; a recipe with a fixed range, such as a 1991–2020 normal, shows that range instead. Each
+  input is linked to its page and tagged *published*, *unpublished* or *not added*. **Create
+  dataset** is enabled once every input is published. It runs the workflow over the whole range as
+  an openEO job and publishes the result. From then on each update of the input computes it again.
+  A template that names only its workflow, with no recipe, cannot be created from its page, which
+  says to run the workflow through the API or the openEO editor instead.
+
+A template an openEO job wrote for a dataset that was never saved says that the dataset has not
+been created yet.
+
+#### An existing dataset
+
+The page of a dataset has a larger preview, the full description, and everything
 known about it — variable, units, period, coverage, resolution and bounding box; source,
 licence, providers and how it is made (fetched, or produced by a named workflow); publication
 and update status; colour scale; and its version history. Links lead to the map viewer
@@ -219,18 +220,20 @@ one is also listed under the workflow that writes it (see [Derived datasets](../
 
 There is no separate console: data is added from the page of the thing it concerns.
 
-- **Ingest** from a data source page (`/app/data-sources/{dataset_id}`): enter a start and an
-  optional end, choose whether to publish and whether to overwrite an existing store, and
-  start. The page follows the job's progress and links to the dataset when it finishes.
-- **Create** a derived dataset from its data source page, and **Rerun** it there later. The page
-  follows the job's progress and links to the dataset when it finishes.
-- **Fetch** a feature collection from its data source page: choose whether to publish and start.
-  The page follows the job's progress and links to the collection when it finishes.
-- **Ingest** a table from its data source page the same way as a raster, with periods rather
-  than dates; ingesting again replaces the rows of the periods it fetches.
+- **Add** a dataset from its page (`/app/datasets/{dataset_id}`), as
+  [described above](#adding-a-dataset), and choose whether to publish it. The page follows the job's
+  progress and shows the dataset when it finishes.
+- **Ingest a range again**, folded away on the page of a raster or table fetched from a provider:
+  enter a start and an optional end. A raster gains the periods it lacks, or with **Overwrite** is
+  replaced by the range; a table's rows are replaced for the periods it fetches. A published dataset
+  stays published; an unpublished one can be published with it.
+- **Refresh** a feature collection from its page: the provider is asked again and what it returns
+  replaces the collection.
+- **Rerun** a derived dataset with a recipe from its page: the workflow runs over the whole range
+  again and replaces the dataset.
 - **Sync** from a dataset page (`/app/datasets/{dataset_id}`): the page shows what the source
   has published since the last sync, and **Start sync** fetches it, optionally only up to a
-  cutoff date. The page reloads with the new coverage when it finishes. A sync keeps the
+  cutoff date. The page shows the new coverage when it finishes. A sync keeps the
   dataset's current publication state — a published dataset stays published — because an
   incremental sync appends to the store the published version already points at.
 - **Schedule** the sync on the same dataset page: **Sync now** and **Schedule** are tabs in

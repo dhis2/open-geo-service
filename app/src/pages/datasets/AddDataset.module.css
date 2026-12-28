@@ -74,10 +74,19 @@
     gap: var(--spacers-dp4);
     color: var(--colors-yellow900);
 }
-.progress {
-    margin-top: var(--spacers-dp12);
-}
 .licence {
     margin: 0 0 var(--spacers-dp8);
     font-weight: 500;
+}
+/* Doubled to outrank Tag's own `div` rule. */
+.notAdded.notAdded {
+    background: transparent;
+    border: 1px dashed var(--colors-grey500);
+    color: var(--colors-grey700);
+}
+/* What adds the dataset now, in the frame its map will have. */
+.progress {
+    width: 100%;
+    padding: 0 var(--spacers-dp24);
+    text-align: center;
 }

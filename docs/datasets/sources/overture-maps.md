@@ -59,7 +59,7 @@ for an extent that is deliberately transboundary. The shipped template:
 comparing what an instance holds against the latest release answers "is this stale" without
 reading the data. Each provider run reads the latest release. A feature collection is not on the
 raster sync path — `POST /sync/{id}` refuses it — so refreshing means re-running the provider:
-**Fetch** on its data source page, or `POST /features/{id}/refresh` (add `Prefer: respond-async` to
+**Refresh** on its page, or `POST /features/{id}/refresh` (add `Prefer: respond-async` to
 run it as a background job). A template may name a `release`, but Overture keeps only its latest
 few, about two months of them, so a named release stops working once Overture removes it and is
 then refused with the releases there are.

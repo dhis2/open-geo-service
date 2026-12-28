@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError, unwrap, type Schemas } from '../../api/client'
+import { fetchDataSource, type DataSource } from '../dataSources/dataSource'
 
 // The queries the dataset and schedules pages share, and how they read what the API returns.
 
@@ -32,33 +33,28 @@ export function scheduleDescription({ timing, timezone }: Pick<Schedule, 'timing
     return timing.frequency === 'monthly' ? `Day ${timing.month_day} of every month ${at}` : `Every day ${at}`
 }
 
-/**
- * The fields of a dataset template (GET /data-sources/{id}) the dataset page reads. The route
- * answers the template as written, so the schema types it as an open object.
- */
-export type Template = {
-    id: string
-    itemType: Schemas['DatasetItemType']
-    name?: string
-    ingestable?: boolean
-    license?: { label?: string | null }
-    standard_name?: string
-    cell_methods?: string
-    temporal_direction?: string
-    sync?: { kind?: string; version?: string | { authority?: string; value?: string } }
-    display?: { colormap?: unknown; range?: unknown; midpoint?: unknown }
-    classes?: { value: number; label: string; color?: string }[]
-    produced_by?: string | { workflow?: string }
-    provider?: string
-    ingest?: { format_hint?: string }
-}
+/** A dataset template (GET /data-sources/{id}), as the pages read it. */
+export type Template = DataSource
 
 function fetchDataset(id: string) {
     return unwrap(api.GET('/datasets/{dataset_id}', { params: { path: { dataset_id: id } } }))
 }
 
+/** The dataset, or null when this instance does not hold it (yet), which its page then offers to add. */
 export function useDataset(id: string) {
-    return useQuery({ queryKey: ['dataset', id], queryFn: () => fetchDataset(id) })
+    return useQuery({ queryKey: ['dataset', id], queryFn: () => orNull(fetchDataset(id)) })
+}
+
+/** What the request answers, or null for a 404. */
+async function orNull<T>(request: Promise<T>): Promise<T | null> {
+    try {
+        return await request
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+            return null
+        }
+        throw error
+    }
 }
 
 /**
@@ -70,20 +66,9 @@ export function useTemplate(dataset: Dataset) {
     const id = dataset.source_dataset_id || dataset.dataset_id
     return useQuery({
         // Its own entry under the data source's key: it caches a missing template as null, which
-        // the data source page must not read, and invalidating the data source still refreshes it.
+        // `useDataSource` must not read, and invalidating the data source still refreshes it.
         queryKey: ['data-source', id, 'or-none'],
-        queryFn: async () => {
-            try {
-                return (await unwrap(
-                    api.GET('/data-sources/{dataset_id}', { params: { path: { dataset_id: id } } }),
-                )) as unknown as Template
-            } catch (error) {
-                if (error instanceof ApiError && error.status === 404) {
-                    return null
-                }
-                throw error
-            }
-        },
+        queryFn: () => orNull(fetchDataSource(id)),
         select: (template) => (template && template.itemType === dataset.itemType ? template : null),
     })
 }

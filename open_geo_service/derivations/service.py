@@ -18,7 +18,7 @@ or was cancelled, whose periods were then never written. An update that rewrote 
 the start already lists the whole coverage.
 
 Only a derived dataset an operator asked for is kept current: one that exists, or whose first
-run (`run`, which is how `POST /ingestions` and the data source page start a recipe) has not
+run (`run`, which is how `POST /ingestions` and the dataset's page start a recipe) has not
 ended. A recipe therefore costs nothing on an instance that never asked for its dataset. The
 run that creates it covers the updates before it, and those during it queue behind it. A first
 run that ends without publishing leaves the next attempt to the operator: the refreshes queued

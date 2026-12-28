@@ -89,14 +89,14 @@ id, since values aggregated to the wrong feature would otherwise go unnoticed.
 | `provider` | no | The `@feature_provider` name to call |
 | `params` | no | Keyword arguments for the provider |
 | `source_url` | with `provider` | The source's own page, published as the collection's `via` link |
-| `description`, `license`, `attribution`, `providers` | no | Shown on the data source's page in the web app and in the catalog, `attribution` as the collection's `sci:citation` |
+| `description`, `license`, `attribution`, `providers` | no | Shown on the dataset's page in the web app and in the catalog, `attribution` as the collection's `sci:citation` |
 
 A template without a `provider` only describes a collection that an operator registers by hand;
 nothing refreshes it. A template with the same `id` as a built-in one replaces it.
 
 ## Fetch and use it
 
-Fetch the collection with **Fetch** on the data source's page in the web app (**Data sources**), or with
+Fetch the collection with **Add dataset** on its page in the web app (listed under **Data sources**), or with
 `POST /features/{id}/refresh` (add `Prefer: respond-async` to run it as a background job). Fetch
 again when the source changes.
 

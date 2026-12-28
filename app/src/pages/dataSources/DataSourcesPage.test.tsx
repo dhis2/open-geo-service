@@ -36,6 +36,7 @@ const sources = [
         itemType: 'coverage',
         ingestable: false,
         sync: { kind: 'static' },
+        generated: true,
         license: { label: null, url: null, obligations: [] },
     },
     {
@@ -91,12 +92,12 @@ test('lists what can be fetched or derived, of every kind, and marks what is ing
     expect(screen.getByText('Showing 1–4 of 4')).toBeTruthy()
     expect(screen.queryByText('Precipitation anomaly')).toBeNull()
     expect(screen.getByText('Precipitation (CHIRPS3, daily)').closest('a')?.getAttribute('href')).toBe(
-        '/data-sources/chirps3_precipitation_daily',
+        '/datasets/chirps3_precipitation_daily',
     )
     expect(screen.getByText('county')).toBeTruthy()
     expect(screen.getByText('ODbL-1.0')).toBeTruthy()
     expect(screen.getByText('Unknown provider')).toBeTruthy()
-    expect(await screen.findByText('Ingested')).toBeTruthy()
+    expect(await screen.findByText('ingested')).toBeTruthy()
 
     // A derived dataset says what produced it in place of a provider, and whether it can be created.
     fireEvent.click(screen.getByText('Derived (2)'))

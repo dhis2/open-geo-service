@@ -1,14 +1,13 @@
 import { Button, InputField, NoticeBox, Tab, TabBar } from '@dhis2/ui'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api, ApiError, unwrap } from '../../api/client'
-import { isRunning, jobIdFrom, useJob } from '../../api/jobs'
 import { instanceUrl } from '../../app/config'
-import { JobProgress } from '../../components/JobProgress'
 import { Code } from '../../components/Page'
 import { dateTime } from '../../format'
 import { useSchedules, type Dataset, type Template } from './dataset'
+import { useJobControl } from './job'
 import { ScheduleControls } from './ScheduleControls'
 import { ScheduleForm } from './ScheduleForm'
 import styles from './Schedules.module.css'
@@ -43,12 +42,10 @@ export function SyncPanel({ dataset, template }: { dataset: Dataset; template: T
 }
 
 function SyncNow({ dataset, template }: { dataset: Dataset; template: Template }) {
-    const queryClient = useQueryClient()
     const id = dataset.dataset_id
     const published = dataset.publication.status === 'published'
     const [end, setEnd] = useState('')
-    const [jobId, setJobId] = useState<string | null>(null)
-    const job = useJob(jobId)
+    const { busy, follow } = useJobControl(id)
     // The plan asks the provider what it has published, which can be slow, so the card shows
     // while it is on its way.
     const plan = useQuery({
@@ -65,11 +62,9 @@ function SyncNow({ dataset, template }: { dataset: Dataset; template: Template }
             if (response.status !== 202) {
                 throw new ApiError(response.status, error)
             }
-            return jobIdFrom(response)
         },
-        onSuccess: setJobId,
+        onSuccess: follow,
     })
-    const running = sync.isPending || (jobId !== null && isRunning(job))
     return (
         <form
             onSubmit={(event) => {
@@ -86,14 +81,15 @@ function SyncNow({ dataset, template }: { dataset: Dataset; template: Template }
             </p>
             <InputField
                 label="Sync through (optional)"
-                name="end"
+                // Not "end": the field's id is its name, and the form that ingests a range again has one.
+                name="sync_end"
                 value={end}
                 onChange={({ value }) => setEnd(value ?? '')}
                 placeholder={template.ingest?.format_hint || undefined}
                 helpText="Leave blank to sync through the latest available period."
             />
             <div className={styles.actions}>
-                <Button primary type="submit" disabled={running}>
+                <Button primary type="submit" disabled={sync.isPending || busy}>
                     Start sync
                 </Button>
                 <span className={styles.note}>
@@ -104,18 +100,6 @@ function SyncNow({ dataset, template }: { dataset: Dataset; template: Template }
                 <NoticeBox error title="The sync could not start">
                     {sync.error.message}
                 </NoticeBox>
-            )}
-            {jobId && (
-                <JobProgress
-                    key={jobId}
-                    jobId={jobId}
-                    onFinished={() => {
-                        // So the coverage and the versions show what the sync added.
-                        for (const key of [['dataset', id], ['datasets'], ['sync-plan', id]]) {
-                            void queryClient.invalidateQueries({ queryKey: key })
-                        }
-                    }}
-                />
             )}
         </form>
     )

@@ -21,6 +21,7 @@ import { useDatasets, useDataSources } from '../../api/queries'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, type DatasetKind } from '../../format'
+import { datasetPath } from '../datasets/dataset'
 import {
     featureLevel,
     ingestedFrom,
@@ -252,7 +253,7 @@ function Results({ lead, cards, empty, view }: { lead: string; cards: Item[]; em
         </div>
     )
 }
-const href = (item: Item) => `/data-sources/${encodeURIComponent(item.id)}`
+const href = (item: Item) => datasetPath(item.id)
 
 function Tiles({ cards }: { cards: Item[] }) {
     return (
