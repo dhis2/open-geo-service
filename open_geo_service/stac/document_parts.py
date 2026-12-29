@@ -66,9 +66,6 @@ def citation_fields(template: dict[str, Any] | None) -> dict[str, str]:
     return {"sci:citation": attribution} if attribution else {}
 
 
-DEFAULT_STAC_LICENSE = "various"
-
-
 def _get_catalog_title() -> str:
     from open_geo_service import config as api_config
 

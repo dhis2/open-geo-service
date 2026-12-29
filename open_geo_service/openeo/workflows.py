@@ -14,7 +14,7 @@ from typing import Any, TypeVar, cast
 
 from open_geo_service import config as api_config
 from open_geo_service.auth.tokens import Principal, Tier
-from open_geo_service.openeo.schemas import WorkflowListResponse, WorkflowRecord
+from open_geo_service.openeo.schemas import ListedWorkflow, WorkflowListResponse, WorkflowRecord
 from open_geo_service.state import db
 
 _T = TypeVar("_T")
@@ -45,24 +45,21 @@ def list_workflows(visible_to: Principal | None = None) -> WorkflowListResponse:
 
     Plugin workflows override built-ins with the same id; runtime-registered
     workflows override both. Given `visible_to`, a stored workflow is listed only to its owner
-    and to operators; built-in and plugin workflows are listed to everyone.
+    and to operators; built-in and plugin workflows are listed to everyone. Each is marked
+    `stored` or not, so a client can tell what this instance holds from what its files give.
     """
     merged: dict[str, dict[str, object]] = {}
-    for raw in (
-        *_load_builtin_workflows(),
-        *_load_entry_point_workflows(),
-        *_load_plugin_workflows(),
-        *_visible_records(visible_to),
-    ):
+    shipped = [*_load_builtin_workflows(), *_load_entry_point_workflows(), *_load_plugin_workflows()]
+    for raw, stored in [*((raw, False) for raw in shipped), *((raw, True) for raw in _visible_records(visible_to))]:
         wid = raw.get("id")
         if not isinstance(wid, str) or not wid:
             logger.warning("Skipping workflow with missing or non-string id")
             continue
-        merged[wid] = raw
+        merged[wid] = {**raw, "stored": stored}
     records = []
     for raw in merged.values():
         try:
-            records.append(WorkflowRecord.model_validate(raw))
+            records.append(ListedWorkflow.model_validate(raw))
         except Exception:
             logger.warning("Skipping invalid workflow record: %s", raw.get("id", "<unknown>"))
     return WorkflowListResponse(

@@ -192,15 +192,6 @@ class OpenEOJobLogs(BaseModel):
     links: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class OpenEOJobResultLink(BaseModel):
-    """One asset link in GET /jobs/{id}/results."""
-
-    href: str
-    type: str | None = None
-    title: str | None = None
-    roles: list[str] = Field(default_factory=list)
-
-
 class OpenEOJobResults(BaseModel):
     """Response for GET /jobs/{id}/results."""
 
@@ -231,8 +222,20 @@ class WorkflowRecord(BaseModel):
     links: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class ListedWorkflow(WorkflowRecord):
+    """A workflow as GET /process_graphs lists it: the record, and where it comes from."""
+
+    stored: bool = Field(
+        default=False,
+        description=(
+            "True for a workflow saved through PUT /process_graphs and kept in this instance's state; "
+            "false for a built-in or plugin workflow, read from its file."
+        ),
+    )
+
+
 class WorkflowListResponse(BaseModel):
     """Envelope for GET /process_graphs."""
 
-    processes: list[WorkflowRecord]
+    processes: list[ListedWorkflow]
     links: list[dict[str, Any]] = Field(default_factory=list)

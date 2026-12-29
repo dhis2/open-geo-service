@@ -2276,13 +2276,6 @@ def _derive_coverage(ds: Any, x_dim: str, y_dim: str, t_dim: str | None, native_
     )
 
 
-def _is_dekadal_axis(t_values: Any) -> bool:
-    """Whether every timestamp starts a dekad, at dekadal spacing; see `shared.time.is_dekadal_axis`."""
-    from open_geo_service.shared.time import is_dekadal_axis
-
-    return is_dekadal_axis(t_values)
-
-
 def _infer_period_type(ds: Any, t_dim: str) -> str | None:
     """Infer period type from the median time step of a dataset; see `shared.time.infer_cadence`.
 

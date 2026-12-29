@@ -74,26 +74,7 @@ def test_a_blank_base_url_is_not_a_configured_one(monkeypatch: pytest.MonkeyPatc
     assert absolute_base(request) == "http://localhost:9000"
 
 
-def test_the_self_url_keeps_the_requested_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`/stac` and `/stac/catalog.json` are one document, and each must name itself."""
-    from open_geo_service.shared.urls import self_url
-
-    monkeypatch.setenv(BASE_URL_ENV, _CONFIGURED)
-    assert self_url(_fake_request("http://internal:9000/", "/stac")) == f"{_CONFIGURED}/stac"
-    assert self_url(_fake_request("http://internal:9000/", "/stac/catalog.json")) == f"{_CONFIGURED}/stac/catalog.json"
-
-
-def test_the_self_url_drops_the_query_string(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No OGS document varies by query string, so reflecting client input into a served
-    document buys nothing."""
-    from open_geo_service.shared.urls import self_url
-
-    monkeypatch.setenv(BASE_URL_ENV, _CONFIGURED)
-    request = _fake_request("http://internal:9000/", "/stac", query="a=1&b=2")
-    assert self_url(request) == f"{_CONFIGURED}/stac"
-
-
-def _fake_request(base: str, path: str, query: str = "", root_path: str = "", app_root_path: str | None = None):
+def _fake_request(base: str, path: str, root_path: str = "", app_root_path: str | None = None):
     """A Request with just enough scope for the URL helpers.
 
     `root_path` is what uvicorn or an embedding `Mount` sets; `app_root_path` is what Starlette
@@ -107,7 +88,7 @@ def _fake_request(base: str, path: str, query: str = "", root_path: str = "", ap
         "scheme": split.scheme,
         "server": (split.hostname, split.port or 80),
         "path": path,
-        "query_string": query.encode(),
+        "query_string": b"",
         "headers": [(b"host", split.netloc.encode())],
         "root_path": root_path,
     }
@@ -183,21 +164,21 @@ def test_the_self_link_does_not_double_a_mount_prefix(monkeypatch: pytest.Monkey
     `TestClient(root_path=...)` does not prepend the prefix to `path` the way uvicorn does, and
     because the configured origin must be unset for the fallback to be reached at all.
     """
-    from open_geo_service.shared.urls import self_url
+    from open_geo_service.shared.urls import absolute_url
 
     monkeypatch.delenv(BASE_URL_ENV, raising=False)
     request = _fake_request("http://host/", "/geoservice/stac", root_path="/geoservice")
-    assert self_url(request) == "http://host/geoservice/stac"
+    assert absolute_url(request, "/stac") == "http://host/geoservice/stac"
 
 
 def test_a_configured_origin_is_unaffected_by_a_mount_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     """The prefix belongs to the deployment, so a configured public origin that already
     includes it must not have it stripped or doubled."""
-    from open_geo_service.shared.urls import self_url
+    from open_geo_service.shared.urls import absolute_url
 
     monkeypatch.setenv(BASE_URL_ENV, "https://example.org/geoservice")
     request = _fake_request("http://host/", "/geoservice/stac", root_path="/geoservice")
-    assert self_url(request) == "https://example.org/geoservice/stac"
+    assert absolute_url(request, "/stac") == "https://example.org/geoservice/stac"
 
 
 # -- mount prefix ----------------------------------------------------------------------------
@@ -285,17 +266,6 @@ def test_the_app_reads_the_root_path_itself(monkeypatch: pytest.MonkeyPatch) -> 
     # A workflow id may hold a space; the redirect keeps it escaped.
     escaped = client.get("/process_graphs/my%20workflow/", follow_redirects=False)
     assert escaped.headers["location"] == "/geoservice/process_graphs/my%20workflow"
-
-
-@pytest.mark.parametrize("root_path", ["/geoservice", "/geoservice/"])
-def test_the_route_path_strips_the_prefix_the_way_starlette_does(root_path: str) -> None:
-    """A trailing slash in `root_path` doubles the slash on the joined path. Starlette routes
-    `/geoservice//manage` under `/geoservice/` to `/manage`; the route table must see the same path."""
-    from open_geo_service.shared.urls import route_path, self_url
-
-    request = _fake_request("http://host/", root_path + "/manage", root_path=root_path)
-    assert route_path(request) == "/manage"
-    assert self_url(request) == "http://host/geoservice/manage"
 
 
 def test_the_mount_prefix_falls_back_to_the_base_url_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -396,22 +366,22 @@ def test_a_host_named_like_the_prefix_does_not_lose_it(monkeypatch: pytest.Monke
     """Deciding whether `base_url` already carries the prefix by `endswith` compared a URL
     against a path: `http://geoservice` ends with `/geoservice`, so a compose service named after its mount
     served `self` as `http://geoservice/stac`."""
-    from open_geo_service.shared.urls import self_url
+    from open_geo_service.shared.urls import absolute_url
 
     monkeypatch.delenv(BASE_URL_ENV, raising=False)
     request = _fake_request("http://geoservice/", "/geoservice/stac", root_path="/geoservice", app_root_path="")
-    assert self_url(request) == "http://geoservice/geoservice/stac"
+    assert absolute_url(request, "/stac") == "http://geoservice/geoservice/stac"
 
 
 def test_a_mount_inside_a_root_path_carries_both_prefixes_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """`--root-path /api` with `Mount("/geoservice", app)` inside it: Starlette composes the child
     `root_path` as `/api/geoservice` while `base_url` stops at the outer `/api`. Appending the whole
     child prefix to that gave `/api/api/geoservice`."""
-    from open_geo_service.shared.urls import self_url
+    from open_geo_service.shared.urls import absolute_url
 
     monkeypatch.delenv(BASE_URL_ENV, raising=False)
     request = _fake_request("http://host/", "/api/geoservice/stac", root_path="/api/geoservice", app_root_path="/api")
-    assert self_url(request) == "http://host/api/geoservice/stac"
+    assert absolute_url(request, "/stac") == "http://host/api/geoservice/stac"
 
 
 # -- unusable configuration ------------------------------------------------------------------

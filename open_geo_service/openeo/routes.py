@@ -637,25 +637,6 @@ def execute_synchronous(
     return result
 
 
-def _coord_summary(coord: Any) -> Any:
-    """Compact coordinate summary safe for JSON serialization."""
-    import numpy as np
-
-    vals = coord.values
-    if vals.ndim == 0:
-        v = vals.item()
-        return str(v) if not isinstance(v, (int, float, bool)) else v
-    if vals.size == 0:
-        return []
-
-    def _fmt(v: Any) -> Any:
-        return v.item() if isinstance(v, np.generic) else str(v)
-
-    if vals.size <= 4:
-        return [_fmt(v) for v in vals]
-    return {"first": _fmt(vals[0]), "last": _fmt(vals[-1]), "size": int(vals.size)}
-
-
 # ---------------------------------------------------------------------------
 # Workflows (user-defined processes)  /process_graphs
 # ---------------------------------------------------------------------------

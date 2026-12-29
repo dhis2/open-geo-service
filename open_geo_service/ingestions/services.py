@@ -397,12 +397,6 @@ def get_artifact_or_404(artifact_id: str) -> ArtifactRecord:
     return record
 
 
-def get_dataset_for_artifact_or_404(artifact_id: str) -> DatasetDetailRecord:
-    """Return the managed dataset view corresponding to an internal artifact id."""
-    artifact = get_artifact_or_404(artifact_id)
-    return get_dataset_or_404(managed_dataset_id_for(artifact))
-
-
 def get_dataset_summary_for_artifact_or_404(artifact_id: str) -> DatasetRecord:
     """Return the managed dataset summary corresponding to an internal artifact id."""
     artifact = get_artifact_or_404(artifact_id)

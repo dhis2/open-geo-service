@@ -1,8 +1,6 @@
 """Loading raster data from downloaded files and stores into xarray."""
 
 import logging
-import os
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +15,6 @@ from ...data_manager.services.utils import get_time_dim, get_x_y_dims
 from ...shared import forecast
 from ...shared.branches import WRITE_BRANCH
 from ...shared.crs import dataset_crs
-from ...shared.netcdf import write_netcdf
 from ...shared.provisional import FETCHED_AT
 from ...shared.time import numpy_datetime_to_period_string
 
@@ -37,13 +34,8 @@ class DatasetDataUnavailable(OSError):
     """
 
 
-def get_data(
-    dataset: dict[str, Any],
-    start: str | None = None,
-    end: str | None = None,
-    bbox: list[float] | None = None,
-) -> xr.Dataset:
-    """Load an xarray raster dataset for a given time range and bbox."""
+def get_data(dataset: dict[str, Any]) -> xr.Dataset:
+    """Load a raster dataset's ingested data from its Icechunk store."""
     logger.info("Opening dataset")
     icechunk_path = get_icechunk_path(dataset)
     if not storage.repository_exists(icechunk_path):
@@ -53,28 +45,7 @@ def get_data(
             f"Dataset '{dataset['id']}' has no ingested data: no Icechunk store. Ingest it before reading it."
         )
     logger.info("Using Icechunk-backed store: %s", icechunk_path)
-    ds = open_icechunk_dataset(icechunk_path)
-
-    if start and end:
-        try:
-            time_dim = get_time_dim(ds)
-        except ValueError:
-            # A static dataset without a time axis (CLIM-1448): there is nothing to select in time.
-            time_dim = None
-        if time_dim is not None:
-            logger.info(f"Subsetting time to {start} and {end}")
-            ds = ds.sel(**{time_dim: slice(start, end)})  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
-
-    if bbox is not None:
-        logger.info(f"Subsetting xy to {bbox}")
-        xmin, ymin, xmax, ymax = list(map(float, bbox))
-        x_dim, y_dim = get_x_y_dims(ds)
-        # TODO: this assumes y axis increases towards north and is not very stable
-        # ...and also does not consider partial pixels at the edges
-        # ...should probably switch to rioxarray.clip instead
-        ds = ds.sel(**{x_dim: slice(xmin, xmax), y_dim: slice(ymax, ymin)})  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
-
-    return ds
+    return open_icechunk_dataset(icechunk_path)
 
 
 def get_data_coverage(dataset: dict[str, Any]) -> dict[str, Any]:
@@ -323,17 +294,3 @@ def _period_string_scalar(value: Any) -> str:
     if isinstance(value, np.ndarray):
         return str(value.item())
     return str(value)
-
-
-def xarray_to_temporary_netcdf(ds: xr.Dataset) -> str:
-    """Write a dataset to a temporary NetCDF file and return the path."""
-    fd = tempfile.NamedTemporaryFile(suffix=".nc", delete=False)
-    path = fd.name
-    fd.close()
-    write_netcdf(ds, path)
-    return path
-
-
-def cleanup_file(path: str) -> None:
-    """Remove a file from disk."""
-    os.remove(path)
