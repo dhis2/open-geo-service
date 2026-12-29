@@ -10,8 +10,12 @@ from urllib.parse import urljoin
 
 import httpx
 
+from open_geo_service.shared import urls
+
 # Long enough for a synchronous write the server answers once it is saved.
 _TIMEOUT = 120.0
+# How long a job's status may go unanswered before it is given up on: a restart or a redeploy fits.
+_PATIENCE = 300.0
 # Native jobs (ingestion, sync, feature refresh) and openEO jobs (a derived dataset) end in these.
 _SUCCEEDED = {"successful", "finished"}
 _FAILED = {"failed", "cancelled", "error", "canceled"}
@@ -24,10 +28,17 @@ class InstanceError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
 
+    @property
+    def passing(self) -> bool:
+        """Whether asking again may succeed: no usable answer, or one from an overloaded or restarting server."""
+        return self.status_code is None or self.status_code == 429 or self.status_code >= 500
+
 
 def default_address() -> str:
-    """``GEOSERVICE_URL``, else the server this machine runs on its default port."""
-    return os.environ.get("GEOSERVICE_URL") or f"http://127.0.0.1:{os.environ.get('PORT', '9000')}"
+    """The public root ``GEOSERVICE_BASE_URL`` and ``ROOT_PATH`` give, else the server on this machine at ``PORT``."""
+    if urls.configured_base():
+        return urls.configured_public_root()
+    return f"http://127.0.0.1:{os.environ.get('PORT', '9000')}"
 
 
 class Instance:
@@ -86,14 +97,47 @@ class Instance:
                 return None
             raise
 
-    def wait(self, location: str, *, poll: float = 5.0, report: Callable[[str], None] = lambda _: None) -> None:
+    def reads_need_sign_in(self) -> bool:
+        """Whether a caller without a token is refused what an open instance answers to anyone."""
+        try:
+            response = self._http.get(f"{self.address}/info")
+        except httpx.HTTPError as exc:
+            raise InstanceError(f"GET /info could not be completed: {exc}") from exc
+        return response.status_code == 401
+
+    def wait(
+        self,
+        location: str,
+        *,
+        poll: float = 5.0,
+        patience: float = _PATIENCE,
+        report: Callable[[str], None] = lambda _: None,
+    ) -> None:
         """Wait for the job at *location* to end; InstanceError when it does not succeed.
 
-        Reports each change of status or progress message, so a long ingest is seen to move.
+        Reports each change of status or progress message, so a long ingest is seen to move. The
+        job runs on whether or not its status can be read, so a failed check is repeated until
+        *patience* seconds have passed without an answer.
         """
         last = ""
+        silent_since: float | None = None
         while True:
-            job = self.get(location)
+            try:
+                job = self.get(location)
+            except InstanceError as exc:
+                if not exc.passing:
+                    raise
+                if silent_since is None:
+                    silent_since = time.monotonic()
+                    report(f"status check failed, trying again: {exc}")
+                if time.monotonic() - silent_since >= patience:
+                    raise InstanceError(
+                        f"lost contact with the job at {location}, which may still be running; "
+                        f"check that it has ended before applying again ({exc})"
+                    ) from exc
+                time.sleep(poll)
+                continue
+            silent_since = None
             status = str(job.get("status", ""))
             progress = (job.get("progress") or {}).get("message") or ""
             if (seen := f"{status} {progress}".strip()) != last:

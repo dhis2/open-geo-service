@@ -60,8 +60,6 @@ def serve() -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    from open_geo_service.instance_manifest.instance import default_address
-
     parser = argparse.ArgumentParser(
         prog="geoservice", description="Run Open Geo Service, or copy an instance's setup."
     )
@@ -70,8 +68,7 @@ def _parser() -> argparse.ArgumentParser:
     address = argparse.ArgumentParser(add_help=False)
     address.add_argument(
         "--url",
-        default=default_address(),
-        help="The instance's address (default: GEOSERVICE_URL, else http://127.0.0.1:$PORT). "
+        help="The instance's address (default: GEOSERVICE_BASE_URL, else http://127.0.0.1:$PORT). "
         "An operator's token is read from GEOSERVICE_TOKEN.",
     )
     export = commands.add_parser(
@@ -91,9 +88,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _instance(args: argparse.Namespace) -> Instance:
-    from open_geo_service.instance_manifest.instance import Instance
+    from open_geo_service.instance_manifest.instance import Instance, default_address
 
-    return Instance(args.url, token=os.environ.get("GEOSERVICE_TOKEN") or None)
+    return Instance(args.url or default_address(), token=os.environ.get("GEOSERVICE_TOKEN") or None)
 
 
 def _export(args: argparse.Namespace) -> int:
@@ -134,6 +131,8 @@ def _apply(args: argparse.Namespace) -> int:
         return 2
     try:
         with _instance(args) as instance:
+            # Before anything changes: the address may come from a .env that names a production instance.
+            print(f"{'Comparing' if args.dry_run else 'Applying'} {args.manifest} to {instance.address}", flush=True)
             failed = apply(manifest, instance, dry_run=args.dry_run, report=lambda line: print(line, flush=True))
     except InstanceError as exc:
         print(f"geoservice apply: {exc}", file=sys.stderr)

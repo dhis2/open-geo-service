@@ -18,6 +18,8 @@ _COMPUTABLE = {"ready", "waiting_for_input"}
 def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None) -> Manifest:
     """The manifest of *instance*, read as an operator; *report* names each dataset left out, and why.
 
+    It also warns when the instance needs sign-in for every read, which the manifest does not carry.
+
     Lists the workflows stored through the API, as plugin workflows come with the plugins, and
     the published datasets that came from a data source this instance has: a fetched
     one with the periods it covers, a derived one alone when its recipe can compute it. A
@@ -26,6 +28,12 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
     access policy of every dataset and feature collection listed is read, whatever else is
     left out, so a restriction is never lost.
     """
+    if instance.reads_need_sign_in():
+        report(
+            "Warning: this instance needs sign-in for every read (authentication.require_for_read), which the "
+            "manifest does not carry. Set it on the other instance too before applying, or anyone can read the "
+            "datasets the manifest does not restrict"
+        )
     workflows = [
         WorkflowRecord.model_validate(item)
         for item in instance.get("/process_graphs").get("processes", [])

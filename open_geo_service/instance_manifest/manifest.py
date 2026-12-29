@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -51,6 +51,7 @@ class Manifest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    version: Literal[1] = Field(default=1, description="The manifest format's version.")
     workflows: list[WorkflowRecord] = Field(
         default_factory=list,
         description="Workflows stored through the API, which recipes and pipelines may name; not plugin workflows.",
@@ -84,5 +85,5 @@ def dump(manifest: Manifest) -> str:
     """*manifest* as YAML, with a header saying what it is; empty sections are left out."""
     data = manifest.model_dump(mode="json", exclude_none=True)
     data = {key: value for key, value in data.items() if value}
-    body = yaml.safe_dump(data, sort_keys=False, allow_unicode=True) if data else ""
+    body: str = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
     return _HEADER + body

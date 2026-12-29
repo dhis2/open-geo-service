@@ -17,6 +17,7 @@ from open_geo_service.instance_manifest.instance import Instance, InstanceError
 from open_geo_service.instance_manifest.manifest import DatasetEntry, Manifest, ScheduleEntry
 from open_geo_service.openeo.schemas import WorkflowRecord
 from open_geo_service.pipelines.schemas import PipelineSpec
+from open_geo_service.shared.time import normalize_period_string
 
 Report = Callable[[str], None]
 _ASYNC = {"Prefer": "respond-async"}
@@ -51,7 +52,11 @@ def apply(
         except _FAILURES as exc:  # a listing the step reads first
             step.fail(what, exc)
     if not step.changed and not step.failed:
-        report("Nothing to change: the instance matches the manifest.")
+        report(
+            "Nothing to change, but the instance lacks the periods named above."
+            if step.lacks_periods
+            else "Nothing to change: the instance matches the manifest."
+        )
     return step.failed
 
 
@@ -60,6 +65,7 @@ class _Steps:
         self.instance, self.dry_run, self.report, self.poll = instance, dry_run, report, poll
         self.failed: list[str] = []
         self.changed = False
+        self.lacks_periods = False
         # Datasets whose access the manifest sets and the access step has not yet confirmed:
         # until it has, they are neither ingested nor scheduled, however that step ends.
         self.unprotected = restricted
@@ -144,6 +150,7 @@ class _Steps:
         if not entries:
             return
         listing = self.instance.get("/datasets")
+        self._report_missing_periods(entries, listing.get("items", []))
         present = {item["dataset_id"] for item in listing.get("items", [])}
         present |= {item.get("source_dataset_id") for item in listing.get("items", [])}
         present |= {item["id"] for item in listing.get("restricted", [])}
@@ -166,6 +173,28 @@ class _Steps:
             for entry in ready:
                 pending.remove(entry)
                 self._do(_ingest_label(entry), lambda: self._ingest(entry))
+
+    def _report_missing_periods(self, entries: list[DatasetEntry], items: list[dict[str, Any]]) -> None:
+        """Name each dataset already held, and so left as it is, that starts later or ends earlier than its entry."""
+        held = {item.get("source_dataset_id") or item["dataset_id"]: item for item in items}
+        for entry in entries:
+            item = held.get(entry.id, {})
+            temporal = (item.get("extent") or {}).get("temporal") or {}
+            start, end, period_type = temporal.get("start"), temporal.get("end"), item.get("period_type")
+            if not (start and end and period_type):
+                continue
+            try:
+                late = entry.start is not None and normalize_period_string(entry.start, period_type) < start
+                early = entry.end is not None and normalize_period_string(entry.end, period_type) > end
+            except ValueError as exc:
+                self.fail(f"Compare the periods of {entry.id}", exc)
+                continue
+            if late or early:
+                self.lacks_periods = True
+                self.report(
+                    f"Left {entry.id} as it is: it holds {start} to {end}, and the manifest asks for "
+                    f"{entry.start or 'its first period'} to {entry.end or 'its latest period'}"
+                )
 
     def _ready(self, entry: DatasetEntry) -> bool:
         """Whether *entry* can be ingested now: a derived dataset waits for its inputs, unless this is a dry run.

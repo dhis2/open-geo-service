@@ -23,6 +23,7 @@ from open_geo_service.instance_manifest.instance import Instance, InstanceError
 from open_geo_service.instance_manifest.manifest import DatasetEntry, Manifest, ScheduleEntry, dump, read
 from open_geo_service.openeo.schemas import WorkflowRecord
 from open_geo_service.pipelines.schemas import PipelineSpec
+from tests.test_authentication import OPERATOR_SECRET, _turn_on  # pyright: ignore[reportPrivateUsage]
 
 # A fetched monthly source, and a normal its recipe computes from it.
 _TEMPLATES = """\
@@ -65,7 +66,7 @@ def templates(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     )
 
 
-def _on_app(client: TestClient) -> Instance:
+def _on_app(client: TestClient, *, token: str | None = None) -> Instance:
     """The instance over a real ``httpx.Client`` answered by the app, headers and all.
 
     ``TestClient`` is built on ``httpx2`` when the MCP SDK is installed, so the app is reached
@@ -78,7 +79,7 @@ def _on_app(client: TestClient) -> Instance:
         kept = {key: value for key, value in answer.headers.items() if key in ("content-type", "location")}
         return httpx.Response(answer.status_code, headers=kept, content=answer.content)
 
-    return Instance("http://testserver", http=httpx.Client(transport=httpx.MockTransport(forward)))
+    return Instance("http://testserver", token=token, http=httpx.Client(transport=httpx.MockTransport(forward)))
 
 
 _MANIFEST = Manifest(
@@ -119,6 +120,20 @@ def test_apply_makes_an_empty_instance_hold_what_the_manifest_lists(client: Test
     again: list[str] = []
     assert apply(exported, instance, report=again.append, poll=0.1) == []
     assert again == ["Nothing to change: the instance matches the manifest."]
+
+    # Held data is left alone, and the periods it lacks are named, whatever form they are written in.
+    longer = Manifest(datasets=[DatasetEntry(id="temperature_monthly", start="1990-01-01", end="2020-12-31")])
+    lines.clear()
+    assert apply(longer, instance, report=lines.append) == []
+    assert lines == [
+        "Left temperature_monthly as it is: it holds 2019-12 to 2020-12, "
+        "and the manifest asks for 1990-01-01 to 2020-12-31",
+        "Nothing to change, but the instance lacks the periods named above.",
+    ]
+    shorter = Manifest(datasets=[DatasetEntry(id="temperature_monthly", start="2020-01", end="2020-06")])
+    lines.clear()
+    assert apply(shorter, instance, report=lines.append) == []
+    assert lines == ["Nothing to change: the instance matches the manifest."]
 
 
 def test_a_dry_run_changes_nothing(client: TestClient, templates: None) -> None:
@@ -299,6 +314,7 @@ def test_the_manifest_file_round_trips(tmp_path: Path) -> None:
     path.write_text(dump(manifest), encoding="utf-8")
 
     assert read(path) == manifest
+    assert "\nversion: 1\n" in path.read_text(encoding="utf-8")
     assert path.read_text(encoding="utf-8").startswith("# Open Geo Service instance manifest")
 
 
@@ -339,9 +355,12 @@ def test_a_stored_workflow_that_replaces_a_plugin_workflow_is_put_back(client: T
     assert listed["climate_normal"]["process_graph"] == _ADD
 
 
-def test_apply_refuses_a_file_that_is_not_a_manifest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("text", ["datasets: [{name: x}]\n", "version: 2\n"])
+def test_apply_refuses_a_file_that_is_not_a_manifest(
+    text: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = tmp_path / "instance.yaml"
-    path.write_text("datasets: [{name: x}]\n", encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
 
     with pytest.raises(SystemExit) as exited:
         main(["apply", str(path), "--url", "http://127.0.0.1:1"])
@@ -485,3 +504,82 @@ def test_a_failed_derived_job_says_why_from_its_logs() -> None:
 
     with pytest.raises(InstanceError, match="input has no 1991 data"):
         instance.wait("http://ogs.example/jobs/abc", poll=0)
+
+
+def test_a_job_whose_status_cannot_be_read_for_a_while_is_still_waited_for() -> None:
+    def drop(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    answers = [
+        _ok({"status": "running"}),
+        _status(502),
+        drop,
+        _ok({"status": "running"}),
+        _ok({"status": "successful"}),
+    ]
+    checks = iter(answers)
+    instance, calls = _recording(
+        {
+            ("GET", "/datasets"): _ok({"items": [], "restricted": []}),
+            ("GET", "/data-sources/rain"): _ok({}),
+            ("POST", "/ingestions"): lambda _: httpx.Response(202, headers={"location": "/jobs/abc"}),
+            ("GET", "/jobs/abc"): lambda request: next(checks)(request),
+        }
+    )
+
+    assert apply(Manifest(datasets=[DatasetEntry(id="rain")]), instance, report=lambda _: None, poll=0) == []
+    assert calls.count("GET /jobs/abc") == len(answers) and calls.count("POST /ingestions") == 1
+
+
+def test_a_job_is_given_up_on_when_its_status_stays_unreadable_or_is_refused() -> None:
+    instance, calls = _recording({("GET", "/jobs/abc"): _status(502)})
+    with pytest.raises(InstanceError, match="may still be running"):
+        instance.wait("http://ogs.example/jobs/abc", poll=0.01, patience=0.05)
+    assert len(calls) > 1
+
+    instance, calls = _recording({})  # 404: asking again would not help
+    with pytest.raises(InstanceError, match="answered 404"):
+        instance.wait("http://ogs.example/jobs/abc", poll=0)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("environment", "address"),
+    [
+        ({}, "http://127.0.0.1:9000"),
+        ({"PORT": "8080", "ROOT_PATH": "/geo"}, "http://127.0.0.1:8080"),
+        ({"GEOSERVICE_BASE_URL": "https://ogs.example", "ROOT_PATH": "/geo"}, "https://ogs.example/geo"),
+        ({"GEOSERVICE_BASE_URL": "https://ogs.example/nepal/", "ROOT_PATH": "/geo"}, "https://ogs.example/nepal"),
+    ],
+)
+def test_apply_names_the_instance_it_changes_first(
+    environment: dict[str, str],
+    address: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("PORT", raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    path = tmp_path / "instance.yaml"
+    path.write_text("version: 1\n", encoding="utf-8")  # empty, so nothing is requested
+
+    with pytest.raises(SystemExit) as exited:
+        main(["apply", str(path)])
+
+    assert exited.value.code == 0
+    assert capsys.readouterr().out.splitlines()[0] == f"Applying {path} to {address}"
+
+
+@pytest.mark.parametrize("require_for_read", [False, True])
+def test_export_warns_when_the_instance_needs_sign_in_for_every_read(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, require_for_read: bool
+) -> None:
+    _turn_on(monkeypatch, require_for_read=require_for_read)
+    lines: list[str] = []
+
+    export(_on_app(client, token=OPERATOR_SECRET), report=lines.append)
+
+    assert [line for line in lines if "authentication.require_for_read" in line] == lines
+    assert len(lines) == (1 if require_for_read else 0)

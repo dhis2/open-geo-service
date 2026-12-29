@@ -16,8 +16,9 @@ Both commands talk to a running **writer** through its API, as an operator: `app
 and saves, and `export` reads the schedules, pipelines and access policies a
 [reader](instance-guide.md#a-reader-beside-the-writer) does not serve. With
 [authentication](../security/authentication.md) on, set `GEOSERVICE_TOKEN` to an operator's
-token. `--url` defaults to `GEOSERVICE_URL`, else
-the server on this machine at `PORT`.
+token. `--url` defaults to `GEOSERVICE_BASE_URL`, with `ROOT_PATH` added when it has no path of
+its own, else the server on this machine at `PORT`. `apply` starts by printing the address of the
+instance it is about to change.
 
 ## What apply does
 
@@ -46,13 +47,18 @@ would change without changing it.
 
 The data is fetched again from its sources, not copied from the other instance, so the new
 instance needs its own [credentials](credentials.md) for the sources that ask for them, and a
-large ingest takes as long as it would by hand. A dataset already held is left as it is, even
-when the manifest gives a longer range. Its sync schedule extends it forward, and earlier periods
-are ingested by hand.
+large ingest takes as long as it would by hand. If the instance stops answering during an ingest,
+`apply` keeps asking for five minutes before it reports the step as failed. The ingest may still
+be running then, so check that it has ended before applying again.
+
+A dataset already held is left as it is, even when the manifest gives a longer range; `apply`
+then names the periods it holds and those the manifest asks for. Its sync schedule extends it
+forward, and earlier periods are ingested by hand.
 
 ## The manifest
 
 ```yaml
+version: 1
 workflows:
   - id: district_rainfall_share
     summary: Each district's share of national rainfall
@@ -79,6 +85,7 @@ pipelines:
     delivery: {mode: live, policy: on_update}
 ```
 
+- **`version`** is the version of the manifest's format, 1, also when left out.
 - **`workflows`** are the workflows stored through `PUT /process_graphs`, as that takes them.
   Built-in and plugin workflows are not listed: they come with the instance's plugins.
 - **`datasets`** are named by the data source they are ingested from, as `GET /data-sources`
@@ -89,7 +96,9 @@ pipelines:
   sync schedule, which keeps it current anyway.
 - **`features`** are feature collections fetched from a template.
 - **`access`** lists restricted datasets; a dataset not named follows the instance's read
-  policy.
+  policy. That policy is configuration, not part of the manifest: when the exported instance
+  [needs sign-in for every read](../security/restricting-data-access.md#gating-reads), `export`
+  prints a warning, and the other instance needs the same setting before the manifest is applied.
 - **`schedules`** and **`pipelines`** take the fields `POST /schedules/sync` and
   `POST /pipelines` take. A pipeline's destination names its connection, whose address and
   credentials stay in each instance's own configuration.
@@ -111,6 +120,7 @@ for the datasets to ingest up to their latest period, and give each a sync sched
 it current:
 
 ```yaml
+version: 1
 datasets:
   - id: chirps3_precipitation_monthly
     start: 2015-01
