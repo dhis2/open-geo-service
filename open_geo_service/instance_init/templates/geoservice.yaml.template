@@ -1,0 +1,15 @@
+# Open Geo Service instance configuration.
+# Every field: https://open-geo-service.dhis2.org/setup/instance-guide/
+
+id: my-geoservice       # unique id of this instance: lowercase, hyphen-separated
+name: My Geo Service    # the name shown in the web interface
+
+# The area this instance covers. Sierra Leone is an example: put in your own area before you
+# download data for it. To find a bounding box: http://bboxfinder.com
+extent:
+  name: Sierra Leone
+  bbox: [-13.5, 6.9, -10.1, 10.0]   # [xmin, ymin, xmax, ymax] in WGS84
+  country_code: SLE                 # ISO 3166-1 alpha-3, required by some plugins
+
+data_dir: ./data            # downloaded data and the instance's state
+plugins_dir: ./plugins/     # your own data sources, processes and workflows

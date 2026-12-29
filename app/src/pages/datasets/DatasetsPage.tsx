@@ -15,11 +15,12 @@ import { useMemo, useState } from 'react'
 import { unitLabel } from 'open-geo-service'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Schemas } from '../../api/client'
-import { useDatasets } from '../../api/queries'
+import { useDatasets, useDataSources } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, periodRange, type DatasetKind } from '../../format'
+import { stacPath, type Template } from './dataset'
 import styles from './DatasetsPage.module.css'
 
 type Dataset = {
@@ -36,20 +37,29 @@ type Dataset = {
     search: string
 }
 
-/** The datasets this instance holds, from GET /datasets. The filters are kept in the address. */
+/**
+ * The datasets this instance holds, from GET /datasets, each described by its template from GET
+ * /data-sources: one request for all, where their STAC collections would take one each. A
+ * collection is written from its template, so the two agree. The filters are kept in the address.
+ */
 export function DatasetsPage() {
     const query = useDatasets()
+    const sources = useDataSources()
+    const templates = useMemo(
+        () => new Map(((sources.data ?? []) as unknown as Template[]).map((template) => [template.id, template])),
+        [sources.data],
+    )
     return (
         <>
             <PageHeader title="Datasets" lead="Data this instance holds." />
             <Loaded query={query} what="the datasets">
-                {(data) => <Browser items={data.items ?? []} />}
+                {(data) => <Browser items={data.items ?? []} templates={templates} />}
             </Loaded>
         </>
     )
 }
 
-function Browser({ items }: { items: Schemas['DatasetRecord'][] }) {
+function Browser({ items, templates }: { items: Schemas['DatasetRecord'][]; templates: Map<string, Template> }) {
     const [params, setParams] = useSearchParams()
     const text = params.get('q') ?? ''
     const kind = params.get('type') ?? 'all'
@@ -65,7 +75,7 @@ function Browser({ items }: { items: Schemas['DatasetRecord'][] }) {
             { replace: true },
         )
 
-    const datasets = useMemo(() => items.map(describe), [items])
+    const datasets = useMemo(() => items.map((item) => describe(item, templateOf(item, templates))), [items, templates])
     const shown = datasets.filter(
         (d) =>
             (!text || d.search.includes(text.toLowerCase())) &&
@@ -124,9 +134,16 @@ function Browser({ items }: { items: Schemas['DatasetRecord'][] }) {
     )
 }
 
-function describe(item: Schemas['DatasetRecord']): Dataset {
+/** A dataset's template; none for a computed table, or under the same id for another kind. */
+function templateOf(item: Schemas['DatasetRecord'], templates: Map<string, Template>): Template | null {
+    const template = templates.get(item.source_dataset_id || item.dataset_id)
+    return template?.itemType === item.itemType ? template : null
+}
+
+function describe(item: Schemas['DatasetRecord'], template: Template | null): Dataset {
     const kind = datasetKind(item.itemType)
-    const id = encodeURIComponent(item.dataset_id)
+    // A feature template names its providers rather than a source.
+    const source = template?.source || template?.providers?.[0]?.name || null
     return {
         id: item.dataset_id,
         name: item.dataset_name || item.dataset_id,
@@ -134,15 +151,18 @@ function describe(item: Schemas['DatasetRecord']): Dataset {
         status: item.publication.status === 'published' ? 'published' : 'unpublished',
         period: periodRange(item.extent),
         periodType: item.period_type ?? null,
-        units: unitLabel(item.units) || null,
-        source: item.source ?? null,
-        description: item.description?.split(/\s+/).join(' ').trim() || null,
-        // A table has no picture; its dataset page shows none either.
-        thumbnail: kind === 'table' ? null : instanceUrl(`/datasets/${id}/thumbnail.png`),
-        search: [item.dataset_name, item.dataset_id, item.source, item.variable, item.period_type]
-            .join(' ')
-            .toLowerCase(),
+        units: unitLabel(template?.units) || null,
+        source,
+        description: template?.description?.split(/\s+/).join(' ').trim() || null,
+        // A table has no picture; its dataset page shows none either. A published dataset's
+        // thumbnail is beside its STAC collection; an unpublished one is not served.
+        thumbnail: kind === 'table' ? null : thumbnailBeside(stacPath(item)),
+        search: [item.dataset_name, item.dataset_id, source, item.variable, item.period_type].join(' ').toLowerCase(),
     }
+}
+
+function thumbnailBeside(collection: string | undefined): string | null {
+    return collection ? instanceUrl(collection.replace(/collection\.json$/, 'thumbnail.png')) : null
 }
 
 function Tiles({ datasets }: { datasets: Dataset[] }) {

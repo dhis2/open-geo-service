@@ -9,17 +9,14 @@ const datasets = {
             dataset_name: 'Precipitation (CHIRPS3, monthly)',
             itemType: 'coverage',
             period_type: 'monthly',
-            units: 'mm',
-            source: 'CHIRPS v3',
-            description: 'Monthly rainfall total\n  over land.',
             extent: { temporal: { start: '2024-01', end: '2024-03' } },
             publication: { status: 'published' },
+            links: [{ rel: 'stac', href: '/stac/rasters/chirps3_precipitation_monthly/collection.json' }],
         },
         {
             dataset_id: 'districts',
             dataset_name: 'Districts',
             itemType: 'feature',
-            source: 'DHIS2',
             extent: {},
             publication: { status: 'unpublished' },
         },
@@ -33,11 +30,24 @@ const datasets = {
     ],
 }
 
+// What each dataset is comes from its template; a computed table has none.
+const sources = [
+    {
+        id: 'chirps3_precipitation_monthly',
+        itemType: 'coverage',
+        units: 'mm',
+        source: 'CHIRPS v3',
+        description: 'Monthly rainfall total\n  over land.',
+    },
+    // A feature template names its providers rather than a source.
+    { id: 'districts', itemType: 'feature', providers: [{ name: 'DHIS2' }] },
+]
+const routes = { ...FRAME, 'GET /datasets': datasets, 'GET /data-sources': sources }
+
 test('lists the datasets, filters them by the address, and shows them as a list', async () => {
-    renderApp('/datasets?type=raster', { ...FRAME, 'GET /datasets': datasets })
-    await screen.findByText('Precipitation (CHIRPS3, monthly)')
+    renderApp('/datasets?type=raster', routes)
+    await screen.findByText('Monthly rainfall total over land.')
     expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
-    expect(screen.getByText('Monthly rainfall total over land.')).toBeTruthy()
     expect(screen.getByText('2024-01 – 2024-03')).toBeTruthy()
     expect(screen.getByText('mm')).toBeTruthy()
     expect(screen.getByText('published')).toBeTruthy()
@@ -51,15 +61,13 @@ test('lists the datasets, filters them by the address, and shows them as a list'
 })
 
 test('searches by name, source or variable', async () => {
-    renderApp('/datasets', { ...FRAME, 'GET /datasets': datasets })
+    renderApp('/datasets', routes)
     await screen.findByText('Districts')
-    // A table has no thumbnail to ask for.
+    // Beside a published dataset's STAC collection; an unpublished one and a table have none.
     const thumbnails = [...document.querySelectorAll('img')].map((img) => img.getAttribute('src'))
-    expect(thumbnails).toEqual([
-        '/datasets/chirps3_precipitation_monthly/thumbnail.png',
-        '/datasets/districts/thumbnail.png',
-    ])
+    expect(thumbnails).toEqual(['/stac/rasters/chirps3_precipitation_monthly/thumbnail.png'])
     const search = within(screen.getByRole('search', { name: 'Search datasets' })).getByRole('searchbox')
+    await screen.findByText('Monthly rainfall total over land.')
     fireEvent.change(search, { target: { value: 'dhis2' } })
     expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
     expect(screen.queryByText('Precipitation (CHIRPS3, monthly)')).toBeNull()

@@ -50,6 +50,19 @@ def test_get_config_returns_empty_when_unset(monkeypatch: pytest.MonkeyPatch) ->
     assert get_config() == {}
 
 
+def test_the_config_defaults_to_geoservice_yaml_in_the_start_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("open_geo_service.config.DEFAULT_CONFIG_FILE", Path("geoservice.yaml"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEOSERVICE_CONFIG", raising=False)
+    assert get_config() == {}
+
+    (tmp_path / "geoservice.yaml").write_text("id: here\ndata_dir: ./data\n", encoding="utf-8")
+    assert get_id() == "here"
+    assert get_data_dir() == tmp_path / "data"
+
+
 def test_get_config_raises_when_path_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("GEOSERVICE_CONFIG", str(tmp_path / "nonexistent.yaml"))
     with pytest.raises(FileNotFoundError, match="GEOSERVICE_CONFIG not found"):

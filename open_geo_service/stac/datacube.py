@@ -456,6 +456,22 @@ def _sanitize_variable_attrs(collection: dict[str, Any]) -> None:
         variable["attrs"] = kept_attrs
 
 
+def _add_template_attrs(collection: dict[str, Any], name: str | None, template: dict[str, Any]) -> None:
+    """Add the template's short name and readable resolution, such as "5 km x 5 km", to the variable's `attrs`.
+
+    No STAC field holds either, and the store does not carry them. The grid step a tool
+    computes with is in `cube:dimensions`.
+    """
+    variables = collection.get("cube:variables")
+    variable = variables.get(name) if isinstance(variables, dict) else None
+    if not isinstance(variable, dict):
+        return
+    for key in ("short_name", "resolution"):
+        value = template.get(key)
+        if isinstance(value, str) and value.strip():
+            variable.setdefault("attrs", {})[key] = value.strip()
+
+
 def _add_band_statistics(collection: dict[str, Any], artifact: ArtifactRecord) -> None:
     """The artifact's recorded statistics on its variable's band, under STAC's names.
 

@@ -832,7 +832,7 @@ def test_the_catalogue_and_openeo_both_advertise_a_feature_collection(
     dataset = client.get("/datasets/districts").json()
 
     assert "./districts/collection.json" in [link["href"] for link in catalog["links"]]
-    assert {link["rel"] for link in dataset["links"]} == {"self", "stac", "features"}
+    assert {link["rel"] for link in dataset["links"]} == {"self", "stac"}
     assert [collection["id"] for collection in client.get("/collections").json()["collections"]] == ["districts"]
 
 
@@ -955,30 +955,6 @@ def test_a_stale_raster_template_cannot_lend_a_feature_collection_a_period(
     assert dataset.period_type is None
 
 
-def test_a_feature_collection_lists_its_template_description_and_first_provider(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A vector template has no ``source``; its first declared provider names where it came from."""
-    store_records([_feature_artifact()])
-    monkeypatch.setattr(services.registry_datasets, "get_dataset", lambda _: None)
-    monkeypatch.setattr(
-        services.feature_templates,
-        "get_feature_template",
-        lambda dataset_id: {
-            "id": "districts",
-            "name": "Districts",
-            "id_property": "id",
-            "description": "  Level 2 organisation units of the national HMIS, with boundaries.\n",
-            "providers": [{"roles": ["host"]}, {"name": "Sierra Leone HMIS (DHIS2)", "roles": ["producer"]}],
-        },
-    )
-
-    dataset = services.list_datasets().items[0]
-
-    assert dataset.description == "Level 2 organisation units of the national HMIS, with boundaries."
-    assert dataset.source == "Sierra Leone HMIS (DHIS2)"
-
-
 def test_a_raster_with_no_declared_period_type_still_reports_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     """The nullable change was for feature collections; it must not alter a raster response."""
     raster = _raster_artifact()
@@ -1006,14 +982,13 @@ def test_dataset_detail_omits_variable_and_period_type_for_a_feature_collection(
     assert [version["format"] for version in payload["versions"]] == ["geoparquet"]
 
 
-def test_dataset_links_offer_stac_and_features_but_not_zarr_for_a_feature_collection() -> None:
+def test_dataset_links_offer_stac_but_not_zarr_for_a_feature_collection() -> None:
     """The links track the gates exactly, so `/datasets` never points at a 404 nor withholds a URL."""
     published = _feature_artifact()
     links = services._dataset_links("districts", published, published=published)
 
-    assert {link.rel for link in links} == {"self", "stac", "features"}
+    assert {link.rel for link in links} == {"self", "stac"}
     assert any(link.rel == "stac" and link.href == "/stac/vectors/districts/collection.json" for link in links)
-    assert any(link.rel == "features" and link.href == "/features/districts" for link in links)
 
 
 def test_stac_collection_builder_still_serves_a_raster(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

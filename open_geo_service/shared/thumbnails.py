@@ -533,8 +533,7 @@ def write_feature_thumbnail(collection_path: str | Path, collection_id: str) -> 
 
     Called once per refresh, after the collection's record is durable, so the image always
     describes a collection that is registered. Written to the same path as a raster's, so the
-    datasets page, `GET /datasets/{id}/thumbnail.png` and the STAC `thumbnail` asset all pick it
-    up unchanged.
+    STAC `thumbnail` asset picks it up unchanged.
 
     **Never raises**, and never removes an existing thumbnail, for the reasons
     :func:`write_dataset_thumbnail` gives: a collection is not less registered for being

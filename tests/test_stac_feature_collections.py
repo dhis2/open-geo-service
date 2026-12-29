@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
+import jsonschema
 import pystac
 import pytest
 from fastapi.testclient import TestClient
@@ -176,7 +178,10 @@ def test_the_collection_declares_the_table_extension_from_the_stored_data(
     descriptions = {column["name"]: column.get("description") for column in doc["table:columns"]}
     assert descriptions["level"] == "Level in the health hierarchy."
     assert descriptions["orgUnitCode"] is None
-    assert "geometry" in by_name
+    # What a client chooses areas by, as the table extension recommends.
+    [geometry] = [column for column in doc["table:columns"] if column["name"] == "geometry"]
+    assert geometry["vector:geometry_types"] == ["Point", "Polygon"]
+    jsonschema.validate(doc, json.loads((Path(__file__).parent / "data" / "stac_vector_v0.1.0.json").read_text()))
     # A describer that fails costs the columns their descriptions, never the document.
     _declare_template(monkeypatch, {"id": "districts", "provider": "boundaries", "params": {}})
     failed = client.get("/stac/vectors/districts/collection.json")
@@ -391,13 +396,18 @@ def test_a_mirrored_collection_links_its_source_and_when_it_was_refreshed(
 ) -> None:
     _declare_template(
         monkeypatch,
-        {"source_url": "https://source.example/divisions", "source_stac": "https://stac.source.example/catalog.json"},
+        {
+            "providers": [{"name": "Upstream"}],
+            "source_url": "https://source.example/divisions",
+            "source_stac": "https://stac.source.example/catalog.json",
+        },
     )
 
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
     links = {link["rel"]: link for link in doc["links"]}
     assert links["via"]["href"] == "https://source.example/divisions" and links["via"]["type"] == "text/html"
+    assert links["via"]["title"] == "Upstream", "a vector template names no `source`, so its first provider does"
     assert links["canonical"]["href"] == "https://stac.source.example/catalog.json"
     assert links["canonical"]["type"] == "application/json"
     assert doc["updated"] == districts.created_at.isoformat().replace("+00:00", "Z")
@@ -418,11 +428,10 @@ def test_canonical_names_the_upstream_collection_for_the_release_read(
         store_records([stored])
     _declare_template(monkeypatch, {"source_stac": "https://stac.source.example/{version}/area/collection.json"})
 
-    links = [
-        link
-        for link in client.get("/stac/vectors/districts/collection.json").json()["links"]
-        if link["rel"] == "canonical"
-    ]
+    doc = client.get("/stac/vectors/districts/collection.json").json()
+    links = [link for link in doc["links"] if link["rel"] == "canonical"]
+    assert doc.get("version") == version
+    assert (document_parts.VERSION_EXTENSION in doc["stac_extensions"]) == expected
 
     if expected:
         assert [link["href"] for link in links] == ["https://stac.source.example/2026-09-23.0/area/collection.json"]
@@ -531,7 +540,7 @@ def test_a_feature_collections_documents_answer_head(client: TestClient, distric
         response = client.head(f"/stac/vectors/districts/{name}")
         assert response.status_code == 200, name
         assert int(response.headers["content-length"]) > 0
-    # And to every link and asset on this host, the `alternate` link to /features among them.
+    # And to every link and asset on this host.
     from urllib.parse import urljoin
 
     collection_url = "http://testserver/stac/vectors/districts/collection.json"
@@ -648,9 +657,13 @@ def test_the_advertised_asset_url_serves_the_stored_file(client: TestClient, dis
 RANGE_EXPOSED = {"content-type", "content-length", "content-range", "accept-ranges", "etag"}
 
 
-def test_the_asset_route_answers_head_with_the_files_size(client: TestClient, districts: ArtifactRecord) -> None:
+def _data_file(districts: ArtifactRecord) -> str:
+    return f"/stac/vectors/districts/{Path(str(districts.path)).name}"
+
+
+def test_the_data_file_answers_head_with_its_size(client: TestClient, districts: ArtifactRecord) -> None:
     """A client sizes the file with HEAD before reading ranges of it."""
-    response = client.head("/features/districts/data.parquet")
+    response = client.head(_data_file(districts))
 
     assert response.status_code == 200
     assert int(response.headers["content-length"]) == Path(str(districts.path)).stat().st_size
@@ -660,9 +673,7 @@ def test_the_asset_route_answers_head_with_the_files_size(client: TestClient, di
 
 def test_a_cross_origin_range_read_can_see_the_range_headers(client: TestClient, districts: ArtifactRecord) -> None:
     """Without the exposed headers a browser script on another origin cannot place the bytes."""
-    response = client.get(
-        "/features/districts/data.parquet", headers={"Origin": "https://viewer.example", "Range": "bytes=0-3"}
-    )
+    response = client.get(_data_file(districts), headers={"Origin": "https://viewer.example", "Range": "bytes=0-3"})
 
     assert response.status_code == 206
     assert response.content == b"PAR1"
@@ -675,7 +686,7 @@ def test_a_preflight_allows_range_and_conditional_request_headers(client: TestCl
     requested = "range, if-match, if-modified-since, if-none-match, if-unmodified-since"
 
     response = client.options(
-        "/features/districts/data.parquet",
+        "/stac/vectors/districts/data.parquet",
         headers={
             "Origin": "https://viewer.example",
             "Access-Control-Request-Method": "GET",
@@ -689,10 +700,10 @@ def test_a_preflight_allows_range_and_conditional_request_headers(client: TestCl
     assert {"GET", "HEAD"} <= {m.strip() for m in response.headers["access-control-allow-methods"].split(",")}
 
 
-def test_the_asset_route_resolves_through_the_record_not_the_directory(
+def test_a_file_no_record_names_is_not_served(
     client: TestClient, districts: ArtifactRecord, isolated_store: Path
 ) -> None:
-    """A file nothing registered is not a collection, so it cannot be fetched through this route."""
+    """A file nothing registered is not a collection, so `/stac` does not serve it."""
     from open_geo_service.features import store
 
     written, _count, _geometry, _checksum = store.write_feature_collection(
@@ -701,21 +712,7 @@ def test_the_asset_route_resolves_through_the_record_not_the_directory(
 
     assert written.is_file()
     assert written.parent == isolated_store / "unregistered"
-    assert client.get("/features/unregistered/data.parquet").status_code == 404
-
-
-def test_the_asset_route_refuses_an_unpublished_collection(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """STAC advertises only published collections, so this must not hand out what it withholds."""
-    from open_geo_service.features import services as feature_services
-
-    feature_services.refresh_feature_collection(
-        template={"id": "districts", "name": "District boundaries", "id_property": "orgUnitCode"},
-        features=_collection_payload(),
-        publish=False,
-    )
-    monkeypatch.setattr(ingestion_services, "_artifact_storage_exists", lambda _: True)
-
-    assert client.get("/features/districts/data.parquet").status_code == 404
+    assert client.get(f"/stac/vectors/unregistered/{written.name}").status_code == 404
 
 
 # --- the openEO separation --------------------------------------------------------------------
@@ -941,7 +938,7 @@ def test_dataset_links_stay_absent_when_nothing_is_published(
 def test_feature_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
     client: TestClient, districts: ArtifactRecord, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same rule for a feature collection, whose `features` link is gated identically."""
+    """The same rule for a feature collection."""
     newer = districts.model_copy(
         update={
             "artifact_id": "f2",
@@ -953,7 +950,7 @@ def test_feature_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
 
     assert list(ingestion_services.stac_eligible_artifacts_by_dataset()) == ["districts"]
     links = {link["rel"] for link in client.get("/datasets/districts").json()["links"]}
-    assert {"stac", "features"} <= links
+    assert "stac" in links
 
 
 # --- the advertised asset stays reachable -------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Instance configuration loaded from GEOSERVICE_CONFIG."""
+"""Instance configuration loaded from GEOSERVICE_CONFIG, or ./geoservice.yaml when it is unset."""
 
 import datetime
 import os
@@ -9,6 +9,9 @@ from typing import Any
 import yaml
 
 _MISSING = object()
+
+DEFAULT_CONFIG_FILE = Path("geoservice.yaml")
+"""Read from the directory the server starts in when GEOSERVICE_CONFIG is unset."""
 
 
 def _substitute_env_vars(text: str) -> str:
@@ -22,17 +25,19 @@ def _substitute_env_vars(text: str) -> str:
 
 
 def get_config_path() -> Path | None:
-    """Return the resolved Path of GEOSERVICE_CONFIG, or None if unset."""
+    """Return the resolved Path of GEOSERVICE_CONFIG, else of ./geoservice.yaml if it exists, else None."""
     raw = os.environ.get("GEOSERVICE_CONFIG")
-    return Path(raw).resolve() if raw else None
+    if raw:
+        return Path(raw).resolve()
+    return DEFAULT_CONFIG_FILE.resolve() if DEFAULT_CONFIG_FILE.is_file() else None
 
 
 def get_config() -> dict[str, Any]:
-    """Load and return the instance config from GEOSERVICE_CONFIG.
+    """Load and return the instance config from the file `get_config_path` names.
 
     Results are cached for the lifetime of the process; the config file is
     read once and reused on subsequent calls. Returns an empty dict if
-    GEOSERVICE_CONFIG is not set. Raises FileNotFoundError if the path is
+    there is no config file. Raises FileNotFoundError if the path is
     set but does not exist.
     """
     return _load_config()
@@ -180,7 +185,7 @@ def get_crs() -> str:
 def get_data_dir() -> Path | None:
     """Return the data directory declared in GEOSERVICE_CONFIG.
 
-    Returns None when GEOSERVICE_CONFIG is unset or points to a file that does
+    Returns None when there is no config file, or GEOSERVICE_CONFIG names one that does
     not exist (e.g. CI environments where the config is gitignored).
 
     Raises ValueError if the config file exists but data_dir is not set, so

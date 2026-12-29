@@ -44,20 +44,22 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
     ]
     synced = {entry.dataset_id for entry in schedules}
     listing = instance.get("/datasets").get("items", [])
-    collections = instance.get("/features").get("items", [])
     access: dict[str, DatasetAccess] = {}
-    for dataset_id in dict.fromkeys(
-        [*(str(item["dataset_id"]) for item in listing), *(str(item["id"]) for item in collections)]
-    ):
+    for dataset_id in dict.fromkeys(str(item["dataset_id"]) for item in listing):
         policy = DatasetAccess.model_validate(instance.get(f"/datasets/{dataset_id}/access"))
         if policy.mode == "restricted":
             access[dataset_id] = policy
 
     datasets: dict[str, DatasetEntry] = {}
+    features: list[str] = []
     for item in listing:
-        if item.get("itemType") == "feature":
-            continue  # listed under `features`
         dataset_id = str(item["dataset_id"])
+        if item.get("itemType") == "feature":
+            if instance.find(f"/data-sources/{dataset_id}") is None:
+                report(f"Left out feature collection {dataset_id}: it has no template to fetch it from")
+            else:
+                features.append(dataset_id)
+            continue
         if (item.get("publication") or {}).get("status") != "published":
             report(f"Left out {dataset_id}: not published")
             continue
@@ -73,12 +75,6 @@ def export(instance: Instance, *, report: Callable[[str], None] = lambda _: None
         else:
             datasets[source_id] = _dataset_entry(source_id, source, item, synced=source_id in synced)
 
-    features: list[str] = []
-    for item in collections:
-        if instance.find(f"/data-sources/{item['id']}") is None:
-            report(f"Left out feature collection {item['id']}: it has no template to fetch it from")
-        else:
-            features.append(str(item["id"]))
     pipelines = [PipelineSpec.model_validate(item["spec"]) for item in instance.get("/pipelines").get("items", [])]
     return Manifest(
         workflows=workflows,
