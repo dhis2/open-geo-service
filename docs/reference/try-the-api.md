@@ -4,7 +4,7 @@ This walkthrough ingests a month of CHIRPS3 rainfall, extends it with sync, and 
 with a WorldPop release, checking each answer on the way. Each step is one request; the
 [API reference](api.md) describes the fields in full.
 
-It assumes an instance on `http://127.0.0.1:9000` (`make run`) with an extent configured, an
+It assumes an instance on `http://127.0.0.1:9000` (`uv run geoservice serve`) with an extent configured, an
 operator credential if the instance requires one (see [Authentication](../security/authentication.md)), and
 `jq`. Keep the ranges small: every step fetches from the data provider.
 

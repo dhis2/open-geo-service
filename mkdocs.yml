@@ -90,6 +90,7 @@ nav:
           - Copy an instance's setup: setup/copy-an-instance.md
           - Data source credentials: setup/credentials.md
           - Run on an S3 bucket: setup/s3-bucket.md
+          - Developer setup: setup/developer-setup.md
       - Datasets:
           - Overview: datasets/index.md
           - Built-in data sources:

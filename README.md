@@ -21,7 +21,7 @@ pip install open-geo-service[dhis2]     # + DHIS2 Web API client
 
 The client, `[xarray]`, `[tables]` and `[dhis2]` extras install with `pip` on any platform.
 
-> **Running a server?** Run an instance with **uv** or **Docker** — see [Run a server](#run-a-server), the [quick start](https://open-geo-service.dhis2.org/setup/quick-start/) (try it locally), and the [instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/) (operational deployments), which gives you a ready-to-use `pyproject.toml`.
+> **Running a server?** Run an instance with **uv** or **Docker** — see [Run a server](#run-a-server), the [quick start](https://open-geo-service.dhis2.org/setup/quick-start/) (try it locally), and the [instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/) (configuration, plugins, upgrades and deployment).
 
 ## Quick start (client)
 
@@ -36,17 +36,23 @@ rows = service.rows("cover_by_district")  # a table as a DataFrame (needs the [t
 
 ## Run a server
 
-To try it locally, see the [quick start](https://open-geo-service.dhis2.org/setup/quick-start/); for an operational deployment, see the [instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/). In short:
+With only [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, on Windows, macOS or Linux:
 
 ```bash
-uv sync --extra server
-uv run uvicorn open_geo_service.main:service --reload
+mkdir my-geoservice
+cd my-geoservice
+uv init --bare --python 3.12
+uv add "open-geo-service[server,dhis2]==0.3.0"
+uv run geoservice init     # covers Sierra Leone until you change geoservice.yaml
+uv run geoservice serve
 ```
+
+The [quick start](https://open-geo-service.dhis2.org/setup/quick-start/) explains each step, and the [instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/) covers running an instance for others.
 
 ## Documentation
 
-- [Quick start](https://open-geo-service.dhis2.org/setup/quick-start/) — try it locally and ingest data
-- [Instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/) — run a service for your country (recommended)
+- [Quick start](https://open-geo-service.dhis2.org/setup/quick-start/) — set up an instance and ingest data
+- [Instance guide](https://open-geo-service.dhis2.org/setup/instance-guide/) — configure, upgrade and deploy an instance
 - [Copy an instance's setup](https://open-geo-service.dhis2.org/setup/copy-an-instance/) — export the datasets, schedules and pipelines of one instance and apply them to another
 - [Using the web interface](https://open-geo-service.dhis2.org/interfaces/web-interface/) — manage ingestion, sync, and the map viewer
 - [Accessing data](https://open-geo-service.dhis2.org/interfaces/accessing-data/) — the STAC catalog, the [Python client](https://open-geo-service.dhis2.org/interfaces/python/) and the [JavaScript library](https://open-geo-service.dhis2.org/interfaces/javascript/)
@@ -55,6 +61,8 @@ uv run uvicorn open_geo_service.main:service --reload
 - [Roadmap](https://open-geo-service.dhis2.org/about/roadmap/) · [Team](https://open-geo-service.dhis2.org/about/team/)
 
 ## Development
+
+To set up a clone, see [Developer setup](https://open-geo-service.dhis2.org/setup/developer-setup/).
 
 ```bash
 make sync   # install all dependencies (client + server + xarray)

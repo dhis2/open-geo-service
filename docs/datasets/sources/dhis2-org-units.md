@@ -7,7 +7,7 @@ instance and stores them as a feature collection (GeoParquet). Each feature's id
 template is shipped, since the DHIS2 instance is yours: you declare one, as below.
 
 **1. Configure the connection** in the instance configuration, `geoservice.yaml` (the file
-`GEOSERVICE_CONFIG` names, see the [instance guide](../../setup/instance-guide.md#step-4-configure-the-instance)), with the token in the environment (see
+`GEOSERVICE_CONFIG` names, see the [instance guide](../../setup/instance-guide.md#configuration)), with the token in the environment (see
 [named connections](../../integrations/dhis2-and-chap.md#named-connections-for-server-side-plugins)):
 
 ```yaml

@@ -61,7 +61,6 @@ make lint-app   # TypeScript, ESLint and Prettier on app/ (after make build-app)
 make test-app   # Vitest on app/
 make app-api-types  # after an API change: app/openapi.json and the web app's types
 make build-openeo-editor  # build the openEO editor served at /openeo/ (openeo-editor/build.mjs); needs Node.js 22
-make start    # docker compose up --build
 ```
 
 The `.env` file is required for `make run`. Copy `.env.example` if it exists.

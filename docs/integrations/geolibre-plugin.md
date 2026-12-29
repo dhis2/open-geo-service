@@ -25,7 +25,7 @@ Two options:
 ## Use
 
 1. Activate **Open Geo Service** from GeoLibre's **Plugins** menu.
-2. In the panel, enter your Open Geo Service instance URL (e.g. `http://127.0.0.1:9000`, where `make run` serves it) and click **Connect** — the map frames the instance's region.
+2. In the panel, enter your Open Geo Service instance URL (e.g. `http://127.0.0.1:9000`, where `uv run geoservice serve` serves it) and click **Connect** — the map frames the instance's region.
 3. Pick a dataset to draw it as a layer.
 4. Step through periods with the **time slider** at the bottom of the map, adjust the **colormap** and **value range** in the panel, and **click the map** to read the value at a point.
 
