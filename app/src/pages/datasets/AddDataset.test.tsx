@@ -440,7 +440,7 @@ test('a derived dataset is created as an openEO job, whose failure says why to w
     cleanup()
     routes['GET /datasets/rain_anomaly/latest-job'] = run('failed')
     renderApp('/datasets/rain_anomaly', routes)
-    expect(await screen.findByText('Only an operator can see why.')).toBeTruthy()
+    expect(await screen.findByText('Contact an administrator for details.')).toBeTruthy()
 })
 
 test('says an id that names neither a dataset nor a data source could not be loaded', async () => {

@@ -165,7 +165,7 @@ dataset. An address from before the two were one, `/app/data-sources/{dataset_id
 
 The page follows the latest job that writes the dataset, whoever started it: an ingestion, a sync,
 a refresh or a run of a recipe. It shows the job's progress, and that it failed until a later one
-succeeds. Only an operator sees why. While the dataset does not exist, a tag
+succeeds. Operators also see the error. While the dataset does not exist, a tag
 beside its name says how far it is:
 
 - **not added**: the form adds it.

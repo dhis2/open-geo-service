@@ -28,7 +28,7 @@ export function LatestJob({ job, ended }: Pick<FollowedJob, 'job' | 'ended'>) {
                     error
                     title={`The last ${WHAT[job.process]?.name ?? 'job'} failed (started ${dateTime(job.created_at)})`}
                 >
-                    {job.error ?? 'Only an operator can see why.'}
+                    {job.error ?? 'Contact an administrator for details.'}
                 </NoticeBox>
             ) : job.status === 'successful' ? (
                 <NoticeBox valid title="Done" />
