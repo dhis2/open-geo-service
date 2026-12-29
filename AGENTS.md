@@ -22,7 +22,7 @@ Key concepts:
 open_geo_service/
   client/           # the Python GeoService client, for readers of a published catalog
   data_manager/     # download and zarr build (downloader.py)
-  data_accessor/    # open zarr / netcdf for read (accessor.py)
+  data_accessor/    # open a raster's Icechunk store for read (accessor.py)
   data_registry/    # raster dataset template loading
   ingestions/       # artifact lifecycle: create, list, sync, publish
   features/         # feature collection store, GeoParquet reader, GET /features

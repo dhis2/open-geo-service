@@ -1,8 +1,8 @@
 """Reading and writing netCDF files from threads.
 
 netCDF4 and the HDF5 library it links are not thread-safe, and OGS runs netCDF I/O in threads:
-ingest fetches (up to a plugin's ``max_concurrency`` per job, and several jobs at once), openEO
-jobs saving a netCDF result, and the download endpoint. Two of them at the same time can corrupt
+ingest fetches (up to a plugin's ``max_concurrency`` per job, and several jobs at once) and openEO
+jobs saving a netCDF result. Two of them at the same time can corrupt
 HDF5's state and crash the whole process with a segmentation fault, so every netCDF read and
 write goes through ``NETCDF_LOCK``: a whole read or write at a time, which xarray's own
 per-call lock does not give.
