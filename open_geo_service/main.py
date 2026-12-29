@@ -157,6 +157,9 @@ async def _lifespan(_service: FastAPI) -> AsyncGenerator[None]:
     refused its next write. The lock in the data folder is kept until the process exits. A
     reader may run beside the writer on the same data folder, and never becomes the writer.
     """
+    from open_geo_service.plugins_diagnostics import log_config_file
+
+    log_config_file()
     storage.backend_settings()  # a malformed `storage` block stops startup, not the first request
     if api_config.is_reader():
         writer_lease.refuse_writes()
