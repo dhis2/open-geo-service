@@ -192,15 +192,6 @@ class OpenEOJobLogs(BaseModel):
     links: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class OpenEOJobResultLink(BaseModel):
-    """One asset link in GET /jobs/{id}/results."""
-
-    href: str
-    type: str | None = None
-    title: str | None = None
-    roles: list[str] = Field(default_factory=list)
-
-
 class OpenEOJobResults(BaseModel):
     """Response for GET /jobs/{id}/results."""
 
