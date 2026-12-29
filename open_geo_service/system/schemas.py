@@ -6,12 +6,6 @@ from typing import Literal
 from pydantic import BaseModel
 
 
-class StatusMessage(BaseModel):
-    """Simple status message response."""
-
-    message: str
-
-
 class Status(StrEnum):
     """Health check status values."""
 

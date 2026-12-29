@@ -8,7 +8,7 @@ the map viewer renders an empty catalogue, while curl against every endpoint ret
 Two rules, one per kind of URL:
 
 - A URL that leaves the process (STAC links, openEO capabilities, the `/openeo` redirect) is
-  absolute and names the public service root: `absolute_base`, `absolute_url`, `self_url`.
+  absolute and names the public service root: `absolute_base`, `absolute_url`.
 - A URL used inside a page the browser is already on (form actions, redirects, in-page fetches)
   is a path with the mount prefix and no origin: `mount_prefix`. It inherits scheme and host
   from the page, so an operator on a port-forward never submits a form to the public instance.
@@ -19,7 +19,7 @@ not trusted; a path in it is the service root as the outside world addresses it,
 has none the ASGI prefix is appended, so the two settings compose.
 
 Use these helpers rather than `request.base_url` or `request.url` for anything that leaves the
-process, and `route_path` rather than `request.url.path` for anything that matches a path
+process, and take the ASGI prefix off with `strip_mount` before matching a request's path
 against a route.
 """
 
@@ -259,18 +259,6 @@ def strip_mount(path: str, prefix: str) -> str:
     return remainder or "/"
 
 
-def route_path(request: Request) -> str:
-    """The request path as the app's routes see it: `request.url.path` less the ASGI prefix.
-
-    Uvicorn sets `scope["path"] = root_path + path`, so under `--root-path /geoservice` a request for
-    `/ingestions` arrives as `/geoservice/ingestions`. Anything that matches the incoming path against a
-    declared route must use this rather than `request.url.path`, or it fails to match under a
-    prefix. The raw `root_path` is used, not `asgi_prefix`, so that a trailing slash in it
-    strips the same way Starlette strips it.
-    """
-    return strip_mount(request.url.path, str(request.scope.get("root_path", "")))
-
-
 class RelativeSlashRedirects:
     """Sends Starlette's trailing-slash redirect as a path under the mount prefix.
 
@@ -315,13 +303,3 @@ def _relative_slash_location(scope: Scope, location: str | None) -> str | None:
     path = strip_mount(target.path, str(scope.get("root_path", "")))
     query = f"?{target.query}" if target.query else ""
     return f"{mount_prefix(Request(scope))}{path}{query}"
-
-
-def self_url(request: Request) -> str:
-    """The public URL of the document being requested, without its query string.
-
-    The path comes from the request, so `/stac` and `/stac/catalog.json` each name themselves,
-    and the origin and prefix come from `absolute_base`. No OGS document varies by query
-    string, so it is dropped rather than reflected into a served document.
-    """
-    return absolute_url(request, route_path(request))

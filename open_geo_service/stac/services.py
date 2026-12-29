@@ -29,9 +29,6 @@ CATALOG_DESCRIPTION = (
 )
 
 
-CATALOG_PATH = "/stac/catalog.json"
-
-
 def collection_id(kind: layout.Kind, dataset_id: str) -> str:
     """A collection's STAC id: its path from the catalog root, `{kind}/{id}`, as Portolan nests it."""
     return layout.dataset_key(kind, dataset_id)
