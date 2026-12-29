@@ -471,10 +471,6 @@ is named in `restricted`:
     {
       "id": "districts",
       "name": "District boundaries",
-      "description": "District boundaries from the national hierarchy.",
-      "license": "CC-BY-4.0",
-      "license_url": null,
-      "attribution": "Ministry of Health",
       "id_property": "orgUnitCode",
       "feature_count": 202,
       "geometry_types": ["Polygon"],
@@ -495,6 +491,8 @@ is named in `restricted`:
 
 Worth knowing:
 
+- **What a collection is has one place**, as for a dataset: its description, licence and providers are
+  in its STAC collection once published, and in its template (`GET /data-sources/{id}`) before then.
 - **A record is what makes a collection exist.** The listing reads records, never the filesystem,
   so a GeoParquet file placed in the store directory by hand does not appear. Unpublished
   collections are listed too: `/features` reports what the instance holds, and publication decides
@@ -683,7 +681,9 @@ extensions and assets it declares:
 | Data asset | `icechunk`, `application/vnd.zarr+icechunk` | `data`, `application/vnd.apache.parquet` |
 
 All carry the same envelope: the licence, a `license` link when it is a URL rather than an SPDX
-identifier, `providers`, and self, root and parent links.
+identifier, `providers`, and self, root and parent links. A `via` link to the source's page has the
+source's name as its title. A raster or feature collection whose source has releases gives the one the
+stored data was read from as `version`, such as `R2025A`.
 
 Worth knowing about a feature collection's document:
 

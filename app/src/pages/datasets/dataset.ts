@@ -109,9 +109,13 @@ export function useSchedules() {
 export type Described = {
     description: string | null
     units: string | null
+    shortName: string | null
+    resolution: string | null
+    release: string | null
     licence: string
     licenceUrl: string | null
     providers: string[]
+    source: string | null
     sourceUrl: string | null
 }
 
@@ -126,23 +130,33 @@ export function describe(
 ): Described {
     if (stacPath(dataset)) {
         const licences = (collection?.links ?? []).filter((link) => link.rel === 'license')
+        const via = collection?.links?.find((link) => link.rel === 'via')
         const variables = collection?.['cube:variables'] ?? {}
         const variable = dataset.variable ? variables[dataset.variable] : Object.values(variables).find((v) => v.unit)
         return {
             description: collection?.description ?? null,
             units: variable?.unit ?? null,
+            shortName: variable?.attrs?.short_name ?? null,
+            resolution: variable?.attrs?.resolution ?? null,
+            release: collection?.version ?? null,
             licence: collection ? stacLicence(collection.license, licences) : '',
             licenceUrl: licences.length === 1 ? (licences[0]?.href ?? null) : null,
             providers: (collection?.providers ?? []).map((provider) => provider.name),
-            sourceUrl: collection?.links?.find((link) => link.rel === 'via')?.href ?? null,
+            source: via?.title ?? null,
+            sourceUrl: via?.href ?? null,
         }
     }
+    const version = template?.sync?.version
     return {
         description: template?.description ?? null,
         units: template?.units ?? null,
+        shortName: template?.short_name ?? null,
+        resolution: template?.resolution ?? null,
+        release: (typeof version === 'object' ? version.value : version) ?? null,
         licence: template ? template.license?.label || 'Not specified' : '',
         licenceUrl: template?.license?.url ?? null,
         providers: (template?.providers ?? []).flatMap((provider) => (provider.name ? [provider.name] : [])),
+        source: template?.source ?? (template?.source_url ? (template.providers?.[0]?.name ?? 'Source') : null),
         sourceUrl: template?.source_url ?? null,
     }
 }

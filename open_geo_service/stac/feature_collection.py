@@ -74,6 +74,9 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     # WGS 84 even though the extent above is — `spatial_wgs84` exists for exactly that split.
     collection.extra_fields["proj:code"] = detail.crs
     collection.stac_extensions.extend([document_parts.PROJECTION_EXTENSION, document_parts.PORTOLAN_SCHEMA])
+    if artifact.version is not None:
+        collection.extra_fields["version"] = artifact.version.value
+        collection.stac_extensions.append(document_parts.VERSION_EXTENSION)
     citation = document_parts.citation_fields(source_dataset)
     if citation:
         collection.extra_fields.update(citation)
@@ -256,9 +259,6 @@ def _add_feature_collection_links(
                 title=licence.name or licence.identifier or "Licence",
             )
         )
-    source_url = source_dataset.get("source_url")
-    if isinstance(source_url, str) and source_url.strip():
-        collection.add_link(pystac.Link(rel="via", target=source_url.strip(), media_type="text/html", title="Source"))
     source_stac = source_dataset.get("source_stac")
     if isinstance(source_stac, str) and source_stac.strip():
         href = source_stac.strip()
@@ -268,7 +268,11 @@ def _add_feature_collection_links(
             collection.add_link(
                 pystac.Link(rel="canonical", target=href, media_type="application/json", title="Source STAC collection")
             )
-    for link in [*provenance._source_for(dataset_id, where), *document_parts._document_links()]:
+    for link in [
+        *provenance._source_links(dataset_id, source_dataset),
+        *provenance._source_for(dataset_id, where),
+        *document_parts._document_links(),
+    ]:
         collection.add_link(
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )

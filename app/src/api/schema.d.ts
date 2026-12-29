@@ -2455,27 +2455,16 @@ export interface components {
          * FeatureCollectionRecord
          * @description One registered feature collection, as `GET /features` reports it.
          *
-         *     Two kinds of fact meet here. Record-derived ones — count, geometry types, CRS, coverage,
-         *     version — describe what was actually stored, and are answerable for every collection.
-         *     Template-derived ones — licence, attribution, description — describe what the collection
-         *     *is*, and are only as good as the template that declared it.
+         *     What was stored: count, geometry types, CRS, coverage and version. What the collection *is*
+         *     (description, licence, providers) is in its STAC collection once published, else in its
+         *     template (`GET /data-sources/{id}`).
          */
         FeatureCollectionRecord: {
-            /**
-             * Attribution
-             * @description Required attribution for the collection. Not decoration: Overture divisions carry an obligation from the OpenStreetMap data they incorporate.
-             */
-            attribution?: string | null;
             /**
              * Crs
              * @description Coordinate reference system the geometry is stored in.
              */
             crs: string;
-            /**
-             * Description
-             * @description Prose from the collection's template, where caveats about what the features mean belong.
-             */
-            description?: string | null;
             /** @description Spatial extent of the stored collection. */
             extent: components["schemas"]["ArtifactCoverage"];
             /**
@@ -2504,17 +2493,6 @@ export interface components {
              * @description When this collection was last written.
              */
             last_updated: string;
-            /**
-             * License
-             * @description SPDX identifier for the collection's licence, or 'other' when it has none. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.
-             * @default other
-             */
-            license: string;
-            /**
-             * License Url
-             * @description URL of the licence text, when known.
-             */
-            license_url?: string | null;
             /**
              * Name
              * @description Display name of the collection.

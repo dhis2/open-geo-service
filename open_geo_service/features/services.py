@@ -28,7 +28,6 @@ from open_geo_service.ingestions.records import DatasetIdTaken, require_free_id
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord, ArtifactVersion
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared import versions
-from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.thumbnails import write_feature_thumbnail
 from open_geo_service.storage import layout
 
@@ -554,17 +553,9 @@ def _is_collection(record: ArtifactRecord) -> bool:
 
 
 def list_feature_collections() -> FeatureCollectionListResponse:
-    """Return every registered feature collection, and the restricted ones the reader may only name.
-
-    Templates are loaded once for the whole listing, avoiding one registry scan per collection.
-    """
-    collections = registered_collections()
-    templates = _templates_by_id() if collections else {}
+    """Return every registered feature collection, and the restricted ones the reader may only name."""
     return FeatureCollectionListResponse(
-        items=[
-            _build_record(collection_id, record, templates.get(record.dataset_id, {}))
-            for collection_id, record in collections.items()
-        ],
+        items=[_build_record(collection_id, record) for collection_id, record in registered_collections().items()],
         restricted=ingestion_services.unreadable_datasets({ArtifactFormat.GEOPARQUET}),
     )
 
@@ -575,14 +566,9 @@ def get_feature_collection_or_404(collection_id: str) -> FeatureCollectionRecord
     if record is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
     template = feature_templates.get_feature_template(record.dataset_id)
-    return _build_record(collection_id, record, template or {}).model_copy(
+    return _build_record(collection_id, record).model_copy(
         update={"refresh_blocked": refresh_blocked(collection_id, template)}
     )
-
-
-def _templates_by_id() -> dict[str, dict[str, Any]]:
-    """Return every declared template keyed by id, in one registry scan."""
-    return feature_templates.feature_templates_by_id()
 
 
 def get_collection_record_or_404(collection_id: str) -> ArtifactRecord:
@@ -652,24 +638,14 @@ def published_collection_style_or_404(collection_id: str, tiles_url: str) -> dic
     return tiles.style(record.dataset_name, tiles_url, _feature_attribution(template))
 
 
-def _build_record(collection_id: str, record: ArtifactRecord, template: dict[str, Any]) -> FeatureCollectionRecord:
-    """Build one response row from a record and its already-resolved template.
-
-    The template is passed in rather than looked up, so a listing resolves feature templates
-    once. Keeping this lookup type-specific prevents a same-id raster template from supplying
-    metadata for a GeoParquet collection.
-    """
+def _build_record(collection_id: str, record: ArtifactRecord) -> FeatureCollectionRecord:
+    """Build one response row from a record."""
     detail = record.features
     if detail is None:  # pragma: no cover - registered_collections filters these out
         raise HTTPException(status_code=500, detail=f"Feature collection '{collection_id}' has no feature detail")
-    licence = parse_licence(template.get("license"))
     return FeatureCollectionRecord(
         id=collection_id,
         name=record.dataset_name,
-        description=_as_text(template.get("description")),
-        license=licence.stac_license,
-        license_url=licence.url,
-        attribution=_feature_attribution(template),
         id_property=detail.id_property,
         feature_count=detail.feature_count,
         geometry_types=store.stored_geometry_types(record),
@@ -691,10 +667,8 @@ def _as_text(value: Any) -> str | None:
 def _feature_attribution(template: dict[str, Any]) -> str | None:
     """Return attribution, preferring explicit prose over derived provider names.
 
-    STAC represents attribution as structured providers while the feature API has one prose
-    field. Older templates may still declare attribution; keep that as the explicit override.
-    Otherwise join valid provider names in declaration order, so the same metadata reaches both
-    surfaces without flattening provider roles and URLs into prose.
+    A MapLibre style shows one line of prose. A template that declares no `attribution` gets its
+    valid provider names, joined in declaration order.
     """
     explicit = _as_text(template.get("attribution"))
     if explicit is not None:

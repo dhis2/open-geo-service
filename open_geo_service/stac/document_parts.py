@@ -47,6 +47,10 @@ PROCESSING_EXTENSION = "https://stac-extensions.github.io/processing/v1.3.0/sche
 FILE_EXTENSION = "https://stac-extensions.github.io/file/v2.1.0/schema.json"
 
 
+# For `version`, the release the stored data was read from, when its source has releases.
+VERSION_EXTENSION = "https://stac-extensions.github.io/version/v1.2.0/schema.json"
+
+
 # The versioned profile URI is Portolan's only conformance signal; it defines no fields of its own.
 AUTHENTICATION_EXTENSION = "https://stac-extensions.github.io/authentication/v1.2.0/schema.json"
 

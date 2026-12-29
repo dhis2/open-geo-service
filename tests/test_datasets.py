@@ -250,7 +250,7 @@ def test_a_lookup_of_one_dataset_checks_the_storage_of_its_own_records_only(monk
         assert found is not None and found.artifact_id == expected
         assert set(checked) == own_records
     checked.clear()
-    assert provenance._source_pages("chirps3_precipitation_daily", {"source_url": "https://example.com"})
+    assert provenance._source_links("chirps3_precipitation_daily", {"source_url": "https://example.com"})
     assert checked == [], "a template naming its source page reads no records"
     summary = pipeline_service.dataset_record("chirps3_precipitation_daily")
     assert checked == ["raster"]
