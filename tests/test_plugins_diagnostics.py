@@ -63,3 +63,21 @@ def test_warns_when_plugins_dir_missing(
     pd.log_plugin_loading()
 
     assert "does not exist or is not a directory" in capture.text
+
+
+def test_the_config_file_in_use_is_logged_and_a_missing_one_warned_about(
+    monkeypatch: pytest.MonkeyPatch, capture: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("GEOSERVICE_CONFIG")
+    monkeypatch.setattr(api_config, "DEFAULT_CONFIG_FILE", Path("geoservice.yaml"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.chdir(tmp_path)
+
+    pd.log_config_file()
+    assert "No configuration" in capture.text
+    assert str(tmp_path / "xdg" / "geoservice") in capture.text
+
+    (tmp_path / "geoservice.yaml").write_text("data_dir: ./data\n", encoding="utf-8")
+    capture.clear()
+    pd.log_config_file()
+    assert f"Configuration: {tmp_path / 'geoservice.yaml'}" in capture.text

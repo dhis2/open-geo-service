@@ -168,6 +168,12 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_default_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test that unsets GEOSERVICE_CONFIG has no config, whatever the developer's clone holds."""
+    monkeypatch.setattr(api_config, "DEFAULT_CONFIG_FILE", Path("no-default-config.yaml"))
+
+
+@pytest.fixture(autouse=True)
 def _integration(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Let a test marked `integration`, or an S3 test run against the hosted bucket, reach the network.
 
