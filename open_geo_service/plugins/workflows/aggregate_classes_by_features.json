@@ -28,7 +28,7 @@
     },
     {
       "name": "geometries",
-      "description": "GeoJSON FeatureCollection to aggregate within. Each feature's `id` identifies its row in the result.",
+      "description": "GeoJSON FeatureCollection to aggregate within. Each feature's `id` identifies its row in the result. In a pipeline or `POST /tables`, a vector dataset the instance holds can be given by id instead: `{\"from_features\": \"districts\"}`.",
       "schema": {
         "type": "object",
         "subtype": "geojson"
