@@ -4,16 +4,17 @@ import type { ReactNode } from 'react'
 import { useDatasets } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
 import { Actions } from '../../components/Actions'
-import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
-import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
 import { Code, Columns, Facts, LinkButtons, Loaded, Muted, PageHeader, Section } from '../../components/Page'
 import { capitalise, paragraphs } from '../../format'
-import { isDerived, releaseLabel, useDataSource, type DataSource } from '../dataSources/dataSource'
+import { isDerived, useDataSource, type DataSource } from '../dataSources/dataSource'
 import { SourceStatus } from '../dataSources/SourceStatus'
+import { DisplayPanel } from './DisplayPanel'
+import { linked, providerLinks, updateFacts } from './facts'
 import { FetchForm } from './FetchForm'
 import { Ingest } from './IngestForm'
 import { isActive, type FollowedJob } from './job'
 import { LatestJob } from './LatestJob'
+import { LicencePanel } from './LicencePanel'
 import { RecipeSection, RunRecipe } from './RecipeSection'
 import styles from './AddDataset.module.css'
 import page from './DatasetPage.module.css'
@@ -65,9 +66,7 @@ function Detail({ source, followed }: { source: DataSource; followed: FollowedJo
             <Columns
                 side={
                     <>
-                        <SourceSection source={source} />
-                        {!feature && <Display source={source} />}
-                        <LicenceSection source={source} />
+                        {source.itemType === 'coverage' && <DisplayPanel template={source} />}
                         <Section title="Links">
                             <LinkButtons>
                                 <a href={instanceUrl(`/data-sources/${encodeURIComponent(source.id)}`)}>
@@ -79,10 +78,8 @@ function Detail({ source, followed }: { source: DataSource; followed: FollowedJo
                 }
             >
                 {stage === 'adding' ? (
-                    <div className={page.thumb}>
-                        <div className={styles.progress}>
-                            <LatestJob {...followed} />
-                        </div>
+                    <div className={`${page.thumb} ${styles.progress}`}>
+                        <LatestJob {...followed} />
                     </div>
                 ) : (
                     <Add source={source} />
@@ -90,9 +87,15 @@ function Detail({ source, followed }: { source: DataSource; followed: FollowedJo
                 <Section title="Description">
                     <Description text={source.description} />
                 </Section>
+                <SourceSection source={source} />
                 <Section title="About">
                     <Facts rows={feature ? featureFacts(source) : facts(source)} />
                 </Section>
+                <LicencePanel
+                    licence={source.license}
+                    attribution={source.attribution}
+                    what={feature ? 'collection' : 'data'}
+                />
             </Columns>
         </>
     )
@@ -160,7 +163,7 @@ function Add({ source }: { source: DataSource }) {
     )
 }
 
-/** Where the data comes from: the provider and what fetches it, or the recipe that computes it. */
+/** Where the data comes from: the product, its providers and what fetches it, or the recipe that computes it. */
 function SourceSection({ source }: { source: DataSource }) {
     const datasets = useDatasets().data?.items
     if (source.generated || source.recipe) {
@@ -175,22 +178,10 @@ function SourceSection({ source }: { source: DataSource }) {
         <Section title="Source">
             <Facts
                 rows={[
-                    [
-                        'Provider',
-                        source.source && source.source_url ? (
-                            <a href={source.source_url}>{source.source}</a>
-                        ) : (
-                            source.source
-                        ),
-                    ],
-                    [
-                        'Providers',
-                        (source.providers ?? [])
-                            .map((provider) => provider.name)
-                            .filter(Boolean)
-                            .join(', '),
-                    ],
+                    ['Product', linked(source.source ?? '', source.source_url)],
+                    ['Providers', providerLinks(source.providers)],
                     ['Plugin', plugin && <Code>{plugin}</Code>],
+                    ...updateFacts(source),
                 ]}
             />
         </Section>
@@ -225,7 +216,6 @@ function facts(source: DataSource): [string, ReactNode][] {
         ['Coverage', bbox?.length === 4 ? bbox.join(', ') : ''],
         ['Identifier', source.id],
         ['Short name', source.short_name],
-        ['Licence', source.license?.label],
     ]
 }
 
@@ -239,60 +229,5 @@ function featureFacts(source: DataSource): [string, ReactNode][] {
         ['Theme', source.params?.theme],
         ['Filters', filters],
         ['Identity property', source.id_property],
-        ['Licence', source.license?.label],
-        ['Attribution', source.attribution],
     ]
-}
-
-function Display({ source }: { source: DataSource }) {
-    const kind = source.sync?.kind ?? ''
-    const classes = source.classes ?? []
-    const colormap = source.display?.colormap
-    return (
-        <Section title="Updates and display">
-            <Facts
-                rows={[
-                    // A derived dataset has no source to sync with; its recipe says what updates it.
-                    ['Updates', isDerived(source) ? '' : (UPDATES[kind] ?? kind)],
-                    ['Release', releaseLabel(source)],
-                    // Above the scale it describes: the range is what makes the colours mean anything.
-                    ['Display range', classes.length ? '' : <RangeLabel display={source.display} />],
-                    ['Colour scale', classes.length ? '' : colormapLabel(colormap)],
-                ]}
-            />
-            {classes.length ? <ClassLegend classes={classes} /> : <ColourRamp colormap={colormap} />}
-        </Section>
-    )
-}
-
-const OBLIGATIONS: Record<string, string> = {
-    attribution: 'attribution',
-    'share-alike': 'share-alike',
-    'non-commercial': 'non-commercial use only',
-    'no-derivatives': 'no derivatives',
-}
-
-function LicenceSection({ source }: { source: DataSource }) {
-    const licence = source.license
-    if (!licence?.label) {
-        return null
-    }
-    const what = source.itemType === 'feature' ? 'collection' : 'data'
-    const obligations = licence.obligations?.map((o) => OBLIGATIONS[o] ?? o)
-    return (
-        <Section title="Licence">
-            <p className={styles.licence}>{licence.url ? <a href={licence.url}>{licence.label}</a> : licence.label}</p>
-            {!obligations ? (
-                <p className={styles.note}>
-                    What this licence requires is not recorded here: read it before serving or sharing this {what}.
-                </p>
-            ) : (
-                obligations.length > 0 && (
-                    <p className={styles.note}>
-                        Serving or sharing this {what} requires {obligations.join(' and ')}.
-                    </p>
-                )
-            )}
-        </Section>
-    )
 }

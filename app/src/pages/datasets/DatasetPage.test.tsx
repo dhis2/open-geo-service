@@ -64,7 +64,9 @@ const synced = {
     process: 'sync',
     status: 'successful',
     created_at: '2026-12-05T10:00:00Z',
-    progress: { message: 'Synced through 2024-05' },
+    start: null,
+    end: null,
+    progress: { message: 'Completed' },
     error: null,
 }
 
@@ -127,7 +129,9 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
             return accepted()
         },
     })
-    expect(await screen.findByRole('heading', { name: 'Precipitation (CHIRPS3, monthly)' })).toBeTruthy()
+    // Longer than the default: the first test in the file also loads the page's code.
+    const title = { name: 'Precipitation (CHIRPS3, monthly)' }
+    expect(await screen.findByRole('heading', title, { timeout: 5000 })).toBeTruthy()
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Datasets / chirps3_monthly')
     // Published, so the thumbnail is the STAC collection's asset, resolved against the collection.
     expect((await screen.findByAltText(/Preview of/)).getAttribute('src')).toBe(
@@ -143,6 +147,7 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('UCSB Climate Hazards Center')).toBeTruthy()
     // The template's licence by its label, rather than the record's SPDX id.
     expect(screen.getByText('CHC terms of use')).toBeTruthy()
+    expect(screen.getByText(/What this licence requires is not recorded here/)).toBeTruthy()
     // Access: the map viewer and a pipeline in the app, the record's links but itself.
     expect(screen.getByText('View as map').getAttribute('href')).toBe('/map?dataset=chirps3_monthly')
     // A raster has no rows to list.
@@ -170,10 +175,10 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('Table')).toBeTruthy()
 
     expect(await screen.findByText(plan.message)).toBeTruthy()
-    expect(screen.queryByText('Synced through 2024-05')).toBeNull()
+    expect(screen.queryByText('Done.')).toBeNull()
     fireEvent.change(screen.getByLabelText('Sync through (optional)'), { target: { value: '2024-05' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start sync' }))
-    expect(await screen.findByText('Synced through 2024-05')).toBeTruthy()
+    expect(await screen.findByText('Done.')).toBeTruthy()
     expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({
         end: '2024-05',
         publish: true,
@@ -193,7 +198,7 @@ test('ingests a range again, as unpublished as it was, and shows why the last on
     fireEvent.change(await screen.findByLabelText(/^Start/), { target: { value: '2024-01' } })
     // The label leads to this form's field, not to the sync form's beside it.
     expect((screen.getByLabelText(/^End/) as HTMLInputElement).value).toBe('2026-12')
-    fireEvent.click(screen.getByText('Overwrite'))
+    fireEvent.click(screen.getByText('Overwrite if already ingested'))
     fireEvent.click(screen.getByRole('button', { name: 'Ingest again' }))
     await waitFor(() =>
         expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({

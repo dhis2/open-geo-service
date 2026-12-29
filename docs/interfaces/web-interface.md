@@ -157,15 +157,16 @@ succeeds. Only an operator sees why a recipe's run failed. While the dataset doe
 beside its name says how far it is:
 
 - **not added**: the form adds it.
-- **adding**: the progress is shown where the map will be, and the page turns into the dataset's page
-  when the job ends.
+- **adding**: the range being ingested and its progress are shown where the map will be, and the page
+  turns into the dataset's page when the job ends.
 - **failed**: the first attempt failed. The page says why, and the form can be used again.
 
 #### Adding a dataset
 
-Before the dataset exists its page has the form that adds it, a description, what the data is
-(variable, units, resolution and coverage), its source, the licence with what it requires, how it
-updates and its colour scale. **Add dataset** always fetches data for the instance's
+Before the dataset exists its page has the form that adds it, a description, its source (the
+product, its providers, the plugin that fetches it and how it updates), what the data is (variable,
+units, resolution and coverage), the licence with what it requires and the credit to give, and for a
+raster its display range and colours. **Add dataset** always fetches data for the instance's
 configured extent. The form is not shown on a reader server or when no extent is configured.
 
 - A **raster** takes a start and an optional end, prefilled for the kind of source: the past year

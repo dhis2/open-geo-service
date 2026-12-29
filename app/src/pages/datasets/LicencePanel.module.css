@@ -1,0 +1,10 @@
+.licence {
+    margin: 0 0 var(--spacers-dp8);
+    font-weight: 500;
+}
+.note {
+    margin: 0 0 var(--spacers-dp8);
+    color: var(--colors-grey700);
+    /* A credit can hold a long address. */
+    overflow-wrap: anywhere;
+}

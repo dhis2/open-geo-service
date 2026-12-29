@@ -31,46 +31,32 @@ export function JobProgress({ jobId, onFinished }: { jobId: string; onFinished?:
     if (!job) {
         return <Bar amount={0} />
     }
-    return <JobState status={job.status} progress={job.progress} error={job.error?.message} />
-}
-
-/** A job's state: its progress, or how it ended. `failed` is the heading of a failure. */
-export function JobState({
-    status,
-    progress,
-    error,
-    failed = 'Failed',
-}: {
-    status: Job['status']
-    progress: Job['progress']
-    error?: string | null
-    failed?: string
-}) {
-    if (status === 'successful') {
+    if (job.status === 'successful') {
         return (
             <NoticeBox valid title="Done">
-                {progress?.message ?? 'The job finished.'}
+                {job.progress?.message ?? 'The job finished.'}
             </NoticeBox>
         )
     }
-    if (status === 'failed') {
+    if (job.status === 'failed') {
         return (
-            <NoticeBox error title={failed}>
-                {error ?? 'The job failed.'}
+            <NoticeBox error title="Failed">
+                {job.error?.message ?? 'The job failed.'}
             </NoticeBox>
         )
     }
-    if (status === 'cancelled') {
+    if (job.status === 'cancelled') {
         return (
             <NoticeBox warning title="Cancelled">
                 The job was cancelled.
             </NoticeBox>
         )
     }
+    const percent = job.progress?.percent ?? 0
     return (
         <div>
-            <Bar amount={progress?.percent ?? 0} />
-            <p>{progress?.message ?? (status === 'accepted' ? 'Queued' : 'Running')}</p>
+            <Bar amount={percent} />
+            <p>{job.progress?.message ?? (job.status === 'accepted' ? 'Queued' : 'Running')}</p>
         </div>
     )
 }

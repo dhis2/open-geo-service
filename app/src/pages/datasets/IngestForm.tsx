@@ -152,14 +152,9 @@ function IngestForm({ sourceId, defaults, held }: { sourceId: string; defaults: 
                         control={control}
                         render={({ field }) => (
                             <CheckboxField
-                                label="Overwrite"
+                                label="Overwrite if already ingested"
                                 checked={field.value}
                                 onChange={({ checked }) => field.onChange(checked)}
-                                helpText={
-                                    dated
-                                        ? 'Replaces the dataset with this range. Unchecked, only periods it lacks are added.'
-                                        : 'Fetches the dataset again and replaces it. Unchecked, it is kept as it is.'
-                                }
                             />
                         )}
                     />

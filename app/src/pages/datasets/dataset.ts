@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError, unwrap, type Schemas } from '../../api/client'
-import { fetchDataSource, type DataSource } from '../dataSources/dataSource'
+import { fetchDataSource, type DataSource, type Licence } from '../dataSources/dataSource'
 
 // The queries the dataset and schedules pages share, and how they read what the API returns.
 
@@ -82,18 +82,19 @@ export function useSchedules() {
     return useQuery({ queryKey: ['schedules'], queryFn: () => unwrap(api.GET('/schedules')) })
 }
 
-/** The licence as a short label: the template's, else the record's. */
-export function licenceLabel(dataset: Dataset, template: Template | null): string {
-    const named = template?.license?.label
-    if (named) {
-        return named
+/** The licence and what it requires: the template's, else the record's, which does not say what it requires. */
+export function licenceOf(dataset: Dataset, template: Template | null): Licence {
+    const declared = template?.license
+    const url = declared?.url ?? dataset.license_url ?? null
+    if (declared?.label) {
+        return { ...declared, url }
     }
     // "other" is what a record says when the licence has no SPDX id, including when none was
     // declared at all; shown bare it reads like a licence called "other".
-    if (dataset.license === 'other') {
-        return dataset.license_url ? 'See licence' : 'Not specified'
+    if (dataset.license === 'other' && !url) {
+        return { label: 'Not specified', url, obligations: [] }
     }
-    return dataset.license
+    return { label: dataset.license === 'other' ? 'See licence' : dataset.license, url, obligations: null }
 }
 
 /** The address of a dataset's page in the app. */

@@ -1,16 +1,15 @@
-import { CircularLoader } from '@dhis2/ui'
-import { JobState } from '../../components/JobProgress'
+import { CircularLoader, NoticeBox } from '@dhis2/ui'
 import { dateTime } from '../../format'
-import { isActive, type FollowedJob } from './job'
+import { isActive, type DatasetJob, type FollowedJob } from './job'
 import styles from './LatestJob.module.css'
 
-/** What each job does to a dataset, by its `process`, completing "The last ... failed". */
-const WHAT: Record<string, string> = {
-    ingestion: 'ingestion',
-    sync: 'sync',
-    'scheduled-sync': 'scheduled sync',
-    'feature refresh': 'refresh',
-    derivation: 'run',
+/** What each job does to a dataset, by its `process`: while it runs, and completing "The last ... failed". */
+const WHAT: Record<string, { doing: string; name: string }> = {
+    ingestion: { doing: 'Ingesting', name: 'ingestion' },
+    sync: { doing: 'Syncing', name: 'sync' },
+    'scheduled-sync': { doing: 'Syncing', name: 'scheduled sync' },
+    'feature refresh': { doing: 'Fetching the collection', name: 'refresh' },
+    derivation: { doing: 'Computing the dataset', name: 'run' },
 }
 
 /**
@@ -24,20 +23,55 @@ export function LatestJob({ job, ended }: Pick<FollowedJob, 'job' | 'ended'>) {
     const derivation = job.process === 'derivation'
     return (
         <div className={styles.job} role="status">
-            {derivation && isActive(job) ? (
+            {job.status === 'failed' ? (
+                <NoticeBox
+                    error
+                    title={`The last ${WHAT[job.process]?.name ?? 'job'} failed (started ${dateTime(job.created_at)})`}
+                >
+                    {job.error ?? (derivation ? 'Only an operator can see why.' : 'The job failed.')}
+                </NoticeBox>
+            ) : !isActive(job) ? (
+                <span className={styles.note}>{job.status === 'cancelled' ? 'Cancelled.' : 'Done.'}</span>
+            ) : derivation ? (
                 // A recipe's run reports no progress to draw.
                 <div className={styles.computing}>
                     <CircularLoader small />
-                    <span>{job.status === 'accepted' ? 'Waiting to start' : 'Computing the dataset'}…</span>
+                    <span>{job.status === 'accepted' ? 'Waiting to start' : doing(job)}…</span>
                 </div>
             ) : (
-                <JobState
-                    status={job.status}
-                    progress={job.progress}
-                    error={job.error ?? (derivation ? 'Only an operator can see why.' : null)}
-                    failed={`The last ${WHAT[job.process] ?? 'job'} failed (started ${dateTime(job.created_at)})`}
-                />
+                <Progress job={job} />
             )}
         </div>
     )
+}
+
+function Progress({ job }: { job: DatasetJob }) {
+    const { done, total, percent, message } = job.progress
+    const amount = percent ?? 0
+    const step = message ?? (job.status === 'accepted' ? 'Waiting to start' : 'Running')
+    return (
+        <>
+            <div>{doing(job)}</div>
+            <div
+                className={styles.bar}
+                role="progressbar"
+                aria-label={doing(job)}
+                aria-valuenow={Math.round(amount)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+            >
+                <div style={{ width: `${amount}%` }} />
+            </div>
+            <div className={styles.note}>{done && total ? `${step} · ${done} of ${total}` : step}</div>
+        </>
+    )
+}
+
+/** What the job does, over the range it was asked for: "Ingesting 2026-01 to latest". */
+function doing({ process, start, end }: DatasetJob): string {
+    const what = WHAT[process]?.doing ?? 'Updating the dataset'
+    if (start) {
+        return `${what} ${start} to ${end || 'latest'}`
+    }
+    return end ? `${what} up to ${end}` : what
 }

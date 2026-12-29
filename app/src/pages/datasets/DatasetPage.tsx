@@ -12,13 +12,15 @@ import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
 import { capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
 import { isDerived, isPrimary, producingWorkflow, releaseLabel } from '../dataSources/dataSource'
-import { datasetPath, licenceLabel, stacPath, useDataset, useTemplate, type Dataset, type Template } from './dataset'
+import { datasetPath, licenceOf, stacPath, useDataset, useTemplate, type Dataset, type Template } from './dataset'
 import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
 import { AddDataset } from './AddDataset'
+import { linked } from './facts'
 import { FetchForm } from './FetchForm'
 import { Ingest } from './IngestForm'
 import { useFollowedJob } from './job'
 import { LatestJob } from './LatestJob'
+import { LicencePanel } from './LicencePanel'
 import { RecipeSection, RunRecipe } from './RecipeSection'
 import { SyncPanel } from './SyncPanel'
 import styles from './DatasetPage.module.css'
@@ -55,14 +57,6 @@ function WithTemplate({ dataset, job }: { dataset: Dataset; job: ReactNode }) {
     }
     // The page still describes the dataset when its template cannot be read.
     return <Detail dataset={dataset} template={template.data ?? null} job={job} />
-}
-
-/** A fact as a link: an app page for a path, the address itself for a URL. */
-function linked(value: string, href: string | null | undefined): ReactNode {
-    if (!value || !href) {
-        return value
-    }
-    return href.startsWith('http') ? <a href={href}>{value}</a> : <Link to={href}>{value}</Link>
 }
 
 /**
@@ -132,6 +126,11 @@ function Detail({ dataset, template, job }: { dataset: Dataset; template: Templa
                 )}
                 <Provenance dataset={dataset} />
                 <Derived dataset={dataset} />
+                <LicencePanel
+                    licence={licenceOf(dataset, template)}
+                    attribution={template?.attribution}
+                    what={kind === 'vector' ? 'collection' : 'data'}
+                />
             </Columns>
         </>
     )
@@ -190,7 +189,6 @@ function about(
         ['Short name', dataset.short_name],
         ['Source', linked(dataset.source ?? '', dataset.source_url)],
         origin(kind, template),
-        ['Licence', linked(licenceLabel(dataset, template), dataset.license_url)],
         // From the record, which also holds the providers a computed table takes from its sources.
         ['Providers', (dataset.providers ?? []).map((provider) => provider.name).join(', ')],
     ]

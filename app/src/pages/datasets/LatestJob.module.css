@@ -6,3 +6,19 @@
     align-items: center;
     gap: var(--spacers-dp12);
 }
+.bar {
+    height: 6px;
+    margin: 6px 0;
+    overflow: hidden;
+    background: var(--colors-grey300);
+    border-radius: 3px;
+}
+.bar > div {
+    height: 100%;
+    background: var(--colors-blue700);
+    transition: width 0.3s;
+}
+.note {
+    color: var(--colors-grey700);
+    font-size: 13px;
+}

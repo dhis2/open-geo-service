@@ -74,19 +74,25 @@
     gap: var(--spacers-dp4);
     color: var(--colors-yellow900);
 }
-.licence {
-    margin: 0 0 var(--spacers-dp8);
-    font-weight: 500;
-}
 /* Doubled to outrank Tag's own `div` rule. */
 .notAdded.notAdded {
     background: transparent;
     border: 1px dashed var(--colors-grey500);
     color: var(--colors-grey700);
 }
-/* What adds the dataset now, in the frame its map will have. */
-.progress {
-    width: 100%;
-    padding: 0 var(--spacers-dp24);
+/* The frame the dataset's map will have, holding the progress of what adds it now. Doubled to
+   outrank the frame's own background. */
+.progress.progress {
+    padding: 0 min(60px, 12%);
+    background: var(--colors-grey300);
+    color: var(--colors-grey700);
     text-align: center;
+}
+.progress > * {
+    flex: 1;
+    margin: 0;
+}
+/* Darker than on a white panel, to show on the frame's grey. */
+.progress [role='progressbar'] {
+    background: var(--colors-grey400);
 }

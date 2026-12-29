@@ -16,6 +16,11 @@ const chirps = {
     period_type: 'daily',
     source: 'CHIRPS v3',
     source_url: 'https://www.chc.ucsb.edu/data/chirps3',
+    providers: [
+        { name: 'UCSB Climate Hazards Center', url: 'https://www.chc.ucsb.edu' },
+        { name: 'dynamical.org', url: 'https://dynamical.org' },
+    ],
+    attribution: 'Funk et al. (2026)',
     extents: { spatial: { bbox: [-180, -50, 180, 50] }, temporal: { begin: '1981-01-01' } },
     sync: { kind: 'temporal' },
     ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3DailyPlugin' },
@@ -41,7 +46,9 @@ const job = (status: string, more = {}) => ({
     process: 'ingestion',
     status,
     created_at: '2026-12-05T10:00:00Z',
-    progress: { message: status === 'successful' ? 'Ingested 365 periods' : 'Fetching', percent: 40 },
+    start: '2026-01-01',
+    end: null,
+    progress: { message: 'Wrote 2026-05-26', percent: 40, done: 146, total: 365 },
     error: null,
     ...more,
 })
@@ -71,6 +78,10 @@ test('describes a dataset not added yet, adds it, and turns into its page when t
     await screen.findByRole('heading', { name: 'Precipitation (CHIRPS3, daily)' }, { timeout: 5000 })
     expect(screen.getByText('From stations and satellites.')).toBeTruthy()
     expect(screen.getByText('CHIRPS v3').closest('a')?.getAttribute('href')).toBe(chirps.source_url)
+    // Each provider links to its own page.
+    const centre = screen.getByText('UCSB Climate Hazards Center')
+    expect(centre.getAttribute('href')).toBe('https://www.chc.ucsb.edu')
+    expect(centre.closest('dd')?.textContent).toBe('UCSB Climate Hazards Center, dynamical.org')
     expect(screen.getByText('not added')).toBeTruthy()
     expect(screen.getByText(/available 1981-01-01 – …/)).toBeTruthy()
     expect(screen.getByText(chirps.ingestion.plugin)).toBeTruthy()
@@ -79,15 +90,18 @@ test('describes a dataset not added yet, adds it, and turns into its page when t
     expect(screen.getByText(/centred on 0/)).toBeTruthy()
     expect(screen.getByText('Custom')).toBeTruthy()
     expect(screen.getByText('Serving or sharing this data requires attribution.')).toBeTruthy()
+    expect(screen.getByText('Credit: Funk et al. (2026)')).toBeTruthy()
 
     const start = (await screen.findByLabelText(/^Start/)) as HTMLInputElement
     expect(start.value).toBe('2025-12-05')
     fireEvent.change(start, { target: { value: '2026-01-01' } })
     // Nothing is held yet, so there is nothing to overwrite.
-    expect(screen.queryByText('Overwrite')).toBeNull()
+    expect(screen.queryByText('Overwrite if already ingested')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
 
-    expect(await screen.findByText('Fetching')).toBeTruthy()
+    expect(await screen.findByText('Ingesting 2026-01-01 to latest')).toBeTruthy()
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40')
+    expect(screen.getByText('Wrote 2026-05-26 · 146 of 365')).toBeTruthy()
     expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
         dataset_id: id,
         start: '2026-01-01',
@@ -106,7 +120,7 @@ test('describes a dataset not added yet, adds it, and turns into its page when t
     routes[`GET /datasets/${id}/latest-job`] = job('successful')
     // The dataset's page, without a reload, which still says how the job ended.
     expect(await screen.findByRole('heading', { name: 'Access' }, { timeout: 3000 })).toBeTruthy()
-    expect(screen.getByText('Ingested 365 periods')).toBeTruthy()
+    expect(screen.getByText('Done.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add dataset' })).toBeNull()
 })
 
@@ -158,7 +172,7 @@ test('shows why the server refuses an ingestion, and to every visitor why the la
     routes[`GET /datasets/${id}/latest-job`] = job('successful')
     renderApp(`/datasets/${id}`, routes)
     expect(await screen.findByRole('button', { name: 'Add dataset' })).toBeTruthy()
-    expect(screen.queryByText('Ingested 365 periods')).toBeNull()
+    expect(screen.queryByText('Done.')).toBeNull()
     expect(screen.getByText('not added')).toBeTruthy()
 
     // Nor is one that was cancelled a failure.
@@ -257,7 +271,8 @@ test('a feature collection is added through its refresh route, and shows what it
     expect(screen.getByText('vector')).toBeTruthy()
     expect(screen.getByText('subtype: county')).toBeTruthy()
     expect(screen.getByText('Serving or sharing this collection requires attribution and share-alike.')).toBeTruthy()
-    expect(screen.queryByText('Updates and display')).toBeNull()
+    expect(screen.queryByText('Display')).toBeNull()
+    expect(screen.getByText('Credit: © OpenStreetMap contributors')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Publish after fetching'))
     fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
@@ -302,7 +317,7 @@ const held = (id: string, status: string) => ({
 
 // As GET /datasets/{id}/latest-job answers for a recipe's run, an openEO job, which reports no progress.
 const run = (status: string, error: string | null = null) =>
-    job(status, { job_id: 'run-1', href: '/jobs/run-1', process: 'derivation', progress: {}, error })
+    job(status, { job_id: 'run-1', href: '/jobs/run-1', process: 'derivation', start: null, progress: {}, error })
 
 test('a derived dataset without a recipe, or that an openEO job saves, offers nothing to run', async () => {
     renderApp('/datasets/rain_normal', {
