@@ -5,40 +5,18 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from open_geo_service.ingestions.schemas import ArtifactCoverage, ArtifactVersion, RestrictedDataset
-from open_geo_service.shared.licences import STAC_LICENSE_OTHER
 
 
 class FeatureCollectionRecord(BaseModel):
     """One registered feature collection, as `GET /features` reports it.
 
-    Two kinds of fact meet here. Record-derived ones — count, geometry types, CRS, coverage,
-    version — describe what was actually stored, and are answerable for every collection.
-    Template-derived ones — licence, attribution, description — describe what the collection
-    *is*, and are only as good as the template that declared it.
+    What was stored: count, geometry types, CRS, coverage and version. What the collection *is*
+    (description, licence, providers) is in its STAC collection once published, else in its
+    template (`GET /data-sources/{id}`).
     """
 
     id: str = Field(description="Stable identifier of the collection, and the name it is loaded by.")
     name: str = Field(description="Display name of the collection.")
-    description: str | None = Field(
-        default=None,
-        description="Prose from the collection's template, where caveats about what the features mean belong.",
-    )
-    license: str = Field(
-        default=STAC_LICENSE_OTHER,
-        description=(
-            "SPDX identifier for the collection's licence, or 'other' when it has none. Never "
-            "absent: an undeclared licence reports 'other' rather than something that reads as "
-            "permissive."
-        ),
-    )
-    license_url: str | None = Field(default=None, description="URL of the licence text, when known.")
-    attribution: str | None = Field(
-        default=None,
-        description=(
-            "Required attribution for the collection. Not decoration: Overture divisions carry an "
-            "obligation from the OpenStreetMap data they incorporate."
-        ),
-    )
     id_property: str = Field(
         description=(
             "Property each feature is identified by. The value that becomes the location column "

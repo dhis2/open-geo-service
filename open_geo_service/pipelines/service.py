@@ -68,6 +68,8 @@ def destination_context(spec: PipelineSpec, bound: BoundWorkflow) -> Destination
 
 def bound_context(export_id: str, bound: BoundWorkflow) -> DestinationContext:
     """What *bound* binds, in the form a destination plugin reads, for results saved as *export_id*."""
+    from open_geo_service.ingestions.services import dataset_units
+
     datasets = []
     for dataset_id in bound.dataset_ids:
         dataset = dataset_record(dataset_id)
@@ -77,7 +79,7 @@ def bound_context(export_id: str, bound: BoundWorkflow) -> DestinationContext:
                 # A table has no variable; its name says what it holds.
                 variable=getattr(dataset, "variable", None) or getattr(dataset, "dataset_name", None),
                 cadence=getattr(dataset, "period_type", None),
-                units=getattr(dataset, "units", None),
+                units=dataset_units(dataset_id),
             )
         )
     return DestinationContext(

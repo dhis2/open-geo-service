@@ -91,11 +91,6 @@ def get_feature_template(template_id: str) -> dict[str, Any] | None:
     return copy.deepcopy(template) if template is not None else None
 
 
-def feature_templates_by_id() -> dict[str, dict[str, Any]]:
-    """Return feature templates keyed by id after one cached registry scan."""
-    return copy.deepcopy(_feature_templates_by_id_cached(*_registry_cache_key()))
-
-
 def _registry_cache_key() -> tuple[str | None, str | None, str | None]:
     """Describe the configured registry source so configuration changes invalidate the lookup."""
     config = api_config.get_config() or {}

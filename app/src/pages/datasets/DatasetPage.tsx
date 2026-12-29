@@ -5,14 +5,30 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
 import { useDatasets } from '../../api/queries'
-import { stacKey, useSourceFor, useStacCollection, useStacProcessing, useStacThumbnail } from '../../api/stac'
+import {
+    stacKey,
+    storedBytes,
+    useSourceFor,
+    useStacCollection,
+    useStacProcessing,
+    useStacThumbnail,
+} from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
-import { capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
-import { producingWorkflow, releaseLabel } from '../dataSources/dataSource'
-import { datasetPath, licenceLabel, stacPath, useDataset, useTemplate, type Dataset, type Template } from './dataset'
+import { bytes, capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
+import { producingWorkflow } from '../dataSources/dataSource'
+import {
+    datasetPath,
+    describe,
+    stacPath,
+    useDataset,
+    useTemplate,
+    type Dataset,
+    type Described,
+    type Template,
+} from './dataset'
 import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
 import { SyncPanel } from './SyncPanel'
 import styles from './DatasetPage.module.css'
@@ -57,6 +73,8 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
     // render, which it has when it reports on features.
     const onMap = kind !== 'table' || Boolean(collection?.renders)
     const rows = kind === 'table' ? collection?.['table:row_count'] : undefined
+    const described = describe(dataset, template, collection)
+    const stored = collection ? storedBytes(collection) : 0
     return (
         <>
             <PageHeader
@@ -86,20 +104,20 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                             <Updates dataset={dataset} template={template} />
                         </Section>
                         <Access dataset={dataset} onMap={onMap} />
-                        <Status dataset={dataset} template={template} />
+                        <Status dataset={dataset} template={template} release={described.release} />
                     </>
                 }
             >
                 {onMap && <Thumbnail dataset={dataset} />}
                 <Section title="Description">
-                    {dataset.description ? (
-                        paragraphs(dataset.description).map((text, index) => <p key={index}>{text}</p>)
+                    {described.description ? (
+                        paragraphs(described.description).map((text, index) => <p key={index}>{text}</p>)
                     ) : (
                         <p className={styles.note}>No description has been provided for this dataset.</p>
                     )}
                 </Section>
                 <Section title="About">
-                    <Facts rows={about(dataset, template, coverage !== null, rows)} />
+                    <Facts rows={about(dataset, template, described, coverage !== null, rows, stored)} />
                 </Section>
                 <Provenance dataset={dataset} />
                 <Derived dataset={dataset} />
@@ -138,8 +156,10 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
 function about(
     dataset: Dataset,
     template: Template | null,
+    described: Described,
     hasCoverage: boolean,
     rows: number | undefined,
+    stored: number,
 ): [string, ReactNode][] {
     const kind = datasetKind(dataset.itemType)
     const { xmin, ymin, xmax, ymax } = dataset.extent.spatial
@@ -148,22 +168,23 @@ function about(
         ['Identifier', dataset.dataset_id],
         ['Variable', dataset.variable],
         ['Standard name', template?.standard_name],
-        ['Units', isDimensionless(dataset.units) ? 'none (dimensionless)' : dataset.units],
+        ['Units', isDimensionless(described.units) ? 'none (dimensionless)' : described.units],
         // A table's size; its rows are under Access, as CSV and JSON.
         ['Rows', rows === undefined ? '' : rows.toLocaleString('en')],
+        // A published dataset's, from its collection's data assets.
+        ['Stored', stored ? bytes(stored) : ''],
         ['Cell methods', template?.cell_methods],
         // Under the title when there is a coverage; a climatology has none, so its period type
         // stays here rather than disappearing from the page.
         ['Period type', hasCoverage ? '' : dataset.period_type],
         ['Direction', template?.temporal_direction],
-        ['Resolution', dataset.resolution],
+        ['Resolution', described.resolution],
         ['Bounding box', [xmin, ymin, xmax, ymax].map((value) => value.toFixed(4)).join(', ')],
-        ['Short name', dataset.short_name],
-        ['Source', linked(dataset.source ?? '', dataset.source_url)],
+        ['Short name', described.shortName],
+        ['Source', linked(described.source ?? '', described.sourceUrl)],
         origin(kind, template),
-        ['Licence', linked(licenceLabel(dataset, template), dataset.license_url)],
-        // From the record, which also holds the providers a computed table takes from its sources.
-        ['Providers', (dataset.providers ?? []).map((provider) => provider.name).join(', ')],
+        ['Licence', linked(described.licence, described.licenceUrl)],
+        ['Providers', described.providers.join(', ')],
     ]
 }
 
@@ -355,7 +376,15 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     )
 }
 
-function Status({ dataset, template }: { dataset: Dataset; template: Template | null }) {
+function Status({
+    dataset,
+    template,
+    release,
+}: {
+    dataset: Dataset
+    template: Template | null
+    release: string | null
+}) {
     const raster = datasetKind(dataset.itemType) === 'raster'
     const classes = template?.classes ?? []
     const syncKind = template?.sync?.kind ?? ''
@@ -369,7 +398,7 @@ function Status({ dataset, template }: { dataset: Dataset; template: Template | 
                     ['Published', dateTime(dataset.publication.published_at)],
                     ['Last updated', dateTime(dataset.last_updated)],
                     ['Updates', UPDATES[syncKind] ?? syncKind],
-                    ['Release', releaseLabel(template)],
+                    ['Release', release],
                     // Above the scale it describes: the range is what makes the colours mean anything.
                     ['Display range', scaled ? <RangeLabel display={template?.display} /> : ''],
                     ['Colour scale', scaled ? colormapLabel(colormap) : ''],

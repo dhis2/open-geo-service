@@ -1198,10 +1198,8 @@ def test_a_table_template_is_listed_ingested_synced_and_described_by_its_templat
     assert [(row["feature_id"], row["period"]) for row in rows] == kept
 
     dataset = client.get("/datasets/district_rainfall").json()
-    assert dataset["description"] == "Monthly rainfall per district, from the met office's stations."
-    assert (dataset["license"], dataset["source"]) == ("CC-BY-4.0", "Met Office")
-    assert [provider["name"] for provider in dataset["providers"]] == ["Met Office"]
     stac = client.get("/stac/tables/district_rainfall/collection.json").json()
+    assert stac["description"] == "Monthly rainfall per district, from the met office's stations."
     assert stac["license"] == "CC-BY-4.0"
     assert stac["providers"][0] == {
         "name": "Met Office",

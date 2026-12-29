@@ -86,31 +86,9 @@ version it wrote:
     "dataset_id": "chirps3_precipitation_daily",
     "source_dataset_id": "chirps3_precipitation_daily",
     "dataset_name": "Precipitation (CHIRPS3)",
-    "short_name": "Precipitation",
-    "description": "Daily rainfall total over land at 5 km, from satellite estimates calibrated against station observations. Covers 60 degrees south to 60 degrees north from 1981 onwards.",
     "itemType": "coverage",
     "variable": "precip",
     "period_type": "daily",
-    "units": "mm",
-    "resolution": "5 km x 5 km",
-    "source": "CHIRPS v3, via dynamical.org",
-    "source_url": "https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/",
-    "license": "CC-BY-4.0",
-    "license_url": null,
-    "providers": [
-      {
-        "name": "UCSB Climate Hazards Center",
-        "description": null,
-        "roles": ["producer", "licensor"],
-        "url": "https://www.chc.ucsb.edu/data/chirps"
-      },
-      {
-        "name": "dynamical.org",
-        "description": "Mirror host: republishes CHIRPS3 final daily as an Icechunk Zarr store on AWS Open Data.",
-        "roles": ["processor", "host"],
-        "url": "https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/"
-      }
-    ],
     "extent": {
       "spatial": {
         "xmin": -13.52499751932919,
@@ -212,7 +190,9 @@ the caller may not read is not among `items`; it is named, by id and title only,
 {
   "kind": "DatasetList",
   "items": [ { "dataset_id": "chirps3_precipitation_daily", "...": "as in the ingestion response" } ],
-  "restricted": []
+  "restricted": [],
+  "stored_bytes": 52428800,
+  "unsized": 0
 }
 ```
 
@@ -224,12 +204,13 @@ Worth knowing about a dataset record:
   OGC collection than that.
 - `variable` and `period_type` are `null` together for a feature collection, which measures
   nothing and has no time axis.
-- `license` is an SPDX identifier, an SPDX expression for a table computed from several sources
-  (`CC-BY-4.0 AND ODbL-1.0`), or `other` for a licence without one. It is never absent: a template
-  that declares none reports `other`. `license_url` links the licence text where one is known, and
-  `providers` names the organisations that made the data.
-- `description` is the template's own prose, and says what the values mean
-  (`chirps3_precipitation_monthly` says it holds monthly totals).
+- A record is the dataset's operator state. What the dataset is, its description, units, licence
+  and providers, is in its STAC collection once it is published (the `stac` link), and in its data
+  source (`GET /data-sources/{id}`) before then. A raster's stored size is its collection's
+  `icechunk` asset's `file:size`; a table's or feature collection's, its `data` asset's.
+- The listing's `stored_bytes` totals what the listed datasets store, published or not, as
+  recorded when each was last written. `unsized` counts those with no recorded size, which make
+  the total a lower bound.
 - `extent` is the data actually held, not the configured extent.
 - `provisional_periods` lists the periods fetched from a source's preliminary product, to be
   replaced once their final version is expected (see
@@ -490,10 +471,6 @@ is named in `restricted`:
     {
       "id": "districts",
       "name": "District boundaries",
-      "description": "District boundaries from the national hierarchy.",
-      "license": "CC-BY-4.0",
-      "license_url": null,
-      "attribution": "Ministry of Health",
       "id_property": "orgUnitCode",
       "feature_count": 202,
       "geometry_types": ["Polygon"],
@@ -514,6 +491,8 @@ is named in `restricted`:
 
 Worth knowing:
 
+- **What a collection is has one place**, as for a dataset: its description, licence and providers are
+  in its STAC collection once published, and in its template (`GET /data-sources/{id}`) before then.
 - **A record is what makes a collection exist.** The listing reads records, never the filesystem,
   so a GeoParquet file placed in the store directory by hand does not appear. Unpublished
   collections are listed too: `/features` reports what the instance holds, and publication decides
@@ -702,7 +681,9 @@ extensions and assets it declares:
 | Data asset | `icechunk`, `application/vnd.zarr+icechunk` | `data`, `application/vnd.apache.parquet` |
 
 All carry the same envelope: the licence, a `license` link when it is a URL rather than an SPDX
-identifier, `providers`, and self, root and parent links.
+identifier, `providers`, and self, root and parent links. A `via` link to the source's page has the
+source's name as its title. A raster or feature collection whose source has releases gives the one the
+stored data was read from as `version`, such as `R2025A`.
 
 Worth knowing about a feature collection's document:
 

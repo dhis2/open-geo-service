@@ -11,15 +11,9 @@ const chirps = {
     dataset_id: 'chirps3_monthly',
     source_dataset_id: 'chirps3_monthly',
     dataset_name: 'Precipitation (CHIRPS3, monthly)',
-    description: 'First line\nwraps here.\n\nSecond paragraph.',
     itemType: 'coverage',
     variable: 'precip',
-    units: 'mm',
     period_type: 'monthly',
-    source: 'CHIRPS v3',
-    source_url: 'https://example.org/chirps',
-    license: 'CC-BY-4.0',
-    providers: [{ name: 'UCSB Climate Hazards Center', roles: [] }],
     extent,
     last_updated: '2026-09-01T07:58:03Z',
     links: [
@@ -44,7 +38,12 @@ const chirpsTemplate = {
     sync: { kind: 'temporal' },
     display: { colormap: 'blues', range: [0, 'p98'] },
     ingest: { format_hint: 'YYYY-MM' },
-    license: { label: 'CHC terms of use', url: null, obligations: null },
+    // Not shown: the dataset is published, so what it is comes from its STAC collection.
+    source: 'The template source',
+    short_name: 'The template short name',
+    resolution: 'The template resolution',
+    description: 'The template, not the collection.',
+    license: { label: 'CC-BY-4.0', url: null, obligations: null },
 }
 
 const plan = {
@@ -79,7 +78,21 @@ const raster = {
     'GET /data-sources/chirps3_monthly': chirpsTemplate,
     'GET /sync/chirps3_monthly/plan': plan,
     'GET /stac/rasters/chirps3_monthly/collection.json': {
-        assets: { thumbnail: { href: './thumbnail.png', roles: ['thumbnail'] } },
+        description: 'First line\nwraps here.\n\nSecond paragraph.',
+        license: 'other',
+        providers: [{ name: 'UCSB Climate Hazards Center', roles: ['producer'] }],
+        version: 'v3.0',
+        'cube:variables': {
+            precip: { unit: 'mm', attrs: { short_name: 'Precipitation', resolution: '5 km x 5 km' } },
+        },
+        assets: {
+            icechunk: { href: './data.icechunk/', roles: ['data'], 'file:size': 3 * 1024 * 1024 },
+            thumbnail: { href: './thumbnail.png', roles: ['thumbnail'] },
+        },
+        links: [
+            { rel: 'license', href: 'https://example.org/chc-terms', title: 'CHC terms of use' },
+            { rel: 'via', href: 'https://example.org/chirps', title: 'CHIRPS v3' },
+        ],
     },
 }
 
@@ -98,7 +111,10 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
         'GET /datasets': { items: [chirps, derivedTable] },
         'GET /stac/rasters/chirps3_monthly/collection.json': {
             ...raster['GET /stac/rasters/chirps3_monthly/collection.json'],
-            links: [{ rel: 'source_for', href: '../../tables/precip_districts/collection.json' }],
+            links: [
+                ...raster['GET /stac/rasters/chirps3_monthly/collection.json'].links,
+                { rel: 'source_for', href: '../../tables/precip_districts/collection.json' },
+            ],
         },
         'GET /schedules': noSchedules,
         'POST /sync/chirps3_monthly': new Response(JSON.stringify({ status: 'accepted', message: 'Sync queued' }), {
@@ -121,7 +137,14 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     )
     expect(screen.getByText('Monthly')).toBeTruthy()
     expect(screen.getByText('2024-01 – 2024-03')).toBeTruthy()
-    expect(screen.getByText('Second paragraph.')).toBeTruthy()
+    // What it is, from its STAC collection rather than its template.
+    expect(await screen.findByText('Second paragraph.')).toBeTruthy()
+    expect(screen.queryByText(/^The template/)).toBeNull()
+    expect(screen.getByText('Precipitation')).toBeTruthy()
+    expect(screen.getByText('5 km x 5 km')).toBeTruthy()
+    expect(screen.getByText('v3.0')).toBeTruthy()
+    expect(screen.getByText('mm')).toBeTruthy()
+    expect(screen.getByText('3.0 MB')).toBeTruthy()
     expect(screen.getByText('precipitation_flux')).toBeTruthy()
     expect(screen.getByText('80.0000, 26.0000, 88.0000, 30.0000')).toBeTruthy()
     expect(screen.getByText('Fetched from the data source').closest('a')?.getAttribute('href')).toBe(
@@ -129,8 +152,10 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     )
     expect(screen.getByText('CHIRPS v3').closest('a')?.getAttribute('href')).toBe('https://example.org/chirps')
     expect(screen.getByText('UCSB Climate Hazards Center')).toBeTruthy()
-    // The template's licence by its label, rather than the record's SPDX id.
-    expect(screen.getByText('CHC terms of use')).toBeTruthy()
+    // A licence without an SPDX id is `other` in STAC, so it is named by its link.
+    expect(screen.getByText('CHC terms of use').closest('a')?.getAttribute('href')).toBe(
+        'https://example.org/chc-terms',
+    )
     // Access: the map viewer and a pipeline in the app, the record's links but itself.
     expect(screen.getByText('View as map').getAttribute('href')).toBe('/map?dataset=chirps3_monthly')
     // A raster has no rows to list.
@@ -165,6 +190,25 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
         end: '2024-05',
         publish: true,
     })
+})
+
+test('describes an unpublished dataset by its template', async () => {
+    renderApp('/datasets/chirps3_monthly', {
+        ...raster,
+        'GET /datasets/chirps3_monthly': { ...chirps, links: [], publication: { status: 'unpublished' } },
+        'GET /data-sources/chirps3_monthly': {
+            ...chirpsTemplate,
+            source_url: 'https://example.org/template',
+            sync: { kind: 'release', version: { authority: 'chc', value: 'v2.0' } },
+        },
+        'GET /schedules': noSchedules,
+    })
+    expect((await screen.findByText('The template source')).closest('a')?.getAttribute('href')).toBe(
+        'https://example.org/template',
+    )
+    expect(screen.getByText('The template short name')).toBeTruthy()
+    expect(screen.getByText('The template resolution')).toBeTruthy()
+    expect(screen.getByText('v2.0')).toBeTruthy()
 })
 
 test('creates a schedule from the suggestion for its period type, as the simple choices', async () => {
@@ -276,8 +320,6 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
             source_dataset_id: 'precip_districts',
             dataset_name: 'Precipitation by district',
             itemType: 'table',
-            license: 'other',
-            license_url: null,
             links: [
                 { href: '/stac/tables/precip_districts/collection.json', rel: 'stac', title: 'STAC collection' },
                 { href: '/tables/precip_districts/rows?format=csv', rel: 'rows', title: 'Rows (CSV)' },
@@ -304,7 +346,7 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
             type: 'Collection',
             'table:row_count': 1234,
             renders: { default: { assets: ['data'] } },
-            assets: {},
+            assets: { data: { href: './data.parquet', roles: ['data'], 'file:size': 2048 } },
             providers: [
                 { name: 'UCSB Climate Hazards Center', roles: ['producer'] },
                 {
@@ -321,6 +363,7 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     }
     renderApp('/datasets/precip_districts', api)
     expect(await screen.findByText('1,234')).toBeTruthy()
+    expect(screen.getByText('2.0 KB')).toBeTruthy()
     expect(screen.queryByText(/Latest value/)).toBeNull()
     expect(screen.getByText('Rows (CSV)').getAttribute('href')).toBe('/tables/precip_districts/rows?format=csv')
     expect(screen.getByText('View as map').getAttribute('href')).toBe('/map?dataset=precip_districts')

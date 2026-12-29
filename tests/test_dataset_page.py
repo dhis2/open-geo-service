@@ -95,7 +95,7 @@ def test_a_feature_collection_reports_whether_a_refresh_would_run(
     monkeypatch.setattr(
         feature_services,
         "_build_record",
-        lambda collection_id, record, template: FeatureCollectionRecord(
+        lambda collection_id, record: FeatureCollectionRecord(
             id=collection_id,
             name="Districts",
             id_property="id",

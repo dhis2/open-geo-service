@@ -369,8 +369,8 @@ def _table_readme(dataset_id: str, artifact: ArtifactRecord, template: dict[str,
     for link in provenance._derived_from(artifact, where):
         marker = _RESTRICTED if link["title"] in restricted else ""
         lines.append(f"- Computed from: [{link['title']}]({link['href']}){marker}")
-    for source_url in provenance._source_pages(dataset_id, template):
-        lines.append(f"- Source: {source_url}")
+    for link in provenance._source_links(dataset_id, template):
+        lines.append(f"- Source: {link['href']}")
     lines.append(f"- Last updated: {artifact.created_at.isoformat()}")
 
     route = f"/tables/{path_segment(dataset_id)}/data.parquet"

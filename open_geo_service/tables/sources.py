@@ -18,7 +18,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.shared.licences import STAC_LICENSE_OTHER, DatasetLicence, declared_providers, parse_licence
+from open_geo_service.shared.licences import (
+    STAC_LICENSE_OTHER,
+    DatasetLicence,
+    declared_providers,
+    parse_licence,
+    source_name,
+)
 
 
 @dataclass(frozen=True)
@@ -41,7 +47,7 @@ class TableSources:
 
     @property
     def license(self) -> str:
-        """One SPDX identifier, an SPDX expression joining several with AND, or `other`, for `/datasets`.
+        """One SPDX identifier, an SPDX expression joining several with AND, or `other`, for the label.
 
         Values computed from several sources are bound by every source's licence, which an SPDX
         expression says. A source whose licence has no SPDX identifier, or declares none, makes it
@@ -105,12 +111,10 @@ class TableSources:
 
     @property
     def source(self) -> str | None:
-        """The sources' own names, joined, for the listing's `source`."""
-        from open_geo_service.ingestions.services import _template_source
-
+        """The sources' own names, joined, for the table's collection and README."""
         names: list[str] = []
         for template in self.templates:
-            name = _template_source(template)
+            name = source_name(template)
             if name is not None and name not in names:
                 names.append(name)
         return ", ".join(names) or None
