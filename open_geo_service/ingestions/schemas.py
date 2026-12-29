@@ -151,13 +151,6 @@ class ArtifactPublication(BaseModel):
     )
 
 
-GEOSERVICE_AUTHORITY = "geoservice"
-"""Version authority for a release Open Geo Service defines itself.
-
-A constant rather than a literal at each site, so the path that stamps a derived dataset's
-release and the planner that compares one cannot disagree about its spelling.
-"""
-
 AUTHORITY_PATTERN = r"^[a-z0-9]+([._-][a-z0-9]+)*$"
 """Shape of a version authority: a stable machine identifier, not a display label.
 

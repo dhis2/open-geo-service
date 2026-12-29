@@ -149,21 +149,6 @@ def iso_step_to_approx_hours(step: str) -> float:
     return result
 
 
-def time_chunk_for_iso_step(step: str) -> int:
-    """Return a suitable zarr time chunk size for a given ISO 8601 duration step.
-
-    Targets roughly one week of data for sub-daily steps, one month for daily/sub-weekly
-    steps, and one year for weekly and coarser steps.  This keeps individual chunk files
-    at a manageable size while covering a natural analysis window in one read.
-    """
-    hours = iso_step_to_approx_hours(step)
-    if hours < 24:
-        return max(1, round(24 * 7 / hours))  # ~1 week
-    if hours < 24 * 7:
-        return max(1, round(24 * 30 / hours))  # ~1 month
-    return max(1, round(24 * 365.25 / hours))  # ~1 year
-
-
 _WEEKLY_PERIOD_PATTERN = re.compile(r"^(?P<year>\d{4})-W(?P<week>\d{2})$")
 
 
@@ -172,14 +157,6 @@ def _normalize_datetime_for_period(value: datetime) -> datetime:
     if value.tzinfo is not None:
         return value.astimezone(UTC)
     return value
-
-
-def _coerce_numpy_datetime(value: object) -> datetime:
-    """Convert a numpy or Python datetime-like scalar to a datetime."""
-    if isinstance(value, datetime):
-        return value
-    np_value = np.datetime64(cast(Any, value))
-    return datetime.fromisoformat(np.datetime_as_string(np_value, unit="s"))
 
 
 def datetime_to_period_string(value: datetime, period_type: str) -> str:
@@ -510,9 +487,6 @@ def numpy_datetime_to_period_string(datetimes: np.ndarray[Any, Any], period_type
 # ---------------------------------------------------------------------------
 # Period reachability for exports (CLIM-1302)
 # ---------------------------------------------------------------------------
-
-EXPORT_PERIOD_TYPES = ("daily", "weekly", "monthly", "quarterly", "yearly")
-"""The DHIS2 periods an export can emit, in the dataset ``period_type`` vocabulary."""
 
 _EXPORT_PERIOD_ALIASES = {
     "day": "daily",

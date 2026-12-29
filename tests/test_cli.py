@@ -36,7 +36,7 @@ def uvicorn_kwargs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def test_the_defaults_bind_locally(uvicorn_kwargs: dict[str, Any]) -> None:
     from open_geo_service.cli import DEFAULT_HOST, DEFAULT_PORT, main
 
-    main()
+    main([])
 
     assert uvicorn_kwargs["app"] == "open_geo_service.main:service"
     assert uvicorn_kwargs["host"] == DEFAULT_HOST
@@ -51,7 +51,7 @@ def test_the_environment_reaches_uvicorn(monkeypatch: pytest.MonkeyPatch, uvicor
     monkeypatch.setenv("HOST", "127.0.0.1")
     monkeypatch.setenv("PORT", "8080")
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "10.0.0.0/8")
-    main()
+    main([])
 
     assert uvicorn_kwargs["host"] == "127.0.0.1"
     assert uvicorn_kwargs["port"] == 8080
@@ -85,6 +85,6 @@ def test_the_entry_point_does_not_own_the_root_path(
     from open_geo_service.cli import main
 
     monkeypatch.setenv("ROOT_PATH", "/geoservice")
-    main()
+    main([])
 
     assert "root_path" not in uvicorn_kwargs
