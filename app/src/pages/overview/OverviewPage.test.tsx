@@ -34,8 +34,8 @@ test('counts what the instance holds and describes the instance, with its extent
     renderApp('/', routes)
     expect(await screen.findByText('Sierra Leone')).toBeTruthy()
     expect(stat('Datasets')).toBe('2')
-    // What can be added here and is not held or being added: not the districts, nor a template with no recipe.
-    expect(stat('Datasets to add')).toBe('2')
+    // Whether or not they are held or being added, but not a template with no recipe.
+    expect(stat('Available datasets')).toBe('4')
     expect(stat('Workflows')).toBe('1')
 
     expect(screen.getByText('-13.5, 6.9, -10.1, 10.0')).toBeTruthy()

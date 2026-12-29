@@ -126,12 +126,6 @@ export function progressBySource({
     ])
 }
 
-/** The data sources whose dataset is still to be added: none held, being added or failed. */
-export function addable(sources: DataSource[], datasets: Schemas['DatasetListResponse']): DataSource[] {
-    const progress = progressBySource(datasets)
-    return sources.filter((s) => isOffered(s) && !progress.has(s.id))
-}
-
 /**
  * Whether a data source is computed from other datasets by a workflow, rather than fetched: its
  * template names the workflow that produces it, or an openEO job wrote it when it published the

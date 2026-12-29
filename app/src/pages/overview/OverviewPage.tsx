@@ -5,7 +5,7 @@ import { useAccount, useDatasets, useDataSources, useExtent, useInfo } from '../
 import { instanceUrl } from '../../app/config'
 import { Actions, READER_NOTE } from '../../components/Actions'
 import { Code, Facts, PageHeader, Section } from '../../components/Page'
-import { addable, type DataSource } from '../datasets/dataSource'
+import { isOffered, type DataSource } from '../datasets/dataSource'
 import { GLOBE_HEIGHT, GLOBE_WIDTH, globe } from './globe'
 import styles from './OverviewPage.module.css'
 
@@ -29,9 +29,10 @@ export function OverviewPage() {
                 {!reader && (
                     <Stat
                         to="/add-dataset"
-                        label="Datasets to add"
-                        value={figure(datasets, (held) =>
-                            figure(sources, (list) => String(addable(list as unknown as DataSource[], held).length)),
+                        label="Available datasets"
+                        // All the page it opens lists, those already added too.
+                        value={figure(sources, (list) =>
+                            String((list as unknown as DataSource[]).filter(isOffered).length),
                         )}
                     />
                 )}
