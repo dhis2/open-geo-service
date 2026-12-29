@@ -214,9 +214,9 @@ def _schedule_text(schedule: Any) -> str:
     return f"Sync: {described}" if described else f"Sync: {schedule.cron} ({schedule.timezone})"
 
 
-def _source_node(record: Any, dataset_id: str) -> GraphNode:
-    label = getattr(record, "source", None) or getattr(record, "source_dataset_id", None) or dataset_id
+def _source_node(record: Any, dataset_id: str, source_names: Mapping[str, str]) -> GraphNode:
     source_id = getattr(record, "source_dataset_id", None)
+    label = source_names.get(source_id or dataset_id) or source_id or dataset_id
     # Keyed on the template, not its display name: six ERA5-Land templates share the name
     # "ERA5-Land Reanalysis", and one box for all of them would link to whichever came first.
     return GraphNode(
@@ -302,19 +302,22 @@ def assemble_graph(
     destination_titles: Mapping[str, str] | None = None,
     workflow_titles: Mapping[str, str] | None = None,
     ingested: Collection[str] = (),
+    source_names: Mapping[str, str] | None = None,
     written: Mapping[str, tuple[str, str | None]] | None = None,
 ) -> AutomationGraph:
     """Build the graph from already-read inputs.
 
     ``recipes`` are those of derived datasets that exist, and ``refresh_jobs`` holds each one's
     latest refresh job by its output. ``ingested`` names the datasets fetched
-    from a data source, as opposed to produced by a workflow: only those get a data source box.
+    from a data source, as opposed to produced by a workflow: only those get a data source box,
+    labelled by its template's ``source`` in ``source_names``.
     ``written`` holds, by pipeline id, the dataset a pipeline's destination writes on this
     instance and the name its settings give it.
     """
     b = _Builder()
     destination_titles = destination_titles or {}
     workflow_titles = workflow_titles or {}
+    source_names = source_names or {}
     written = written or {}
 
     # The datasets a pipeline writes, first, so a step that reads one before its first write
@@ -329,7 +332,7 @@ def assemble_graph(
         node.status = _schedule_status(schedule)
         dataset = b.node(node)
         if record is not None:
-            source = b.node(_source_node(record, schedule.dataset_id))
+            source = b.node(_source_node(record, schedule.dataset_id, source_names))
             b.edge(source, dataset, "updates", _schedule_label(schedule), "schedule")
 
     for recipe in recipes:
@@ -401,11 +404,13 @@ def assemble_graph(
         )
         b.edge(workflow_node, destination, "delivers")
 
-    _add_provenance(b, datasets, ingested)
+    _add_provenance(b, datasets, ingested, source_names)
     return b.graph()
 
 
-def _add_provenance(b: _Builder, datasets: Mapping[str, Any], ingested: Collection[str]) -> None:
+def _add_provenance(
+    b: _Builder, datasets: Mapping[str, Any], ingested: Collection[str], source_names: Mapping[str, str]
+) -> None:
     """Give every ingested dataset in the graph its data source, wherever the graph reaches it.
 
     Decided once, after every step is in: a dataset only a recipe reads needs its origin as much
@@ -421,7 +426,7 @@ def _add_provenance(b: _Builder, datasets: Mapping[str, Any], ingested: Collecti
         record = datasets.get(node.ref)
         if record is None or node.ref not in ingested:
             continue
-        b.edge(b.node(_source_node(record, node.ref)), node.id, "origin")
+        b.edge(b.node(_source_node(record, node.ref, source_names)), node.id, "origin")
 
 
 def build_graph() -> AutomationGraph:
@@ -439,6 +444,11 @@ def build_graph() -> AutomationGraph:
         destination_titles=_read_destination_titles(),
         workflow_titles=_read_workflow_titles(),
         ingested=_read_ingested(datasets, templates),
+        source_names={
+            str(template["id"]): template["source"]
+            for template in templates or []
+            if isinstance(template.get("source"), str)
+        },
         written=_read_written(pipelines),
     )
 
@@ -535,9 +545,9 @@ def _read_datasets() -> dict[str, Any]:
 
 def _read_feature_names() -> dict[str, str]:
     try:
-        from open_geo_service.features.services import list_feature_collections
+        from open_geo_service.features.services import collection_names
 
-        return {item.id: item.name for item in list_feature_collections().items}
+        return collection_names()
     except Exception:
         _log.exception("Feature collections could not be listed for the automation graph")
         return {}

@@ -125,14 +125,13 @@ def write_table_thumbnail(record: ArtifactRecord, *, keep_on_error: bool = True)
 
     The latest period, or every value of a table with no period, coloured as `table_renders`
     says, over the feature collection's stored geometry; a feature without a value is drawn in
-    outline. Written to the same path as a raster's, so the datasets page,
-    `GET /datasets/{id}/thumbnail.png` and the STAC `thumbnail` asset pick it up.
+    outline. Written to the same path as a raster's, so the STAC `thumbnail` asset picks it up.
 
     A table with nothing its readers may see drawn (no values, or a collection they may not read)
     loses its thumbnail, since the old one shows what it no longer holds or may no longer show.
     The image exists only while it is safe for every reader of the table, rather than being checked
-    when it is served, so it stays safe wherever it is read: the thumbnail route, or a bucket
-    serving the catalog's files directly.
+    when it is served, so it stays safe wherever it is read: `/stac`, or a bucket serving the
+    catalog's files directly.
     **Never raises**; an error keeps the old thumbnail, as for a raster or a feature collection,
     unless *keep_on_error* is false.
     """

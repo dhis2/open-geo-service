@@ -27,7 +27,7 @@ entry is a page of its own, an address that can be bookmarked and shared.
 
 | Page                      | What it shows                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview** (`/app/`)    | The instance's extent on a globe, counts of its datasets, of all it can hold and of workflows, plus access mode and version |
+| **Overview** (`/app/`)    | The instance's extent on a globe, counts of its datasets, of all it can hold and of workflows, the data its datasets store, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds or is adding, with temporal coverage and status |
 | **Add a dataset** (`/app/add-dataset`) | The datasets this instance can add, in a window over the Datasets page, opened with **Add dataset**. Selecting one opens its [dataset page](#the-dataset-page-appdatasetsdataset_id), which has the form that adds it |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |

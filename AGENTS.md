@@ -25,6 +25,7 @@ open_geo_service/
   data_accessor/    # open a raster's Icechunk store for read (accessor.py)
   data_registry/    # raster dataset template loading
   ingestions/       # artifact lifecycle: create, list, sync, publish
+  instance_init/    # geoservice init: the files a new instance starts from, and their templates
   instance_manifest/ # `geoservice export` / `apply`: an instance's datasets, access, schedules and pipelines, through its API
   features/         # feature collection store, GeoParquet reader, GET /features
   tables/           # table store, schemas, templates and their ingest, GET /tables

@@ -22,6 +22,7 @@ from open_geo_service.ingestions.schemas import (
     ArtifactRecord,
     ArtifactRequestScope,
     ArtifactStatistics,
+    ArtifactVersion,
     CoverageSpatial,
     CoverageTemporal,
     PublicationStatus,
@@ -1218,6 +1219,34 @@ def test_cf_extension_is_not_declared_when_no_cf_attrs_are_present(
     assert document_parts.CF_EXTENSION not in payload["stac_extensions"]
 
 
+def test_a_collection_has_its_templates_short_name_and_resolution_and_the_stored_release(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The release is the stored data's, not the one its template names now."""
+    artifact = _artifact(artifact_id="rel1")
+    artifact.version = ArtifactVersion(value="v2.0.7", authority="esa-cci-lc")
+    template = {
+        "short_name": "Land cover class",
+        "resolution": "300 m x 300 m",
+        "sync": {"kind": "release", "version": {"value": "v2.1.1", "authority": "esa-cci-lc"}},
+    }
+    _stub_with_template(monkeypatch, artifact, template)
+
+    payload = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
+
+    assert payload["cube:variables"]["precip"]["attrs"] == {
+        "short_name": "Land cover class",
+        "resolution": "300 m x 300 m",
+    }
+    assert payload["version"] == "v2.0.7"
+    for name in ("stac_version_v1.2.0.json", "stac_datacube_v2.3.0.json"):
+        jsonschema.validate(payload, json.loads((Path(__file__).parent / "data" / name).read_text()))
+
+    _stub_with_template(monkeypatch, artifact.model_copy(update={"version": None}), template)
+    unversioned = client.get("/stac/rasters/chirps3_precipitation_daily/collection.json").json()
+    assert "version" not in unversioned and document_parts.VERSION_EXTENSION not in unversioned["stac_extensions"]
+
+
 # -- licence, providers and the licence link (CLIM-946) ------------------------------------
 
 
@@ -1454,7 +1483,7 @@ def test_a_workflow_output_links_the_sources_of_its_inputs(client: TestClient, m
     """
     source_page = "https://www.chc.ucsb.edu/data/chirps3"
     templates: dict[str, dict] = {
-        "precip_monthly": {"period_type": "monthly", "source_url": source_page},
+        "precip_monthly": {"period_type": "monthly", "source": "CHIRPS v3", "source_url": source_page},
         "precip_normal": {"period_type": "monthly", "source": "Derived (climate_normal workflow)"},
         "precip_anomaly": {"period_type": "monthly", "source": "Derived (climate_anomaly workflow)"},
     }
@@ -1477,5 +1506,8 @@ def test_a_workflow_output_links_the_sources_of_its_inputs(client: TestClient, m
 
     payload = client.get("/stac/rasters/precip_anomaly/collection.json").json()
 
-    assert [link["href"] for link in payload["links"] if link["rel"] == "via"] == [source_page]
+    # Titled with the source's own name, not the workflow's.
+    assert [(link["href"], link["title"]) for link in payload["links"] if link["rel"] == "via"] == [
+        (source_page, "CHIRPS v3")
+    ]
     assert payload["providers"][-1]["roles"] == ["processor", "host"]

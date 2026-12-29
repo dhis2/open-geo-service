@@ -17,7 +17,7 @@ export function LicencePanel({
     what,
 }: {
     licence: Licence | null | undefined
-    attribution?: string
+    attribution?: string | null
     /** What it covers, as the sentence names it. */
     what: 'data' | 'collection'
 }) {

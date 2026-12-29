@@ -482,18 +482,6 @@
       "title": "Dataset Name",
       "type": "string"
      },
-     "description": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Longer prose description from the dataset template, where the caveats about what the values mean belong.",
-      "title": "Description"
-     },
      "extent": {
       "$ref": "#/components/schemas/ArtifactCoverage",
       "description": "Current covered spatial and temporal extent of the dataset."
@@ -507,24 +495,6 @@
       "format": "date-time",
       "title": "Last Updated",
       "type": "string"
-     },
-     "license": {
-      "default": "other",
-      "description": "SPDX identifier for the dataset's licence, or 'other' when the licence has no SPDX identifier. A table computed from several sources is bound by each, so it reports an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.",
-      "title": "License",
-      "type": "string"
-     },
-     "license_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "URL of the licence text, when known.",
-      "title": "License Url"
      },
      "links": {
       "description": "Available API access links for this managed dataset.",
@@ -557,14 +527,6 @@
       ],
       "description": "How the dataset was produced, for one produced by a workflow; None when ingested."
      },
-     "providers": {
-      "description": "Organisations that made the data, from its template; for a computed table, from the datasets it was computed from.",
-      "items": {
-       "$ref": "#/components/schemas/DatasetProvider"
-      },
-      "title": "Providers",
-      "type": "array"
-     },
      "provisional_periods": {
       "description": "Periods whose values come from the source's preliminary product and will be replaced by a sync once the final version is expected.",
       "items": {
@@ -577,7 +539,7 @@
       "$ref": "#/components/schemas/DatasetPublication",
       "description": "Publication summary for this managed dataset."
      },
-     "resolution": {
+     "refresh_blocked": {
       "anyOf": [
        {
         "type": "string"
@@ -586,61 +548,13 @@
         "type": "null"
        }
       ],
-      "description": "Native spatial resolution summary.",
-      "title": "Resolution"
-     },
-     "short_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Short display name of the dataset.",
-      "title": "Short Name"
-     },
-     "source": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Upstream source name.",
-      "title": "Source"
+      "description": "Why `POST /features/{id}/refresh` would be refused for a feature collection, such as 'no provider on this instance fetches it'. None when a refresh would run, and for a raster or table.",
+      "title": "Refresh Blocked"
      },
      "source_dataset_id": {
       "description": "Id of the data source this managed dataset was created from.",
       "title": "Source Dataset Id",
       "type": "string"
-     },
-     "source_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Upstream source documentation URL.",
-      "title": "Source Url"
-     },
-     "units": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Units of the primary variable.",
-      "title": "Units"
      },
      "variable": {
       "anyOf": [
@@ -888,12 +802,7 @@
           "published_at": "2026-03-27T08:40:24.346357Z",
           "status": "published"
          },
-         "resolution": "5 km x 5 km",
-         "short_name": "Total precipitation",
-         "source": "CHIRPS v3",
          "source_dataset_id": "chirps3_precipitation_daily",
-         "source_url": "https://www.chc.ucsb.edu/data/chirps3",
-         "units": "mm",
          "variable": "precip"
         }
        ]
@@ -928,6 +837,20 @@
       },
       "title": "Restricted",
       "type": "array"
+     },
+     "stored_bytes": {
+      "default": 0,
+      "description": "Bytes the listed datasets store, published or not, as recorded when each was last written; nothing is measured on request. A dataset counted in `unsized` adds nothing.",
+      "minimum": 0.0,
+      "title": "Stored Bytes",
+      "type": "integer"
+     },
+     "unsized": {
+      "default": 0,
+      "description": "Listed datasets with no recorded size, written before sizes were recorded or from a store that could not be read, so `stored_bytes` is a lower bound when this is not 0.",
+      "minimum": 0.0,
+      "title": "Unsized",
+      "type": "integer"
      }
     },
     "title": "DatasetListResponse",
@@ -1018,53 +941,6 @@
     "title": "DatasetProvenance",
     "type": "object"
    },
-   "DatasetProvider": {
-    "description": "An organisation that made or published a dataset's data, as its template declares it.",
-    "properties": {
-     "description": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "What the organisation did for this data.",
-      "title": "Description"
-     },
-     "name": {
-      "description": "Name of the organisation.",
-      "title": "Name",
-      "type": "string"
-     },
-     "roles": {
-      "description": "STAC provider roles, such as producer or licensor, when declared.",
-      "items": {
-       "type": "string"
-      },
-      "title": "Roles",
-      "type": "array"
-     },
-     "url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "The organisation's home page.",
-      "title": "Url"
-     }
-    },
-    "required": [
-     "name"
-    ],
-    "title": "DatasetProvider",
-    "type": "object"
-   },
    "DatasetPublication": {
     "description": "Public publication summary for a managed dataset.",
     "properties": {
@@ -1093,7 +969,7 @@
     "type": "object"
    },
    "DatasetRecord": {
-    "description": "Native FastAPI view of a managed dataset.",
+    "description": "A managed dataset's operator state.\n\nWhat the dataset is (description, licence, providers, units) is not repeated here: a published\ndataset's STAC collection says it, and an unpublished one's dataset template.",
     "properties": {
      "dataset_id": {
       "description": "Stable public identifier for the managed dataset.",
@@ -1104,18 +980,6 @@
       "description": "Full display name of the dataset.",
       "title": "Dataset Name",
       "type": "string"
-     },
-     "description": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Longer prose description from the dataset template, where the caveats about what the values mean belong.",
-      "title": "Description"
      },
      "extent": {
       "$ref": "#/components/schemas/ArtifactCoverage",
@@ -1130,24 +994,6 @@
       "format": "date-time",
       "title": "Last Updated",
       "type": "string"
-     },
-     "license": {
-      "default": "other",
-      "description": "SPDX identifier for the dataset's licence, or 'other' when the licence has no SPDX identifier. A table computed from several sources is bound by each, so it reports an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.",
-      "title": "License",
-      "type": "string"
-     },
-     "license_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "URL of the licence text, when known.",
-      "title": "License Url"
      },
      "links": {
       "description": "Available API access links for this managed dataset.",
@@ -1169,14 +1015,6 @@
       "description": "Temporal period type of the dataset, for example daily or yearly. None for a dataset with no temporal axis, such as a boundary set.",
       "title": "Period Type"
      },
-     "providers": {
-      "description": "Organisations that made the data, from its template; for a computed table, from the datasets it was computed from.",
-      "items": {
-       "$ref": "#/components/schemas/DatasetProvider"
-      },
-      "title": "Providers",
-      "type": "array"
-     },
      "provisional_periods": {
       "description": "Periods whose values come from the source's preliminary product and will be replaced by a sync once the final version is expected.",
       "items": {
@@ -1189,70 +1027,10 @@
       "$ref": "#/components/schemas/DatasetPublication",
       "description": "Publication summary for this managed dataset."
      },
-     "resolution": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Native spatial resolution summary.",
-      "title": "Resolution"
-     },
-     "short_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Short display name of the dataset.",
-      "title": "Short Name"
-     },
-     "source": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Upstream source name.",
-      "title": "Source"
-     },
      "source_dataset_id": {
       "description": "Id of the data source this managed dataset was created from.",
       "title": "Source Dataset Id",
       "type": "string"
-     },
-     "source_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Upstream source documentation URL.",
-      "title": "Source Url"
-     },
-     "units": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Units of the primary variable.",
-      "title": "Units"
      },
      "variable": {
       "anyOf": [
@@ -1706,69 +1484,13 @@
     "title": "ExtentRecord",
     "type": "object"
    },
-   "FeatureCollectionListResponse": {
-    "description": "Envelope response for registered feature collections.",
-    "properties": {
-     "items": {
-      "description": "Feature collections registered in this Open Geo Service instance. A GeoParquet file in the store directory that nothing registered is not one of these: the listing reads records, never the filesystem.",
-      "items": {
-       "$ref": "#/components/schemas/FeatureCollectionRecord"
-      },
-      "title": "Items",
-      "type": "array"
-     },
-     "kind": {
-      "default": "FeatureCollectionList",
-      "description": "Self-describing envelope type for this collection response.",
-      "examples": [
-       "FeatureCollectionList"
-      ],
-      "title": "Kind",
-      "type": "string"
-     },
-     "restricted": {
-      "description": "Restricted feature collections the caller may not read, by id and title only; reading them needs sign-in as one of their readers.",
-      "items": {
-       "$ref": "#/components/schemas/RestrictedDataset"
-      },
-      "title": "Restricted",
-      "type": "array"
-     }
-    },
-    "title": "FeatureCollectionListResponse",
-    "type": "object"
-   },
    "FeatureCollectionRecord": {
-    "description": "One registered feature collection, as `GET /features` reports it.\n\nTwo kinds of fact meet here. Record-derived ones \u2014 count, geometry types, CRS, coverage,\nversion \u2014 describe what was actually stored, and are answerable for every collection.\nTemplate-derived ones \u2014 licence, attribution, description \u2014 describe what the collection\n*is*, and are only as good as the template that declared it.",
+    "description": "One registered feature collection, as `POST /features/{id}/refresh` answers it.\n\nWhat was stored: count, geometry types, CRS, coverage and version. What the collection *is*\n(description, licence, providers) is in its STAC collection once published, else in its\ntemplate (`GET /data-sources/{id}`).",
     "properties": {
-     "attribution": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Required attribution for the collection. Not decoration: Overture divisions carry an obligation from the OpenStreetMap data they incorporate.",
-      "title": "Attribution"
-     },
      "crs": {
       "description": "Coordinate reference system the geometry is stored in.",
       "title": "Crs",
       "type": "string"
-     },
-     "description": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Prose from the collection's template, where caveats about what the features mean belong.",
-      "title": "Description"
      },
      "extent": {
       "$ref": "#/components/schemas/ArtifactCoverage",
@@ -1803,24 +1525,6 @@
       "title": "Last Updated",
       "type": "string"
      },
-     "license": {
-      "default": "other",
-      "description": "SPDX identifier for the collection's licence, or 'other' when it has none. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.",
-      "title": "License",
-      "type": "string"
-     },
-     "license_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "URL of the licence text, when known.",
-      "title": "License Url"
-     },
      "name": {
       "description": "Display name of the collection.",
       "title": "Name",
@@ -1830,18 +1534,6 @@
       "description": "Name of the geometry column in the stored file.",
       "title": "Primary Geometry",
       "type": "string"
-     },
-     "refresh_blocked": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Why `POST /features/{id}/refresh` would be refused, such as 'no provider on this instance fetches it'; None when a refresh would run. Only `GET /features/{id}` answers it: the listing leaves it None rather than check every collection's provider.",
-      "title": "Refresh Blocked"
      },
      "version": {
       "anyOf": [
@@ -5997,42 +5689,6 @@
     ]
    }
   },
-  "/datasets/{dataset_id}/thumbnail.png": {
-   "get": {
-    "description": "Serve a dataset's thumbnail, the image its STAC collection points at.\n\n404 only when no thumbnail has ever been produced: a dataset not yet ingested, or a first\nrender that failed or found nothing to draw. It is a \"no preview\" answer rather than a\nserver fault. A later run that fails to render, or whose chosen slice is entirely missing,\nleaves the previous image in place, so a 200 here can be a run or more stale \u2014 see\n`write_dataset_thumbnail`. The STAC collection only advertises the asset when the file is\nthere, so a client following a published href does not meet the 404.",
-    "operationId": "get_dataset_thumbnail_datasets__dataset_id__thumbnail_png_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "dataset_id",
-      "required": true,
-      "schema": {
-       "title": "Dataset Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Dataset Thumbnail",
-    "tags": [
-     "Datasets"
-    ]
-   }
-  },
   "/exports/{export_id}": {
    "post": {
     "description": "Queue delivery of a completed source job's saved export payload.\n\nReusing an idempotency key with identical content returns the existing\ndelivery; different content is a conflict.",
@@ -6179,143 +5835,6 @@
     "summary": "Get Extent",
     "tags": [
      "Extent"
-    ]
-   }
-  },
-  "/features": {
-   "get": {
-    "description": "List the feature collections this instance holds.\n\nRegistered collections only. A GeoParquet file placed in the store directory by hand does\nnot appear: a record is what brings a collection into existence, so the store directory is\nnot an inbox.",
-    "operationId": "list_feature_collections_features_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/FeatureCollectionListResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Feature Collections",
-    "tags": [
-     "Features"
-    ]
-   }
-  },
-  "/features/{collection_id}": {
-   "get": {
-    "description": "Return one registered feature collection.",
-    "operationId": "get_feature_collection_features__collection_id__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "collection_id",
-      "required": true,
-      "schema": {
-       "title": "Collection Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/FeatureCollectionRecord"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Feature Collection",
-    "tags": [
-     "Features"
-    ]
-   }
-  },
-  "/features/{collection_id}/data.parquet": {
-   "get": {
-    "description": "Serve the GeoParquet a published collection is stored as.\n\nThe href its STAC collection advertises as the `data` asset, so a client that reads the\ncatalogue can fetch the bytes it describes. The whole file: windowed reads are the reader's\njob inside a workflow, and a query surface over collections is not this ticket's.\n\nThe path comes from the registered record \u2014 see `published_collection_file_or_404`.",
-    "operationId": "download_feature_collection_features__collection_id__data_parquet_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "collection_id",
-      "required": true,
-      "schema": {
-       "title": "Collection Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Download Feature Collection",
-    "tags": [
-     "Features"
-    ]
-   }
-  },
-  "/features/{collection_id}/data.pmtiles": {
-   "get": {
-    "description": "Serve the PMTiles archive the map viewer draws a published collection from.\n\nRange requests are answered by `FileResponse`, which is all a PMTiles reader needs: it\nfetches the header and the tiles in view, never the whole archive. Advertised as the\ncollection's `tiles` STAC asset whenever it exists.",
-    "operationId": "download_feature_tiles_features__collection_id__data_pmtiles_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "collection_id",
-      "required": true,
-      "schema": {
-       "title": "Collection Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Download Feature Tiles",
-    "tags": [
-     "Features"
     ]
    }
   },
@@ -7576,7 +7095,7 @@
   },
   "/pipelines/workflows": {
    "get": {
-    "description": "The workflows a pipeline can run, each parameter described as a field.\n\nA stored workflow is listed only to its owner and operators, as `GET /process_graphs` lists it.\n\nThe datasets a `dataset` field takes are the published ones of its `item_type` in\n`GET /datasets`, and a `features` field takes a collection from `GET /features`.",
+    "description": "The workflows a pipeline can run, each parameter described as a field.\n\nA stored workflow is listed only to its owner and operators, as `GET /process_graphs` lists it.\n\nThe datasets a `dataset` field takes are the published ones of its `item_type` in\n`GET /datasets`, and a `features` field takes one with `itemType` `feature`.",
     "operationId": "workflows_for_pipelines_pipelines_workflows_get",
     "responses": {
      "200": {
@@ -9795,42 +9314,6 @@
      "Tables"
     ],
     "x-closed-on-reader": true
-   }
-  },
-  "/tables/{dataset_id}/data.parquet": {
-   "get": {
-    "description": "Serve the Parquet file holding a published table dataset's current values.\n\nThe `data` asset of its STAC collection: the one file the store keeps, as the record names it.",
-    "operationId": "download_table_tables__dataset_id__data_parquet_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "dataset_id",
-      "required": true,
-      "schema": {
-       "title": "Dataset Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Download Table",
-    "tags": [
-     "Tables"
-    ]
    }
   },
   "/tables/{dataset_id}/rows": {

@@ -86,31 +86,9 @@ version it wrote:
     "dataset_id": "chirps3_precipitation_daily",
     "source_dataset_id": "chirps3_precipitation_daily",
     "dataset_name": "Precipitation (CHIRPS3)",
-    "short_name": "Precipitation",
-    "description": "Daily rainfall total over land at 5 km, from satellite estimates calibrated against station observations. Covers 60 degrees south to 60 degrees north from 1981 onwards.",
     "itemType": "coverage",
     "variable": "precip",
     "period_type": "daily",
-    "units": "mm",
-    "resolution": "5 km x 5 km",
-    "source": "CHIRPS v3, via dynamical.org",
-    "source_url": "https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/",
-    "license": "CC-BY-4.0",
-    "license_url": null,
-    "providers": [
-      {
-        "name": "UCSB Climate Hazards Center",
-        "description": null,
-        "roles": ["producer", "licensor"],
-        "url": "https://www.chc.ucsb.edu/data/chirps"
-      },
-      {
-        "name": "dynamical.org",
-        "description": "Mirror host: republishes CHIRPS3 final daily as an Icechunk Zarr store on AWS Open Data.",
-        "roles": ["processor", "host"],
-        "url": "https://dynamical.org/catalog/ucsb-chc-chirps-analysis-final/"
-      }
-    ],
     "extent": {
       "spatial": {
         "xmin": -13.52499751932919,
@@ -216,7 +194,9 @@ the caller may not read is not among `items`; it is named, by id and title only,
   "restricted": [],
   "pending": [
     { "id": "chirps3_precipitation_monthly", "name": "Precipitation (CHIRPS3, monthly)", "itemType": "coverage", "status": "adding" }
-  ]
+  ],
+  "stored_bytes": 52428800,
+  "unsized": 0
 }
 ```
 
@@ -232,18 +212,19 @@ Worth knowing about a dataset record:
   OGC collection than that.
 - `variable` and `period_type` are `null` together for a feature collection, which measures
   nothing and has no time axis.
-- `license` is an SPDX identifier, an SPDX expression for a table computed from several sources
-  (`CC-BY-4.0 AND ODbL-1.0`), or `other` for a licence without one. It is never absent: a template
-  that declares none reports `other`. `license_url` links the licence text where one is known, and
-  `providers` names the organisations that made the data.
-- `description` is the template's own prose, and says what the values mean
-  (`chirps3_precipitation_monthly` says it holds monthly totals).
+- A record is the dataset's operator state. What the dataset is, its description, units, licence
+  and providers, is in its STAC collection once it is published (the `stac` link), and in its data
+  source (`GET /data-sources/{id}`) before then. A raster's stored size is its collection's
+  `icechunk` asset's `file:size`; a table's or feature collection's, its `data` asset's.
+- The listing's `stored_bytes` totals what the listed datasets store, published or not, as
+  recorded when each was last written. `unsized` counts those with no recorded size, which make
+  the total a lower bound.
 - `extent` is the data actually held, not the configured extent.
 - `provisional_periods` lists the periods fetched from a source's preliminary product, to be
   replaced once their final version is expected (see
   [Preliminary periods](architecture.md#preliminary-periods)).
-- `links` has `self`; `stac`, the dataset's STAC collection, once it is published; `features` for a
-  published feature collection; and two `rows` links, CSV and JSON, for a published table.
+- `links` has `self`; `stac`, the dataset's STAC collection, once it is published; and two
+  `rows` links, CSV and JSON, for a published table.
   A raster's Icechunk repository is named by its STAC collection's `icechunk` asset rather than
   linked here.
 
@@ -278,12 +259,13 @@ A cancelled job is returned only when the dataset has no other, so it does not h
 
 ### Thumbnails
 
-`GET /datasets/{dataset_id}/thumbnail.png` serves a PNG preview: one representative slice of a
-raster, styled with the template's `display.colormap`, longest side 1024 px, missing values
-transparent; for a feature collection or a table, its features. It is written after each
-ingest, sync, refresh or table write. The route answers `404` only when none has been produced yet. A later run
-that fails to draw leaves the previous image, so a thumbnail can be a run or more out of date. The
-STAC collection names it as its `thumbnail` asset only while the image exists.
+A published dataset's PNG preview is served beside its STAC collection, at
+`/stac/{kind}/{dataset_id}/thumbnail.png`: one representative slice of a raster, styled with the
+template's `display.colormap`, longest side 1024 px, missing values transparent; for a feature
+collection or a table, its features. It is written after each ingest, sync, refresh or table
+write. A later run that fails to draw leaves the previous image, so a thumbnail can be a run or
+more out of date. The STAC collection names it as its `thumbnail` asset only while the image
+exists.
 
 ### Delete a dataset
 
@@ -504,66 +486,40 @@ when it fetches rather than returning `waiting_for_source`.
 
 ## Feature collections
 
-`GET /features` lists the feature collections this instance holds, such as boundaries and health
-facilities, stored as GeoParquet. They are also listed under `/datasets` with `itemType: "feature"`;
-`/features` is where the vector facts are. As on `/datasets`, a collection the caller may not read
-is named in `restricted`:
+A feature collection, such as boundaries or health facilities, is stored as GeoParquet. It is listed
+under `/datasets` with `itemType: "feature"`, published or not, and `GET /datasets/{dataset_id}` adds
+`refresh_blocked`: why a refresh would be refused, or `null` when it would run.
 
-```json
-{
-  "kind": "FeatureCollectionList",
-  "items": [
-    {
-      "id": "districts",
-      "name": "District boundaries",
-      "description": "District boundaries from the national hierarchy.",
-      "license": "CC-BY-4.0",
-      "license_url": null,
-      "attribution": "Ministry of Health",
-      "id_property": "orgUnitCode",
-      "feature_count": 202,
-      "geometry_types": ["Polygon"],
-      "primary_geometry": "geometry",
-      "crs": "EPSG:4326",
-      "version": null,
-      "extent": {
-        "spatial": { "xmin": -13.5, "ymin": 6.9, "xmax": -10.1, "ymax": 10.0 },
-        "temporal": { "start": null, "end": null }
-      },
-      "last_updated": "2026-09-21T10:14:02.118330Z",
-      "refresh_blocked": null
-    }
-  ],
-  "restricted": []
-}
-```
+What it holds is in its STAC collection once it is published:
 
-Worth knowing:
+| Field | Holds |
+| --- | --- |
+| `table:row_count` | The number of features |
+| `table:primary_key` | The property each feature is identified by. Its value becomes the location column of an export, so it must identify exactly one feature |
+| `table:primary_geometry` | The geometry column. Its entry in `table:columns` lists the geometry types as `vector:geometry_types`, left out when the file declares none |
+| `proj:code` | The CRS the geometry is stored in |
+| `version` | The release it was read from, when its source has releases |
 
-- **A record is what makes a collection exist.** The listing reads records, never the filesystem,
-  so a GeoParquet file placed in the store directory by hand does not appear. Unpublished
-  collections are listed too: `/features` reports what the instance holds, and publication decides
-  what the catalogs advertise.
-- `id_property` names the property each feature is identified by. Its value becomes the location
-  column of an export, so it must identify exactly one feature.
-- `crs` is the CRS the geometry is stored in. A collection in a projected CRS reports its own
-  extent under `extent.spatial` and the WGS 84 one under `extent.spatial_wgs84`, as a raster does.
-- `geometry_types` is read from the stored file's metadata. An empty list means the file declares
-  none, not that it has no geometry.
+A record is what makes a collection exist: a GeoParquet file placed in the data folder by hand does
+not appear.
 
 `POST /features/{collection_id}/refresh?publish=true` fetches a collection from its template's
 provider, creating or replacing it. It is `404` for an unknown template and `400` for one naming a
 provider this instance does not have, both before anything runs. With `Prefer: respond-async` it
 answers `202` with `Location: /ingestions/jobs/{job_id}`.
 
-A published collection is served as files:
+A published collection's files are served beside its STAC collection, under
+`/stac/vectors/{collection_id}/`, by the names its assets give
+([how to get a file's address](../interfaces/accessing-data.md#get-a-datasets-file)):
 
-- `GET /features/{collection_id}/data.parquet` is the stored GeoParquet, the collection's STAC
-  `data` asset.
-- `GET /features/{collection_id}/data.pmtiles` is a PMTiles archive of vector tiles, read with
-  range requests, built from the GeoParquet at each refresh and simplified per zoom: for display
-  only, as aggregation reads the GeoParquet. If its build fails, the refresh still succeeds, the
-  route answers `404` and the STAC collection has no `tiles` asset.
+- the stored GeoParquet, the `data` asset;
+- a PMTiles archive of vector tiles, the `tiles` asset, read with range requests, built from the
+  GeoParquet at each refresh and simplified per zoom: for display only, as aggregation reads the
+  GeoParquet. If its build fails, the refresh still succeeds and the collection has no `tiles`
+  asset.
+
+The other routes:
+
 - `GET /features/{collection_id}/names` returns each feature's display name by its id
   (`displayName`, or else `name`), the names a pipeline gives the values it keeps or sends. A
   client that shows values per feature, which carry only its id, reads them here.
@@ -586,8 +542,8 @@ curl -s "http://127.0.0.1:9000/tables/precip_districts/rows?format=csv"
 
 Filters: `collection`, `feature`, `start` and `end` (inclusive bounds on the period's first day),
 `reducer` and `weights`. A filter on a column the table does not have is `400`. Only published
-tables are served; another id is `404`. `GET /tables/{dataset_id}/data.parquet` serves the
-Parquet file as stored.
+tables are served; another id is `404`. The Parquet file as stored is the `data` asset of the
+table's STAC collection, served beside it under `/stac/tables/{dataset_id}/`.
 
 Each row names its `collection_id`, `feature_id`, its period, `value` and `unit`, and, for computed
 rows, the `reducer` and `coverage`, the share of the feature with valid cells. `weights` is empty, as
@@ -723,12 +679,14 @@ extensions and assets it declares:
 
 | | Raster | Feature collection or table |
 | --- | --- | --- |
-| Extensions | `datacube`, `zarr`, `projection` | `table`, and `datacube` for a table or `projection` for a feature collection |
+| Extensions | `datacube`, `zarr`, `projection` | `table`, and `datacube` for a table or `projection` and `vector` for a feature collection |
 | Describes the data with | `cube:dimensions`, `cube:variables` | `table:row_count`, `table:columns`, `table:primary_key`, and `table:primary_geometry` for a feature collection or `cube:dimensions` and `cube:variables` for a table |
 | Data asset | `icechunk`, `application/vnd.zarr+icechunk` | `data`, `application/vnd.apache.parquet` |
 
 All carry the same envelope: the licence, a `license` link when it is a URL rather than an SPDX
-identifier, `providers`, and self, root and parent links.
+identifier, `providers`, and self, root and parent links. A `via` link to the source's page has the
+source's name as its title. A raster or feature collection whose source has releases gives the one the
+stored data was read from as `version`, such as `R2025A`.
 
 Worth knowing about a feature collection's document:
 

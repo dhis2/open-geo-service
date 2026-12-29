@@ -22,7 +22,8 @@ import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, periodRange, type DatasetKind } from '../../format'
 import { AddCatalog } from './AddCatalog'
-import { isDerived, originOf, type DataSource } from './dataSource'
+import { stacPath } from './dataset'
+import { isDerived, originOf, providerNames, type DataSource } from './dataSource'
 import styles from './DatasetsPage.module.css'
 import { StageTag } from './StageTag'
 
@@ -43,7 +44,9 @@ type Dataset = {
 
 /**
  * The datasets this instance holds or is adding, from GET /datasets, with the catalog of those it
- * can add over them at /add-dataset. The filters are kept in the address, under the catalog too.
+ * can add over them at /add-dataset. Each is described by its template from GET /data-sources: one
+ * request for all, where their STAC collections would take one each. A collection is written from its
+ * template, so the two agree. The filters are kept in the address, under the catalog too.
  */
 export function DatasetsPage() {
     const query = useDatasets({ follow: true })
@@ -73,7 +76,7 @@ export function DatasetsPage() {
 }
 
 function Browser({ data, reader }: { data: Schemas['DatasetListResponse']; reader: boolean }) {
-    // For what is derived, and what is on its way: the list does not wait for it.
+    // What each dataset is, and which are derived: the list does not wait for it.
     const sources = useDataSources().data
     const [params, setParams] = useSearchParams()
     const text = params.get('q') ?? ''
@@ -94,11 +97,14 @@ function Browser({ data, reader }: { data: Schemas['DatasetListResponse']; reade
     const datasets = useMemo(() => {
         const templates = (sources ?? []) as unknown as DataSource[]
         return [
-            ...(data.pending ?? []).map((item) => {
-                const template = templates.find((t) => t.id === item.id)
-                return describePending(item, template)
-            }),
-            ...(data.items ?? []).map((item) => describe(item, originOf(item, templates))),
+            ...(data.pending ?? []).map((item) => describePending(item, templateOf(item.id, item.itemType, templates))),
+            ...(data.items ?? []).map((item) =>
+                describe(
+                    item,
+                    templateOf(item.source_dataset_id || item.dataset_id, item.itemType, templates),
+                    originOf(item, templates),
+                ),
+            ),
         ]
     }, [data, sources])
     const shown = datasets.filter(
@@ -175,10 +181,30 @@ function Browser({ data, reader }: { data: Schemas['DatasetListResponse']; reade
     )
 }
 
-function describe(item: Schemas['DatasetRecord'], origin: Dataset['origin']): Dataset {
-    const kind = datasetKind(item.itemType)
-    const id = encodeURIComponent(item.dataset_id)
+/** A dataset's template; none for a computed table, or under the same id for another kind. */
+function templateOf(id: string, itemType: DataSource['itemType'], templates: DataSource[]): DataSource | undefined {
+    return templates.find((template) => template.id === id && template.itemType === itemType)
+}
+
+/** What a template says of its dataset. */
+function described(template: DataSource | undefined) {
     return {
+        units: unitLabel(template?.units) || null,
+        // A feature template names its providers rather than a source.
+        source: template?.source || (template && providerNames(template)[0]) || null,
+        description: template?.description?.split(/\s+/).join(' ').trim() || null,
+    }
+}
+
+function describe(
+    item: Schemas['DatasetRecord'],
+    template: DataSource | undefined,
+    origin: Dataset['origin'],
+): Dataset {
+    const kind = datasetKind(item.itemType)
+    const about = described(template)
+    return {
+        ...about,
         id: item.dataset_id,
         name: item.dataset_name || item.dataset_id,
         kind,
@@ -186,12 +212,10 @@ function describe(item: Schemas['DatasetRecord'], origin: Dataset['origin']): Da
         status: item.publication.status === 'published' ? 'published' : 'unpublished',
         period: periodRange(item.extent),
         periodType: item.period_type ?? null,
-        units: unitLabel(item.units) || null,
-        source: item.source ?? null,
-        description: item.description?.split(/\s+/).join(' ').trim() || null,
-        // A table has no picture; its dataset page shows none either.
-        thumbnail: kind === 'table' ? null : instanceUrl(`/datasets/${id}/thumbnail.png`),
-        search: [item.dataset_name, item.dataset_id, item.source, item.variable, item.period_type]
+        // A table has no picture; its dataset page shows none either. A published dataset's
+        // thumbnail is beside its STAC collection; an unpublished one is not served.
+        thumbnail: kind === 'table' ? null : thumbnailBeside(stacPath(item)),
+        search: [item.dataset_name, item.dataset_id, about.source, item.variable, item.period_type]
             .join(' ')
             .toLowerCase(),
     }
@@ -199,7 +223,9 @@ function describe(item: Schemas['DatasetRecord'], origin: Dataset['origin']): Da
 
 /** A dataset without data yet: what its template says it will hold. */
 function describePending(item: Schemas['PendingDataset'], template: DataSource | undefined): Dataset {
+    const about = described(template)
     return {
+        ...about,
         id: item.id,
         name: item.name,
         kind: datasetKind(item.itemType),
@@ -207,14 +233,13 @@ function describePending(item: Schemas['PendingDataset'], template: DataSource |
         status: item.status,
         period: null,
         periodType: template?.period_type ?? null,
-        units: unitLabel(template?.units) || null,
-        source: template?.source ?? null,
-        description: template?.description?.split(/\s+/).join(' ').trim() || null,
         thumbnail: null,
-        search: [item.name, item.id, template?.source, template?.variable, template?.period_type]
-            .join(' ')
-            .toLowerCase(),
+        search: [item.name, item.id, about.source, template?.variable, template?.period_type].join(' ').toLowerCase(),
     }
+}
+
+function thumbnailBeside(collection: string | undefined): string | null {
+    return collection ? instanceUrl(collection.replace(/collection\.json$/, 'thumbnail.png')) : null
 }
 
 function Tiles({ datasets }: { datasets: Dataset[] }) {

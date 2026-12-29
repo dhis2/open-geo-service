@@ -219,7 +219,7 @@ from the dimension's metadata, so there's nothing extra to configure.
 | `source_url` | Yes, with an `ingestion` plugin | The upstream dataset's landing page. Published as the STAC collection's `via` link, which Portolan requires of a collection this instance hosts but did not produce. A derived template (one with `produced_by`) may leave it out: its collection links its inputs' sources |
 | `license`    | No       | The data's licence: an SPDX identifier (`CC-BY-4.0`), or `name` and `url` where none exists (`Licence to Use Copernicus Products`). Published on the STAC collection; without it the collection is published as `other`. Take it from the licence the source names, not from how its page describes the data |
 | `attribution` | No      | The credit or citation the licence asks for, as the source gives it. Published as the STAC collection's `sci:citation`, and written with the licence to the root of the dataset's store, so a reader that opens the store without the catalogue still has both |
-| `description` | No      | What the dataset holds, in a sentence or two. Published in `GET /data-sources`, `/datasets/{id}` and the STAC collection, so write it for whoever uses the data |
+| `description` | No      | What the dataset holds, in a sentence or two. Published in `GET /data-sources` and the STAC collection, so write it for whoever uses the data |
 | `produced_by` | No      | The workflow that produces a non-ingestable template, or its recipe. See [Derived datasets](#derived-datasets) |
 
 **Period and sync**
@@ -614,7 +614,7 @@ And before opening the PR:
 - **One data source per PR.** A plugin shared by several templates of one source (daily and monthly ERA5-Land, say) counts as one.
 - **Ingest a real period.** Run Step 4 on a small extent and open the dataset in the map viewer. Check that units and values are plausible and that the store has the expected time steps.
 - **Tests.** Test `periods()` and `fetch_period()` with the network faked, and run `make lint` and `make test`.
-- **Describe access.** The `description` names the account or key the source needs, and any limit (a short rolling window, a data lag). A key is read from an environment variable, listed with its sign-up link in `.env.example`.
+- **Describe access.** The `description` names the account or key the source needs, and any limit (a short rolling window, a data lag). A key is read from an environment variable, listed with its sign-up link in [Data source credentials](../setup/credentials.md).
 
 ## Distributing a plugin as a package
 

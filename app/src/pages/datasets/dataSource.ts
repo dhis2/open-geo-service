@@ -178,13 +178,10 @@ export function producingWorkflow(source: Pick<DataSource, 'produced_by'>): stri
     return producedBy?.workflow ?? null
 }
 
-/** `sync.version` as `authority:value`, or as written. */
+/** The release a template pins, as its STAC collection's `version` gives it. */
 export function releaseLabel(source: Pick<DataSource, 'sync'> | null): string {
     const version = source?.sync?.version
-    if (typeof version === 'object' && version?.value) {
-        return `${version.authority}:${version.value}`
-    }
-    return typeof version === 'string' ? version : ''
+    return (typeof version === 'object' ? version.value : version) ?? ''
 }
 
 /** The dataset ingested from a data source: a managed dataset records the template it came from. */

@@ -5,9 +5,9 @@ import { useDatasets } from '../../api/queries'
 import { useStacProcessing } from '../../api/stac'
 import { Code } from '../../components/Page'
 import { datasetKind } from '../../format'
-import { datasetPath, stacPath, type Dataset, type Template } from './dataset'
+import { datasetPath, stacPath, type Dataset, type Described, type Template } from './dataset'
 import { isPrimary } from './dataSource'
-import { linked, providerLinks, updateFacts } from './facts'
+import { linked, providerLinks, updateLabel } from './facts'
 import { RecipeSection } from './RecipeSection'
 import styles from './DatasetPage.module.css'
 
@@ -15,7 +15,15 @@ import styles from './DatasetPage.module.css'
  * Where the dataset came from: the product, its providers and the plugin that fetches it, or for a
  * derived one the recipe, or the single run, that computed it, with what its provenance records of the run.
  */
-export function Source({ dataset, template }: { dataset: Dataset; template: Template | null }) {
+export function Source({
+    dataset,
+    template,
+    described,
+}: {
+    dataset: Dataset
+    template: Template | null
+    described: Described
+}) {
     const datasets = useDatasets().data?.items
     const recipe = template?.recipe?.workflow ? template.recipe : null
     const plugin = template && isPrimary(template) ? template.ingestion?.plugin || template.provider : null
@@ -26,11 +34,11 @@ export function Source({ dataset, template }: { dataset: Dataset; template: Temp
             {made && <p className={styles.note}>{made}</p>}
             <Rows
                 rows={[
-                    ['Product', linked(dataset.source ?? '', dataset.source_url)],
-                    // From the record, which also holds the providers a computed table takes from its sources.
-                    ['Providers', providerLinks(dataset.providers)],
+                    ['Product', linked(described.source ?? '', described.sourceUrl)],
+                    ['Providers', providerLinks(described.providers)],
                     ['Plugin', plugin && <Code>{plugin}</Code>],
-                    ...(template ? updateFacts(template) : []),
+                    ['Updates', template && updateLabel(template)],
+                    ['Release', described.release],
                 ]}
             />
             {/* The recipe names its inputs already. */}

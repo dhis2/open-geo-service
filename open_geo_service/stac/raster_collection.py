@@ -117,8 +117,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
     template_links.extend(provenance._source_for(artifact.dataset_id, where))
     # As for a feature collection: the original source this collection mirrors, and when the copy
     # was last synced from it. A workflow output names the sources of the data it was made from.
-    for source_url in provenance._source_pages(artifact.dataset_id, source_dataset):
-        template_links.append({"rel": "via", "href": source_url, "type": "text/html", "title": "Source"})
+    template_links.extend(provenance._source_links(artifact.dataset_id, source_dataset))
     collection_payload["updated"] = document_parts._stac_datetime(artifact.created_at)
     # Relative, as for the catalog and feature collections, so they resolve beside the document.
     template_links.extend(document_parts._document_links())
@@ -139,6 +138,13 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
             **data_group(artifact),
         },
     }
+    # As recorded when the store was written, so no catalog write lists a store (CLIM-2137). 0 is
+    # what a store that could not be read records, so it is left out rather than published.
+    if artifact.size_bytes:
+        collection_payload["assets"]["icechunk"]["file:size"] = artifact.size_bytes
+        collection_payload["stac_extensions"] = sorted(
+            {*collection_payload.get("stac_extensions", []), document_parts.FILE_EXTENSION}
+        )
     if thumbnail is not None:
         # `thumbnail` is a standardised STAC asset role, and a Collection may carry assets —
         # the spec recommends collection-level assets for exactly this shape, a standalone
@@ -166,6 +172,11 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
             {*collection_payload.get("stac_extensions", []), STAC_CLASSIFICATION_EXTENSION}
         )
     collection_payload["license"] = template.license
+    if artifact.version is not None:
+        collection_payload["version"] = artifact.version.value
+        collection_payload["stac_extensions"] = sorted(
+            {*collection_payload["stac_extensions"], document_parts.VERSION_EXTENSION}
+        )
     citation = document_parts.citation_fields(source_dataset)
     if citation:
         collection_payload.update(citation)
@@ -194,6 +205,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
     # artifact's materialized coverage.
     datacube._override_temporal_extent_from_artifact(collection_payload, artifact)
     datacube._sanitize_variable_attrs(collection_payload)
+    datacube._add_template_attrs(collection_payload, artifact.variable, source_dataset)
     # Last, because the cf: fields are only known after the variables are built and sanitized.
     datacube._declare_cf_extension_if_used(collection_payload)
     return collection_payload

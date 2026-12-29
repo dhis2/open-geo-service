@@ -8,6 +8,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 import jsonschema
 import pyarrow.parquet as pq
@@ -18,7 +19,8 @@ from open_geo_service import storage
 from open_geo_service.data_registry.services import datasets as registry_datasets
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import access
-from open_geo_service.ingestions.schemas import ArtifactProvenance
+from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactProvenance
+from open_geo_service.storage import layout
 from open_geo_service.tables import schemas, store
 from tests.test_table_datasets import _row, stores  # noqa: F401  # pyright: ignore[reportUnusedImport]  (autouse)
 
@@ -81,44 +83,45 @@ def _computed(*inputs: str, dataset_id: str = "precip_districts", publish: bool 
     )
 
 
-def _listed(client: TestClient, dataset_id: str = "precip_districts") -> dict[str, Any]:
-    return next(item for item in client.get("/datasets").json()["items"] if item["dataset_id"] == dataset_id)
+def _described(client: TestClient, dataset_id: str = "precip_districts") -> dict[str, Any]:
+    """The table's STAC collection, where a published dataset is described."""
+    return client.get(f"/stac/tables/{dataset_id}/collection.json").json()
+
+
+def _licence_links(collection: dict[str, Any]) -> list[str]:
+    return [link["href"] for link in collection["links"] if link["rel"] == "license"]
 
 
 def test_a_computed_table_takes_the_licences_and_providers_of_its_sources(client: TestClient) -> None:
     """The boundaries count: each row names a feature, so their licence binds the table too."""
     _computed("precip", "districts")
 
-    listed = _listed(client)
-    assert listed["license"] == "CC-BY-4.0 AND ODbL-1.0"
-    assert listed["license_url"] is None
-    assert listed["source"] == "CHIRPS3, Overture Maps"
-    assert [provider["name"] for provider in listed["providers"]] == ["UCSB Climate Hazards Center", "Overture Maps"]
-    assert listed["providers"][1]["roles"] == ["producer", "licensor"]
+    # Its licences' links are checked with the rest of the collection below.
+    providers = {provider["name"]: provider for provider in _described(client)["providers"]}
+    assert {"UCSB Climate Hazards Center", "Overture Maps"} <= providers.keys()
+    assert providers["Overture Maps"]["roles"] == ["producer", "licensor"]
 
 
 def test_one_source_licence_is_the_tables_licence(client: TestClient) -> None:
     _computed("precip")
-    listed = _listed(client)
-    assert listed["license"] == "CC-BY-4.0"
-    assert [provider["name"] for provider in listed["providers"]] == ["UCSB Climate Hazards Center"]
+    collection = _described(client)
+    assert collection["license"] == "CC-BY-4.0"
+    assert "Overture Maps" not in {provider["name"] for provider in collection["providers"]}
 
 
 def test_a_source_licence_without_an_spdx_identifier_makes_the_table_other_and_links_it(client: TestClient) -> None:
     _computed("temperature", "districts")
 
-    assert _listed(client)["license"] == "other"
-    collection = client.get("/stac/tables/precip_districts/collection.json").json()
+    collection = _described(client)
     assert collection["license"] == "other"
-    assert [link["href"] for link in collection["links"] if link["rel"] == "license"] == [
-        COPERNICUS_LICENCE,
-        "https://spdx.org/licenses/ODbL-1.0.html",
-    ]
+    assert _licence_links(collection) == [COPERNICUS_LICENCE, "https://spdx.org/licenses/ODbL-1.0.html"]
 
 
-def test_a_source_that_declares_no_licence_leaves_the_table_undeclared(client: TestClient) -> None:
+def test_a_source_that_declares_no_licence_links_only_the_declared_ones(client: TestClient) -> None:
     _computed("unknown_raster", "districts")
-    assert _listed(client)["license"] == "other"
+    collection = _described(client)
+    assert collection["license"] == "other"
+    assert _licence_links(collection) == ["https://spdx.org/licenses/ODbL-1.0.html"]
 
 
 def test_a_derived_source_without_a_licence_is_followed_to_the_datasets_it_was_computed_from(
@@ -136,7 +139,10 @@ def test_a_derived_source_without_a_licence_is_followed_to_the_datasets_it_was_c
     )
     _computed("precip_normal", "districts")
 
-    assert _listed(client)["license"] == "CC-BY-4.0 AND ODbL-1.0"
+    assert _licence_links(_described(client)) == [
+        "https://spdx.org/licenses/CC-BY-4.0.html",
+        "https://spdx.org/licenses/ODbL-1.0.html",
+    ]
 
 
 def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
@@ -152,7 +158,7 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
         "rel": "stac",
         "href": "/stac/tables/precip_districts/collection.json",
         "title": "STAC collection",
-    } in _listed(client)["links"]
+    } in client.get("/datasets/precip_districts").json()["links"]
 
     collection = client.get("/stac/tables/precip_districts/collection.json").json()
     # STAC and Portolan take an SPDX identifier or `other`, not an expression: `other`, and a link to each.
@@ -249,11 +255,12 @@ def test_the_stac_collection_describes_the_table_and_meets_the_portolan_schema(
 
 def test_the_data_asset_serves_the_tables_file(client: TestClient) -> None:
     _computed("precip")
-    response = client.get("/tables/precip_districts/data.parquet")
+    collection = "/stac/tables/precip_districts/collection.json"
+    data = urljoin(collection, client.get(collection).json()["assets"]["data"]["href"])
+    response = client.get(data)
     assert response.status_code == 200
     assert pq.read_table(io.BytesIO(response.content)).num_rows == 4
-    assert client.head("/tables/precip_districts/data.parquet").status_code == 200
-    assert client.get("/tables/nothing/data.parquet").status_code == 404
+    assert client.head(data).status_code == 200
 
 
 def test_the_readme_documents_the_columns_and_joins_the_table_to_its_features(client: TestClient) -> None:
@@ -280,13 +287,13 @@ def test_a_computed_tables_collection_and_links_say_how_to_read_it(
     with monkeypatch.context() as patch:
         patch.setattr(access, "restricted_datasets", lambda: {"districts": access.DatasetAccess(mode="restricted")})
         _computed("precip", dataset_id="precip_hidden")
-    assert client.get("/datasets/precip_hidden/thumbnail.png").status_code == 404
+    assert client.get("/stac/tables/precip_hidden/thumbnail.png").status_code == 404
     _computed("precip", "districts")
 
     # The page reads its size, and that the map draws it, from STAC; it links its rows under Access.
     collection = client.get("/stac/tables/precip_districts/collection.json").json()
     assert collection["table:row_count"] == 4 and "default" in collection["renders"]
-    assert client.get("/datasets/precip_districts/thumbnail.png").headers["content-type"] == "image/png"
+    assert client.get("/stac/tables/precip_districts/thumbnail.png").headers["content-type"] == "image/png"
     links = {link["title"]: link["href"] for link in client.get("/datasets/precip_districts").json()["links"]}
     assert links["Rows (CSV)"] == "/tables/precip_districts/rows?format=csv"
     assert links["Rows (JSON)"] == "/tables/precip_districts/rows"
@@ -459,7 +466,7 @@ def test_a_table_is_coloured_like_the_raster_its_values_come_from(
 
     render = client.get("/stac/tables/precip_districts/collection.json").json()["renders"]["default"]
     assert render["colormap_name"] == "blues", "temperature is in another unit"
-    thumbnail = client.get("/datasets/precip_districts/thumbnail.png")
+    thumbnail = client.get("/stac/tables/precip_districts/thumbnail.png")
     assert thumbnail.headers["content-type"] == "image/png"
     rgba = np.asarray(Image.open(io.BytesIO(thumbnail.content)).convert("RGBA"))
     filled = rgba[rgba[..., 3] == 255]
@@ -505,26 +512,29 @@ def test_restricting_a_collection_takes_down_the_thumbnails_of_tables_over_it(
     from tests.test_authentication import OPERATOR_SECRET, _bearer, _turn_on  # pyright: ignore[reportPrivateUsage]
 
     _computed("precip", "districts")
-    # A draft's thumbnail is served too, so it goes and returns with the published table's.
+    # A draft has a thumbnail too, though `/stac` serves it only once published, so it goes and
+    # returns with the published table's.
     _computed("precip", "districts", dataset_id="precip_draft", publish=False)
     _turn_on(monkeypatch)
     operator = _bearer(OPERATOR_SECRET)
 
-    def thumbnail(dataset_id: str = "precip_districts") -> int:
-        return client.get(f"/datasets/{dataset_id}/thumbnail.png", headers=operator).status_code
+    def thumbnail(dataset_id: str = "precip_districts") -> bool:
+        return layout.find_thumbnail(ArtifactFormat.PARQUET, dataset_id) is not None
 
-    def policy(dataset_id: str, *readers: str, mode: str = "restricted") -> int:
+    assert client.get("/stac/tables/precip_districts/thumbnail.png", headers=operator).status_code == 200
+
+    def policy(dataset_id: str, *readers: str, mode: str = "restricted") -> bool:
         body = {"mode": mode, "readers": list(readers)} if mode == "restricted" else {"mode": mode}
         assert client.put(f"/datasets/{dataset_id}/access", json=body, headers=operator).status_code == 200
         return thumbnail()
 
-    assert (thumbnail(), thumbnail("precip_draft")) == (200, 200)
-    assert (policy("districts"), thumbnail("precip_draft")) == (404, 404)
-    assert (policy("districts", mode="unrestricted"), thumbnail("precip_draft")) == (200, 200)
+    assert (thumbnail(), thumbnail("precip_draft")) == (True, True)
+    assert (policy("districts"), thumbnail("precip_draft")) == (False, False)
+    assert (policy("districts", mode="unrestricted"), thumbnail("precip_draft")) == (True, True)
     # The table's readers among the collection's: every one of them may see its features.
-    assert policy("districts", "token:staff", "token:programme") == 404
-    assert policy("precip_districts", "token:programme") == 200
-    assert policy("precip_districts", "token:programme", "token:other") == 404
+    assert not policy("districts", "token:staff", "token:programme")
+    assert policy("precip_districts", "token:programme")
+    assert not policy("precip_districts", "token:programme", "token:other")
     # Another dataset's access draws no table's thumbnail again.
     drawn: list[str] = []
     with monkeypatch.context() as patch:
@@ -532,19 +542,19 @@ def test_restricting_a_collection_takes_down_the_thumbnails_of_tables_over_it(
         policy("precip", "token:programme")
     assert drawn == []
     # One that cannot be drawn when the collection is restricted goes too, rather than stay as it was.
-    assert policy("precip_districts", "token:programme") == 200
+    assert policy("precip_districts", "token:programme")
 
     def broken(record: Any) -> Any:
         raise RuntimeError("cannot read the rows")
 
     with monkeypatch.context() as patch:
         patch.setattr(display, "_drawn_values", broken)
-        assert policy("districts") == 404
+        assert not policy("districts")
     # Nor does a table whose rows cannot be read to tell, and the access change still completes.
-    assert policy("districts", mode="unrestricted") == 200
+    assert policy("districts", mode="unrestricted")
     with monkeypatch.context() as patch:
         patch.setattr(store, "summarize", broken)
-        assert policy("districts") == 404
+        assert not policy("districts")
 
 
 def test_the_thumbnail_shows_the_rows_a_reader_gets(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -552,7 +562,7 @@ def test_the_thumbnail_shows_the_rows_a_reader_gets(client: TestClient, monkeypa
     from open_geo_service.ingestions import services as ingestion_services
 
     _computed("precip", "districts")
-    thumbnail = "/datasets/precip_districts/thumbnail.png"
+    thumbnail = "/stac/tables/precip_districts/thumbnail.png"
     drawn = client.get(thumbnail).content
 
     def write(value: float | None, period: str = "2026-02-01") -> None:

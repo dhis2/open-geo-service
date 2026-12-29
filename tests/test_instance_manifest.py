@@ -236,7 +236,6 @@ def test_export_leaves_a_forecasts_range_open_and_keeps_an_unsynced_datasets_end
         {
             ("GET", "/process_graphs"): _ok({"processes": []}),
             ("GET", "/datasets"): _ok({"items": listing, "restricted": []}),
-            ("GET", "/features"): _ok({"items": []}),
             ("GET", "/datasets/rain_forecast/access"): _ok(open_policy),
             ("GET", "/datasets/rain/access"): _ok(open_policy),
             ("GET", "/data-sources/rain_forecast"): _ok({"ingest": {"direction": "future"}}),
@@ -469,11 +468,11 @@ def test_export_keeps_a_feature_collections_restriction_and_leaves_out_what_cann
         "itemType": "coverage",
         "publication": {"status": "published"},
     }
+    districts = {"dataset_id": "districts", "source_dataset_id": "districts", "itemType": "feature"}
     instance, _ = _recording(
         {
             ("GET", "/process_graphs"): _ok({"processes": []}),
-            ("GET", "/datasets"): _ok({"items": [derived], "restricted": []}),
-            ("GET", "/features"): _ok({"items": [{"id": "districts"}]}),
+            ("GET", "/datasets"): _ok({"items": [derived, districts], "restricted": []}),
             ("GET", "/datasets/districts/access"): _ok(restricted),
             ("GET", "/datasets/job_output/access"): _ok(open_policy),
             ("GET", "/data-sources/districts"): _ok({"id": "districts"}),

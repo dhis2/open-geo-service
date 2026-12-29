@@ -206,7 +206,7 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
     fireEvent.change(screen.getByLabelText('To (optional)', { exact: false }), { target: { value: '2025-01-31' } })
     await choose('dataset_id', 'Elevation')
     await choose('dataset_id', 'Rain, monthly (monthly, 2025-01 to 2025-02)')
-    await choose('geometries', 'Districts (2 features, Polygon)')
+    await choose('geometries', 'Districts')
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
     expect(await screen.findByText('No data for the chosen range')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
@@ -303,7 +303,7 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
     const keep = screen.getByRole('region', { name: 'Keep these values' })
     fireEvent.click(within(keep).getByRole('button', { name: 'Keep it up to date' }))
     expect(await screen.findByText('Elevation')).toBeTruthy()
-    expect(screen.getByText('Districts (2 features, Polygon)')).toBeTruthy()
+    expect(screen.getByText('Districts')).toBeTruthy()
     expect((screen.getByPlaceholderText('Supplied by each run') as HTMLInputElement).value).toBe('')
 
     // A workflow that reads a table runs too, but its values are in a table already.

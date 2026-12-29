@@ -1,8 +1,6 @@
 import { NoticeBox, Tag } from '@dhis2/ui'
-import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { api, unwrap } from '../../api/client'
 import { useDatasets } from '../../api/queries'
 import { Actions, useMayOperate } from '../../components/Actions'
 import { Code } from '../../components/Page'
@@ -239,15 +237,11 @@ function ComputedTable({ dataset, job }: Pick<Props, 'dataset' | 'job'>) {
 
 function Refresh({ dataset, template, job }: Props) {
     const id = dataset.dataset_id
-    const collection = useQuery({
-        queryKey: ['feature-collection', id],
-        queryFn: () => unwrap(api.GET('/features/{collection_id}', { params: { path: { collection_id: id } } })),
-    })
-    const blocked = template ? collection.data?.refresh_blocked : 'no provider on this instance fetches it'
+    const blocked = template ? dataset.refresh_blocked : 'no provider on this instance fetches it'
     return (
         <>
             <Latest dataset={dataset} job={job} />
-            {collection.isPending ? null : template && !blocked && !collection.isError ? (
+            {template && !blocked ? (
                 // Only where a provider this instance has can fetch it.
                 <Actions action="refresh this collection">
                     <FetchForm sourceId={id} held={{ published: dataset.publication.status === 'published' }} />

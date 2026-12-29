@@ -358,33 +358,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/datasets/{dataset_id}/thumbnail.png": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Dataset Thumbnail
-         * @description Serve a dataset's thumbnail, the image its STAC collection points at.
-         *
-         *     404 only when no thumbnail has ever been produced: a dataset not yet ingested, or a first
-         *     render that failed or found nothing to draw. It is a "no preview" answer rather than a
-         *     server fault. A later run that fails to render, or whose chosen slice is entirely missing,
-         *     leaves the previous image in place, so a 200 here can be a run or more stale — see
-         *     `write_dataset_thumbnail`. The STAC collection only advertises the asset when the file is
-         *     there, so a client following a published href does not meet the 404.
-         */
-        get: operations["get_dataset_thumbnail_datasets__dataset_id__thumbnail_png_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/exports/{export_id}": {
         parameters: {
             query?: never;
@@ -440,100 +413,6 @@ export interface paths {
          * @description Return the configured extent for this Open Geo Service instance.
          */
         get: operations["get_extent_extent_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Feature Collections
-         * @description List the feature collections this instance holds.
-         *
-         *     Registered collections only. A GeoParquet file placed in the store directory by hand does
-         *     not appear: a record is what brings a collection into existence, so the store directory is
-         *     not an inbox.
-         */
-        get: operations["list_feature_collections_features_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features/{collection_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Feature Collection
-         * @description Return one registered feature collection.
-         */
-        get: operations["get_feature_collection_features__collection_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features/{collection_id}/data.parquet": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Feature Collection
-         * @description Serve the GeoParquet a published collection is stored as.
-         *
-         *     The href its STAC collection advertises as the `data` asset, so a client that reads the
-         *     catalogue can fetch the bytes it describes. The whole file: windowed reads are the reader's
-         *     job inside a workflow, and a query surface over collections is not this ticket's.
-         *
-         *     The path comes from the registered record — see `published_collection_file_or_404`.
-         */
-        get: operations["download_feature_collection_features__collection_id__data_parquet_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features/{collection_id}/data.pmtiles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Feature Tiles
-         * @description Serve the PMTiles archive the map viewer draws a published collection from.
-         *
-         *     Range requests are answered by `FileResponse`, which is all a PMTiles reader needs: it
-         *     fetches the header and the tiles in view, never the whole archive. Advertised as the
-         *     collection's `tiles` STAC asset whenever it exists.
-         */
-        get: operations["download_feature_tiles_features__collection_id__data_pmtiles_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1017,7 +896,7 @@ export interface paths {
          *     A stored workflow is listed only to its owner and operators, as `GET /process_graphs` lists it.
          *
          *     The datasets a `dataset` field takes are the published ones of its `item_type` in
-         *     `GET /datasets`, and a `features` field takes a collection from `GET /features`.
+         *     `GET /datasets`, and a `features` field takes one with `itemType` `feature`.
          */
         get: operations["workflows_for_pipelines_pipelines_workflows_get"];
         put?: never;
@@ -1606,28 +1485,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/tables/{dataset_id}/data.parquet": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Table
-         * @description Serve the Parquet file holding a published table dataset's current values.
-         *
-         *     The `data` asset of its STAC collection: the one file the store keeps, as the record names it.
-         */
-        get: operations["download_table_tables__dataset_id__data_parquet_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/tables/{dataset_id}/rows": {
         parameters: {
             query?: never;
@@ -1949,11 +1806,6 @@ export interface components {
              * @description Full display name of the dataset.
              */
             dataset_name: string;
-            /**
-             * Description
-             * @description Longer prose description from the dataset template, where the caveats about what the values mean belong.
-             */
-            description?: string | null;
             /** @description Current covered spatial and temporal extent of the dataset. */
             extent: components["schemas"]["ArtifactCoverage"];
             /** @description What this dataset holds: 'feature' for a feature collection, 'coverage' for a raster, 'table' for a table of rows, such as values per feature and period. The one field that lets a client filter a listing without a request per row — `format` sits on the nested version record, which only the detail endpoint returns. Spelled in OGC API - Features' camelCase because the name is borrowed from that specification rather than invented here. */
@@ -1964,17 +1816,6 @@ export interface components {
              * @description Timestamp when Open Geo Service last materialized or updated the dataset.
              */
             last_updated: string;
-            /**
-             * License
-             * @description SPDX identifier for the dataset's licence, or 'other' when the licence has no SPDX identifier. A table computed from several sources is bound by each, so it reports an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.
-             * @default other
-             */
-            license: string;
-            /**
-             * License Url
-             * @description URL of the licence text, when known.
-             */
-            license_url?: string | null;
             /**
              * Links
              * @description Available API access links for this managed dataset.
@@ -1988,11 +1829,6 @@ export interface components {
             /** @description How the dataset was produced, for one produced by a workflow; None when ingested. */
             provenance?: components["schemas"]["DatasetProvenance"] | null;
             /**
-             * Providers
-             * @description Organisations that made the data, from its template; for a computed table, from the datasets it was computed from.
-             */
-            providers?: components["schemas"]["DatasetProvider"][];
-            /**
              * Provisional Periods
              * @description Periods whose values come from the source's preliminary product and will be replaced by a sync once the final version is expected.
              */
@@ -2000,35 +1836,15 @@ export interface components {
             /** @description Publication summary for this managed dataset. */
             publication: components["schemas"]["DatasetPublication"];
             /**
-             * Resolution
-             * @description Native spatial resolution summary.
+             * Refresh Blocked
+             * @description Why `POST /features/{id}/refresh` would be refused for a feature collection, such as 'no provider on this instance fetches it'. None when a refresh would run, and for a raster or table.
              */
-            resolution?: string | null;
-            /**
-             * Short Name
-             * @description Short display name of the dataset.
-             */
-            short_name?: string | null;
-            /**
-             * Source
-             * @description Upstream source name.
-             */
-            source?: string | null;
+            refresh_blocked?: string | null;
             /**
              * Source Dataset Id
              * @description Id of the data source this managed dataset was created from.
              */
             source_dataset_id: string;
-            /**
-             * Source Url
-             * @description Upstream source documentation URL.
-             */
-            source_url?: string | null;
-            /**
-             * Units
-             * @description Units of the primary variable.
-             */
-            units?: string | null;
             /**
              * Variable
              * @description Primary raster variable stored in the dataset. None for a feature collection, which has properties rather than a measured variable.
@@ -2183,12 +1999,7 @@ export interface components {
              *           "published_at": "2026-03-27T08:40:24.346357Z",
              *           "status": "published"
              *         },
-             *         "resolution": "5 km x 5 km",
-             *         "short_name": "Total precipitation",
-             *         "source": "CHIRPS v3",
              *         "source_dataset_id": "chirps3_precipitation_daily",
-             *         "source_url": "https://www.chc.ucsb.edu/data/chirps3",
-             *         "units": "mm",
              *         "variable": "precip"
              *       }
              *     ]
@@ -2211,6 +2022,18 @@ export interface components {
              * @description Restricted datasets the caller may not read, by id and title only; reading them needs sign-in as one of their readers.
              */
             restricted?: components["schemas"]["RestrictedDataset"][];
+            /**
+             * Stored Bytes
+             * @description Bytes the listed datasets store, published or not, as recorded when each was last written; nothing is measured on request. A dataset counted in `unsized` adds nothing.
+             * @default 0
+             */
+            stored_bytes: number;
+            /**
+             * Unsized
+             * @description Listed datasets with no recorded size, written before sizes were recorded or from a store that could not be read, so `stored_bytes` is a lower bound when this is not 0.
+             * @default 0
+             */
+            unsized: number;
         };
         /**
          * DatasetProvenance
@@ -2256,32 +2079,6 @@ export interface components {
             producer_kind: "openeo_job" | "workflow_run";
         };
         /**
-         * DatasetProvider
-         * @description An organisation that made or published a dataset's data, as its template declares it.
-         */
-        DatasetProvider: {
-            /**
-             * Description
-             * @description What the organisation did for this data.
-             */
-            description?: string | null;
-            /**
-             * Name
-             * @description Name of the organisation.
-             */
-            name: string;
-            /**
-             * Roles
-             * @description STAC provider roles, such as producer or licensor, when declared.
-             */
-            roles?: string[];
-            /**
-             * Url
-             * @description The organisation's home page.
-             */
-            url?: string | null;
-        };
-        /**
          * DatasetPublication
          * @description Public publication summary for a managed dataset.
          */
@@ -2296,7 +2093,10 @@ export interface components {
         };
         /**
          * DatasetRecord
-         * @description Native FastAPI view of a managed dataset.
+         * @description A managed dataset's operator state.
+         *
+         *     What the dataset is (description, licence, providers, units) is not repeated here: a published
+         *     dataset's STAC collection says it, and an unpublished one's dataset template.
          */
         DatasetRecord: {
             /**
@@ -2309,11 +2109,6 @@ export interface components {
              * @description Full display name of the dataset.
              */
             dataset_name: string;
-            /**
-             * Description
-             * @description Longer prose description from the dataset template, where the caveats about what the values mean belong.
-             */
-            description?: string | null;
             /** @description Current covered spatial and temporal extent of the dataset. */
             extent: components["schemas"]["ArtifactCoverage"];
             /** @description What this dataset holds: 'feature' for a feature collection, 'coverage' for a raster, 'table' for a table of rows, such as values per feature and period. The one field that lets a client filter a listing without a request per row — `format` sits on the nested version record, which only the detail endpoint returns. Spelled in OGC API - Features' camelCase because the name is borrowed from that specification rather than invented here. */
@@ -2325,17 +2120,6 @@ export interface components {
              */
             last_updated: string;
             /**
-             * License
-             * @description SPDX identifier for the dataset's licence, or 'other' when the licence has no SPDX identifier. A table computed from several sources is bound by each, so it reports an SPDX expression such as 'CC-BY-4.0 AND ODbL-1.0'. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.
-             * @default other
-             */
-            license: string;
-            /**
-             * License Url
-             * @description URL of the licence text, when known.
-             */
-            license_url?: string | null;
-            /**
              * Links
              * @description Available API access links for this managed dataset.
              */
@@ -2346,11 +2130,6 @@ export interface components {
              */
             period_type?: string | null;
             /**
-             * Providers
-             * @description Organisations that made the data, from its template; for a computed table, from the datasets it was computed from.
-             */
-            providers?: components["schemas"]["DatasetProvider"][];
-            /**
              * Provisional Periods
              * @description Periods whose values come from the source's preliminary product and will be replaced by a sync once the final version is expected.
              */
@@ -2358,35 +2137,10 @@ export interface components {
             /** @description Publication summary for this managed dataset. */
             publication: components["schemas"]["DatasetPublication"];
             /**
-             * Resolution
-             * @description Native spatial resolution summary.
-             */
-            resolution?: string | null;
-            /**
-             * Short Name
-             * @description Short display name of the dataset.
-             */
-            short_name?: string | null;
-            /**
-             * Source
-             * @description Upstream source name.
-             */
-            source?: string | null;
-            /**
              * Source Dataset Id
              * @description Id of the data source this managed dataset was created from.
              */
             source_dataset_id: string;
-            /**
-             * Source Url
-             * @description Upstream source documentation URL.
-             */
-            source_url?: string | null;
-            /**
-             * Units
-             * @description Units of the primary variable.
-             */
-            units?: string | null;
             /**
              * Variable
              * @description Primary raster variable stored in the dataset. None for a feature collection, which has properties rather than a measured variable.
@@ -2614,53 +2368,19 @@ export interface components {
             name?: string | null;
         };
         /**
-         * FeatureCollectionListResponse
-         * @description Envelope response for registered feature collections.
-         */
-        FeatureCollectionListResponse: {
-            /**
-             * Items
-             * @description Feature collections registered in this Open Geo Service instance. A GeoParquet file in the store directory that nothing registered is not one of these: the listing reads records, never the filesystem.
-             */
-            items?: components["schemas"]["FeatureCollectionRecord"][];
-            /**
-             * Kind
-             * @description Self-describing envelope type for this collection response.
-             * @default FeatureCollectionList
-             * @example FeatureCollectionList
-             */
-            kind: string;
-            /**
-             * Restricted
-             * @description Restricted feature collections the caller may not read, by id and title only; reading them needs sign-in as one of their readers.
-             */
-            restricted?: components["schemas"]["RestrictedDataset"][];
-        };
-        /**
          * FeatureCollectionRecord
-         * @description One registered feature collection, as `GET /features` reports it.
+         * @description One registered feature collection, as `POST /features/{id}/refresh` answers it.
          *
-         *     Two kinds of fact meet here. Record-derived ones — count, geometry types, CRS, coverage,
-         *     version — describe what was actually stored, and are answerable for every collection.
-         *     Template-derived ones — licence, attribution, description — describe what the collection
-         *     *is*, and are only as good as the template that declared it.
+         *     What was stored: count, geometry types, CRS, coverage and version. What the collection *is*
+         *     (description, licence, providers) is in its STAC collection once published, else in its
+         *     template (`GET /data-sources/{id}`).
          */
         FeatureCollectionRecord: {
-            /**
-             * Attribution
-             * @description Required attribution for the collection. Not decoration: Overture divisions carry an obligation from the OpenStreetMap data they incorporate.
-             */
-            attribution?: string | null;
             /**
              * Crs
              * @description Coordinate reference system the geometry is stored in.
              */
             crs: string;
-            /**
-             * Description
-             * @description Prose from the collection's template, where caveats about what the features mean belong.
-             */
-            description?: string | null;
             /** @description Spatial extent of the stored collection. */
             extent: components["schemas"]["ArtifactCoverage"];
             /**
@@ -2690,17 +2410,6 @@ export interface components {
              */
             last_updated: string;
             /**
-             * License
-             * @description SPDX identifier for the collection's licence, or 'other' when it has none. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.
-             * @default other
-             */
-            license: string;
-            /**
-             * License Url
-             * @description URL of the licence text, when known.
-             */
-            license_url?: string | null;
-            /**
              * Name
              * @description Display name of the collection.
              */
@@ -2710,11 +2419,6 @@ export interface components {
              * @description Name of the geometry column in the stored file.
              */
             primary_geometry: string;
-            /**
-             * Refresh Blocked
-             * @description Why `POST /features/{id}/refresh` would be refused, such as 'no provider on this instance fetches it'; None when a refresh would run. Only `GET /features/{id}` answers it: the listing leaves it None rather than check every collection's provider.
-             */
-            refresh_blocked?: string | null;
             /** @description Release identity of the stored collection, when its source publishes one. */
             version?: components["schemas"]["ArtifactVersion"] | null;
         };
@@ -4840,35 +4544,6 @@ export interface operations {
             };
         };
     };
-    get_dataset_thumbnail_datasets__dataset_id__thumbnail_png_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     deliver_export_exports__export_id__post: {
         parameters: {
             query?: never;
@@ -4956,115 +4631,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExtentRecord"];
-                };
-            };
-        };
-    };
-    list_feature_collections_features_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeatureCollectionListResponse"];
-                };
-            };
-        };
-    };
-    get_feature_collection_features__collection_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeatureCollectionRecord"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_feature_collection_features__collection_id__data_parquet_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_feature_tiles_features__collection_id__data_pmtiles_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7577,35 +7143,6 @@ export interface operations {
             };
             /** @description Queued; follow the Location header to the job. */
             202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_table_tables__dataset_id__data_parquet_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
                 headers: {
                     [name: string]: unknown;
                 };

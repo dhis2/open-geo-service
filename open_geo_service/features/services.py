@@ -1,8 +1,8 @@
 """Materializing, registering and reading feature collections.
 
 `refresh_feature_collection` and `refresh_feature_collection_from_provider` are the two doors a
-collection is written and registered through; `registered_collections` and the `GET /features`
-builders below them are how it is read back.
+collection is written and registered through; `registered_collections` and
+`registered_collection` are how it is read back.
 """
 
 from __future__ import annotations
@@ -22,14 +22,14 @@ from open_geo_service import storage
 from open_geo_service.features import providers as feature_providers
 from open_geo_service.features import store, tiles
 from open_geo_service.features import templates as feature_templates
-from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord
+from open_geo_service.features.schemas import FeatureCollectionRecord
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.records import DatasetIdTaken, require_free_id
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord, ArtifactVersion
 from open_geo_service.publications.services import managed_dataset_id_for
 from open_geo_service.shared import versions
-from open_geo_service.shared.licences import parse_licence
 from open_geo_service.shared.thumbnails import write_feature_thumbnail
+from open_geo_service.stac import links as stac_links
 from open_geo_service.storage import layout
 
 logger = logging.getLogger(__name__)
@@ -192,7 +192,7 @@ def _refresh_feature_collection_locked(
     except BaseException:
         # Records first, then the file. `create_feature_artifact` stores the record before it
         # publishes, so a publication failure leaves a *stored* record pointing at `written` —
-        # and durably so: a caller can resolve that record (GET /features does not filter on
+        # and durably so: a caller can resolve that record (GET /datasets does not filter on
         # publication) before this handler ever runs. Restoring the record first removes that
         # exposure going forward; the file cleanup below must not reopen it going backward.
         #
@@ -529,7 +529,7 @@ def registered_collections() -> dict[str, ArtifactRecord]:
     and so no state in which disk and index disagree. `_materialized_records` upstream already
     drops a record whose file has gone, so what is listed here is registered *and* present.
 
-    Publication is not a filter. `/features` is the operator-facing inventory of what this
+    Publication is not a filter. `/datasets` is the operator-facing inventory of what this
     instance holds, and an unpublished collection is still held; publication decides what the
     catalogues advertise, which is a different question asked in `stac_eligible_artifacts_by_dataset`.
     """
@@ -553,115 +553,63 @@ def _is_collection(record: ArtifactRecord) -> bool:
     return record.format == ArtifactFormat.GEOPARQUET and record.features is not None
 
 
-def list_feature_collections() -> FeatureCollectionListResponse:
-    """Return every registered feature collection, and the restricted ones the reader may only name.
-
-    Templates are loaded once for the whole listing, avoiding one registry scan per collection.
-    """
-    collections = registered_collections()
-    templates = _templates_by_id() if collections else {}
-    return FeatureCollectionListResponse(
-        items=[
-            _build_record(collection_id, record, templates.get(record.dataset_id, {}))
-            for collection_id, record in collections.items()
-        ],
-        restricted=ingestion_services.unreadable_datasets({ArtifactFormat.GEOPARQUET}),
-    )
+def collection_names() -> dict[str, str]:
+    """Each registered feature collection's display name by its id."""
+    return {collection_id: record.dataset_name for collection_id, record in registered_collections().items()}
 
 
 def get_feature_collection_or_404(collection_id: str) -> FeatureCollectionRecord:
     """Return one registered feature collection, or raise 404."""
+    return _build_record(collection_id, get_collection_record_or_404(collection_id))
+
+
+def get_collection_record_or_404(collection_id: str) -> ArtifactRecord:
+    """Return the artifact record behind a registered collection, for callers that read it."""
     record = registered_collection(collection_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
-    template = feature_templates.get_feature_template(record.dataset_id)
-    return _build_record(collection_id, record, template or {}).model_copy(
-        update={"refresh_blocked": refresh_blocked(collection_id, template)}
-    )
+    return record
 
 
-def _templates_by_id() -> dict[str, dict[str, Any]]:
-    """Return every declared template keyed by id, in one registry scan."""
-    return feature_templates.feature_templates_by_id()
+def published_tiles_key_or_404(collection_id: str) -> str:
+    """The key in `catalog/` of a published collection's PMTiles archive, or raise 404.
 
-
-def published_collection_file_or_404(collection_id: str) -> Path:
-    """Return the GeoParquet file a *published* collection is registered at, or raise 404.
-
-    Resolved through the record, never by looking in the store directory. That is the same rule
-    the listing follows, and it is what stops this route becoming a way to read any file that
-    happens to be under the store root: a caller can only reach bytes some record already points
-    at, and the record is the only thing that puts a file there.
-
-    Publication is required here, unlike `/features`. The listing is the operator's inventory of
-    what this instance holds; this is the asset a STAC collection advertises, and STAC only
-    advertises published collections — so serving an unpublished one would hand out data the
-    catalogue deliberately withholds. Resolved through the catalogue's own gate rather than a
-    publication test of our own, so the two cannot disagree about which artifact that is.
+    Resolved through the catalogue's own gate, so the tiles are those of the version the
+    catalogue advertises. A collection with no archive (a failed build, or one stored before
+    tiles existed) is a 404 until a refresh builds it.
     """
-    # The STAC gate, not `registered_collections`. That one answers "what does this instance
-    # hold" and returns the newest record; STAC advertises the newest *published* one. With an
-    # older published collection and a newer unpublished one — the state `_dataset_links` and
-    # the catalogue already handle — taking the newest first and then testing publication would
-    # 404 the very asset the catalogue is advertising.
     record = ingestion_services.stac_eligible_artifact(collection_id)
-    if record is None or record.format != ArtifactFormat.GEOPARQUET:
+    raw = record.path if record is not None and record.format == ArtifactFormat.GEOPARQUET else None
+    path = tiles.archive_path(Path(raw)) if raw else None
+    key = stac_links.dataset_file(layout.Kind.VECTOR, collection_id, path) if path is not None else None
+    if path is None or key is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
-    raw = record.path or (record.asset_paths[0] if record.asset_paths else None)
-    if raw is None:
-        raise HTTPException(status_code=409, detail=f"Feature collection '{collection_id}' has no stored path")
-    path = Path(raw)
-    if not storage.exists(path):
-        raise HTTPException(
-            status_code=404, detail=f"Feature collection '{collection_id}' is registered but its file is missing"
-        )
-    return path
-
-
-def published_collection_tiles_or_404(collection_id: str) -> Path:
-    """Return the PMTiles archive of a published collection's current file, or raise 404.
-
-    Resolved through the same record as its GeoParquet, so the tiles always draw the version
-    the catalogue advertises. A collection with no archive (a failed build, or one stored
-    before tiles existed) is a 404 until a refresh builds it.
-    """
-    path = tiles.archive_path(published_collection_file_or_404(collection_id))
     if not storage.exists(path):
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' has no vector tiles")
-    return path
+    return key
 
 
 def published_collection_style_or_404(collection_id: str, tiles_url: str) -> dict[str, Any]:
-    """Return the MapLibre style of a published collection, or raise 404 when it has no tiles.
+    """Return the MapLibre style of a published collection, drawing the archive at *tiles_url*.
 
-    `tiles_url` is the absolute URL of its archive, which the caller knows from the request.
+    *tiles_url* is the archive's absolute URL, which only the caller knows: on the instance or in
+    the bucket.
     """
-    published_collection_tiles_or_404(collection_id)
     record = ingestion_services.stac_eligible_artifact(collection_id)
-    if record is None:  # unpublished since the line above
+    if record is None:
         raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
     template = feature_templates.get_feature_template(record.dataset_id) or {}
     return tiles.style(record.dataset_name, tiles_url, _feature_attribution(template))
 
 
-def _build_record(collection_id: str, record: ArtifactRecord, template: dict[str, Any]) -> FeatureCollectionRecord:
-    """Build one response row from a record and its already-resolved template.
-
-    The template is passed in rather than looked up, so a listing resolves feature templates
-    once. Keeping this lookup type-specific prevents a same-id raster template from supplying
-    metadata for a GeoParquet collection.
-    """
+def _build_record(collection_id: str, record: ArtifactRecord) -> FeatureCollectionRecord:
+    """Build one response row from a record."""
     detail = record.features
     if detail is None:  # pragma: no cover - registered_collections filters these out
         raise HTTPException(status_code=500, detail=f"Feature collection '{collection_id}' has no feature detail")
-    licence = parse_licence(template.get("license"))
     return FeatureCollectionRecord(
         id=collection_id,
         name=record.dataset_name,
-        description=_as_text(template.get("description")),
-        license=licence.stac_license,
-        license_url=licence.url,
-        attribution=_feature_attribution(template),
         id_property=detail.id_property,
         feature_count=detail.feature_count,
         geometry_types=store.stored_geometry_types(record),
@@ -683,10 +631,8 @@ def _as_text(value: Any) -> str | None:
 def _feature_attribution(template: dict[str, Any]) -> str | None:
     """Return attribution, preferring explicit prose over derived provider names.
 
-    STAC represents attribution as structured providers while the feature API has one prose
-    field. Older templates may still declare attribution; keep that as the explicit override.
-    Otherwise join valid provider names in declaration order, so the same metadata reaches both
-    surfaces without flattening provider roles and URLs into prose.
+    A MapLibre style shows one line of prose. A template that declares no `attribution` gets its
+    valid provider names, joined in declaration order.
     """
     explicit = _as_text(template.get("attribution"))
     if explicit is not None:

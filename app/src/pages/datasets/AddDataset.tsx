@@ -6,9 +6,9 @@ import { instanceUrl } from '../../app/config'
 import { Actions } from '../../components/Actions'
 import { Code, Columns, Facts, LinkButtons, Loaded, Muted, PageHeader, Section } from '../../components/Page'
 import { capitalise, paragraphs } from '../../format'
-import { isDerived, useDataSource, type DataSource } from './dataSource'
+import { isDerived, releaseLabel, useDataSource, type DataSource } from './dataSource'
 import { DisplayPanel } from './DisplayPanel'
-import { linked, providerLinks, updateFacts } from './facts'
+import { linked, providerLinks, updateLabel } from './facts'
 import { FetchForm } from './FetchForm'
 import { Ingest } from './IngestForm'
 import { isActive, type FollowedJob } from './job'
@@ -168,7 +168,8 @@ function SourceSection({ source }: { source: DataSource }) {
                     ['Product', linked(source.source ?? '', source.source_url)],
                     ['Providers', providerLinks(source.providers)],
                     ['Plugin', plugin && <Code>{plugin}</Code>],
-                    ...updateFacts(source),
+                    ['Updates', updateLabel(source)],
+                    ['Release', releaseLabel(source)],
                 ]}
             />
         </Section>

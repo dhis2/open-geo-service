@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { UPDATES } from '../../components/Display'
-import { isDerived, releaseLabel, type DataSource } from './dataSource'
+import { isDerived, type DataSource } from './dataSource'
 
 /** A fact as a link: an app page for a path, the address itself for a URL. */
 export function linked(value: string, href: string | null | undefined): ReactNode {
@@ -25,11 +25,8 @@ export function providerLinks(providers: { name?: string; url?: string | null }[
     ))
 }
 
-/** How the source updates its data, and the release read. A derived dataset has no source to update from. */
-export function updateFacts(template: DataSource): [string, ReactNode][] {
+/** How the source updates its data; empty for a derived dataset, which has no source to update from. */
+export function updateLabel(template: DataSource): string {
     const kind = template.sync?.kind ?? ''
-    return [
-        ['Updates', isDerived(template) ? '' : (UPDATES[kind] ?? kind)],
-        ['Release', releaseLabel(template)],
-    ]
+    return isDerived(template) ? '' : (UPDATES[kind] ?? kind)
 }

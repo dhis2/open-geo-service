@@ -39,7 +39,7 @@ A pipeline can save either to a table, but only `majority` can go to DHIS2, and 
 |---|---|---|---|
 | `dataset_id` | all | — | Published collection to read (see `/datasets`); a categorical dataset for `aggregate_classes_by_features`, a table dataset for `values_from_table` |
 | `temporal_extent` | all | — | `[start, end]` ISO-8601 dates. Optional for `aggregate_by_features` and `aggregate_classes_by_features`: without it they load every period, and a dataset with no time axis, such as elevation, takes none |
-| `geometries` | all | — | GeoJSON `FeatureCollection`; each feature's `id` is the org unit / location. A pipeline, `POST /tables` or a derived dataset's recipe can name a vector dataset the instance holds instead: `{"from_features": "districts"}` |
+| `geometries` | all | — | GeoJSON `FeatureCollection`; each feature's `id` is the org unit / location. A pipeline, `POST /tables` or a derived dataset's recipe can name a vector dataset the instance holds instead: `{"from_features": "districts"}`. Through openEO, load it with `load_features` and pass the result, as in [Using a workflow](#using-a-workflow) |
 | `export` | `aggregate_to_dhis2_json` | — | ID of a pipeline whose destination is DHIS2; its named export is used |
 | `method` | `aggregate_to_dhis2_json`, `aggregate_to_chap_csv`, `aggregate_by_features` | `mean` | Spatial aggregation method: `mean`, `min`, `max`, `sum`, or `median` |
 | `reducer` | `aggregate_classes_by_features` | `share` | `share`, one value per class, or `majority`, the class covering most of the feature |

@@ -3,13 +3,13 @@ import { isDimensionless } from 'open-geo-service'
 import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useDatasets } from '../../api/queries'
-import { useStacCollection, useStacThumbnail } from '../../api/stac'
+import { storedBytes, useStacCollection, useStacDataFile, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { useMayOperate } from '../../components/Actions'
 import { Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
-import { capitalise, datasetKind, paragraphs, periodRange } from '../../format'
+import { bytes, capitalise, datasetKind, paragraphs, periodRange } from '../../format'
 import { originOf } from './dataSource'
-import { licenceOf, stacPath, useDataset, useTemplate, type Dataset, type Template } from './dataset'
+import { describe, stacPath, useDataset, useTemplate, type Dataset, type Described, type Template } from './dataset'
 import { AddDataset } from './AddDataset'
 import { Derived } from './Derived'
 import { DisplayPanel } from './DisplayPanel'
@@ -73,8 +73,8 @@ function WithTemplate({ dataset, ...job }: { dataset: Dataset } & JobProps) {
 }
 
 /**
- * The dataset, from GET /datasets/{id}, with what its template (GET /data-sources/{id}) adds: what
- * it holds, where it came from, how it is kept current, and where to read it.
+ * The dataset, from GET /datasets/{id}, described by its STAC collection or its template: what it
+ * holds, where it came from, how it is kept current, and where to read it.
  */
 function Detail({ dataset, template, job, added }: { dataset: Dataset; template: Template | null } & JobProps) {
     const kind = datasetKind(dataset.itemType)
@@ -85,6 +85,8 @@ function Detail({ dataset, template, job, added }: { dataset: Dataset; template:
     // render, which it has when it reports on features.
     const onMap = kind !== 'table' || Boolean(collection?.renders)
     const rows = kind === 'table' ? collection?.['table:row_count'] : undefined
+    const described = describe(dataset, template, collection)
+    const stored = collection ? storedBytes(collection) : 0
     return (
         <>
             <PageHeader
@@ -127,21 +129,21 @@ function Detail({ dataset, template, job, added }: { dataset: Dataset; template:
                 {added && job}
                 {onMap && <Thumbnail dataset={dataset} />}
                 <Section title="Description">
-                    {dataset.description ? (
-                        paragraphs(dataset.description).map((text, index) => <p key={index}>{text}</p>)
+                    {described.description ? (
+                        paragraphs(described.description).map((text, index) => <p key={index}>{text}</p>)
                     ) : (
                         <p className={styles.note}>No description has been provided for this dataset.</p>
                     )}
                 </Section>
                 <Section title="Source">
-                    <Source dataset={dataset} template={template} />
+                    <Source dataset={dataset} template={template} described={described} />
                 </Section>
                 <Section title="About">
-                    <Facts rows={about(dataset, template, coverage !== null, rows)} />
+                    <Facts rows={about(dataset, template, described, coverage !== null, rows, stored)} />
                 </Section>
                 <LicencePanel
-                    licence={licenceOf(dataset, template)}
-                    attribution={template?.attribution}
+                    licence={described.licence}
+                    attribution={described.attribution}
                     what={kind === 'vector' ? 'collection' : 'data'}
                 />
             </Columns>
@@ -151,7 +153,7 @@ function Detail({ dataset, template, job, added }: { dataset: Dataset; template:
 
 /**
  * A published dataset's thumbnail is its STAC collection's thumbnail asset; an unpublished one is
- * not in the catalog, so it comes from the dataset's own thumbnail route.
+ * not in the catalog, so it has none to show.
  */
 function Thumbnail({ dataset }: { dataset: Dataset }) {
     const collection = stacPath(dataset)
@@ -159,7 +161,14 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
     if (collection && stac.isPending) {
         return <div className={styles.thumb} />
     }
-    const src = stac.data ?? instanceUrl(`/datasets/${encodeURIComponent(dataset.dataset_id)}/thumbnail.png`)
+    const src = stac.data
+    if (!src) {
+        return (
+            <div className={styles.thumb}>
+                <span>Preview shown once published</span>
+            </div>
+        )
+    }
     return (
         <div className={styles.thumb}>
             <img
@@ -179,8 +188,10 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
 function about(
     dataset: Dataset,
     template: Template | null,
+    described: Described,
     hasCoverage: boolean,
     rows: number | undefined,
+    stored: number,
 ): [string, ReactNode][] {
     const { xmin, ymin, xmax, ymax } = dataset.extent.spatial
     return [
@@ -188,17 +199,19 @@ function about(
         ['Identifier', dataset.dataset_id],
         ['Variable', dataset.variable],
         ['Standard name', template?.standard_name],
-        ['Units', isDimensionless(dataset.units) ? 'none (dimensionless)' : dataset.units],
+        ['Units', isDimensionless(described.units) ? 'none (dimensionless)' : described.units],
         // A table's size; its rows are under Access, as CSV and JSON.
         ['Rows', rows === undefined ? '' : rows.toLocaleString('en')],
+        // A published dataset's, from its collection's data assets.
+        ['Stored', stored ? bytes(stored) : ''],
         ['Cell methods', template?.cell_methods],
         // Under the title when there is a coverage; a climatology has none, so its period type
         // stays here rather than disappearing from the page.
         ['Period type', hasCoverage ? '' : dataset.period_type],
         ['Direction', template?.temporal_direction],
-        ['Resolution', dataset.resolution],
+        ['Resolution', described.resolution],
         ['Bounding box', [xmin, ymin, xmax, ymax].map((value) => value.toFixed(4)).join(', ')],
-        ['Short name', dataset.short_name],
+        ['Short name', described.shortName],
     ]
 }
 
@@ -215,6 +228,7 @@ function reportsOn(dataset: Dataset, datasets: Pick<Dataset, 'dataset_id' | 'ite
 function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const mayOperate = useMayOperate()
     const collection = reportsOn(dataset, useDatasets().data?.items ?? [])
+    const dataFile = useStacDataFile(stacPath(dataset)).data
     const id = dataset.dataset_id
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
@@ -257,6 +271,8 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                             {link.title}
                         </a>
                     ))}
+                {/* To download, or to copy into QGIS or DuckDB; a raster is a store, not one file. */}
+                {dataFile && <a href={dataFile}>Data file ({kind === 'vector' ? 'GeoParquet' : 'Parquet'})</a>}
                 <a href={instanceUrl(`/datasets/${encodeURIComponent(id)}`)}>Metadata (JSON)</a>
             </LinkButtons>
             {/* load_table refuses another key column (a class, a second reducer), at the dry run. */}

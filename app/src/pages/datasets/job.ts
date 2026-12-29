@@ -50,14 +50,7 @@ export function useFollowedJob(id: string): FollowedJob {
         if (!endedId) {
             return
         }
-        const changed = [
-            ['dataset', id],
-            ['datasets'],
-            ['data-source', id],
-            ['data-sources'],
-            ['feature-collection', id],
-            ['stac'],
-        ]
+        const changed = [['dataset', id], ['datasets'], ['data-source', id], ['data-sources'], ['stac']]
         for (const queryKey of changed) {
             void queryClient.invalidateQueries({ queryKey })
         }

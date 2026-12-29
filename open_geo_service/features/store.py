@@ -308,6 +308,33 @@ def stored_geometry_types(record: ArtifactRecord) -> list[str]:
     )
 
 
+_GEOJSON_GEOMETRY_TYPES = (
+    "Point",
+    "MultiPoint",
+    "LineString",
+    "MultiLineString",
+    "Polygon",
+    "MultiPolygon",
+    "GeometryCollection",
+)
+
+
+def geojson_geometry_types(record: ArtifactRecord) -> list[str]:
+    """The stored geometry types by their GeoJSON names, as STAC and openEO list them; empty when unknown.
+
+    GeoParquet may say "Polygon Z", which GeoJSON calls a Polygon.
+    """
+    try:
+        stored = stored_geometry_types(record)
+    except Exception:  # an unreadable footer leaves the types unknown
+        logger.warning("Could not read the geometry types of '%s'", record.dataset_id, exc_info=True)
+        return []
+    declared = {name.split(" ")[0] for name in stored}
+    if not declared <= set(_GEOJSON_GEOMETRY_TYPES):
+        return []
+    return [name for name in _GEOJSON_GEOMETRY_TYPES if name in declared]
+
+
 def _stored_path(record: ArtifactRecord) -> Path:
     """Return the file a record points at, or say plainly that it is gone."""
     raw = record.path or (record.asset_paths[0] if record.asset_paths else None)

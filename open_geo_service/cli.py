@@ -1,8 +1,9 @@
-"""Command-line entry point: run the Open Geo Service with uvicorn, or export and apply an instance manifest."""
+"""Command-line entry point: set up an instance, run it with uvicorn, or export and apply its manifest."""
 
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import logging
 import os
 import sys
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
 
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 9000
+
+logger = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -50,6 +53,7 @@ def serve() -> None:
     forwarded_allow_ips = os.environ.get("FORWARDED_ALLOW_IPS")
     # Here rather than at import, so an app embedding GeoService configures logging itself.
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s - %(message)s")
+    _warn_if_open_to_the_network(host)
 
     uvicorn.run(
         "open_geo_service.main:service",
@@ -59,12 +63,31 @@ def serve() -> None:
     )
 
 
+def _warn_if_open_to_the_network(host: str) -> None:
+    """Say so when other computers can reach a server that checks no credential."""
+    from open_geo_service.auth.tokens import authentication_on
+
+    try:
+        local = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        local = host == "localhost"
+    if not local and not authentication_on():
+        logger.warning(
+            "Authentication is off, and anyone who can reach this computer on the network can use and change "
+            "this instance. Set HOST=127.0.0.1 to keep it to this computer (in Docker, publish the port as "
+            "127.0.0.1:9000:9000 instead), or turn on authentication: "
+            "https://open-geo-service.dhis2.org/security/authentication/"
+        )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="geoservice", description="Run Open Geo Service, or copy an instance's setup."
+        prog="geoservice", description="Set up and run Open Geo Service, or copy an instance's setup."
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help="Start the server (the default).")
+    init = commands.add_parser("init", help="Write a new instance's files in this folder, leaving existing ones alone.")
+    init.set_defaults(run=_init)
     address = argparse.ArgumentParser(add_help=False)
     address.add_argument(
         "--url",
@@ -85,6 +108,19 @@ def _parser() -> argparse.ArgumentParser:
     apply.add_argument("--dry-run", action="store_true", help="Only say what would change.")
     apply.set_defaults(run=_apply)
     return parser
+
+
+def _init(args: argparse.Namespace) -> int:
+    from open_geo_service.instance_init import write_instance_files
+
+    try:
+        write_instance_files(Path.cwd(), report=print)
+    except (OSError, UnicodeError) as exc:
+        print(f"geoservice init: {exc}", file=sys.stderr)
+        return 1
+    print("\nThe extent in geoservice.yaml is Sierra Leone, as an example. Change it to cover your own area.")
+    print("Start the instance with: uv run geoservice serve")
+    return 0
 
 
 def _instance(args: argparse.Namespace) -> Instance:

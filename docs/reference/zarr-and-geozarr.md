@@ -221,7 +221,9 @@ Variables carry their CF semantics into `cube:variables`, named per the
 The `cf:` prefix matters: the extension explicitly lists `cube:variables` among the places its
 fields may be used, so a prefixed field is one a client is defined to understand, while a bare
 `standard_name` at that level is not. The unprefixed spellings remain inside `attrs`, which
-passes through the store's own CF attribute names verbatim. The extension is declared in
+passes through the store's own CF attribute names verbatim. `attrs` also has the template's
+`short_name` and its `resolution` as readable text (`5 km x 5 km`), which have no STAC field; the
+grid step is in `cube:dimensions`. The CF extension is declared in
 `stac_extensions` only when a `cf:` field was actually emitted.
 
 ## How rasters are served

@@ -160,7 +160,6 @@ Artifact (internal record)
     ▼
 Managed dataset (public API)
     ├── /datasets/{id}         — native metadata
-    ├── /features/{id}         — a feature collection
     ├── /tables/{id}/rows      — a table's rows
     ├── /stac/{kind}/{id}/collection.json — STAC discovery
     └── /stac/rasters/{id}/data.icechunk/ — the Icechunk repository, beside it

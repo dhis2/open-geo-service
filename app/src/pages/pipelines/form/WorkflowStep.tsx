@@ -1,6 +1,6 @@
 import { InputField, SingleSelectField, SingleSelectOption, TextAreaField } from '@dhis2/ui'
 import { Controller, type Control, type FieldValues, type Path } from 'react-hook-form'
-import { useDatasets, useFeatureCollections } from '../../../api/queries'
+import { useDatasets } from '../../../api/queries'
 import { type ParameterField } from '../api'
 import { type Values } from '../formValues'
 import styles from '../PipelineForm.module.css'
@@ -15,17 +15,15 @@ export type Inputs = { datasets: (itemType: string | null) => Option[]; collecti
 /** The published datasets and the feature collections a workflow parameter can be bound to. */
 export function useInputs(): Inputs {
     const datasets = useDatasets().data?.items ?? []
-    const collections = useFeatureCollections().data?.items ?? []
     return {
         // A pipeline reads published datasets only.
         datasets: (itemType) =>
             datasets
                 .filter((d) => d.publication.status === 'published' && d.itemType === itemType)
                 .map((d) => ({ value: d.dataset_id, label: datasetLabel(d) })),
-        collections: collections.map((c) => ({
-            value: c.id,
-            label: `${c.name || c.id} (${c.feature_count} features, ${(c.geometry_types ?? []).join(', ')})`,
-        })),
+        collections: datasets
+            .filter((d) => d.itemType === 'feature')
+            .map((d) => ({ value: d.dataset_id, label: datasetLabel(d) })),
     }
 }
 

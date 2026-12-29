@@ -123,7 +123,8 @@ test('describes a dataset not added yet, adds it, and turns into its page when t
     // Where the progress was, rather than under Updates as for a later job.
     const done = screen.getByText('Done')
     expect(done.closest('section')).toBeNull()
-    expect(done.compareDocumentPosition(screen.getByAltText(/Preview of/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    const preview = screen.getByText('Preview shown once published')
+    expect(done.compareDocumentPosition(preview)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(screen.queryByRole('button', { name: 'Add dataset' })).toBeNull()
 })
 

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError, unwrap, type Schemas } from '../../api/client'
-import { fetchDataSource, type DataSource, type Licence } from './dataSource'
+import type { StacCollection } from '../../api/stac'
+import { fetchDataSource, releaseLabel, type DataSource, type Licence } from './dataSource'
 
 // The queries the dataset and schedules pages share, and how they read what the API returns.
 
@@ -82,19 +83,84 @@ export function useSchedules() {
     return useQuery({ queryKey: ['schedules'], queryFn: () => unwrap(api.GET('/schedules')) })
 }
 
-/** The licence and what it requires: the template's, else the record's, which does not say what it requires. */
-export function licenceOf(dataset: Dataset, template: Template | null): Licence {
-    const declared = template?.license
-    const url = declared?.url ?? dataset.license_url ?? null
-    if (declared?.label) {
-        return { ...declared, url }
+/** What a dataset is, as its page shows it. */
+export type Described = {
+    description: string | null
+    units: string | null
+    shortName: string | null
+    resolution: string | null
+    release: string | null
+    /** Null while the collection that says it loads, and when nothing says it. */
+    licence: Licence | null
+    /** The credit to give. */
+    attribution: string | null
+    providers: { name?: string; url?: string }[]
+    source: string | null
+    sourceUrl: string | null
+}
+
+/**
+ * What a dataset is, from one place: a published dataset's STAC collection (`collection`, undefined
+ * while it loads), else its template. A computed table that is not published has neither. Only what
+ * the licence requires is always the template's, since STAC has no field for it, and the credit of a
+ * table, whose collection has none.
+ */
+export function describe(
+    dataset: Dataset,
+    template: Template | null,
+    collection: StacCollection | undefined,
+): Described {
+    if (stacPath(dataset)) {
+        const via = collection?.links?.find((link) => link.rel === 'via')
+        const variables = collection?.['cube:variables'] ?? {}
+        const variable = dataset.variable ? variables[dataset.variable] : Object.values(variables).find((v) => v.unit)
+        return {
+            description: collection?.description ?? null,
+            units: variable?.unit ?? null,
+            shortName: variable?.attrs?.short_name ?? null,
+            resolution: variable?.attrs?.resolution ?? null,
+            release: collection?.version ?? null,
+            licence: collection ? stacLicence(collection, template) : null,
+            attribution: collection?.['sci:citation'] ?? template?.attribution ?? null,
+            // The host is this instance, not where the data came from.
+            providers: (collection?.providers ?? []).filter((provider) => !provider.roles?.includes('host')),
+            source: via?.title ?? null,
+            sourceUrl: via?.href ?? null,
+        }
     }
-    // "other" is what a record says when the licence has no SPDX id, including when none was
-    // declared at all; shown bare it reads like a licence called "other".
-    if (dataset.license === 'other' && !url) {
-        return { label: 'Not specified', url, obligations: [] }
+    return {
+        description: template?.description ?? null,
+        units: template?.units ?? null,
+        shortName: template?.short_name ?? null,
+        resolution: template?.resolution ?? null,
+        release: releaseLabel(template) || null,
+        licence: template && (template.license?.label ? template.license : NO_LICENCE),
+        attribution: template?.attribution ?? null,
+        providers: template?.providers ?? [],
+        source: template?.source ?? (template?.source_url ? (template.providers?.[0]?.name ?? 'Source') : null),
+        sourceUrl: template?.source_url ?? null,
     }
-    return { label: dataset.license === 'other' ? 'See licence' : dataset.license, url, obligations: null }
+}
+
+const NO_LICENCE: Licence = { label: 'Not specified', url: null, obligations: [] }
+
+/**
+ * A STAC licence with a short label. STAC takes one SPDX id or `other`, which, shown bare, reads like
+ * a licence called "other": then the licences its links name, as a table computed from several
+ * sources has.
+ */
+function stacLicence({ license, links = [] }: StacCollection, template: Template | null): Licence {
+    const named = links.filter((link) => link.rel === 'license')
+    const titles = named.flatMap((link) => (link.title ? [link.title] : []))
+    const label = license && license !== 'other' ? license : titles.join(', ')
+    if (!label && named.length === 0) {
+        return NO_LICENCE
+    }
+    return {
+        label: label || 'See licence',
+        url: named.length === 1 ? (named[0]?.href ?? null) : null,
+        obligations: template?.license?.obligations ?? null,
+    }
 }
 
 /** The address of a dataset's page in the app. */

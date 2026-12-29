@@ -25,10 +25,6 @@ export function useDatasets({ follow = false } = {}) {
     })
 }
 
-export function useFeatureCollections() {
-    return useQuery({ queryKey: ['features'], queryFn: () => unwrap(api.GET('/features')) })
-}
-
 export function useDataSources() {
     return useQuery({ queryKey: ['data-sources'], queryFn: () => unwrap(api.GET('/data-sources')) })
 }
