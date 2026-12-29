@@ -13,6 +13,9 @@ from fastapi.testclient import TestClient
 
 from open_geo_service.data_registry.services import datasets as registry_datasets
 
+from .conftest import stub_records
+from .test_feature_artifacts import _feature_artifact
+
 
 def _record(dataset_id: str = "chirps_monthly", **fields: Any) -> Any:
     from open_geo_service.ingestions.schemas import DatasetDetailRecord
@@ -72,39 +75,20 @@ def test_a_feature_collection_reports_whether_a_refresh_would_run(
 ) -> None:
     """`refresh_blocked` agrees with the refresh: an installed provider, and the one that wrote the
     stored collection, since a refresh may only overwrite what its own provider fetched."""
-    from types import SimpleNamespace
-
     from open_geo_service.features import providers as feature_providers
-    from open_geo_service.features import services as feature_services
     from open_geo_service.features import templates as feature_templates
-    from open_geo_service.features.schemas import FeatureCollectionRecord
 
     template = {"id": "districts", "name": "Districts", "license": "ODbL-1.0"}
     if provider:
         template["provider"] = provider
     monkeypatch.setattr(feature_templates, "get_feature_template", lambda template_id: dict(template))
     monkeypatch.setattr(feature_providers, "load_feature_providers", lambda: {"fake": object()})
-    monkeypatch.setattr(
-        feature_services,
-        "registered_collection",
-        lambda _: SimpleNamespace(dataset_id="districts", features=SimpleNamespace(provider=owner)),
-    )
+    record = _feature_artifact()
+    assert record.features is not None
+    record.features.provider = owner
+    stub_records(monkeypatch, [record])
     monkeypatch.setattr(
         registry_datasets, "get_dataset", lambda dataset_id: {"id": dataset_id} if raster_collision else None
     )
-    monkeypatch.setattr(
-        feature_services,
-        "_build_record",
-        lambda collection_id, record: FeatureCollectionRecord(
-            id=collection_id,
-            name="Districts",
-            id_property="id",
-            feature_count=1,
-            primary_geometry="geometry",
-            crs="EPSG:4326",
-            extent=_record("districts").extent,
-            last_updated=_record("districts").last_updated,
-        ),
-    )
-    answered = client.get("/features/districts").json()["refresh_blocked"]
+    answered = client.get("/datasets/districts").json()["refresh_blocked"]
     assert answered is None if blocked is None else blocked in answered

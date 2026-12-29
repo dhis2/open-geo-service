@@ -356,7 +356,7 @@ def published_table_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
 
 
 def latest_artifacts_by_dataset() -> dict[str, ArtifactRecord]:
-    """Return the latest record for each dataset id, published or not, as the thumbnail route serves it."""
+    """Return the latest record for each dataset id, published or not."""
     return {
         dataset_id: max(artifacts, key=lambda artifact: artifact.created_at)
         for dataset_id, artifacts in group_datasets().items()
@@ -2992,7 +2992,18 @@ def _build_dataset_detail_record(dataset_id: str, artifacts: list[ArtifactRecord
             for artifact in ordered_artifacts
         ],
         provenance=dataset_provenance(ordered_artifacts[0]),
+        refresh_blocked=_refresh_blocked(dataset_id, ordered_artifacts[0]),
     )
+
+
+def _refresh_blocked(dataset_id: str, latest: ArtifactRecord) -> str | None:
+    """Why a feature collection could not be refreshed now; None when it could, and for other datasets."""
+    if latest.format != ArtifactFormat.GEOPARQUET:
+        return None
+    from open_geo_service.features import services as feature_services
+    from open_geo_service.features import templates as feature_templates
+
+    return feature_services.refresh_blocked(dataset_id, feature_templates.get_feature_template(latest.dataset_id))
 
 
 def recorded_inputs(record: ArtifactRecord) -> list[dict[str, str | None]]:
@@ -3172,12 +3183,6 @@ def _dataset_links(
         links.append(DatasetAccessLink(href=href, rel="stac", title="STAC collection"))
         if browser := portolan_browser_url(kind, dataset_id):
             links.append(DatasetAccessLink(href=browser, rel="alternate", title="Open in Portolan Browser"))
-    if published is not None and published.format == ArtifactFormat.GEOPARQUET:
-        links.append(
-            DatasetAccessLink(
-                href=f"/features/{_segment(dataset_id)}", rel="features", title="Feature collection detail"
-            )
-        )
     if published is not None and published.format == ArtifactFormat.PARQUET:
         rows = f"/tables/{_segment(dataset_id)}/rows"
         links.append(DatasetAccessLink(href=f"{rows}?format=csv", rel="rows", title="Rows (CSV)"))

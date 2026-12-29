@@ -140,7 +140,7 @@ def workflows_for_pipelines(request: Request) -> PipelineWorkflows:
     A stored workflow is listed only to its owner and operators, as `GET /process_graphs` lists it.
 
     The datasets a `dataset` field takes are the published ones of its `item_type` in
-    `GET /datasets`, and a `features` field takes a collection from `GET /features`.
+    `GET /datasets`, and a `features` field takes one with `itemType` `feature`.
     """
     return pipeline_workflows(principal_of(request))
 

@@ -332,33 +332,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/datasets/{dataset_id}/thumbnail.png": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Dataset Thumbnail
-         * @description Serve a dataset's thumbnail, the image its STAC collection points at.
-         *
-         *     404 only when no thumbnail has ever been produced: a dataset not yet ingested, or a first
-         *     render that failed or found nothing to draw. It is a "no preview" answer rather than a
-         *     server fault. A later run that fails to render, or whose chosen slice is entirely missing,
-         *     leaves the previous image in place, so a 200 here can be a run or more stale — see
-         *     `write_dataset_thumbnail`. The STAC collection only advertises the asset when the file is
-         *     there, so a client following a published href does not meet the 404.
-         */
-        get: operations["get_dataset_thumbnail_datasets__dataset_id__thumbnail_png_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/exports/{export_id}": {
         parameters: {
             query?: never;
@@ -414,100 +387,6 @@ export interface paths {
          * @description Return the configured extent for this Open Geo Service instance.
          */
         get: operations["get_extent_extent_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Feature Collections
-         * @description List the feature collections this instance holds.
-         *
-         *     Registered collections only. A GeoParquet file placed in the store directory by hand does
-         *     not appear: a record is what brings a collection into existence, so the store directory is
-         *     not an inbox.
-         */
-        get: operations["list_feature_collections_features_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features/{collection_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Feature Collection
-         * @description Return one registered feature collection.
-         */
-        get: operations["get_feature_collection_features__collection_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features/{collection_id}/data.parquet": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Feature Collection
-         * @description Serve the GeoParquet a published collection is stored as.
-         *
-         *     The href its STAC collection advertises as the `data` asset, so a client that reads the
-         *     catalogue can fetch the bytes it describes. The whole file: windowed reads are the reader's
-         *     job inside a workflow, and a query surface over collections is not this ticket's.
-         *
-         *     The path comes from the registered record — see `published_collection_file_or_404`.
-         */
-        get: operations["download_feature_collection_features__collection_id__data_parquet_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/features/{collection_id}/data.pmtiles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Feature Tiles
-         * @description Serve the PMTiles archive the map viewer draws a published collection from.
-         *
-         *     Range requests are answered by `FileResponse`, which is all a PMTiles reader needs: it
-         *     fetches the header and the tiles in view, never the whole archive. Advertised as the
-         *     collection's `tiles` STAC asset whenever it exists.
-         */
-        get: operations["download_feature_tiles_features__collection_id__data_pmtiles_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -991,7 +870,7 @@ export interface paths {
          *     A stored workflow is listed only to its owner and operators, as `GET /process_graphs` lists it.
          *
          *     The datasets a `dataset` field takes are the published ones of its `item_type` in
-         *     `GET /datasets`, and a `features` field takes a collection from `GET /features`.
+         *     `GET /datasets`, and a `features` field takes one with `itemType` `feature`.
          */
         get: operations["workflows_for_pipelines_pipelines_workflows_get"];
         put?: never;
@@ -1580,28 +1459,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/tables/{dataset_id}/data.parquet": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Table
-         * @description Serve the Parquet file holding a published table dataset's current values.
-         *
-         *     The `data` asset of its STAC collection: the one file the store keeps, as the record names it.
-         */
-        get: operations["download_table_tables__dataset_id__data_parquet_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/tables/{dataset_id}/rows": {
         parameters: {
             query?: never;
@@ -1952,6 +1809,11 @@ export interface components {
             provisional_periods?: components["schemas"]["ProvisionalPeriod"][];
             /** @description Publication summary for this managed dataset. */
             publication: components["schemas"]["DatasetPublication"];
+            /**
+             * Refresh Blocked
+             * @description Why `POST /features/{id}/refresh` would be refused for a feature collection, such as 'no provider on this instance fetches it'. None when a refresh would run, and for a raster or table.
+             */
+            refresh_blocked?: string | null;
             /**
              * Source Dataset Id
              * @description Id of the data source this managed dataset was created from.
@@ -2429,31 +2291,8 @@ export interface components {
             name?: string | null;
         };
         /**
-         * FeatureCollectionListResponse
-         * @description Envelope response for registered feature collections.
-         */
-        FeatureCollectionListResponse: {
-            /**
-             * Items
-             * @description Feature collections registered in this Open Geo Service instance. A GeoParquet file in the store directory that nothing registered is not one of these: the listing reads records, never the filesystem.
-             */
-            items?: components["schemas"]["FeatureCollectionRecord"][];
-            /**
-             * Kind
-             * @description Self-describing envelope type for this collection response.
-             * @default FeatureCollectionList
-             * @example FeatureCollectionList
-             */
-            kind: string;
-            /**
-             * Restricted
-             * @description Restricted feature collections the caller may not read, by id and title only; reading them needs sign-in as one of their readers.
-             */
-            restricted?: components["schemas"]["RestrictedDataset"][];
-        };
-        /**
          * FeatureCollectionRecord
-         * @description One registered feature collection, as `GET /features` reports it.
+         * @description One registered feature collection, as `POST /features/{id}/refresh` answers it.
          *
          *     What was stored: count, geometry types, CRS, coverage and version. What the collection *is*
          *     (description, licence, providers) is in its STAC collection once published, else in its
@@ -2503,11 +2342,6 @@ export interface components {
              * @description Name of the geometry column in the stored file.
              */
             primary_geometry: string;
-            /**
-             * Refresh Blocked
-             * @description Why `POST /features/{id}/refresh` would be refused, such as 'no provider on this instance fetches it'; None when a refresh would run. Only `GET /features/{id}` answers it: the listing leaves it None rather than check every collection's provider.
-             */
-            refresh_blocked?: string | null;
             /** @description Release identity of the stored collection, when its source publishes one. */
             version?: components["schemas"]["ArtifactVersion"] | null;
         };
@@ -4578,35 +4412,6 @@ export interface operations {
             };
         };
     };
-    get_dataset_thumbnail_datasets__dataset_id__thumbnail_png_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     deliver_export_exports__export_id__post: {
         parameters: {
             query?: never;
@@ -4694,115 +4499,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExtentRecord"];
-                };
-            };
-        };
-    };
-    list_feature_collections_features_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeatureCollectionListResponse"];
-                };
-            };
-        };
-    };
-    get_feature_collection_features__collection_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeatureCollectionRecord"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_feature_collection_features__collection_id__data_parquet_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_feature_tiles_features__collection_id__data_pmtiles_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                collection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7315,35 +7011,6 @@ export interface operations {
             };
             /** @description Queued; follow the Location header to the job. */
             202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_table_tables__dataset_id__data_parquet_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
                 headers: {
                     [name: string]: unknown;
                 };

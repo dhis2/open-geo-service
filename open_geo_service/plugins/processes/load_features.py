@@ -29,7 +29,7 @@ SOURCE_MEMBER = "collection"
 @process(
     summary="Load a registered feature collection",
     parameters={
-        "id": {"description": "Feature collection id, as registered under GET /features."},
+        "id": {"description": "Feature collection id, as listed by GET /datasets."},
         "spatial_extent": {"description": "Bounding box filter: {west, south, east, north, crs}."},
         "version": {
             "description": "Optional record timestamp that pins this read to the submitted collection version."

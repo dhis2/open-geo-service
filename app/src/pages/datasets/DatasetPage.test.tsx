@@ -284,16 +284,13 @@ test('says why a vector dataset cannot be refreshed, and offers no colour scale'
             itemType: 'feature',
             period_type: null,
             extent: { ...extent, temporal: { start: null, end: null } },
+            refresh_blocked: "it was fetched by provider 'dhis2', but its data source now names 'overture'",
         },
         'GET /data-sources/districts': {
             id: 'districts',
             itemType: 'feature',
             name: 'Districts',
             provider: 'overture',
-        },
-        'GET /features/districts': {
-            id: 'districts',
-            refresh_blocked: "it was fetched by provider 'dhis2', but its data source now names 'overture'",
         },
     })
     expect(await screen.findByRole('heading', { name: 'Refresh' })).toBeTruthy()
@@ -366,6 +363,9 @@ test('a table computed by a pipeline: its size and the map from its STAC collect
     expect(screen.getByText('2.0 KB')).toBeTruthy()
     expect(screen.queryByText(/Latest value/)).toBeNull()
     expect(screen.getByText('Rows (CSV)').getAttribute('href')).toBe('/tables/precip_districts/rows?format=csv')
+    expect(new URL(screen.getByText<HTMLAnchorElement>('Data file (Parquet)').href).pathname).toBe(
+        '/stac/tables/precip_districts/data.parquet',
+    )
     expect(screen.getByText('View as map').getAttribute('href')).toBe('/map?dataset=precip_districts')
     expect(screen.getByText('View as table').getAttribute('href')).toBe('/table?dataset=precip_districts')
     expect(screen.queryByText('Create pipeline')).toBeNull()

@@ -67,7 +67,8 @@ def _feature_instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 def _collection_ids(client: TestClient) -> set[str]:
-    return {item["id"] for item in client.get("/features").json()["items"]}
+    items = client.get("/datasets").json()["items"]
+    return {item["dataset_id"] for item in items if item["itemType"] == "feature"}
 
 
 # --- listing -------------------------------------------------------------------------------

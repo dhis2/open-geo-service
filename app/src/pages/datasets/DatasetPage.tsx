@@ -1,15 +1,14 @@
 import { NoticeBox, Tag } from '@dhis2/ui'
-import { useQuery } from '@tanstack/react-query'
 import { isDimensionless } from 'open-geo-service'
 import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, unwrap } from '../../api/client'
 import { useDatasets } from '../../api/queries'
 import {
     stacKey,
     storedBytes,
     useSourceFor,
     useStacCollection,
+    useStacDataFile,
     useStacProcessing,
     useStacThumbnail,
 } from '../../api/stac'
@@ -128,7 +127,7 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
 
 /**
  * A published dataset's thumbnail is its STAC collection's thumbnail asset; an unpublished one is
- * not in the catalog, so it comes from the dataset's own thumbnail route.
+ * not in the catalog, so it has none to show.
  */
 function Thumbnail({ dataset }: { dataset: Dataset }) {
     const collection = stacPath(dataset)
@@ -136,7 +135,14 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
     if (collection && stac.isPending) {
         return <div className={styles.thumb} />
     }
-    const src = stac.data ?? instanceUrl(`/datasets/${encodeURIComponent(dataset.dataset_id)}/thumbnail.png`)
+    const src = stac.data
+    if (!src) {
+        return (
+            <div className={styles.thumb}>
+                <span>Preview shown once published</span>
+            </div>
+        )
+    }
     return (
         <div className={styles.thumb}>
             <img
@@ -254,17 +260,9 @@ function Updates({ dataset, template }: { dataset: Dataset; template: Template |
 }
 
 function Refresh({ dataset, template }: { dataset: Dataset; template: Template | null }) {
-    const id = dataset.dataset_id
-    const collection = useQuery({
-        queryKey: ['feature-collection', id],
-        queryFn: () => unwrap(api.GET('/features/{collection_id}', { params: { path: { collection_id: id } } })),
-    })
-    if (collection.isPending) {
-        return null
-    }
-    const blocked = template ? collection.data?.refresh_blocked : 'no provider on this instance fetches it'
+    const blocked = template ? dataset.refresh_blocked : 'no provider on this instance fetches it'
     // Only where the data source page offers a fetch: a provider this instance has.
-    if (template && !blocked && !collection.isError) {
+    if (template && !blocked) {
         return (
             <p className={styles.note}>
                 This collection is refreshed from{' '}
@@ -319,6 +317,7 @@ function reportsOn(dataset: Dataset, datasets: Pick<Dataset, 'dataset_id' | 'ite
 function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const mayOperate = useMayOperate()
     const collection = reportsOn(dataset, useDatasets().data?.items ?? [])
+    const dataFile = useStacDataFile(stacPath(dataset)).data
     const id = dataset.dataset_id
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
@@ -361,6 +360,8 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                             {link.title}
                         </a>
                     ))}
+                {/* To download, or to copy into QGIS or DuckDB; a raster is a store, not one file. */}
+                {dataFile && <a href={dataFile}>Data file ({kind === 'vector' ? 'GeoParquet' : 'Parquet'})</a>}
                 <a href={instanceUrl(`/datasets/${encodeURIComponent(id)}`)}>Metadata (JSON)</a>
             </LinkButtons>
             {/* load_table refuses another key column (a class, a second reducer), at the dry run. */}

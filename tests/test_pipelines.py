@@ -118,10 +118,8 @@ def instance(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, datasets: list[Any
     )
     monkeypatch.setattr(
         feature_services,
-        "list_feature_collections",
-        lambda: SimpleNamespace(
-            items=[SimpleNamespace(id="districts", name="Districts", feature_count=2, geometry_types=["Polygon"])]
-        ),
+        "collection_names",
+        lambda: {"districts": "Districts"},
     )
     monkeypatch.setattr(feature_services, "registered_collection", {"districts": SimpleNamespace()}.get)
     monkeypatch.setattr(
@@ -1391,7 +1389,7 @@ def test_api_creates_dry_runs_and_switches_modes(
     assert view["trigger"] == {"policy": "on_update", "datasets": ["rain_monthly"]}
     assert [(item["kind"], item["id"], item["parameter"], item["href"]) for item in view["inputs"]] == [
         ("dataset", "rain_monthly", "dataset_id", "/datasets/rain_monthly"),
-        ("features", "districts", "geometries", "/features/districts"),
+        ("features", "districts", "geometries", "/datasets/districts"),
     ]
     assert view["workflow"]["interval_parameter"] == "temporal_extent"
     assert view["workflow"]["href"] == "/process_graphs/aggregate_by_features"

@@ -134,8 +134,8 @@ def instance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registry_datasets, "list_datasets", lambda: templates)
     monkeypatch.setattr(
         feature_services,
-        "list_feature_collections",
-        lambda: SimpleNamespace(items=[SimpleNamespace(id="districts", name="Districts (Overture Maps)")]),
+        "collection_names",
+        lambda: {"districts": "Districts (Overture Maps)"},
     )
     status = ScheduleListResponse(enabled=True, running=True, timezone="UTC", schedules=SCHEDULES)
     monkeypatch.setattr(scheduler_service, "get_scheduler_service", lambda: SimpleNamespace(status=lambda: status))

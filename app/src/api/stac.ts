@@ -108,6 +108,20 @@ export function useStacThumbnail(path: string | undefined) {
 }
 
 /**
+ * The address of the Parquet file a published table or feature collection is stored in, its STAC
+ * collection's `data` asset, resolved as the thumbnail's is; null for a raster, which has none.
+ */
+export function useStacDataFile(path: string | undefined) {
+    return useQuery({
+        ...collectionQuery(path),
+        select: ({ url, document }) => {
+            const asset = document.assets?.data
+            return asset ? new URL(asset.href, url).href : null
+        },
+    })
+}
+
+/**
  * How a published dataset was computed, from its STAC collection's `processor` provider: the
  * lineage sentence and the openEO process the job ran. Each is null when the collection has none.
  */

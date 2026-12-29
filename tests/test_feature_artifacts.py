@@ -832,7 +832,7 @@ def test_the_catalogue_and_openeo_both_advertise_a_feature_collection(
     dataset = client.get("/datasets/districts").json()
 
     assert "./districts/collection.json" in [link["href"] for link in catalog["links"]]
-    assert {link["rel"] for link in dataset["links"]} == {"self", "stac", "features"}
+    assert {link["rel"] for link in dataset["links"]} == {"self", "stac"}
     assert [collection["id"] for collection in client.get("/collections").json()["collections"]] == ["districts"]
 
 
@@ -982,14 +982,13 @@ def test_dataset_detail_omits_variable_and_period_type_for_a_feature_collection(
     assert [version["format"] for version in payload["versions"]] == ["geoparquet"]
 
 
-def test_dataset_links_offer_stac_and_features_but_not_zarr_for_a_feature_collection() -> None:
+def test_dataset_links_offer_stac_but_not_zarr_for_a_feature_collection() -> None:
     """The links track the gates exactly, so `/datasets` never points at a 404 nor withholds a URL."""
     published = _feature_artifact()
     links = services._dataset_links("districts", published, published=published)
 
-    assert {link.rel for link in links} == {"self", "stac", "features"}
+    assert {link.rel for link in links} == {"self", "stac"}
     assert any(link.rel == "stac" and link.href == "/stac/vectors/districts/collection.json" for link in links)
-    assert any(link.rel == "features" and link.href == "/features/districts" for link in links)
 
 
 def test_stac_collection_builder_still_serves_a_raster(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

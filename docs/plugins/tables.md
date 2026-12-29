@@ -12,7 +12,7 @@ plugins/tables/
     └── station_daily.yaml    # optional: your own columns
 ```
 
-Stored rows are served at `GET /tables/{dataset_id}/rows` and as Parquet (see
+Stored rows are served at `GET /tables/{dataset_id}/rows` and as Parquet beside the table's STAC collection (see
 [Table datasets](../reference/api.md#table-datasets)).
 
 ## Table templates

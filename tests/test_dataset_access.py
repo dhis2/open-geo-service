@@ -165,7 +165,7 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
     refused = client.post("/result", json={"process": {"process_graph": _zonal_mean("rain")}}, headers=BOB)
     assert refused.status_code == 403, refused.text
     # The public collection is untouched.
-    assert client.get("/features/regions", headers=BOB).status_code == 200
+    assert client.get("/features/regions/names", headers=BOB).status_code == 200
 
     # An ingestion or sync job names its dataset, and is shown to who may read it.
     job = JobRecord(
@@ -231,19 +231,22 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
 
 
 def test_a_restricted_feature_collection_is_read_by_operators_only_with_no_readers(
-    rain: ArtifactRecord, client: TestClient
+    rain: ArtifactRecord,
+    regions: ArtifactRecord,  # noqa: F811
+    client: TestClient,
 ) -> None:
     _restrict(client, "regions", [])
-    for path in ("/features/regions", "/features/regions/data.parquet", "/stac/vectors/regions/collection.json"):
+    data = f"/stac/vectors/regions/{Path(str(regions.path)).name}"
+    for path in ("/features/regions/names", "/stac/vectors/regions/collection.json", data):
         assert client.get(path).status_code == 401, path
         assert client.get(path, headers=ALICE).status_code == 403, path
         assert client.get(path, headers=OPERATOR).status_code == 200, path
-    listing = client.get("/features", headers=ALICE).json()
-    assert "regions" not in {item["id"] for item in listing["items"]}
+    listing = client.get("/datasets", headers={**ALICE, **JSON}).json()
+    assert "regions" not in {item["dataset_id"] for item in listing["items"]}
     assert [named["id"] for named in listing["restricted"]] == ["regions"]
     # Lifting the restriction lists it again.
     client.put("/datasets/regions/access", json={"mode": "unrestricted"}, headers=OPERATOR)
-    assert client.get("/features/regions", headers=BOB).status_code == 200
+    assert client.get("/features/regions/names", headers=BOB).status_code == 200
     assert client.get("/stac/vectors/catalog.json", headers=BOB).status_code == 200
     assert "regions" in (layout.catalog_root() / "vectors" / "catalog.json").read_text()
 

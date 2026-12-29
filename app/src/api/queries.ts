@@ -19,10 +19,6 @@ export function useDatasets() {
     return useQuery({ queryKey: ['datasets'], queryFn: () => unwrap(api.GET('/datasets')) })
 }
 
-export function useFeatureCollections() {
-    return useQuery({ queryKey: ['features'], queryFn: () => unwrap(api.GET('/features')) })
-}
-
 export function useDataSources() {
     return useQuery({ queryKey: ['data-sources'], queryFn: () => unwrap(api.GET('/data-sources')) })
 }
