@@ -122,6 +122,17 @@
     padding: 0;
     list-style: none;
 }
+/* Quieter than a link in text: the tile's own dataset comes first. */
+.variants a {
+    color: var(--colors-grey800);
+    text-decoration-color: var(--colors-grey400);
+    text-underline-offset: 2px;
+}
+.variants a:hover,
+.variants a:focus-visible {
+    color: var(--colors-blue700);
+    text-decoration-color: currentColor;
+}
 .variants li {
     display: flex;
     align-items: center;

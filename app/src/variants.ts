@@ -1,3 +1,5 @@
+import { capitalise } from './format'
+
 /**
  * Data sources gathered with their variants: the same variable from the same source at another
  * period or with another temporal statistic. A dataset template names the one it is a variant of
@@ -39,12 +41,12 @@ export function groupVariants<T>(items: T[], idOf: (item: T) => string, groupOf:
 }
 
 /**
- * What tells each variant of a group apart, such as `daily maximum`: its period and statistic,
+ * What tells each variant of a group apart, such as `Daily maximum`: its period and statistic,
  * or its name where it has neither or one before it has the same. A sum reads as a total.
  */
 export function variantLabels(variants: { name: string; period: string | null; statistic: string | null }[]): string[] {
     const labels = variants.map((v) =>
         [v.period, v.statistic === 'sum' ? 'total' : v.statistic].filter(Boolean).join(' '),
     )
-    return labels.map((label, i) => (label && labels.indexOf(label) === i ? label : variants[i]!.name))
+    return labels.map((label, i) => (label && labels.indexOf(label) === i ? capitalise(label) : variants[i]!.name))
 }
