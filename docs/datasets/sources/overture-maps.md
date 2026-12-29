@@ -15,7 +15,7 @@ instance's area, as zones to aggregate raster data to when no other set of bound
 | **Source**           | [Overture Maps divisions](https://docs.overturemaps.org/guides/divisions/) |
 | **Credentials**      | None |
 
-Registered collections are served under `GET /features` and loaded inside a process graph by id
+Registered collections are listed under `GET /datasets` and loaded inside a process graph by id
 with `load_features`.
 
 **Pick one administrative level.** A bounding-box window returns every level that overlaps it, so

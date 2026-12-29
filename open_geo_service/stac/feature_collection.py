@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from open_geo_service import storage
 from open_geo_service.data_registry.variants import keywords_of
-from open_geo_service.features import providers, tiles
+from open_geo_service.features import providers, store, tiles
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions.schemas import ArtifactRecord, FeatureDetail
 from open_geo_service.shared import geoparquet
@@ -75,6 +75,9 @@ def _build_feature_collection(dataset_id: str, artifact: ArtifactRecord, where: 
     # WGS 84 even though the extent above is — `spatial_wgs84` exists for exactly that split.
     collection.extra_fields["proj:code"] = detail.crs
     collection.stac_extensions.extend([document_parts.PROJECTION_EXTENSION, document_parts.PORTOLAN_SCHEMA])
+    if artifact.version is not None:
+        collection.extra_fields["version"] = artifact.version.value
+        collection.stac_extensions.append(document_parts.VERSION_EXTENSION)
     citation = document_parts.citation_fields(source_dataset)
     if citation:
         collection.extra_fields.update(citation)
@@ -208,6 +211,9 @@ def _apply_table_extension(
         description = descriptions.get(str(column["name"]))
         if description:
             column["description"] = description
+        if column["name"] == detail.primary_geometry and (types := store.geojson_geometry_types(artifact)):
+            column["vector:geometry_types"] = types
+            collection.stac_extensions.append(document_parts.VECTOR_EXTENSION)
     if columns:
         collection.extra_fields["table:columns"] = columns
 
@@ -243,9 +249,7 @@ def _add_feature_collection_links(
     collection was read from, and the link is left out when there is no version to fill it.
     """
     document_parts._add_structural_links(collection, layout.Kind.VECTOR, dataset_id, where)
-    document_parts._add_alternate(
-        collection, where.instance(f"/features/{path_segment(dataset_id)}"), "Feature collection detail"
-    )
+    document_parts._add_alternate(collection, where.instance(f"/datasets/{path_segment(dataset_id)}"), "Dataset detail")
     # The only way a bespoke licence travels: `license` can only say `other`, so without this a
     # client learns nothing about the terms beyond "not SPDX". Same reasoning as the raster path.
     if licence.url:
@@ -257,9 +261,6 @@ def _add_feature_collection_links(
                 title=licence.name or licence.identifier or "Licence",
             )
         )
-    source_url = source_dataset.get("source_url")
-    if isinstance(source_url, str) and source_url.strip():
-        collection.add_link(pystac.Link(rel="via", target=source_url.strip(), media_type="text/html", title="Source"))
     source_stac = source_dataset.get("source_stac")
     if isinstance(source_stac, str) and source_stac.strip():
         href = source_stac.strip()
@@ -269,7 +270,11 @@ def _add_feature_collection_links(
             collection.add_link(
                 pystac.Link(rel="canonical", target=href, media_type="application/json", title="Source STAC collection")
             )
-    for link in [*provenance._source_for(dataset_id, where), *document_parts._document_links()]:
+    for link in [
+        *provenance._source_links(dataset_id, source_dataset),
+        *provenance._source_for(dataset_id, where),
+        *document_parts._document_links(),
+    ]:
         collection.add_link(
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )

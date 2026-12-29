@@ -12,7 +12,7 @@ from open_geo_service.data_registry.services import datasets as registry_dataset
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.shared.licences import declared_providers
+from open_geo_service.shared.licences import declared_providers, source_name
 from open_geo_service.stac import document_parts
 from open_geo_service.stac import links as stac_links
 from open_geo_service.stac.processing import processing_fields
@@ -108,14 +108,14 @@ def _processor_provider(artifact: ArtifactRecord, where: stac_links.Links) -> di
     return provider
 
 
-def _source_pages(dataset_id: str, template: dict[str, Any]) -> list[str]:
-    """The source pages a collection's data originated from, for its `via` links.
+def _source_links(dataset_id: str, template: dict[str, Any]) -> list[dict[str, str]]:
+    """A `via` link to each source page a collection's data originated from, titled with the source's name.
 
     The template's `source_url` when it declares one. A workflow output whose template does not
     (the built-in normals and anomalies) names the sources of the inputs it was made from,
     following an input that is itself derived back to where its data came from.
     """
-    pages: list[str] = []
+    titles: dict[str, str] = {}
     seen: set[str] = set()
 
     def visit(current_id: str, current_template: dict[str, Any]) -> None:
@@ -124,8 +124,7 @@ def _source_pages(dataset_id: str, template: dict[str, Any]) -> list[str]:
         seen.add(current_id)
         source_url = current_template.get("source_url")
         if isinstance(source_url, str) and source_url.strip():
-            if source_url.strip() not in pages:
-                pages.append(source_url.strip())
+            titles.setdefault(source_url.strip(), source_name(current_template) or "Source")
             return
         artifact = ingestion_services.every_published_artifact(current_id)
         for recorded in ingestion_services.recorded_inputs(artifact) if artifact is not None else []:
@@ -136,4 +135,4 @@ def _source_pages(dataset_id: str, template: dict[str, Any]) -> list[str]:
             visit(input_id, input_template)
 
     visit(dataset_id, template)
-    return pages
+    return [{"rel": "via", "href": url, "type": "text/html", "title": title} for url, title in titles.items()]

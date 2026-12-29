@@ -30,13 +30,13 @@ class Names:
     """Titles of workflows, datasets and feature collections, read once for a request."""
 
     def __init__(self) -> None:
-        from open_geo_service.features.services import list_feature_collections
+        from open_geo_service.features.services import collection_names
         from open_geo_service.ingestions.services import list_datasets
         from open_geo_service.openeo.workflows import list_workflows
 
         self.workflows = {record.id: record.summary or record.id for record in list_workflows().processes}
         self.datasets = {item.dataset_id: item.dataset_name for item in list_datasets().items}
-        self.collections = {record.id: record.name for record in list_feature_collections().items}
+        self.collections = collection_names()
 
 
 def destination_settings(
@@ -124,7 +124,7 @@ def pipeline_view(record: PipelineRecord, mount: str, names: Names) -> PipelineV
             id=input_id,
             name=(names.datasets if kind == "dataset" else names.collections).get(input_id, input_id),
             parameter=parameter,
-            href=f"{mount}/{'datasets' if kind == 'dataset' else 'features'}/{input_id}",
+            href=f"{mount}/datasets/{input_id}",
         )
         for kind, input_id, parameter in workflow_binding.inputs(spec.workflow)
     ]

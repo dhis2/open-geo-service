@@ -310,11 +310,12 @@ def test_an_old_data_folder_is_served_from_the_catalog_after_the_migration(
     )
 
     assert client.get("/stac/rasters/rain/data.icechunk/repo").status_code == 200
-    assert client.get("/features/districts/data.parquet").status_code == 200
+    for folder in ("vectors/districts", "tables/rain_districts"):
+        data_href = client.get(f"/stac/{folder}/collection.json").json()["assets"]["data"]["href"]
+        assert client.get(f"/stac/{folder}/{data_href.removeprefix('./')}").status_code == 200, folder
     assert client.get("/tables/rain_districts/rows").json()["items"][0]["value"] == 1.0
-    assert client.get("/tables/rain_districts/data.parquet").status_code == 200
-    assert client.get("/datasets/rain/thumbnail.png").content.endswith(b"rain")
-    assert client.get("/datasets/districts/thumbnail.png").content.endswith(b"districts")
+    assert client.get("/stac/rasters/rain/thumbnail.png").content.endswith(b"rain")
+    assert client.get("/stac/vectors/districts/thumbnail.png").content.endswith(b"districts")
     # Imported into the state database by the writer's first start, with the paths rewritten.
     job = job_store.store_get_job("job-1")
     assert job is not None and job.publication is not None

@@ -58,6 +58,36 @@ def test_the_environment_reaches_uvicorn(monkeypatch: pytest.MonkeyPatch, uvicor
     assert uvicorn_kwargs["forwarded_allow_ips"] == "10.0.0.0/8"
 
 
+@pytest.mark.parametrize(
+    ("host", "authentication", "warned"),
+    [
+        (None, False, True),
+        ("192.168.1.10", False, True),
+        ("127.0.0.1", False, False),
+        ("localhost", False, False),
+        (None, True, False),
+    ],
+)
+def test_an_open_server_others_can_reach_is_warned_about(
+    monkeypatch: pytest.MonkeyPatch,
+    uvicorn_kwargs: dict[str, Any],
+    host: str | None,
+    authentication: bool,
+    warned: bool,
+) -> None:
+    from open_geo_service import cli, config
+
+    if host:
+        monkeypatch.setenv("HOST", host)
+    monkeypatch.setattr(config, "_cache", {"authentication": {"enabled": True}} if authentication else {})
+    messages: list[str] = []
+    monkeypatch.setattr(cli.logger, "warning", messages.append)
+    cli.main([])
+
+    assert any("Authentication is off" in message for message in messages) is warned
+    assert "app" in uvicorn_kwargs  # it warns, and still starts
+
+
 def test_the_env_file_of_the_start_directory_is_read(tmp_path: Path) -> None:
     """An instance outside the package's own folder tree, as with a tool install or a shared environment."""
     (tmp_path / ".env").write_text("HOST=10.1.2.3\n", encoding="utf-8")

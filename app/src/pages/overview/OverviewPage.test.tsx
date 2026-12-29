@@ -12,6 +12,9 @@ const routes = {
             { dataset_id: 'districts', dataset_name: 'Districts', itemType: 'feature' },
         ],
         restricted: [],
+        // One dataset was written before sizes were recorded.
+        stored_bytes: 3 * 1024 * 1024,
+        unsized: 1,
     },
     'GET /data-sources': [
         { id: 'chirps3_precipitation_daily', itemType: 'coverage', ingestable: true },
@@ -35,6 +38,7 @@ test('counts what the instance holds and describes the instance, with its extent
     // Only the data sources this instance can fetch.
     expect(stat('Data sources')).toBe('3')
     expect(stat('Workflows')).toBe('1')
+    expect(stat('Data stored')).toBe('At least 3.0 MB')
 
     expect(screen.getByText('-13.5, 6.9, -10.1, 10.0')).toBeTruthy()
     expect(screen.queryByText('Reader')).toBeNull()
@@ -51,6 +55,7 @@ test('says when no extent is configured, and that a reader does not ingest', asy
     })
     expect(await screen.findByText(/No extent configured/)).toBeTruthy()
     expect(await screen.findByText('Reader')).toBeTruthy()
+    expect(stat('Data stored')).toBe('0 B')
     expect(screen.getByText(/Data is ingested, synced and scheduled there/)).toBeTruthy()
     expect(screen.queryByRole('img', { name: /Map centred/ })).toBeNull()
 })

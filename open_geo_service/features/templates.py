@@ -92,11 +92,6 @@ def get_feature_template(template_id: str) -> dict[str, Any] | None:
     return copy.deepcopy(template) if template is not None else None
 
 
-def feature_templates_by_id() -> dict[str, dict[str, Any]]:
-    """Return feature templates keyed by id after one cached registry scan."""
-    return copy.deepcopy(_feature_templates_by_id_cached(*_registry_cache_key()))
-
-
 def _registry_cache_key() -> tuple[str | None, str | None, str | None]:
     """Describe the configured registry source so configuration changes invalidate the lookup."""
     config = api_config.get_config() or {}
@@ -242,7 +237,7 @@ def _validate_feature_template(template: object, *, source: str) -> None:
     if not isinstance(template_id, str) or not template_id:
         raise ValueError(f"{source} contains a feature template with a missing or invalid id")
     # The id becomes a path segment in every link this collection gets --
-    # `/features/{id}`, `/features/{id}/data.parquet`, `/stac/{kind}/{id}/collection.json` -- so an id
+    # `/features/{id}`, `/features/{id}/styles/default.json`, `/stac/{kind}/{id}/collection.json` -- so an id
     # outside this shape publishes links that do not resolve. Same rule, same reason, as a
     # raster template id (`_validate_dataset_template`) and a stored collection id
     # (`store.validate_collection_id`); checked here too so the error names the template file

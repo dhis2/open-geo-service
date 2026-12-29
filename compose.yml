@@ -2,6 +2,10 @@ services:
   api:
     build: .
     env_file: .env
+    environment:
+      # Overrides HOST in .env: 127.0.0.1 there would be reachable only from inside the container.
+      # To keep the instance to this computer, put 127.0.0.1: in front of the port below.
+      HOST: "0.0.0.0"
     ports:
       - "${PORT:-9000}:${PORT:-9000}"
     init: true

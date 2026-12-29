@@ -37,6 +37,31 @@ collection, with everything needed to open it:
 
 Any Icechunk library opens it, in Python or JavaScript.
 
+## Get a dataset's file
+
+Each file of a published dataset has one address, under `/stac` beside its collection. Use it in
+links and scripts, and in tools such as QGIS and DuckDB.
+
+A vector or table dataset is one Parquet file, its collection's `data` asset. The
+[clients](#clients) find and read it from the dataset's id. To get its address by hand, copy the
+**Data file** link on the dataset's page in the web interface, or read it from the collection:
+
+```bash
+# Replace districts with any id from the vectors sub-catalog; a table is under /stac/tables
+folder=http://127.0.0.1:9000/stac/vectors/districts
+file=$(curl -s $folder/collection.json | jq -r '.assets.data.href | ltrimstr("./")')
+echo "$folder/$file"
+```
+
+DuckDB then reads it over HTTP:
+
+```sql
+SELECT * FROM read_parquet('<the address>') LIMIT 10;
+```
+
+The file gets a new name each time the dataset is written, so look the address up again rather than
+saving it. A raster's address stays the same: `/stac/rasters/{dataset_id}/data.icechunk/`.
+
 ## Clients
 
 Two clients read the catalog and the files it names, the same way and with the same method names:

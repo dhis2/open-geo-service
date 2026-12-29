@@ -73,9 +73,7 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
         collection.add_link(
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )
-    for source_url in provenance._source_pages(dataset_id, sources.template()):
-        collection.add_link(pystac.Link(rel="via", target=source_url, media_type="text/html", title="Source"))
-    for link in document_parts._document_links():
+    for link in [*provenance._source_links(dataset_id, sources.template()), *document_parts._document_links()]:
         collection.add_link(
             pystac.Link(rel=link["rel"], target=link["href"], media_type=link["type"], title=link["title"])
         )

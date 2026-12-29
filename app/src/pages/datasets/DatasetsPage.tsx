@@ -12,7 +12,7 @@ import {
     Tag,
 } from '@dhis2/ui'
 import { useMemo, useState } from 'react'
-import { unitLabel } from 'open-geo-service'
+import { timeStatistic, unitLabel } from 'open-geo-service'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Schemas } from '../../api/client'
 import { useDatasets, useDataSources } from '../../api/queries'
@@ -20,9 +20,9 @@ import { instanceUrl } from '../../app/config'
 import { Loaded, PageHeader } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { datasetKind, periodRange, type DatasetKind } from '../../format'
-import { timeStatistic } from 'open-geo-service'
 import { groupVariants, mainOf, variantLabels, type Grouped } from '../../variants'
 import type { DataSource } from '../dataSources/dataSource'
+import { stacPath } from './dataset'
 import styles from './DatasetsPage.module.css'
 
 type Dataset = {
@@ -42,24 +42,30 @@ type Dataset = {
     search: string
 }
 
-/** The datasets this instance holds, from GET /datasets. The filters are kept in the address. */
+/**
+ * The datasets this instance holds, from GET /datasets, each described by its template from GET
+ * /data-sources: one request for all, where their STAC collections would take one each. A
+ * collection is written from its template, so the two agree. The templates also say which datasets
+ * are variants of one another. The filters are kept in the address.
+ */
 export function DatasetsPage() {
     const query = useDatasets()
-    // Only to gather variants; the list does not wait for it.
     const sources = useDataSources()
+    const templates = useMemo(
+        () => new Map(((sources.data ?? []) as unknown as DataSource[]).map((template) => [template.id, template])),
+        [sources.data],
+    )
     return (
         <>
             <PageHeader title="Datasets" lead="Data this instance holds." />
             <Loaded query={query} what="the datasets">
-                {(data) => (
-                    <Browser items={data.items ?? []} sources={sources.data as unknown as DataSource[] | undefined} />
-                )}
+                {(data) => <Browser items={data.items ?? []} templates={templates} />}
             </Loaded>
         </>
     )
 }
 
-function Browser({ items, sources }: { items: Schemas['DatasetRecord'][]; sources: DataSource[] | undefined }) {
+function Browser({ items, templates }: { items: Schemas['DatasetRecord'][]; templates: Map<string, DataSource> }) {
     const [params, setParams] = useSearchParams()
     const text = params.get('q') ?? ''
     const kind = params.get('type') ?? 'all'
@@ -75,11 +81,10 @@ function Browser({ items, sources }: { items: Schemas['DatasetRecord'][]; source
             { replace: true },
         )
 
-    const source = useMemo(() => new Map((sources ?? []).map((s) => [s.id, s])), [sources])
-    const datasets = useMemo(() => items.map((item) => describe(item, source)), [items, source])
-    const variantOf = (id: string) => source.get(id)?.variant_of
+    const datasets = useMemo(() => items.map((item) => describe(item, templateOf(item, templates))), [items, templates])
+    const variantOf = (id: string) => templates.get(id)?.variant_of
     // A dataset whose data source is in no group stands alone, even beside another made from it.
-    const named = new Set((sources ?? []).map((s) => s.variant_of).filter(Boolean))
+    const named = new Set([...templates.values()].map((template) => template.variant_of).filter(Boolean))
     const groupOf = (d: Dataset) =>
         variantOf(d.sourceId) || named.has(d.sourceId) ? mainOf(d.sourceId, variantOf) : `dataset:${d.id}`
     const shown = datasets.filter(
@@ -141,10 +146,16 @@ function Browser({ items, sources }: { items: Schemas['DatasetRecord'][]; source
     )
 }
 
-function describe(item: Schemas['DatasetRecord'], sources: Map<string, DataSource>): Dataset {
+/** A dataset's template; none for a computed table, or under the same id for another kind. */
+function templateOf(item: Schemas['DatasetRecord'], templates: Map<string, DataSource>): DataSource | null {
+    const template = templates.get(item.source_dataset_id || item.dataset_id)
+    return template?.itemType === item.itemType ? template : null
+}
+
+function describe(item: Schemas['DatasetRecord'], template: DataSource | null): Dataset {
     const kind = datasetKind(item.itemType)
-    const sourceId = item.source_dataset_id || item.dataset_id
-    const id = encodeURIComponent(item.dataset_id)
+    // A feature template names its providers rather than a source.
+    const source = template?.source || template?.providers?.[0]?.name || null
     return {
         id: item.dataset_id,
         name: item.dataset_name || item.dataset_id,
@@ -152,17 +163,20 @@ function describe(item: Schemas['DatasetRecord'], sources: Map<string, DataSourc
         status: item.publication.status === 'published' ? 'published' : 'unpublished',
         period: periodRange(item.extent),
         periodType: item.period_type ?? null,
-        statistic: timeStatistic(sources.get(sourceId)?.cell_methods),
-        sourceId,
-        units: unitLabel(item.units) || null,
-        source: item.source ?? null,
-        description: item.description?.split(/\s+/).join(' ').trim() || null,
-        // A table has no picture; its dataset page shows none either.
-        thumbnail: kind === 'table' ? null : instanceUrl(`/datasets/${id}/thumbnail.png`),
-        search: [item.dataset_name, item.dataset_id, item.source, item.variable, item.period_type]
-            .join(' ')
-            .toLowerCase(),
+        statistic: timeStatistic(template?.cell_methods),
+        sourceId: item.source_dataset_id || item.dataset_id,
+        units: unitLabel(template?.units) || null,
+        source,
+        description: template?.description?.split(/\s+/).join(' ').trim() || null,
+        // A table has no picture; its dataset page shows none either. A published dataset's
+        // thumbnail is beside its STAC collection; an unpublished one is not served.
+        thumbnail: kind === 'table' ? null : thumbnailBeside(stacPath(item)),
+        search: [item.dataset_name, item.dataset_id, source, item.variable, item.period_type].join(' ').toLowerCase(),
     }
+}
+
+function thumbnailBeside(collection: string | undefined): string | null {
+    return collection ? instanceUrl(collection.replace(/collection\.json$/, 'thumbnail.png')) : null
 }
 
 function Tiles({ datasets }: { datasets: Grouped<Dataset>[] }) {

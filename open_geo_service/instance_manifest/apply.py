@@ -140,7 +140,7 @@ class _Steps:
     def features(self, collections: list[str]) -> None:
         if not collections:
             return
-        present = {item["id"] for item in self.instance.get("/features").get("items", [])}
+        present = {item["dataset_id"] for item in self.instance.get("/datasets").get("items", [])}
         for collection_id in collections:
             what = f"Fetch feature collection {collection_id}"
             if collection_id not in present and self._protected(collection_id, what):
