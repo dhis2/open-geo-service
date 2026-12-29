@@ -7,13 +7,13 @@ import { Code } from '../../components/Page'
 import { datasetKind } from '../../format'
 import { datasetPath, stacPath, type Dataset, type Template } from './dataset'
 import { isPrimary } from './dataSource'
-import { linked } from './facts'
+import { linked, providerLinks, updateFacts } from './facts'
 import { RecipeSection } from './RecipeSection'
 import styles from './DatasetPage.module.css'
 
 /**
- * Where the dataset came from: the provider and the plugin that fetches it, or for a derived one
- * the recipe, or the single run, that computed it, with what its provenance records of the run.
+ * Where the dataset came from: the product, its providers and the plugin that fetches it, or for a
+ * derived one the recipe, or the single run, that computed it, with what its provenance records of the run.
  */
 export function Source({ dataset, template }: { dataset: Dataset; template: Template | null }) {
     const datasets = useDatasets().data?.items
@@ -26,10 +26,11 @@ export function Source({ dataset, template }: { dataset: Dataset; template: Temp
             {made && <p className={styles.note}>{made}</p>}
             <Rows
                 rows={[
-                    ['Provider', linked(dataset.source ?? '', dataset.source_url)],
+                    ['Product', linked(dataset.source ?? '', dataset.source_url)],
                     // From the record, which also holds the providers a computed table takes from its sources.
-                    ['Providers', (dataset.providers ?? []).map((provider) => provider.name).join(', ')],
+                    ['Providers', providerLinks(dataset.providers)],
                     ['Plugin', plugin && <Code>{plugin}</Code>],
+                    ...(template ? updateFacts(template) : []),
                 ]}
             />
             {/* The recipe names its inputs already. */}

@@ -191,7 +191,12 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('Second paragraph.')).toBeTruthy()
     expect(screen.getByText('precipitation_flux')).toBeTruthy()
     expect(screen.getByText('80.0000, 26.0000, 88.0000, 30.0000')).toBeTruthy()
-    // Source: who provides it, and the plugin that fetches it.
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
+        ...['Description', 'Source', 'About', 'Licence'],
+        ...['Display', 'Updates', 'Access', 'Derived datasets'],
+    ])
+    // Source: the product, who provides it, the plugin that fetches it and how it updates.
+    expect(screen.getByText('New periods are added as the source publishes them')).toBeTruthy()
     expect(screen.getByText('pkg.Chirps')).toBeTruthy()
     expect(screen.getByText('CHIRPS v3').closest('a')?.getAttribute('href')).toBe('https://example.org/chirps')
     expect(screen.getByText('UCSB Climate Hazards Center')).toBeTruthy()
@@ -215,8 +220,7 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
         '/stac/rasters/chirps3_monthly/collection.json',
     )
     expect(screen.queryByText('Dataset detail')).toBeNull()
-    // Status and display: the range rule as the template states it, and the scale's name.
-    expect(screen.getByText('New periods are added as the source publishes them')).toBeTruthy()
+    // Display: the range rule as the template states it, and the scale's name.
     expect(screen.getByText('p98').getAttribute('title')).toBe('98th percentile')
     expect(screen.getByText('blues')).toBeTruthy()
     // Each derived dataset with the workflow that computes it, and whether updates run it again.
@@ -235,10 +239,12 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(within(derived).getByText('Rain anomaly').getAttribute('href')).toBe('/datasets/rain_anomaly')
 
     // Everything the source has published since, as published as the dataset is.
-    expect(screen.getByText('Last updated').nextElementSibling?.textContent).toBe('2026-09-01 07:58 UTC')
+    const updated = screen.getByText('Last updated')
+    expect(updated.nextElementSibling?.textContent).toBe('2026-09-01 07:58 UTC · Sync now')
     expect(screen.queryByText('Done')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
-    expect(await screen.findByText('Done')).toBeTruthy()
+    // How the sync goes is said under it.
+    expect((await screen.findByText('Done')).closest('section')).toBe(updated.closest('section'))
     expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({ end: null, publish: true })
 })
 
@@ -365,7 +371,7 @@ test('creates a schedule from the suggestion for its period type, as the simple 
         'GET /schedules': noSchedules,
         'POST /schedules/sync': new Response(JSON.stringify(weekly), { status: 201 }),
     })
-    expect(await screen.findByText('None')).toBeTruthy()
+    expect((await screen.findByText('Schedule')).nextElementSibling?.textContent).toBe('None · Set up')
     fireEvent.click(await screen.findByRole('button', { name: 'Set up' }))
     expect(await screen.findByText(/Not synced on a schedule/)).toBeTruthy()
     expect(await screen.findByText(/Suggested starting point for monthly data: weekly/)).toBeTruthy()
@@ -472,8 +478,7 @@ test('refreshes a vector dataset, or says why it cannot be, and offers no colour
             "This collection cannot be refreshed here: it was fetched by provider 'dhis2', but its data source now names 'overture'.",
         ),
     ).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Status' })).toBeTruthy()
-    expect(screen.queryByText('Colour scale')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Display' })).toBeNull()
     // A collection is a pipeline's geometries, not its dataset, so no pipeline starts here.
     expect(screen.getByText('View as map')).toBeTruthy()
     expect(screen.getByText('View as table').getAttribute('href')).toBe('/table?dataset=districts')

@@ -6,14 +6,13 @@ import { useDatasets } from '../../api/queries'
 import { useStacCollection, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
 import { useMayOperate } from '../../components/Actions'
-import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
-import { capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
-import { isDerived, originOf, releaseLabel } from './dataSource'
+import { capitalise, datasetKind, paragraphs, periodRange } from '../../format'
+import { originOf } from './dataSource'
 import { licenceOf, stacPath, useDataset, useTemplate, type Dataset, type Template } from './dataset'
-import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
 import { AddDataset } from './AddDataset'
 import { Derived } from './Derived'
+import { DisplayPanel } from './DisplayPanel'
 import { useFollowedJob } from './job'
 import { LatestJob } from './LatestJob'
 import { LicencePanel } from './LicencePanel'
@@ -93,19 +92,16 @@ function Detail({ dataset, template, job }: { dataset: Dataset; template: Templa
                     )
                 }
             />
-            {job}
             <Columns
                 side={
                     <>
-                        <Section title="Source">
-                            <Source dataset={dataset} template={template} />
-                        </Section>
+                        {/* First, beside the map it explains. */}
+                        {kind === 'raster' && <DisplayPanel template={template} />}
                         <Section title="Updates">
-                            <Updates dataset={dataset} template={template} />
+                            <Updates dataset={dataset} template={template} job={job} />
                         </Section>
-                        <Derived dataset={dataset} />
                         <Access dataset={dataset} onMap={onMap} />
-                        <Status dataset={dataset} template={template} />
+                        <Derived dataset={dataset} />
                     </>
                 }
             >
@@ -116,6 +112,9 @@ function Detail({ dataset, template, job }: { dataset: Dataset; template: Templa
                     ) : (
                         <p className={styles.note}>No description has been provided for this dataset.</p>
                     )}
+                </Section>
+                <Section title="Source">
+                    <Source dataset={dataset} template={template} />
                 </Section>
                 <Section title="About">
                     <Facts rows={about(dataset, template, coverage !== null, rows)} />
@@ -249,31 +248,6 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                     This dataset is not published, so it is not in the map viewer or the STAC catalog.
                 </p>
             )}
-        </Section>
-    )
-}
-
-function Status({ dataset, template }: { dataset: Dataset; template: Template | null }) {
-    const raster = datasetKind(dataset.itemType) === 'raster'
-    const classes = template?.classes ?? []
-    const syncKind = template?.sync?.kind ?? ''
-    const colormap = template?.display?.colormap
-    const scaled = raster && classes.length === 0
-    return (
-        <Section title={raster ? 'Status and display' : 'Status'}>
-            <Facts
-                rows={[
-                    ['Publication', dataset.publication.status === 'published' ? 'published' : 'unpublished'],
-                    ['Published', dateTime(dataset.publication.published_at)],
-                    // A derived dataset has no source to sync with; its recipe says what updates it.
-                    ['Updates', template && isDerived(template) ? '' : (UPDATES[syncKind] ?? syncKind)],
-                    ['Release', releaseLabel(template)],
-                    // Above the scale it describes: the range is what makes the colours mean anything.
-                    ['Display range', scaled ? <RangeLabel display={template?.display} /> : ''],
-                    ['Colour scale', scaled ? colormapLabel(colormap) : ''],
-                ]}
-            />
-            {classes.length > 0 ? <ClassLegend classes={classes} /> : scaled && <ColourRamp colormap={colormap} />}
         </Section>
     )
 }

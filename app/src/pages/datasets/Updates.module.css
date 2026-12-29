@@ -1,16 +1,27 @@
-.row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacers-dp12);
+.facts {
     margin-bottom: var(--spacers-dp12);
 }
-.row > button {
-    flex: none;
-}
-.label,
 .note {
     color: var(--colors-grey700);
+}
+/* The dot goes with the link when it wraps. */
+.end {
+    white-space: nowrap;
+}
+/* A button in the look of a link, as it ends a line of text. */
+.action {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--colors-blue800);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.action:disabled {
+    color: var(--colors-grey600);
+    text-decoration: none;
+    cursor: default;
 }
 /* The form that ingests a range again, folded away as it is seldom needed. */
 .again {

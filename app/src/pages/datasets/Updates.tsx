@@ -1,4 +1,4 @@
-import { Button, NoticeBox, Tag } from '@dhis2/ui'
+import { NoticeBox, Tag } from '@dhis2/ui'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -15,42 +15,62 @@ import { useJobControl } from './job'
 import { RunRecipe } from './RecipeSection'
 import { scheduleState } from './ScheduleControls'
 import { ScheduleModal } from './ScheduleModal'
+import page from './DatasetPage.module.css'
 import styles from './Updates.module.css'
 
+type Props = {
+    dataset: Dataset
+    template: Template | null
+    /** What the dataset's latest job is doing, or how it ended: always under "Last updated". */
+    job: ReactNode
+}
+
 /** How this dataset is kept current, and how to fetch or compute it again. */
-export function Updates({ dataset, template }: { dataset: Dataset; template: Template | null }) {
+export function Updates({ dataset, template, job }: Props) {
     const kind = datasetKind(dataset.itemType)
     if (kind === 'vector') {
-        return <Refresh dataset={dataset} template={template} />
+        return <Refresh dataset={dataset} template={template} job={job} />
     }
     if (kind === 'table' && !template) {
-        return <ComputedTable dataset={dataset} />
+        return <ComputedTable dataset={dataset} job={job} />
     }
     if (!template || !isPrimary(template)) {
-        return <Recompute dataset={dataset} template={template} />
+        return <Recompute dataset={dataset} template={template} job={job} />
     }
-    return <Sync dataset={dataset} template={template} />
+    return <Sync dataset={dataset} template={template} job={job} />
 }
 
 /** A dataset fetched from a provider: its schedule, syncing it now, and ingesting a range again. */
-function Sync({ dataset, template }: { dataset: Dataset; template: Template }) {
+function Sync({ dataset, template, job }: Props & { template: Template }) {
     const table = datasetKind(dataset.itemType) === 'table'
     // A static dataset has nothing to sync, and a table is synced but not on a schedule.
     const syncs = table || ['temporal', 'release'].includes(template.sync?.kind ?? '')
+    const scheduled = syncs && !table
     const { start, end } = dataset.extent.temporal ?? {}
     const held = { published: dataset.publication.status === 'published', start, end }
+    const { sync, busy } = useSync(dataset)
+    const mayOperate = useMayOperate()
     return (
         <>
-            {syncs && !table && <ScheduleRow dataset={dataset} />}
-            {syncs ? (
-                <SyncRow dataset={dataset} />
-            ) : (
-                <>
-                    <LastUpdated dataset={dataset} />
-                    <p className={styles.note}>
-                        This dataset does not update from a source, so there is nothing to sync.
-                    </p>
-                </>
+            <dl className={`${page.facts} ${styles.facts}`}>
+                {scheduled && <Schedule dataset={dataset} />}
+                <LastUpdated dataset={dataset}>
+                    {syncs && mayOperate && (
+                        <Action disabled={busy || sync.isPending} onClick={() => sync.mutate()}>
+                            Sync now
+                        </Action>
+                    )}
+                </LastUpdated>
+            </dl>
+            {job}
+            {sync.isError && (
+                <NoticeBox error title="The sync could not start">
+                    {sync.error.message}
+                </NoticeBox>
+            )}
+            {scheduled && <ReloadError />}
+            {!syncs && (
+                <p className={styles.note}>This dataset does not update from a source, so there is nothing to sync.</p>
             )}
             <Actions action="update this dataset">
                 <details className={styles.again}>
@@ -63,31 +83,49 @@ function Sync({ dataset, template }: { dataset: Dataset; template: Template }) {
     )
 }
 
-/** A fact with what can be done about it beside it. */
-function Row({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
+/** What can be done about a fact, as a link at the end of its value. */
+function Action({ disabled, onClick, children }: { disabled?: boolean; onClick: () => void; children: ReactNode }) {
     return (
-        <div className={styles.row}>
-            <div>
-                <div className={styles.label}>{label}</div>
-                <div>{children}</div>
-            </div>
-            {action}
+        <>
+            {' '}
+            <span className={styles.end}>
+                {'· '}
+                <button type="button" className={styles.action} disabled={disabled} onClick={onClick}>
+                    {children}
+                </button>
+            </span>
+        </>
+    )
+}
+
+/** When the dataset last changed, then what can be done about it. */
+function LastUpdated({ dataset, children }: { dataset: Dataset; children?: ReactNode }) {
+    return (
+        <div>
+            <dt>Last updated</dt>
+            <dd>
+                {dateTime(dataset.last_updated)}
+                {children}
+            </dd>
         </div>
     )
 }
 
-function LastUpdated({ dataset, action }: { dataset: Dataset; action?: ReactNode }) {
+/** "Last updated" alone, for a dataset that nothing syncs, with its latest job under it. */
+function Latest({ dataset, job }: Pick<Props, 'dataset' | 'job'>) {
     return (
-        <Row label="Last updated" action={action}>
-            {dateTime(dataset.last_updated)}
-        </Row>
+        <>
+            <dl className={`${page.facts} ${styles.facts}`}>
+                <LastUpdated dataset={dataset} />
+            </dl>
+            {job}
+        </>
     )
 }
 
 /** Syncs everything the source has published since, leaving the dataset as published as it is. */
-function SyncRow({ dataset }: { dataset: Dataset }) {
+function useSync(dataset: Dataset) {
     const id = dataset.dataset_id
-    const mayOperate = useMayOperate()
     const { busy, follow } = useJobControl(id)
     const sync = useMutation({
         mutationFn: async () => {
@@ -101,95 +139,86 @@ function SyncRow({ dataset }: { dataset: Dataset }) {
         },
         onSuccess: follow,
     })
-    return (
-        <>
-            <LastUpdated
-                dataset={dataset}
-                action={
-                    mayOperate && (
-                        <Button small disabled={busy} loading={sync.isPending} onClick={() => sync.mutate()}>
-                            Sync now
-                        </Button>
-                    )
-                }
-            />
-            {sync.isError && (
-                <NoticeBox error title="The sync could not start">
-                    {sync.error.message}
-                </NoticeBox>
-            )}
-        </>
-    )
+    return { sync, busy }
+}
+
+/** Says that the scheduler still runs the schedules from before the last save. */
+function ReloadError() {
+    const error = useSchedules().data?.reload_error
+    return error ? (
+        <NoticeBox error title="The latest schedules are not applied">
+            The scheduler could not apply the latest saved schedules; the previous schedule remains in force. {error}
+        </NoticeBox>
+    ) : null
 }
 
 /**
  * When the dataset is checked for new data. Its editor is open at #schedule, where the Schedules
  * page's Edit leads.
  */
-function ScheduleRow({ dataset }: { dataset: Dataset }) {
+function Schedule({ dataset }: { dataset: Dataset }) {
     const mayOperate = useMayOperate()
     const schedules = useSchedules()
     const navigate = useNavigate()
     const editing = useLocation().hash === '#schedule'
     if (!schedules.data) {
-        return schedules.isError ? <Row label="Schedule">Could not be loaded: {schedules.error.message}</Row> : null
+        return schedules.isError ? (
+            <div>
+                <dt>Schedule</dt>
+                <dd>Could not be loaded: {schedules.error.message}</dd>
+            </div>
+        ) : null
     }
     const status = schedules.data
     const schedule = status.schedules?.find((item) => item.dataset_id === dataset.dataset_id)
     const off = !status.enabled && !status.clock
     const state = schedule && scheduleState(schedule)
     return (
-        <>
-            <Row
-                label="Schedule"
-                action={
-                    mayOperate && (
-                        <Button small onClick={() => navigate({ hash: 'schedule' })}>
-                            {schedule ? 'Edit' : 'Set up'}
-                        </Button>
-                    )
-                }
-            >
+        <div>
+            <dt>Schedule</dt>
+            <dd>
                 {schedule
                     ? (scheduleDescription(schedule) ?? (
                           <>
                               <Code>{schedule.cron}</Code> ({schedule.timezone})
                           </>
                       ))
-                    : 'None'}{' '}
-                {schedule && !schedule.enabled && <Tag>paused</Tag>}
+                    : 'None'}
+                {schedule && !schedule.enabled && (
+                    <>
+                        {' '}
+                        <Tag>paused</Tag>
+                    </>
+                )}
+                {mayOperate && (
+                    <Action onClick={() => navigate({ hash: 'schedule' })}>{schedule ? 'Edit' : 'Set up'}</Action>
+                )}
                 {state?.note && <div className={styles.note}>Cannot run: {state.note}</div>}
                 {schedule && off && (
                     <div className={styles.note}>The scheduler is off on this instance, so it does not run.</div>
                 )}
-            </Row>
-            {status.reload_error && (
-                <NoticeBox error title="The latest schedules are not applied">
-                    The scheduler could not apply the latest saved schedules; the previous schedule remains in force.{' '}
-                    {status.reload_error}
-                </NoticeBox>
-            )}
-            {editing && mayOperate && (
-                <ScheduleModal
-                    dataset={dataset}
-                    schedule={schedule}
-                    timezone={status.timezone || 'UTC'}
-                    off={off}
-                    onClose={() => navigate({ hash: '' }, { replace: true })}
-                />
-            )}
-        </>
+                {editing && mayOperate && (
+                    <ScheduleModal
+                        dataset={dataset}
+                        schedule={schedule}
+                        timezone={status.timezone || 'UTC'}
+                        off={off}
+                        onClose={() => navigate({ hash: '' }, { replace: true })}
+                    />
+                )}
+            </dd>
+        </div>
     )
 }
 
 /** A derived dataset: whether an update of its input computes it again, and running its recipe by hand. */
-function Recompute({ dataset, template }: { dataset: Dataset; template: Template | null }) {
+function Recompute({ dataset, template, job }: Props) {
     const datasets = useDatasets().data?.items
     const recipe = template?.recipe
     const input = recipe?.input
     return (
         <>
-            <LastUpdated dataset={dataset} />
+            <Latest dataset={dataset} job={job} />
             <p className={styles.note}>
                 {!recipe?.parameters ? (
                     recipe?.workflow && !recipe.registered ? (
@@ -216,10 +245,10 @@ function Recompute({ dataset, template }: { dataset: Dataset; template: Template
     )
 }
 
-function ComputedTable({ dataset }: { dataset: Dataset }) {
+function ComputedTable({ dataset, job }: Pick<Props, 'dataset' | 'job'>) {
     return (
         <>
-            <LastUpdated dataset={dataset} />
+            <Latest dataset={dataset} job={job} />
             <p className={styles.note}>
                 {dataset.provenance?.producer_kind === 'workflow_run'
                     ? "Saved once from a workflow run, so nothing updates it on its own: run and save it to this table again from the workflow's page. A save with dates replaces the periods wholly inside them and updates those it covers in part; a save without dates, or to a table with no period, replaces the whole table."
@@ -229,7 +258,7 @@ function ComputedTable({ dataset }: { dataset: Dataset }) {
     )
 }
 
-function Refresh({ dataset, template }: { dataset: Dataset; template: Template | null }) {
+function Refresh({ dataset, template, job }: Props) {
     const id = dataset.dataset_id
     const collection = useQuery({
         queryKey: ['feature-collection', id],
@@ -238,7 +267,7 @@ function Refresh({ dataset, template }: { dataset: Dataset; template: Template |
     const blocked = template ? collection.data?.refresh_blocked : 'no provider on this instance fetches it'
     return (
         <>
-            <LastUpdated dataset={dataset} />
+            <Latest dataset={dataset} job={job} />
             {collection.isPending ? null : template && !blocked && !collection.isError ? (
                 // Only where a provider this instance has can fetch it.
                 <Actions action="refresh this collection">

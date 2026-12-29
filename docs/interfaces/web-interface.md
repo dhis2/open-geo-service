@@ -203,9 +203,9 @@ been created yet.
 
 #### An existing dataset
 
-The page of a dataset has a larger preview, the full description, and what it measures: variable,
-units, period, coverage, resolution, bounding box and licence, with its publication status and
-colour scale. Links lead to the map viewer
+The page of a dataset has a larger preview, the full description, what it measures (variable, units,
+period, coverage, resolution and bounding box), the licence with what it requires and the credit to
+give, and for a raster its display range and colours. Links lead to the map viewer
 (**View as map**), the table viewer for a table or feature collection (**View as table**), the
 Zarr store, the STAC collection and the JSON metadata. A dataset anyone may read, on an instance
 with a public https address (`GEOSERVICE_BASE_URL`) or a public bucket, also opens in
@@ -214,11 +214,15 @@ browser. A bucket must let it read there ([browser clients](../setup/s3-bucket.m
 
 Three panels say where the dataset comes from and how it is kept current:
 
-- **Source**: the provider and the plugin that fetches it. For a derived dataset, the workflow
+- **Source**: the product, its providers, the plugin that fetches it and how the source updates it.
+  For a derived dataset, the workflow
   that computed it, the datasets it read and its settings, or that a pipeline or a single workflow
   run made it, with the openEO process that ran.
-- **Updates**: when it was last updated, its sync schedule, and how to fetch or compute it again
-  (see [Ingesting and syncing data](#ingesting-and-syncing-data)).
+- **Updates**: its sync schedule, when it was last updated, and how to fetch or compute it again
+  (see [Ingesting and syncing data](#ingesting-and-syncing-data)). A sync, refresh or run under way
+  shows its progress here to everyone who opens the page, and why it failed until a later one
+  succeeds. The dataset can be read as before meanwhile, and keeps its *published* or *unpublished*
+  tag.
 - **Derived datasets**: the published datasets computed from it, by the `derived_from` links in
   their STAC collections, such as an anomaly or a table of values per district. Each is listed with
   the workflow that computes it, and tagged *kept up to date* when an update of the dataset it
@@ -246,7 +250,7 @@ There is no separate console: data is added from the page of the thing it concer
   progress and shows the dataset when it finishes.
 - **Ingest a range again**, folded away under Updates on the page of a raster or table fetched from
   a provider. Start and end are filled in with the range the dataset holds. A raster gains the
-  periods it lacks, or with **Overwrite** is replaced by the range; a table's rows are replaced for
+  periods it lacks, or with **Overwrite if already ingested** is replaced by the range; a table's rows are replaced for
   the periods it fetches. A published dataset stays published, and cannot be made shorter this way:
   to keep a shorter range, delete the dataset through the API and add it again. An unpublished one
   can be published with it.
