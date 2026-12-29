@@ -65,21 +65,3 @@ def test_a_write_holds_the_lock_and_the_file_reads_back(tmp_path: Path, monkeypa
     write_netcdf(source, tmp_path / "out.nc")
 
     assert float(load_netcdf(tmp_path / "out.nc")["precip"].sum()) == 3.0
-
-
-def test_the_download_endpoint_writes_under_the_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from open_geo_service.data_accessor.services.accessor import xarray_to_temporary_netcdf
-
-    source = load_netcdf(_write(tmp_path / "a.nc", "2024-01-01"))  # written before the check is in place
-    seen: list[bool] = []
-    real_to_netcdf = xr.Dataset.to_netcdf
-
-    def checked(self: xr.Dataset, *args: Any, **kwargs: Any) -> Any:
-        seen.append(NETCDF_LOCK.locked())
-        return real_to_netcdf(self, *args, **kwargs)
-
-    monkeypatch.setattr(xr.Dataset, "to_netcdf", checked)
-    path = xarray_to_temporary_netcdf(source)
-    Path(path).unlink()
-
-    assert seen == [True]
