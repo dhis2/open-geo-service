@@ -49,9 +49,9 @@ stays listed, tagged *failed*, for operators, who can open it to see why and try
 **Add dataset** offers rasters, feature collections and tables by name with their provider,
 description and details, searched and filtered by provider, type and period. Datasets it already
 holds are in their place in green, tagged *added*, and those it is adding greyed out, tagged
-*adding*; one whose first attempt failed is tagged *failed*, for operators. Each opens its page. A dataset and its
-[variants](../plugins/rasters.md#variants), such as its monthly totals, share a tile that lists each with its
-own tag, and is green only when all of them are added. A derived dataset whose
+*adding*; one whose first attempt failed is tagged *failed*, for operators. Each opens its page. The [variants](../plugins/rasters.md#variants)
+of a dataset, such as its monthly totals, are listed on its tile under *Also available*, each with its own
+tag, and the tile is green only when all of them are added. A derived dataset whose
 template holds a recipe is offered too, tagged *derived*, with the workflow that computes it in
 place of the provider. A warning above its title says *missing workflow* or *invalid workflow* when the recipe cannot run as it stands. The former Data
 sources address, `/app/data-sources`, leads here.

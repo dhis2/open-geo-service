@@ -178,7 +178,7 @@ test('filters by provider, type and period, apart from the filters of the list i
     expect(within(kind).getByText('Raster')).toBeTruthy()
 })
 
-test('offers the variants of a dataset in one tile, each with its own state, and alone when only it matches', async () => {
+test('lists the variants of a dataset on its tile, each with its own state, and alone when only it matches', async () => {
     const daily = { ...sources[0]!, cell_methods: 'time: sum' }
     const variant = (id: string, name: string, period_type: string) => ({
         ...daily,
@@ -202,25 +202,22 @@ test('offers the variants of a dataset in one tile, each with its own state, and
     // Named by period and statistic, or by name where another has the same.
     const variants = () => within(catalog).getAllByRole('listitem')
     await within(catalog).findByText('monthly total')
-    expect(variants().map((item) => item.textContent)).toEqual([
-        'daily totaladded',
-        'monthly totaladding',
-        'CHIRPS3 preliminary',
-    ])
+    expect(variants().map((item) => item.textContent)).toEqual(['monthly totaladding', 'CHIRPS3 preliminary'])
     const monthly = within(catalog).getByText('monthly total')
     expect(monthly.getAttribute('href')).toBe('/datasets/chirps3_monthly')
     expect(names(catalog)).toEqual(['Precipitation (CHIRPS3, daily)'])
     expect(within(catalog).getByText('1 of 1 shown')).toBeTruthy()
-    // Green only when every one is added, and tagged only with what holds for them all.
-    const card = within(catalog).getByRole('heading', { level: 3 }).parentElement!
-    expect(card.className).not.toMatch(/added/)
-    expect(within(card).getByText('mm')).toBeTruthy()
-    expect(within(card).queryByText('daily')).toBeNull()
+    // The tile is the dataset's own, tagged as such, and green only when its variants are added too.
+    const card = within(catalog).getByRole('heading', { level: 3 }).closest('a')!
+    expect(card.getAttribute('href')).toBe('/datasets/chirps3_precipitation_daily')
+    expect(card.textContent).toMatch(/^added/)
+    expect(within(card).getByText('daily')).toBeTruthy()
+    expect(card.className + card.parentElement!.className).not.toMatch(/added/)
 
     const search = within(catalog).getByPlaceholderText('Name, provider or variable')
     fireEvent.change(search, { target: { value: 'monthly' } })
     expect(names(catalog)).toEqual(['CHIRPS3 monthly'])
     // By a template's own keywords too, which only the variants have here.
     fireEvent.change(search, { target: { value: 'rainfall' } })
-    expect(variants().map((item) => item.textContent)).toEqual(['monthly totaladding', 'daily total'])
+    expect(variants().map((item) => item.textContent)).toEqual(['daily total'])
 })

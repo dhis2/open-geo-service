@@ -55,7 +55,7 @@ type Item = {
 /**
  * The datasets this instance can add, from the data sources (GET /data-sources): fetched from a
  * provider, or derived by a recipe. Those it holds are kept in their place in green, and those it is
- * adding greyed out. The variants of a dataset share its tile, each with its own state. Each opens the dataset's page, which has the form that adds it. Opens over the
+ * adding greyed out. The variants of a dataset are listed on its tile, each with its own state. Each opens the dataset's page, which has the form that adds it. Opens over the
  * Datasets page, whose filters are in the address, so its own are not.
  */
 export function AddCatalog({ onClose }: { onClose: () => void }) {
@@ -114,9 +114,7 @@ function Browser({
     return (
         <>
             <ModalContent>
-                <p className={styles.lead}>
-                    Datasets this instance can add. Those already added are highlighted in green.
-                </p>
+                <p className={styles.lead}>Datasets this instance can add. Those already added are tagged.</p>
                 <div className={styles.toolbar}>
                     <div className={styles.search} role="search" aria-label="Search datasets to add">
                         <Input
@@ -242,42 +240,59 @@ function Tiles({ cards }: { cards: Grouped<Item>[] }) {
         <div className={styles.tiles}>
             {cards.map(({ item, variants }) => (
                 <Card key={item.id}>
-                    {variants.length > 0 ? <Group items={[item, ...variants]} /> : <Single item={item} />}
+                    {variants.length > 0 ? (
+                        <Group item={item} variants={variants} />
+                    ) : (
+                        <Tile
+                            item={item}
+                            className={
+                                item.state === 'added' ? styles.added : item.state === 'adding' ? styles.adding : ''
+                            }
+                        />
+                    )}
                 </Card>
             ))}
         </div>
     )
 }
 
-function Single({ item }: { item: Item }) {
+/** A dataset, then its variants, each with its own state. Green only when there is none left to add. */
+function Group({ item, variants }: { item: Item; variants: Item[] }) {
+    const items = [item, ...variants]
+    const labels = variantLabels(items).slice(1)
     return (
-        <Link
-            className={`${styles.tile} ${item.state === 'added' ? styles.added : item.state === 'adding' ? styles.adding : ''}`}
-            to={datasetPath(item.id)}
-        >
-            <State item={item} />
-            <About item={item} chips={item.chips} />
-        </Link>
+        <div className={`${styles.group} ${items.every(({ state }) => state === 'added') ? styles.added : ''}`}>
+            <Tile item={item} />
+            <div className={styles.variants}>
+                Also available:
+                <ul>
+                    {variants.map((variant, index) => (
+                        <li key={variant.id}>
+                            <Link to={datasetPath(variant.id)}>{labels[index]}</Link>
+                            <State item={variant} />
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        </div>
     )
 }
 
-/** A dataset and its variants, described by the first. Green only when there is none left to add. */
-function Group({ items }: { items: Item[] }) {
-    const main = items[0]!
-    const labels = variantLabels(items)
+function Tile({ item, className = '' }: { item: Item; className?: string }) {
     return (
-        <div className={`${styles.tile} ${items.every((item) => item.state === 'added') ? styles.added : ''}`}>
-            {/* Only what holds for them all. */}
-            <About item={main} chips={main.chips.filter((chip) => items.every((item) => item.chips.includes(chip)))} />
-            <ul className={styles.variants}>
-                {items.map((item, index) => (
-                    <li key={item.id}>
-                        <Link to={datasetPath(item.id)}>{labels[index]}</Link>
-                        <State item={item} />
-                    </li>
+        <Link className={`${styles.tile} ${className}`} to={datasetPath(item.id)}>
+            <State item={item} />
+            <h3 className={styles.name}>{item.name}</h3>
+            <span className={styles.provider} title={item.origin}>
+                {item.origin}
+            </span>
+            {item.description && <p className={styles.description}>{item.description}</p>}
+            <span className={styles.chips}>
+                {item.chips.map((chip, index) => (
+                    <Tag key={index}>{chip}</Tag>
                 ))}
-            </ul>
-        </div>
+            </span>
+        </Link>
     )
 }
 
@@ -286,22 +301,5 @@ function State({ item }: { item: Item }) {
         <StageTag stage={item.state} className={styles.state} />
     ) : (
         <SourceStatus status={item.status} className={styles.state} />
-    )
-}
-
-function About({ item, chips }: { item: Item; chips: string[] }) {
-    return (
-        <>
-            <h3 className={styles.name}>{item.name}</h3>
-            <span className={styles.provider} title={item.origin}>
-                {item.origin}
-            </span>
-            {item.description && <p className={styles.description}>{item.description}</p>}
-            <span className={styles.chips}>
-                {chips.map((chip, index) => (
-                    <Tag key={index}>{chip}</Tag>
-                ))}
-            </span>
-        </>
     )
 }
