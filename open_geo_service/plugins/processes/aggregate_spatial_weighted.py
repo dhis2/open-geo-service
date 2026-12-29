@@ -2,12 +2,12 @@
 
 from typing import Any, Callable, cast
 
-import numpy as np
 import rioxarray  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import xarray as xr
 import xvec  # type: ignore[import-untyped]  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 from open_geo_service.process import process
+from open_geo_service.shared import zonal
 
 REDUCERS = ("mean", "sum", "min", "max", "median")
 """The statistics the weighted aggregation offers: the methods a DHIS2 export can declare."""
@@ -158,23 +158,12 @@ def aggregate_spatial_weighted(
     if (x_dim, y_dim) != ("x", "y"):
         raster = raster.rename({x_dim: "x", y_dim: "y"}).rio.set_spatial_dims(x_dim="x", y_dim="y")
 
-    # Points are sampled, areas aggregated; the parts are put back in the features' order.
-    kinds = frame.geom_type.fillna("no geometry")
-    unsupported = sorted(set(kinds) - {"Point", "Polygon", "MultiPolygon"})
-    if unsupported:
-        raise ValueError(
-            f"aggregate_spatial_weighted: takes polygons and points, not {', '.join(unsupported)}; "
-            "split a MultiPoint into one feature per point"
-        )
-    is_point = (kinds == "Point").to_numpy()
-    parts = []
-    if (~is_point).any() or is_point.size == 0:  # no features at all give an empty result, as before
-        parts.append(_aggregate_areas(raster, frame[~is_point], reducer))
-    if is_point.any():
-        parts.append(_sample_points(raster, frame[is_point]))
-    combined = parts[0] if len(parts) == 1 else cast(xr.DataArray, xr.concat(parts, dim="geometry"))
-    order = np.argsort(np.concatenate([np.flatnonzero(~is_point), np.flatnonzero(is_point)]))
-    vec_cube = combined.isel(geometry=order).assign_coords(geometry=("geometry", frame.geometry.to_numpy()))
+    vec_cube = zonal.areas_and_points(
+        frame,
+        "aggregate_spatial_weighted",
+        areas=lambda areas: _aggregate_areas(raster, areas, reducer),
+        points=lambda points: zonal.sample_points(raster, points),
+    )
 
     # The named method, so a DHIS2 export can check the aggregation it declares against this one.
     record_spatial_aggregation(reducer)
@@ -185,7 +174,7 @@ def aggregate_spatial_weighted(
 
 def _aggregate_areas(raster: xr.DataArray, frame: Any, reducer: str) -> xr.DataArray:
     """The weighted statistic of each polygon, with its coverage, on a plain `geometry` dimension."""
-    from open_geo_service.shared.vectors import COVERAGE_COORD, FEATURE_ID_COORD
+    from open_geo_service.shared.vectors import COVERAGE_COORD
 
     # Run xvec zonal stats with exactextract backend. `count` is the valid share of each cell
     # summed over the feature, for its coverage.
@@ -201,28 +190,7 @@ def _aggregate_areas(raster: xr.DataArray, frame: Any, reducer: str) -> xr.DataA
     # A feature without valid cells has no value: exactextract gives such a feature a sum of 0.
     vec_cube = stats.sel(zonal_statistics=reducer, drop=True).where(count > 0)
     vec_cube.coords[COVERAGE_COORD] = _coverage(count, frame, raster)
-    # The shapes are put back once the points join; xvec's geometry index would not concatenate.
-    vec_cube = vec_cube.drop_vars(["geometry", FEATURE_ID_COORD], errors="ignore")
-    return vec_cube.transpose("geometry", ...)
-
-
-def _sample_points(raster: xr.DataArray, frame: Any) -> xr.DataArray:
-    """The value of the cell each point falls in, with coverage 1 where it has one and 0 where not.
-
-    The coordinates are cell centres, so the nearest centre is the point's own cell; one selection
-    reads only those cells. A point outside the grid has no value.
-    """
-    from shapely.geometry import box
-
-    from open_geo_service.shared.vectors import COVERAGE_COORD
-
-    xs = xr.DataArray(frame.geometry.x.to_numpy(), dims="geometry")
-    ys = xr.DataArray(frame.geometry.y.to_numpy(), dims="geometry")
-    sampled = raster.sel(x=xs, y=ys, method="nearest").drop_vars(["x", "y"], errors="ignore").load()
-    inside = frame.intersects(box(*raster.rio.bounds())).to_numpy()
-    sampled = sampled.where(xr.DataArray(inside, dims="geometry"))
-    sampled.coords[COVERAGE_COORD] = sampled.notnull().astype(float)
-    return sampled.transpose("geometry", ...)
+    return vec_cube
 
 
 def _coverage(count: xr.DataArray, frame: Any, raster: xr.DataArray) -> xr.DataArray:
