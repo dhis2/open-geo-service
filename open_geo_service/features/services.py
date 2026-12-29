@@ -1,8 +1,8 @@
 """Materializing, registering and reading feature collections.
 
 `refresh_feature_collection` and `refresh_feature_collection_from_provider` are the two doors a
-collection is written and registered through; `registered_collections` and the `GET /features`
-builders below them are how it is read back.
+collection is written and registered through; `registered_collections` and
+`registered_collection` are how it is read back.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from open_geo_service import storage
 from open_geo_service.features import providers as feature_providers
 from open_geo_service.features import store, tiles
 from open_geo_service.features import templates as feature_templates
-from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord
+from open_geo_service.features.schemas import FeatureCollectionRecord
 from open_geo_service.ingestions import services as ingestion_services
 from open_geo_service.ingestions.records import DatasetIdTaken, require_free_id
 from open_geo_service.ingestions.schemas import ArtifactFormat, ArtifactRecord, ArtifactVersion
@@ -192,7 +192,7 @@ def _refresh_feature_collection_locked(
     except BaseException:
         # Records first, then the file. `create_feature_artifact` stores the record before it
         # publishes, so a publication failure leaves a *stored* record pointing at `written` —
-        # and durably so: a caller can resolve that record (GET /features does not filter on
+        # and durably so: a caller can resolve that record (GET /datasets does not filter on
         # publication) before this handler ever runs. Restoring the record first removes that
         # exposure going forward; the file cleanup below must not reopen it going backward.
         #
@@ -529,7 +529,7 @@ def registered_collections() -> dict[str, ArtifactRecord]:
     and so no state in which disk and index disagree. `_materialized_records` upstream already
     drops a record whose file has gone, so what is listed here is registered *and* present.
 
-    Publication is not a filter. `/features` is the operator-facing inventory of what this
+    Publication is not a filter. `/datasets` is the operator-facing inventory of what this
     instance holds, and an unpublished collection is still held; publication decides what the
     catalogues advertise, which is a different question asked in `stac_eligible_artifacts_by_dataset`.
     """
@@ -553,23 +553,14 @@ def _is_collection(record: ArtifactRecord) -> bool:
     return record.format == ArtifactFormat.GEOPARQUET and record.features is not None
 
 
-def list_feature_collections() -> FeatureCollectionListResponse:
-    """Return every registered feature collection, and the restricted ones the reader may only name."""
-    return FeatureCollectionListResponse(
-        items=[_build_record(collection_id, record) for collection_id, record in registered_collections().items()],
-        restricted=ingestion_services.unreadable_datasets({ArtifactFormat.GEOPARQUET}),
-    )
+def collection_names() -> dict[str, str]:
+    """Each registered feature collection's display name by its id."""
+    return {collection_id: record.dataset_name for collection_id, record in registered_collections().items()}
 
 
 def get_feature_collection_or_404(collection_id: str) -> FeatureCollectionRecord:
     """Return one registered feature collection, or raise 404."""
-    record = registered_collection(collection_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
-    template = feature_templates.get_feature_template(record.dataset_id)
-    return _build_record(collection_id, record).model_copy(
-        update={"refresh_blocked": refresh_blocked(collection_id, template)}
-    )
+    return _build_record(collection_id, get_collection_record_or_404(collection_id))
 
 
 def get_collection_record_or_404(collection_id: str) -> ArtifactRecord:

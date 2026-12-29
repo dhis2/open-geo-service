@@ -21,15 +21,6 @@ DATACUBE_EXTENSION = "https://stac-extensions.github.io/datacube/v2.3.0/schema.j
 # The kinds openEO serves as collections; a link to a table keeps its STAC address.
 _KIND_SEGMENTS = {layout.Kind.RASTER.value, layout.Kind.VECTOR.value}
 
-_GEOJSON_GEOMETRY_TYPES = (
-    "Point",
-    "MultiPoint",
-    "LineString",
-    "MultiLineString",
-    "Polygon",
-    "MultiPolygon",
-    "GeometryCollection",
-)
 GEOMETRY_DIMENSION = "geometry"
 """The vector dimension of a feature collection."""
 
@@ -108,15 +99,9 @@ def _add_geometry_dimension(collection: dict[str, Any], artifact: ArtifactRecord
         "bbox": [spatial.xmin, spatial.ymin, spatial.xmax, spatial.ymax],
         "reference_system": 4326,
     }
-    try:
-        geometry_types = feature_store.stored_geometry_types(artifact)
-    except Exception:  # an unreadable footer leaves the types out, which means "mixed"
-        logger.warning("Could not read the geometry types of '%s'", artifact.dataset_id, exc_info=True)
-        geometry_types = []
-    # GeoParquet may say "Polygon Z"; the openEO API lists only the GeoJSON type names.
-    declared = {str(name).split(" ")[0] for name in geometry_types}
-    if declared and declared <= set(_GEOJSON_GEOMETRY_TYPES):
-        dimension["geometry_types"] = [name for name in _GEOJSON_GEOMETRY_TYPES if name in declared]
+    # Left out when unknown, which means "mixed".
+    if geometry_types := feature_store.geojson_geometry_types(artifact):
+        dimension["geometry_types"] = geometry_types
     extensions = [*collection.get("stac_extensions", [])]
     if DATACUBE_EXTENSION not in extensions:
         extensions.append(DATACUBE_EXTENSION)

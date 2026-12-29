@@ -4,33 +4,12 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 
 from open_geo_service.features import refresh_jobs, services
-from open_geo_service.features.schemas import FeatureCollectionListResponse, FeatureCollectionRecord, FeatureNames
+from open_geo_service.features.schemas import FeatureCollectionRecord, FeatureNames
 from open_geo_service.features.tiles import STYLE_MEDIA_TYPE
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, prefers_async
 from open_geo_service.shared.urls import absolute_url, mount_prefix
 
 router = APIRouter()
-
-
-# GET and HEAD alike: a STAC collection links to these, and a link checker sends HEAD. HEAD is
-# kept out of the OpenAPI schema so each operation is listed once.
-@router.get("", response_model=FeatureCollectionListResponse)
-@router.head("", response_model=FeatureCollectionListResponse, include_in_schema=False)
-def list_feature_collections() -> FeatureCollectionListResponse:
-    """List the feature collections this instance holds.
-
-    Registered collections only. A GeoParquet file placed in the store directory by hand does
-    not appear: a record is what brings a collection into existence, so the store directory is
-    not an inbox.
-    """
-    return services.list_feature_collections()
-
-
-@router.get("/{collection_id}", response_model=FeatureCollectionRecord)
-@router.head("/{collection_id}", response_model=FeatureCollectionRecord, include_in_schema=False)
-def get_feature_collection(collection_id: str) -> FeatureCollectionRecord:
-    """Return one registered feature collection."""
-    return services.get_feature_collection_or_404(collection_id)
 
 
 @router.get("/{collection_id}/names", response_model=FeatureNames)
@@ -40,7 +19,7 @@ def feature_collection_names(collection_id: str) -> FeatureNames:
     For a client that shows values per feature, which carry only the feature's id. Reads the
     stored id and name columns, never the geometry.
     """
-    services.get_feature_collection_or_404(collection_id)
+    services.get_collection_record_or_404(collection_id)
     return FeatureNames(names=services.feature_names(collection_id))
 
 
@@ -81,6 +60,8 @@ def refresh_feature_collection(
     return refresh_jobs.refresh_inline(collection_id=collection_id, publish=publish)
 
 
+# GET and HEAD alike: a STAC collection links to it, and a link checker sends HEAD. HEAD is kept
+# out of the OpenAPI schema so the operation is listed once.
 @router.get("/{collection_id}/styles/default.json")
 @router.head("/{collection_id}/styles/default.json", include_in_schema=False)
 def feature_style(collection_id: str, request: Request) -> JSONResponse:

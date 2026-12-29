@@ -21,7 +21,7 @@ test('creates a pipeline from a dataset: its fields come from the server, lookup
     expect(await screen.findByText('Configure DHIS2', { exact: false })).toBeTruthy()
     // The dataset and the feature collection the link came with are bound already.
     expect(await screen.findByText('Rain, monthly (monthly, 2025-01 to 2025-02)')).toBeTruthy()
-    expect(screen.getByText('Districts (2 features, Polygon)')).toBeTruthy()
+    expect(screen.getByText('Districts')).toBeTruthy()
     expect(screen.getByPlaceholderText('Supplied by each run')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Save'))

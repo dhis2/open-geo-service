@@ -13,7 +13,7 @@ import pystac
 from fastapi import HTTPException
 
 from open_geo_service import storage
-from open_geo_service.features import providers, tiles
+from open_geo_service.features import providers, store, tiles
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions.schemas import ArtifactRecord, FeatureDetail
 from open_geo_service.shared import geoparquet
@@ -210,6 +210,9 @@ def _apply_table_extension(
         description = descriptions.get(str(column["name"]))
         if description:
             column["description"] = description
+        if column["name"] == detail.primary_geometry and (types := store.geojson_geometry_types(artifact)):
+            column["vector:geometry_types"] = types
+            collection.stac_extensions.append(document_parts.VECTOR_EXTENSION)
     if columns:
         collection.extra_fields["table:columns"] = columns
 
@@ -245,9 +248,7 @@ def _add_feature_collection_links(
     collection was read from, and the link is left out when there is no version to fill it.
     """
     document_parts._add_structural_links(collection, layout.Kind.VECTOR, dataset_id, where)
-    document_parts._add_alternate(
-        collection, where.instance(f"/features/{path_segment(dataset_id)}"), "Feature collection detail"
-    )
+    document_parts._add_alternate(collection, where.instance(f"/datasets/{path_segment(dataset_id)}"), "Dataset detail")
     # The only way a bespoke licence travels: `license` can only say `other`, so without this a
     # client learns nothing about the terms beyond "not SPDX". Same reasoning as the raster path.
     if licence.url:

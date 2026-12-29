@@ -539,6 +539,18 @@
       "$ref": "#/components/schemas/DatasetPublication",
       "description": "Publication summary for this managed dataset."
      },
+     "refresh_blocked": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why `POST /features/{id}/refresh` would be refused for a feature collection, such as 'no provider on this instance fetches it'. None when a refresh would run, and for a raster or table.",
+      "title": "Refresh Blocked"
+     },
      "source_dataset_id": {
       "description": "Id of the data source this managed dataset was created from.",
       "title": "Source Dataset Id",
@@ -1384,40 +1396,8 @@
     "title": "ExtentRecord",
     "type": "object"
    },
-   "FeatureCollectionListResponse": {
-    "description": "Envelope response for registered feature collections.",
-    "properties": {
-     "items": {
-      "description": "Feature collections registered in this Open Geo Service instance. A GeoParquet file in the store directory that nothing registered is not one of these: the listing reads records, never the filesystem.",
-      "items": {
-       "$ref": "#/components/schemas/FeatureCollectionRecord"
-      },
-      "title": "Items",
-      "type": "array"
-     },
-     "kind": {
-      "default": "FeatureCollectionList",
-      "description": "Self-describing envelope type for this collection response.",
-      "examples": [
-       "FeatureCollectionList"
-      ],
-      "title": "Kind",
-      "type": "string"
-     },
-     "restricted": {
-      "description": "Restricted feature collections the caller may not read, by id and title only; reading them needs sign-in as one of their readers.",
-      "items": {
-       "$ref": "#/components/schemas/RestrictedDataset"
-      },
-      "title": "Restricted",
-      "type": "array"
-     }
-    },
-    "title": "FeatureCollectionListResponse",
-    "type": "object"
-   },
    "FeatureCollectionRecord": {
-    "description": "One registered feature collection, as `GET /features` reports it.\n\nWhat was stored: count, geometry types, CRS, coverage and version. What the collection *is*\n(description, licence, providers) is in its STAC collection once published, else in its\ntemplate (`GET /data-sources/{id}`).",
+    "description": "One registered feature collection, as `POST /features/{id}/refresh` answers it.\n\nWhat was stored: count, geometry types, CRS, coverage and version. What the collection *is*\n(description, licence, providers) is in its STAC collection once published, else in its\ntemplate (`GET /data-sources/{id}`).",
     "properties": {
      "crs": {
       "description": "Coordinate reference system the geometry is stored in.",
@@ -1466,18 +1446,6 @@
       "description": "Name of the geometry column in the stored file.",
       "title": "Primary Geometry",
       "type": "string"
-     },
-     "refresh_blocked": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Why `POST /features/{id}/refresh` would be refused, such as 'no provider on this instance fetches it'; None when a refresh would run. Only `GET /features/{id}` answers it: the listing leaves it None rather than check every collection's provider.",
-      "title": "Refresh Blocked"
      },
      "version": {
       "anyOf": [
@@ -5620,71 +5588,6 @@
     ]
    }
   },
-  "/features": {
-   "get": {
-    "description": "List the feature collections this instance holds.\n\nRegistered collections only. A GeoParquet file placed in the store directory by hand does\nnot appear: a record is what brings a collection into existence, so the store directory is\nnot an inbox.",
-    "operationId": "list_feature_collections_features_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/FeatureCollectionListResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Feature Collections",
-    "tags": [
-     "Features"
-    ]
-   }
-  },
-  "/features/{collection_id}": {
-   "get": {
-    "description": "Return one registered feature collection.",
-    "operationId": "get_feature_collection_features__collection_id__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "collection_id",
-      "required": true,
-      "schema": {
-       "title": "Collection Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/FeatureCollectionRecord"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Feature Collection",
-    "tags": [
-     "Features"
-    ]
-   }
-  },
   "/features/{collection_id}/names": {
    "get": {
     "description": "Each feature's display name by its id, as a pipeline names it when it keeps or sends values.\n\nFor a client that shows values per feature, which carry only the feature's id. Reads the\nstored id and name columns, never the geometry.",
@@ -6942,7 +6845,7 @@
   },
   "/pipelines/workflows": {
    "get": {
-    "description": "The workflows a pipeline can run, each parameter described as a field.\n\nA stored workflow is listed only to its owner and operators, as `GET /process_graphs` lists it.\n\nThe datasets a `dataset` field takes are the published ones of its `item_type` in\n`GET /datasets`, and a `features` field takes a collection from `GET /features`.",
+    "description": "The workflows a pipeline can run, each parameter described as a field.\n\nA stored workflow is listed only to its owner and operators, as `GET /process_graphs` lists it.\n\nThe datasets a `dataset` field takes are the published ones of its `item_type` in\n`GET /datasets`, and a `features` field takes one with `itemType` `feature`.",
     "operationId": "workflows_for_pipelines_pipelines_workflows_get",
     "responses": {
      "200": {

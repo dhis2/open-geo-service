@@ -78,7 +78,7 @@ curl -X PUT https://geoservice.example.org/datasets/facility_cases/access \
   shows it. Remove a reader when their account is removed or renamed: for DHIS2 the id ends in the
   username, so a new account that later takes the same username would otherwise read the dataset.
 - **Everyone else** sees its id and title, in the catalog and in the `restricted` list of
-  `/datasets` and `/features`, and gets `401` or `403` for everything else. So do not put anything
+  `/datasets`, and gets `401` or `403` for everything else. So do not put anything
   sensitive in a restricted dataset's id or title.
 - **It belongs to the dataset id**, so every version, sync and republish keeps it. It is kept in
   the state database (`state.sqlite3`), beside the records. With reads gated for the whole

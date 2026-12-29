@@ -28,6 +28,10 @@ TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.4.0/schema.json"
 """The table extension, from v1.4.0 for `table:primary_key`."""
 
 
+VECTOR_EXTENSION = "https://stac-extensions.github.io/vector/v0.1.0/schema.json"
+"""For `vector:geometry_types`, which the table extension recommends on a geometry column."""
+
+
 # v2.0.0, whose `proj:code` is the field written here; v1.1.0 named it `proj:epsg`.
 PROJECTION_EXTENSION = "https://stac-extensions.github.io/projection/v2.0.0/schema.json"
 

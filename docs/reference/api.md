@@ -215,8 +215,8 @@ Worth knowing about a dataset record:
 - `provisional_periods` lists the periods fetched from a source's preliminary product, to be
   replaced once their final version is expected (see
   [Preliminary periods](architecture.md#preliminary-periods)).
-- `links` has `self`; `stac`, the dataset's STAC collection, once it is published; `features` for a
-  published feature collection; and two `rows` links, CSV and JSON, for a published table.
+- `links` has `self`; `stac`, the dataset's STAC collection, once it is published; and two
+  `rows` links, CSV and JSON, for a published table.
   A raster's Icechunk repository is named by its STAC collection's `icechunk` asset rather than
   linked here.
 
@@ -460,50 +460,22 @@ when it fetches rather than returning `waiting_for_source`.
 
 ## Feature collections
 
-`GET /features` lists the feature collections this instance holds, such as boundaries and health
-facilities, stored as GeoParquet. They are also listed under `/datasets` with `itemType: "feature"`;
-`/features` is where the vector facts are. As on `/datasets`, a collection the caller may not read
-is named in `restricted`:
+A feature collection, such as boundaries or health facilities, is stored as GeoParquet. It is listed
+under `/datasets` with `itemType: "feature"`, published or not, and `GET /datasets/{dataset_id}` adds
+`refresh_blocked`: why a refresh would be refused, or `null` when it would run.
 
-```json
-{
-  "kind": "FeatureCollectionList",
-  "items": [
-    {
-      "id": "districts",
-      "name": "District boundaries",
-      "id_property": "orgUnitCode",
-      "feature_count": 202,
-      "geometry_types": ["Polygon"],
-      "primary_geometry": "geometry",
-      "crs": "EPSG:4326",
-      "version": null,
-      "extent": {
-        "spatial": { "xmin": -13.5, "ymin": 6.9, "xmax": -10.1, "ymax": 10.0 },
-        "temporal": { "start": null, "end": null }
-      },
-      "last_updated": "2026-09-21T10:14:02.118330Z",
-      "refresh_blocked": null
-    }
-  ],
-  "restricted": []
-}
-```
+What it holds is in its STAC collection once it is published:
 
-Worth knowing:
+| Field | Holds |
+| --- | --- |
+| `table:row_count` | The number of features |
+| `table:primary_key` | The property each feature is identified by. Its value becomes the location column of an export, so it must identify exactly one feature |
+| `table:primary_geometry` | The geometry column. Its entry in `table:columns` lists the geometry types as `vector:geometry_types`, left out when the file declares none |
+| `proj:code` | The CRS the geometry is stored in |
+| `version` | The release it was read from, when its source has releases |
 
-- **What a collection is has one place**, as for a dataset: its description, licence and providers are
-  in its STAC collection once published, and in its template (`GET /data-sources/{id}`) before then.
-- **A record is what makes a collection exist.** The listing reads records, never the filesystem,
-  so a GeoParquet file placed in the store directory by hand does not appear. Unpublished
-  collections are listed too: `/features` reports what the instance holds, and publication decides
-  what the catalogs advertise.
-- `id_property` names the property each feature is identified by. Its value becomes the location
-  column of an export, so it must identify exactly one feature.
-- `crs` is the CRS the geometry is stored in. A collection in a projected CRS reports its own
-  extent under `extent.spatial` and the WGS 84 one under `extent.spatial_wgs84`, as a raster does.
-- `geometry_types` is read from the stored file's metadata. An empty list means the file declares
-  none, not that it has no geometry.
+A record is what makes a collection exist: a GeoParquet file placed in the data folder by hand does
+not appear.
 
 `POST /features/{collection_id}/refresh?publish=true` fetches a collection from its template's
 provider, creating or replacing it. It is `404` for an unknown template and `400` for one naming a
@@ -681,7 +653,7 @@ extensions and assets it declares:
 
 | | Raster | Feature collection or table |
 | --- | --- | --- |
-| Extensions | `datacube`, `zarr`, `projection` | `table`, and `datacube` for a table or `projection` for a feature collection |
+| Extensions | `datacube`, `zarr`, `projection` | `table`, and `datacube` for a table or `projection` and `vector` for a feature collection |
 | Describes the data with | `cube:dimensions`, `cube:variables` | `table:row_count`, `table:columns`, `table:primary_key`, and `table:primary_geometry` for a feature collection or `cube:dimensions` and `cube:variables` for a table |
 | Data asset | `icechunk`, `application/vnd.zarr+icechunk` | `data`, `application/vnd.apache.parquet` |
 

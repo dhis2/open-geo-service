@@ -284,16 +284,13 @@ test('says why a vector dataset cannot be refreshed, and offers no colour scale'
             itemType: 'feature',
             period_type: null,
             extent: { ...extent, temporal: { start: null, end: null } },
+            refresh_blocked: "it was fetched by provider 'dhis2', but its data source now names 'overture'",
         },
         'GET /data-sources/districts': {
             id: 'districts',
             itemType: 'feature',
             name: 'Districts',
             provider: 'overture',
-        },
-        'GET /features/districts': {
-            id: 'districts',
-            refresh_blocked: "it was fetched by provider 'dhis2', but its data source now names 'overture'",
         },
     })
     expect(await screen.findByRole('heading', { name: 'Refresh' })).toBeTruthy()

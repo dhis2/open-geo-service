@@ -1,4 +1,4 @@
-"""The feature store, the GeoParquet reader, identity validation and GET /features (CLIM-1068)."""
+"""The feature store, the GeoParquet reader, identity validation and a collection over the API (CLIM-1068)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import geopandas as gpd
@@ -25,15 +24,12 @@ from open_geo_service.ingestions.schemas import (
     ArtifactPublication,
     ArtifactRecord,
     ArtifactRequestScope,
-    ArtifactVersion,
     CoverageSpatial,
     CoverageTemporal,
 )
 from open_geo_service.shared import versions
 from open_geo_service.shared.features import validate_feature_ids
 from open_geo_service.storage import layout
-
-from .conftest import store_records
 
 DISTRICTS_TEMPLATE: dict[str, object] = {
     "id": "districts",
@@ -893,7 +889,7 @@ def test_a_reader_that_resolved_the_record_before_a_publication_failure_can_stil
     just reachable from the failure path instead of a normal refresh.
 
     `register_artifact_record` upserts the new record durably before `publish_artifact_record`
-    runs, so a caller resolving the collection in that window (`GET /features` does not filter
+    runs, so a caller resolving the collection in that window (`GET /datasets` does not filter
     on publication) is handed a record naming the not-yet-published file. If publication then
     fails, that file must still be there when the caller gets around to opening it.
     """
@@ -1044,23 +1040,11 @@ def test_a_file_without_readable_geoparquet_metadata_is_refused(tmp_path: Path) 
         )
 
 
-# --- GET /features ------------------------------------------------------------------------
+# --- a registered collection over the API ----------------------------------------------------
 
 
-def test_features_lists_a_registered_collection(client: TestClient) -> None:
-    record = _register()
-
-    payload = client.get("/features").json()
-
-    assert payload["kind"] == "FeatureCollectionList"
-    assert [item["id"] for item in payload["items"]] == ["districts"]
-    listed = payload["items"][0]
-    assert listed["name"] == "District boundaries"
-    assert listed["id_property"] == "orgUnitCode"
-    assert listed["feature_count"] == 2
-    assert listed["geometry_types"] == ["Polygon"]
-    assert listed["crs"] == "EPSG:4326"
-    assert listed["primary_geometry"] == record.features.primary_geometry if record.features else False
+def _listed(client: TestClient) -> list[str]:
+    return [item["dataset_id"] for item in client.get("/datasets").json()["items"] if item["itemType"] == "feature"]
 
 
 def test_a_file_in_the_store_directory_with_no_record_does_not_appear(
@@ -1072,87 +1056,38 @@ def test_a_file_in_the_store_directory_with_no_record_does_not_appear(
     # invisible, because nothing registered it.
     store.write_feature_collection(dataset_id="unregistered", features=_collection(), id_property="orgUnitCode")
 
-    payload = client.get("/features").json()
-
     assert len(_collection_files("unregistered")) == 1
-    assert [item["id"] for item in payload["items"]] == ["districts"]
-    assert client.get("/features/unregistered").status_code == 404
+    assert _listed(client) == ["districts"]
+    assert client.get("/datasets/unregistered").status_code == 404
 
 
-def test_features_detail_returns_one_collection_and_its_feature_names(client: TestClient) -> None:
+def test_a_collections_feature_names_are_read_by_id(client: TestClient) -> None:
     named = {**WEST, "properties": {"orgUnitCode": "SL-W", "name": "Western Area"}}
     _register(features=_collection(named, EAST))
 
-    response = client.get("/features/districts")
-
-    assert response.status_code == 200
-    assert response.json()["id"] == "districts"
     # By the id the values carry; a feature with no name is left out.
     assert client.get("/features/districts/names").json() == {"names": {"SL-W": "Western Area"}}
     # An integer id is named under its text, as the values carry it.
     numbered = {**EAST, "properties": {"orgUnitCode": 7, "name": "Eastern"}}
     _register(features=_collection(numbered), dataset_id="numbered")
     assert client.get("/features/numbered/names").json() == {"names": {"7": "Eastern"}}
-
-
-def test_features_detail_404s_for_an_unknown_collection(client: TestClient) -> None:
-    assert client.get("/features/nope").status_code == 404
     assert client.get("/features/nope/names").status_code == 404
 
 
-def test_features_lists_an_unpublished_collection(client: TestClient) -> None:
-    """`/features` is the inventory of what is held; publication decides what is advertised."""
+def test_an_unpublished_collection_is_listed(client: TestClient) -> None:
+    """`/datasets` is the inventory of what is held; publication decides what is advertised."""
     _register(publish=False)
 
-    payload = client.get("/features").json()
-
-    assert [item["id"] for item in payload["items"]] == ["districts"]
+    assert _listed(client) == ["districts"]
 
 
-def test_features_ignores_raster_artifacts(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    record = _register()
-    raster = record.model_copy(
-        update={
-            "artifact_id": "r1",
-            "dataset_id": "chirps3_precipitation_daily",
-            "format": ArtifactFormat.ICECHUNK,
-            "variable": "precip",
-            "features": None,
-        }
-    )
-    monkeypatch.setattr(ingestion_services, "list_artifacts", lambda: SimpleNamespace(items=[record, raster]))
-
-    assert [item["id"] for item in client.get("/features").json()["items"]] == ["districts"]
-
-
-def test_features_leaves_what_a_collection_is_to_its_stac_collection(client: TestClient) -> None:
-    """Description, licence and attribution have one place (CLIM-2137)."""
-    _register()
-
-    listed = client.get("/features/districts").json()
-
-    assert not {"description", "license", "license_url", "attribution"} & listed.keys()
-
-
-def test_features_reports_the_release_a_collection_was_cut_from(client: TestClient) -> None:
-    _register()
-    stored = ingestion_services._load_records()[0]
-    stored.version = ArtifactVersion(value="2026-08-19.0", authority="overture")
-    store_records([stored])
-
-    listed = client.get("/features/districts").json()
-
-    assert listed["version"] == {"value": "2026-08-19.0", "authority": "overture"}
-
-
-def test_features_reports_a_projected_collection_in_its_own_crs(client: TestClient) -> None:
+def test_a_projected_collection_reports_its_extent_in_both_crs(client: TestClient) -> None:
     _register(crs="EPSG:3857")
 
-    listed = client.get("/features/districts").json()
+    extent = client.get("/datasets/districts").json()["extent"]
 
-    assert listed["crs"] == "EPSG:3857"
-    assert listed["extent"]["spatial_wgs84"]["xmin"] == pytest.approx(-13.5)
-    assert listed["extent"]["spatial"]["xmin"] < -1_000_000
+    assert extent["spatial_wgs84"]["xmin"] == pytest.approx(-13.5)
+    assert extent["spatial"]["xmin"] < -1_000_000
 
 
 def test_the_newest_record_represents_a_refreshed_collection(client: TestClient) -> None:
@@ -1160,17 +1095,17 @@ def test_the_newest_record_represents_a_refreshed_collection(client: TestClient)
     _register()
     _register(features=_collection(WEST, EAST, _box("SL-N", -12.5, 8.5, -11.5, 9.5)))
 
-    payload = client.get("/features").json()
-
-    assert [item["id"] for item in payload["items"]] == ["districts"]
-    assert payload["items"][0]["feature_count"] == 3
+    assert _listed(client) == ["districts"]
+    assert client.get("/stac/vectors/districts/collection.json").json()["table:row_count"] == 3
 
 
-def test_features_is_registered_in_the_openapi_surface(client: TestClient) -> None:
+def test_a_collection_is_described_by_the_dataset_api_and_stac_only(client: TestClient) -> None:
+    """`GET /features` and `GET /features/{id}` repeated both, so neither is served (CLIM-2177)."""
+    _register()
+
+    assert client.get("/features").status_code == client.get("/features/districts").status_code == 404
     paths = client.get("/openapi.json").json()["paths"]
-
-    assert "/features" in paths
-    assert "/features/{collection_id}" in paths
+    assert not {"/features", "/features/{collection_id}"} & paths.keys()
 
 
 # --- error contracts shared with callers --------------------------------------------------

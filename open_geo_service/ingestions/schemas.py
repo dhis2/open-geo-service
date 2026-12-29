@@ -896,6 +896,13 @@ class DatasetDetailRecord(DatasetRecord):
     provenance: DatasetProvenance | None = Field(
         default=None, description="How the dataset was produced, for one produced by a workflow; None when ingested."
     )
+    refresh_blocked: str | None = Field(
+        default=None,
+        description=(
+            "Why `POST /features/{id}/refresh` would be refused for a feature collection, such as 'no provider on "
+            "this instance fetches it'. None when a refresh would run, and for a raster or table."
+        ),
+    )
 
 
 class IngestionResponse(BaseModel):

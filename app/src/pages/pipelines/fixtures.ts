@@ -78,7 +78,7 @@ export const pipeline = {
             parameter: 'dataset_id',
             href: '/datasets/rain_monthly',
         },
-        { kind: 'features', id: 'districts', name: 'Districts', parameter: 'geometries', href: '/features/districts' },
+        { kind: 'features', id: 'districts', name: 'Districts', parameter: 'geometries', href: '/datasets/districts' },
     ],
     workflow: {
         id: 'aggregate_by_features',
@@ -205,7 +205,7 @@ export const destinations = {
     ],
 }
 
-/** The inputs the form offers: a published dataset (GET /datasets) and a feature collection (GET /features). */
+/** The inputs the form offers: a published dataset and a feature collection (GET /datasets). */
 export const inputs = {
     'GET /datasets': {
         items: [
@@ -217,9 +217,16 @@ export const inputs = {
                 itemType: 'coverage',
                 publication: { status: 'published' },
             },
+            {
+                dataset_id: 'districts',
+                dataset_name: 'Districts',
+                period_type: null,
+                extent: { temporal: { start: null, end: null } },
+                itemType: 'feature',
+                publication: { status: 'published' },
+            },
         ],
     },
-    'GET /features': { items: [{ id: 'districts', name: 'Districts', feature_count: 2, geometry_types: ['Polygon'] }] },
 }
 
 /**

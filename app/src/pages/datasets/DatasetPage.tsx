@@ -1,9 +1,7 @@
 import { NoticeBox, Tag } from '@dhis2/ui'
-import { useQuery } from '@tanstack/react-query'
 import { isDimensionless } from 'open-geo-service'
 import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, unwrap } from '../../api/client'
 import { useDatasets } from '../../api/queries'
 import {
     stacKey,
@@ -262,17 +260,9 @@ function Updates({ dataset, template }: { dataset: Dataset; template: Template |
 }
 
 function Refresh({ dataset, template }: { dataset: Dataset; template: Template | null }) {
-    const id = dataset.dataset_id
-    const collection = useQuery({
-        queryKey: ['feature-collection', id],
-        queryFn: () => unwrap(api.GET('/features/{collection_id}', { params: { path: { collection_id: id } } })),
-    })
-    if (collection.isPending) {
-        return null
-    }
-    const blocked = template ? collection.data?.refresh_blocked : 'no provider on this instance fetches it'
+    const blocked = template ? dataset.refresh_blocked : 'no provider on this instance fetches it'
     // Only where the data source page offers a fetch: a provider this instance has.
-    if (template && !blocked && !collection.isError) {
+    if (template && !blocked) {
         return (
             <p className={styles.note}>
                 This collection is refreshed from{' '}

@@ -545,9 +545,9 @@ def _read_datasets() -> dict[str, Any]:
 
 def _read_feature_names() -> dict[str, str]:
     try:
-        from open_geo_service.features.services import list_feature_collections
+        from open_geo_service.features.services import collection_names
 
-        return {item.id: item.name for item in list_feature_collections().items}
+        return collection_names()
     except Exception:
         _log.exception("Feature collections could not be listed for the automation graph")
         return {}

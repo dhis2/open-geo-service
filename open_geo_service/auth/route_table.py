@@ -60,8 +60,6 @@ ROUTE_TABLE: dict[Tier, frozenset[str]] = {
             "GET /datasets/{dataset_id}",
             "GET /datasets/{dataset_id}/credentials",
             "GET /extent",
-            "GET /features",
-            "GET /features/{collection_id}",
             "GET /features/{collection_id}/names",
             "GET /features/{collection_id}/styles/default.json",
             "GET /stac/{path:path}",

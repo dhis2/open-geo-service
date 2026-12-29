@@ -263,9 +263,16 @@ def _summarise(
     return summary
 
 
-def _is_areas(record: dict[str, Any]) -> bool:
+def _geometry_types(collection: dict[str, Any]) -> list[str]:
+    """The geometry types a STAC collection gives its geometry column; empty when it gives none."""
+    geometry = collection.get("table:primary_geometry")
+    columns: list[dict[str, Any]] = collection.get("table:columns") or []
+    return next((column.get("vector:geometry_types") or [] for column in columns if column["name"] == geometry), [])
+
+
+def _is_areas(collection: dict[str, Any]) -> bool:
     """Whether a feature collection holds areas: polygons, which a raster can be aggregated over."""
-    types: list[str] = record.get("geometry_types") or []
+    types = _geometry_types(collection)
     return bool(types) and all("Polygon" in kind for kind in types)
 
 
@@ -289,24 +296,22 @@ async def _catalogue(client: httpx.AsyncClient) -> list[DatasetSummary]:
         for kind in (layout.Kind.RASTER, layout.Kind.VECTOR)
         for dataset_id in await _published(client, kind)
     ]
-    # The records, not the STAC documents, know what each dataset holds and when it was last
-    # updated. Tables, and features other than areas, are left out: no tool reads them yet.
+    # Tables, and features other than areas, are left out: no tool reads them yet.
     records = {item["dataset_id"]: item for item in (await _get_json(client, "/datasets?f=json")).get("items", [])}
-    features = {item["id"]: item for item in (await _get_json(client, "/features")).get("items", [])}
     summaries: list[DatasetSummary] = []
     for stored_as, dataset_id in ids:
         record = records.get(dataset_id, {})
-        if stored_as is layout.Kind.RASTER:
-            kind: Literal["raster", "areas"] = "raster"
-        elif _is_areas(features.get(dataset_id, {})):
-            kind = "areas"
-        else:
-            continue
         try:
             collection = await _get_json(client, collection_path(stored_as, dataset_id))
         except ToolError as error:
             # One broken or just-removed dataset must not hide the rest of the catalogue.
             logger.warning("Leaving %s out of the MCP catalogue: %s", dataset_id, error)
+            continue
+        if stored_as is layout.Kind.RASTER:
+            kind: Literal["raster", "areas"] = "raster"
+        elif _is_areas(collection):
+            kind = "areas"
+        else:
             continue
         summary = _summarise(dataset_id, collection, kind, _links(stored_as, dataset_id))
         summary.last_updated = record.get("last_updated")
@@ -315,15 +320,13 @@ async def _catalogue(client: httpx.AsyncClient) -> list[DatasetSummary]:
 
 
 async def _area_file(client: httpx.AsyncClient, collection_id: str) -> tuple[dict[str, Any], bytes]:
-    """An area collection's record and its GeoParquet file."""
-    segment = path_segment(_checked_id(collection_id))
-    record = await _get_json(client, f"/features/{segment}")
-    if not _is_areas(record):
-        held = ", ".join(record.get("geometry_types") or ["no geometries"])
+    """An area collection's STAC document and the GeoParquet file it names, as any reader of the catalog finds it."""
+    document = collection_path(layout.Kind.VECTOR, _checked_id(collection_id))
+    collection = await _get_json(client, document)
+    if not _is_areas(collection):
+        held = ", ".join(_geometry_types(collection) or ["no geometries"])
         raise ToolError(f"{collection_id} holds {held}, not areas. Use list_datasets for the area collections.")
-    # The file its STAC collection names, as any other reader of the catalog finds it.
-    document = collection_path(layout.Kind.VECTOR, collection_id)
-    data = ((await _get_json(client, document)).get("assets") or {}).get("data") or {}
+    data = (collection.get("assets") or {}).get("data") or {}
     if not data.get("href"):
         raise ToolError(f"The catalog names no data file for {collection_id}.")
     response = await client.get(urljoin(document, data["href"]))
@@ -331,19 +334,19 @@ async def _area_file(client: httpx.AsyncClient, collection_id: str) -> tuple[dic
         raise ToolError(
             f"The instance refused the areas of {collection_id} ({response.status_code}): {_error_detail(response)}"
         )
-    return record, response.content
+    return collection, response.content
 
 
-def _read_areas(content: bytes, record: dict[str, Any]) -> list[Area]:
+def _read_areas(content: bytes, collection: dict[str, Any]) -> list[Area]:
     """The areas in a collection's GeoParquet file, sorted by name, without decoding a geometry."""
     file = pq.ParquetFile(io.BytesIO(content))
     schema = file.schema_arrow
-    id_property = record["id_property"]
+    [id_property] = collection["table:primary_key"]
     name_property = next((name for name in ("name", "displayName") if name in schema.names), id_property)
     scalar = [
         field.name
         for field in schema
-        if field.name not in (id_property, name_property, record.get("primary_geometry"))
+        if field.name not in (id_property, name_property, collection.get("table:primary_geometry"))
         and not pa_types.is_nested(field.type)  # structs such as Overture's bbox
         and not pa_types.is_binary(field.type)
     ]
@@ -355,9 +358,9 @@ def _read_areas(content: bytes, record: dict[str, Any]) -> list[Area]:
     return sorted(areas, key=lambda area: area.name)
 
 
-def _bounds(content: bytes, record: dict[str, Any], ids: set[str]) -> Bounds:
+def _bounds(content: bytes, collection: dict[str, Any], ids: set[str]) -> Bounds:
     """The bounds of the areas with these ids, in WGS 84, the CRS a collection is stored in."""
-    id_property, geometry = record["id_property"], record["primary_geometry"]
+    [id_property], geometry = collection["table:primary_key"], collection["table:primary_geometry"]
     columns = pq.read_table(io.BytesIO(content), columns=[id_property, geometry]).to_pydict()
     selected = [wkb for key, wkb in zip(columns[id_property], columns[geometry], strict=True) if str(key) in ids]
     west, south, east, north = shapely.total_bounds(shapely.from_wkb(selected))
@@ -531,8 +534,8 @@ def build_server() -> MCPServer:
         its id to get_zonal_statistics.
         """
         async with _ocs() as client:
-            record, content = await _area_file(client, collection_id)
-        areas = await run_in_threadpool(_read_areas, content, record)
+            collection, content = await _area_file(client, collection_id)
+        areas = await run_in_threadpool(_read_areas, content, collection)
         if name:
             areas = [area for area in areas if name.casefold() in area.name.casefold()]
         if len(areas) > MAX_ROWS:
@@ -612,8 +615,8 @@ def build_server() -> MCPServer:
         async with _ocs() as client:
             collection = await _raster(client, dataset_id)
             variable, unit = _raster_variable(collection)
-            record, content = await _area_file(client, collection_id)
-            names = {area.id: area.name for area in await run_in_threadpool(_read_areas, content, record)}
+            area_collection, content = await _area_file(client, collection_id)
+            names = {area.id: area.name for area in await run_in_threadpool(_read_areas, content, area_collection)}
             wanted = set(area_ids or names)
             unknown = sorted(wanted - names.keys())
             if unknown:
@@ -625,7 +628,7 @@ def build_server() -> MCPServer:
             areas: dict[str, Any] = {"id": collection_id}
             raster_extent = None
             if area_ids:
-                bounds = await run_in_threadpool(_bounds, content, record, wanted)
+                bounds = await run_in_threadpool(_bounds, content, area_collection, wanted)
                 areas["spatial_extent"] = dict(zip(("west", "south", "east", "north"), bounds, strict=True))
                 raster_extent = _raster_extent(collection, bounds)
             graph = {

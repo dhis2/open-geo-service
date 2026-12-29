@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
+import jsonschema
 import pystac
 import pytest
 from fastapi.testclient import TestClient
@@ -176,7 +178,10 @@ def test_the_collection_declares_the_table_extension_from_the_stored_data(
     descriptions = {column["name"]: column.get("description") for column in doc["table:columns"]}
     assert descriptions["level"] == "Level in the health hierarchy."
     assert descriptions["orgUnitCode"] is None
-    assert "geometry" in by_name
+    # What a client chooses areas by, as the table extension recommends.
+    [geometry] = [column for column in doc["table:columns"] if column["name"] == "geometry"]
+    assert geometry["vector:geometry_types"] == ["Point", "Polygon"]
+    jsonschema.validate(doc, json.loads((Path(__file__).parent / "data" / "stac_vector_v0.1.0.json").read_text()))
     # A describer that fails costs the columns their descriptions, never the document.
     _declare_template(monkeypatch, {"id": "districts", "provider": "boundaries", "params": {}})
     failed = client.get("/stac/vectors/districts/collection.json")
@@ -535,7 +540,7 @@ def test_a_feature_collections_documents_answer_head(client: TestClient, distric
         response = client.head(f"/stac/vectors/districts/{name}")
         assert response.status_code == 200, name
         assert int(response.headers["content-length"]) > 0
-    # And to every link and asset on this host, the `alternate` link to /features among them.
+    # And to every link and asset on this host.
     from urllib.parse import urljoin
 
     collection_url = "http://testserver/stac/vectors/districts/collection.json"
@@ -933,7 +938,7 @@ def test_dataset_links_stay_absent_when_nothing_is_published(
 def test_feature_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
     client: TestClient, districts: ArtifactRecord, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same rule for a feature collection, whose `features` link is gated identically."""
+    """The same rule for a feature collection."""
     newer = districts.model_copy(
         update={
             "artifact_id": "f2",
@@ -945,7 +950,7 @@ def test_feature_dataset_links_track_stac_when_a_newer_artifact_is_unpublished(
 
     assert list(ingestion_services.stac_eligible_artifacts_by_dataset()) == ["districts"]
     links = {link["rel"] for link in client.get("/datasets/districts").json()["links"]}
-    assert {"stac", "features"} <= links
+    assert "stac" in links
 
 
 # --- the advertised asset stays reachable -------------------------------------------------------
