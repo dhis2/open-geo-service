@@ -571,14 +571,6 @@ def get_feature_collection_or_404(collection_id: str) -> FeatureCollectionRecord
     )
 
 
-def get_collection_record_or_404(collection_id: str) -> ArtifactRecord:
-    """Return the artifact record behind a registered collection, for callers that read it."""
-    record = registered_collection(collection_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail=f"Feature collection '{collection_id}' not found")
-    return record
-
-
 def published_collection_file_or_404(collection_id: str) -> Path:
     """Return the GeoParquet file a *published* collection is registered at, or raise 404.
 

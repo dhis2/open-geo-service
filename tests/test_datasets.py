@@ -263,18 +263,19 @@ def test_a_lookup_of_one_dataset_checks_the_storage_of_its_own_records_only(monk
 def test_a_replace_refused_while_a_reader_holds_the_file_is_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from open_geo_service.shared import persistence
+    from open_geo_service.storage import local
 
     refusals = [PermissionError("held by a reader")]
-    replace = persistence.os.replace
+    replace = local.os.replace
 
-    def refuse_once(source: str, target: Path) -> None:
+    def refuse_once(source: Path, target: Path) -> None:
         if refusals:
             raise refusals.pop()
         replace(source, target)
 
-    monkeypatch.setattr(persistence.os, "replace", refuse_once)
-    persistence.atomic_text(tmp_path / "index.json", "[]")
+    monkeypatch.setattr(local.os, "replace", refuse_once)
+    (tmp_path / "new.json").write_text("[]", encoding="utf-8")
+    local.replace_file(tmp_path / "new.json", tmp_path / "index.json")
 
     assert (tmp_path / "index.json").read_text(encoding="utf-8") == "[]"
 

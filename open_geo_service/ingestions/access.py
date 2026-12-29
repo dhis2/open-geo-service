@@ -310,8 +310,3 @@ def refuse_carrying(inputs: Iterable[str] | None) -> None:
             f"The data is made from restricted datasets ({', '.join(restricted)}), so it can be "
             "downloaded by their readers but not published to a dataset or delivered elsewhere"
         )
-
-
-def any_restricted() -> bool:
-    """Whether any dataset is restricted, so answers to signed-in callers must stay out of shared caches."""
-    return bool(restricted_datasets())

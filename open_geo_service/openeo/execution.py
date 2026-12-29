@@ -987,7 +987,6 @@ class InvalidProcessGraph(HTTPException):
 def run_process_graph(
     process: dict[str, Any],
     request: Request | None = None,
-    result_dir: str | None = None,
     visible_to: Principal | None = None,
 ) -> Any:
     """Execute an openEO process graph and return the result value.

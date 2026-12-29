@@ -1,9 +1,5 @@
-"""Atomic JSON replacement protected by a stable sibling lock file."""
+"""Exclusive locks held through a stable sibling lock file."""
 
-import json
-import os
-import stat
-import tempfile
 import time
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
@@ -12,11 +8,7 @@ from typing import Any
 
 import portalocker
 
-from open_geo_service.storage import replace_file, writer_lease
-
-# Read once at import: os.umask can only be read by setting it, which is not thread-safe later.
-_UMASK = os.umask(0)
-os.umask(_UMASK)
+from open_geo_service.storage import writer_lease
 
 LOCK_RETRY_SECONDS = 0.05
 
@@ -105,48 +97,3 @@ def execution_lease(path: Path) -> Generator[bool]:
             yield False
             return
         yield True
-
-
-def atomic_json(path: Path, value: Any) -> None:
-    """Flush contents and directory entries before returning to the caller."""
-    # Keep parity with the previous store: a completed job whose result
-    # carries NaN must still persist rather than failing the write.
-    atomic_text(path, json.dumps(value, allow_nan=True))
-
-
-def atomic_text(path: Path, text: str) -> None:
-    """Replace *path* with *text* whole, so a reader sees the old file or the new one, never part of one.
-
-    Flushes contents and directory entries before returning to the caller. Raises
-    `WriterLeaseHeld` when this process may not write to the instance (`writer_lease.py`).
-    """
-    writer_lease.ensure_held()
-    temporary: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            dir=path.parent, prefix=".index-", mode="w", encoding="utf-8", delete=False
-        ) as handle:
-            temporary = handle.name
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, _file_mode(path))
-        replace_file(temporary, path)
-        temporary = None
-        if os.name != "nt":
-            descriptor = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-    finally:
-        if temporary is not None:
-            Path(temporary).unlink(missing_ok=True)
-
-
-def _file_mode(path: Path) -> int:
-    """The mode *path* has, or the one a new file gets; the temporary file starts owner-only."""
-    try:
-        return stat.S_IMODE(path.stat().st_mode)
-    except FileNotFoundError:
-        return 0o666 & ~_UMASK
