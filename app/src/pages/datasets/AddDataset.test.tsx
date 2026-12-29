@@ -120,7 +120,7 @@ test('describes a dataset not added yet, adds it, and turns into its page when t
     routes[`GET /datasets/${id}/latest-job`] = job('successful')
     // The dataset's page, without a reload, which still says how the job ended.
     expect(await screen.findByRole('heading', { name: 'Access' }, { timeout: 3000 })).toBeTruthy()
-    expect(screen.getByText('Done.')).toBeTruthy()
+    expect(screen.getByText('Done')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add dataset' })).toBeNull()
 })
 
@@ -172,7 +172,7 @@ test('shows why the server refuses an ingestion, and to every visitor why the la
     routes[`GET /datasets/${id}/latest-job`] = job('successful')
     renderApp(`/datasets/${id}`, routes)
     expect(await screen.findByRole('button', { name: 'Add dataset' })).toBeTruthy()
-    expect(screen.queryByText('Done.')).toBeNull()
+    expect(screen.queryByText('Done')).toBeNull()
     expect(screen.getByText('not added')).toBeTruthy()
 
     // Nor is one that was cancelled a failure.

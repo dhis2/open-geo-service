@@ -175,10 +175,10 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.getByText('Table')).toBeTruthy()
 
     expect(await screen.findByText(plan.message)).toBeTruthy()
-    expect(screen.queryByText('Done.')).toBeNull()
+    expect(screen.queryByText('Done')).toBeNull()
     fireEvent.change(screen.getByLabelText('Sync through (optional)'), { target: { value: '2024-05' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start sync' }))
-    expect(await screen.findByText('Done.')).toBeTruthy()
+    expect(await screen.findByText('Done')).toBeTruthy()
     expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({
         end: '2024-05',
         publish: true,

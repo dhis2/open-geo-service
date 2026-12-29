@@ -30,8 +30,10 @@ export function LatestJob({ job, ended }: Pick<FollowedJob, 'job' | 'ended'>) {
                 >
                     {job.error ?? (derivation ? 'Only an operator can see why.' : 'The job failed.')}
                 </NoticeBox>
+            ) : job.status === 'successful' ? (
+                <NoticeBox valid title="Done" />
             ) : !isActive(job) ? (
-                <span className={styles.note}>{job.status === 'cancelled' ? 'Cancelled.' : 'Done.'}</span>
+                <span className={styles.note}>Cancelled.</span>
             ) : derivation ? (
                 // A recipe's run reports no progress to draw.
                 <div className={styles.computing}>
