@@ -27,14 +27,6 @@ CF_VARIABLE_FIELDS = ("units", "standard_name", "cell_methods")
 LABEL_FIELDS = {"name": "long_name", "description": "description"}
 
 
-# What a NetCDF attribute may hold. Derived by trying each type against `to_netcdf` rather than
-# from the error message it raises, which lists `Number` and so implies `bool` and `complex` are
-# fine — both are rejected in practice. Zarr is looser (its attributes are JSON, so a nested
-# mapping writes happily), which is the trap: the store accepts the attribute and every later
-# NetCDF export of that store fails instead.
-_NETCDF_SCALARS: tuple[type, ...] = (str, bytes, int, float)
-
-
 def drop_unserializable_attrs(obj: xr.Dataset, *, context: str = "") -> xr.Dataset:
     """Remove attributes NetCDF cannot hold, from the dataset and every variable in it.
 
@@ -48,12 +40,13 @@ def drop_unserializable_attrs(obj: xr.Dataset, *, context: str = "") -> xr.Datas
     and a guard that lives in one plugin only protects that plugin. A blocklist of unwriteable
     *types* rather than an allowlist of known keys, because provenance a source chose to publish
     is worth keeping when it can be written — unlike the STAC payload, which deliberately keeps
-    only declared CF fields (see ``stac.services._sanitize_variable_attrs``).
+    only declared CF fields (see ``stac.datacube._sanitize_variable_attrs``).
+
+    Changes *obj* in place and returns it; pass a copy to leave the original as it was.
     """
-    import numpy as np
 
     def _clean(attrs: dict[Any, Any], where: str) -> None:
-        for key in [k for k, value in attrs.items() if not _is_netcdf_writeable(value, np)]:
+        for key in [k for k, value in attrs.items() if not _is_netcdf_writeable(value)]:
             logger.debug(
                 "Dropping attribute %r on %s%s: %s is not writeable to NetCDF",
                 key,
@@ -69,22 +62,22 @@ def drop_unserializable_attrs(obj: xr.Dataset, *, context: str = "") -> xr.Datas
     return obj
 
 
-def _is_netcdf_writeable(value: Any, np: Any) -> bool:
-    """Whether `to_netcdf` accepts this attribute value.
+def _is_netcdf_writeable(value: Any) -> bool:
+    """Whether `to_netcdf` accepts this attribute value: text, a real number, or a flat sequence of either.
 
-    ``bool`` is excluded before the numeric check: NetCDF has no boolean attribute type, and a
-    bool passes ``isinstance(..., int)``. A list or tuple must be flat — a nested one raises when
-    numpy tries to make an array of it.
+    Decided by the array NetCDF would store. Measured against the writer rather than taken from
+    its error message, which lists `Number`: booleans, complex numbers, dates and half-precision
+    floats are all refused.
     """
-    if isinstance(value, (bool, np.bool_)):
-        return False
-    if isinstance(value, (*_NETCDF_SCALARS, np.number)):
+    import numpy as np
+
+    if isinstance(value, str | bytes):
         return True
-    if isinstance(value, np.ndarray):
-        return bool(value.dtype != object)
-    if isinstance(value, list | tuple):
-        return all(isinstance(item, (*_NETCDF_SCALARS, np.number)) and not isinstance(item, bool) for item in value)
-    return False
+    try:
+        array = np.asarray(value)
+    except (ValueError, OverflowError):  # a ragged list
+        return False
+    return array.ndim <= 1 and array.dtype.kind in "iufU" and array.dtype != np.float16
 
 
 def cf_attrs_from_template(template: dict[str, Any] | None) -> dict[str, Any]:

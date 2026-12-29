@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -80,6 +81,41 @@ def test_validate_units_rejects_invalid(units: str) -> None:
     assert msg is not None and "not a recognised" in msg
 
 
+# An attribute value, and whether `to_netcdf` accepts it.
+_NETCDF_ATTR_CASES = [
+    pytest.param(value, writeable, id=label)
+    for label, value, writeable in [
+        ("str", "mm/d", True),
+        ("bytes", b"raw", True),
+        ("int", 3, True),
+        ("float", 1.5, True),
+        ("numpy scalar", np.float32(0.5), True),
+        ("array", np.array([1.0, 2.0], dtype="float32"), True),
+        ("text array", np.array(["a", "b"]), True),
+        ("list", [0, 100], True),
+        ("tuple", (1, 2), True),
+        ("list of str", ["a", "b"], True),
+        ("mapping", {"min": -180.0}, False),
+        ("list of mappings", [{"a": 1}], False),
+        ("none", None, False),
+        ("bool", True, False),
+        ("numpy bool", np.bool_(True), False),
+        ("bool array", np.array([True]), False),
+        ("complex", 1 + 2j, False),
+        ("complex array", np.array([1j]), False),
+        ("object array", np.array([{"a": 1}], dtype=object), False),
+        ("date", np.datetime64("2026-01-01"), False),
+        ("date array", np.array(["2026-01-01"], dtype="datetime64[ns]"), False),
+        ("half-precision float", np.float16(1), False),
+        ("integer over 64 bits", 2**70, False),
+        ("nested list", [[1, 2], [3, 4]], False),
+        ("ragged list", [[1, 2], [3]], False),
+        ("list of bytes", [b"a"], False),
+        ("set", {1, 2}, False),
+    ]
+]
+
+
 class TestDropUnserializableAttrs:
     """One guard at the write boundary, rather than a copy inside each plugin that noticed.
 
@@ -111,63 +147,23 @@ class TestDropUnserializableAttrs:
         assert "statistics_approximate" not in ds["x"].attrs
         assert ds["x"].attrs["units"] == "degrees_east"
 
-    def test_writeable_attributes_survive(self) -> None:
-        """A blocklist of unwriteable types, not an allowlist of known keys: provenance a source
-        chose to publish is worth keeping when it can be written."""
-        import numpy as np
-
+    @pytest.mark.parametrize(("value", "writeable"), _NETCDF_ATTR_CASES)
+    def test_exactly_what_netcdf_can_write_is_kept(self, tmp_path: Path, value: object, writeable: bool) -> None:
+        """Checked against the real writer too, so the table cannot drift from what it accepts."""
         from open_geo_service.shared.cf import drop_unserializable_attrs
 
         ds = self._cube()
-        ds["v"].attrs.update(
-            {
-                "long_name": "a name",
-                "count": 3,
-                "scale": 1.5,
-                "range": [0, 100],
-                "pair": (1, 2),
-                "array": np.array([1.0, 2.0]),
-                "numpy scalar": np.float64(2.5),
-                "raw": b"bytes",
-                "GRIB_whatever": "provenance we did not ask for but can write",
-            }
-        )
+        ds["v"].attrs["probe"] = value
+        if writeable:
+            ds.to_netcdf(tmp_path / "raw.nc")
+        else:
+            with pytest.raises((TypeError, ValueError)):
+                ds.to_netcdf(tmp_path / "raw.nc")
 
         drop_unserializable_attrs(ds)
 
-        assert set(ds["v"].attrs) == {
-            "long_name",
-            "count",
-            "scale",
-            "range",
-            "pair",
-            "array",
-            "numpy scalar",
-            "raw",
-            "GRIB_whatever",
-        }
-
-    def test_the_types_netcdf_refuses_are_dropped(self) -> None:
-        """Derived by trying each against `to_netcdf`, not from the error message it raises —
-        which mentions `Number` and so implies bool and complex are fine. They are not."""
-        from open_geo_service.shared.cf import drop_unserializable_attrs
-
-        ds = self._cube()
-        ds["v"].attrs.update(
-            {
-                "mapping": {"a": 1},
-                "none": None,
-                "flag": True,
-                "complex": 1 + 2j,
-                "nested": [[1, 2], [3, 4]],
-                "items": {1, 2},
-                "keep": "this one",
-            }
-        )
-
-        drop_unserializable_attrs(ds)
-
-        assert set(ds["v"].attrs) == {"keep"}
+        assert ("probe" in ds["v"].attrs) == writeable
+        ds.to_netcdf(tmp_path / "cleaned.nc")
 
     def test_dataset_level_attributes_are_cleaned_too(self) -> None:
         from open_geo_service.shared.cf import drop_unserializable_attrs
@@ -178,21 +174,6 @@ class TestDropUnserializableAttrs:
         drop_unserializable_attrs(ds)
 
         assert set(ds.attrs) == {"title"}
-
-    def test_the_result_actually_writes_to_netcdf(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """The point of the guard, asserted against the real writer rather than a type list."""
-        import pytest
-
-        from open_geo_service.shared.cf import drop_unserializable_attrs
-
-        ds = self._cube()
-        ds["x"].attrs["statistics_approximate"] = {"min": -180.0, "max": 179.75}
-        with pytest.raises(TypeError):
-            ds.to_netcdf(tmp_path / "before.nc")
-
-        drop_unserializable_attrs(ds)
-        ds.to_netcdf(tmp_path / "after.nc")
-        assert (tmp_path / "after.nc").exists()
 
 
 def test_netcdf_export_survives_a_store_carrying_geozarr_metadata(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -217,6 +198,7 @@ def test_netcdf_export_survives_a_store_carrying_geozarr_metadata(tmp_path) -> N
     path = _write_xarray(ds, tmp_path, "NETCDF")
 
     assert path is not None
+    assert "zarr_conventions" in ds.attrs  # the caller's dataset is left as it was
     written = xr.open_dataset(path)
     try:
         assert "zarr_conventions" not in written.attrs

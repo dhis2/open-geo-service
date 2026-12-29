@@ -26,7 +26,7 @@ each step, so a daily total in millimetres is the day's mean rate times the leng
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
 import numpy as np
@@ -285,6 +285,3 @@ class GefsForecastPlugin(BaseDatasetPlugin):
                 chunks[dim] = min(int(sizes[dim]), _SPATIAL_CHUNK)
         rechunked: xr.Dataset = ds.chunk(chunks)
         return rechunked
-
-    def _iso(self, value: Any) -> str:
-        return datetime.fromisoformat(str(value)[:19]).isoformat()
