@@ -172,6 +172,8 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
             links: [{ rel: 'derived_from', href: '../../rasters/elevation/collection.json' }],
         },
         'GET /schedules': noSchedules,
+        'GET /datasets/rain_anomaly': anomaly,
+        'GET /datasets/rain_anomaly/latest-job': { ...synced, job_id: 'job-3', created_at: '2026-12-06T10:00:00Z' },
         'GET /datasets/chirps3_monthly/latest-job': () => latest,
         'POST /sync/chirps3_monthly': () => {
             latest = { ...synced, job_id: 'job-2' }
@@ -238,14 +240,27 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     )
     expect(within(derived).getByText('Rain anomaly').getAttribute('href')).toBe('/datasets/rain_anomaly')
 
-    // Everything the source has published since, as published as the dataset is.
+    // Through the period asked for, as published as the dataset is.
     const updated = screen.getByText('Last updated')
     expect(updated.nextElementSibling?.textContent).toBe('2026-09-01 07:58 UTC · Sync now')
     expect(screen.queryByText('Done')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
+    fireEvent.change(await screen.findByLabelText('Sync through (optional)'), { target: { value: '2024-05' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start sync' }))
     // How the sync goes is said under it.
     expect((await screen.findByText('Done')).closest('section')).toBe(updated.closest('section'))
-    expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({ end: null, publish: true })
+    expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({
+        end: '2024-05',
+        publish: true,
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // A derived dataset's own job, over before its page opened, is not news there.
+    fireEvent.click(within(derived).getByText('Rain anomaly'))
+    expect(await screen.findByRole('heading', { name: 'Rain anomaly' })).toBeTruthy()
+    await waitFor(() => expect(requests.some((r) => r.call === 'GET /datasets/rain_anomaly/latest-job')).toBe(true))
+    expect(await screen.findByText('Nothing on this instance updates it.')).toBeTruthy()
+    expect(screen.queryByText('Done')).toBeNull()
 })
 
 test('ingests a range again, as unpublished as it was, and shows why the last one failed', async () => {

@@ -41,11 +41,14 @@
     background: var(--colors-green200);
 }
 .tiles .adding {
-    background: var(--colors-grey200);
+    background: var(--colors-grey100);
+}
+/* All but its tag, whose pulse would hardly show. */
+.tiles .adding > :not(.state) {
     opacity: 0.65;
 }
-.tiles .adding:hover,
-.tiles .adding:focus-visible {
+.tiles .adding:hover > *,
+.tiles .adding:focus-visible > * {
     opacity: 1;
 }
 .name {

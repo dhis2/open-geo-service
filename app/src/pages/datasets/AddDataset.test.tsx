@@ -120,7 +120,10 @@ test('describes a dataset not added yet, adds it, and turns into its page when t
     routes[`GET /datasets/${id}/latest-job`] = job('successful')
     // The dataset's page, without a reload, which still says how the job ended.
     expect(await screen.findByRole('heading', { name: 'Access' }, { timeout: 3000 })).toBeTruthy()
-    expect(screen.getByText('Done')).toBeTruthy()
+    // Where the progress was, rather than under Updates as for a later job.
+    const done = screen.getByText('Done')
+    expect(done.closest('section')).toBeNull()
+    expect(done.compareDocumentPosition(screen.getByAltText(/Preview of/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(screen.queryByRole('button', { name: 'Add dataset' })).toBeNull()
 })
 

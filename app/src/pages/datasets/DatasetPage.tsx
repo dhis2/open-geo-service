@@ -1,6 +1,6 @@
 import { CircularLoader, Tag } from '@dhis2/ui'
 import { isDimensionless } from 'open-geo-service'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useDatasets } from '../../api/queries'
 import { useStacCollection, useStacThumbnail } from '../../api/stac'
@@ -27,13 +27,25 @@ import styles from './DatasetPage.module.css'
  */
 export function DatasetPage() {
     const { id = '' } = useParams()
+    // Afresh for each dataset: what was followed on one page is not news on the next.
+    return <OneDataset key={id} id={id} />
+}
+
+function OneDataset({ id }: { id: string }) {
     const query = useDataset(id)
     const followed = useFollowedJob(id)
+    // The job last seen while there was no dataset yet: the one that added it, once there is.
+    const [addedBy, setAddedBy] = useState<string>()
+    const jobId = followed.job?.job_id
+    if (query.data === null && jobId && jobId !== addedBy) {
+        setAddedBy(jobId)
+    }
+    const added = followed.job?.status === 'successful' && jobId === addedBy
     return (
         <Loaded query={query} what="the dataset">
             {(dataset) =>
                 dataset ? (
-                    <WithTemplate dataset={dataset} job={<LatestJob {...followed} />} />
+                    <WithTemplate dataset={dataset} job={<LatestJob {...followed} />} added={added} />
                 ) : followed.pending ? (
                     // Its job says whether to offer the form, so the form does not flash by.
                     <CircularLoader small />
@@ -45,20 +57,26 @@ export function DatasetPage() {
     )
 }
 
-function WithTemplate({ dataset, job }: { dataset: Dataset; job: ReactNode }) {
+type JobProps = {
+    job: ReactNode
+    /** Whether that job has just added the dataset. */
+    added: boolean
+}
+
+function WithTemplate({ dataset, ...job }: { dataset: Dataset } & JobProps) {
     const template = useTemplate(dataset)
     if (template.isPending) {
         return null
     }
     // The page still describes the dataset when its template cannot be read.
-    return <Detail dataset={dataset} template={template.data ?? null} job={job} />
+    return <Detail dataset={dataset} template={template.data ?? null} {...job} />
 }
 
 /**
  * The dataset, from GET /datasets/{id}, with what its template (GET /data-sources/{id}) adds: what
  * it holds, where it came from, how it is kept current, and where to read it.
  */
-function Detail({ dataset, template, job }: { dataset: Dataset; template: Template | null; job: ReactNode }) {
+function Detail({ dataset, template, job, added }: { dataset: Dataset; template: Template | null } & JobProps) {
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const coverage = periodRange(dataset.extent)
@@ -98,13 +116,15 @@ function Detail({ dataset, template, job }: { dataset: Dataset; template: Templa
                         {/* First, beside the map it explains. */}
                         {kind === 'raster' && <DisplayPanel template={template} />}
                         <Section title="Updates">
-                            <Updates dataset={dataset} template={template} job={job} />
+                            <Updates dataset={dataset} template={template} job={added ? null : job} />
                         </Section>
                         <Access dataset={dataset} onMap={onMap} />
                         <Derived dataset={dataset} />
                     </>
                 }
             >
+                {/* Where its progress was while it was added; a later job's is under Updates. */}
+                {added && job}
                 {onMap && <Thumbnail dataset={dataset} />}
                 <Section title="Description">
                     {dataset.description ? (

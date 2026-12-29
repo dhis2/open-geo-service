@@ -1,8 +1,8 @@
 import { NoticeBox, Tag } from '@dhis2/ui'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { api, ApiError, unwrap } from '../../api/client'
+import { api, unwrap } from '../../api/client'
 import { useDatasets } from '../../api/queries'
 import { Actions, useMayOperate } from '../../components/Actions'
 import { Code } from '../../components/Page'
@@ -15,13 +15,14 @@ import { useJobControl } from './job'
 import { RunRecipe } from './RecipeSection'
 import { scheduleState } from './ScheduleControls'
 import { ScheduleModal } from './ScheduleModal'
+import { SyncModal } from './SyncModal'
 import page from './DatasetPage.module.css'
 import styles from './Updates.module.css'
 
 type Props = {
     dataset: Dataset
     template: Template | null
-    /** What the dataset's latest job is doing, or how it ended: always under "Last updated". */
+    /** What the dataset's latest job is doing, or how it ended, under "Last updated". */
     job: ReactNode
 }
 
@@ -48,7 +49,8 @@ function Sync({ dataset, template, job }: Props & { template: Template }) {
     const scheduled = syncs && !table
     const { start, end } = dataset.extent.temporal ?? {}
     const held = { published: dataset.publication.status === 'published', start, end }
-    const { sync, busy } = useSync(dataset)
+    const { busy } = useJobControl(dataset.dataset_id)
+    const [syncing, setSyncing] = useState(false)
     const mayOperate = useMayOperate()
     return (
         <>
@@ -56,18 +58,14 @@ function Sync({ dataset, template, job }: Props & { template: Template }) {
                 {scheduled && <Schedule dataset={dataset} />}
                 <LastUpdated dataset={dataset}>
                     {syncs && mayOperate && (
-                        <Action disabled={busy || sync.isPending} onClick={() => sync.mutate()}>
+                        <Action disabled={busy} onClick={() => setSyncing(true)}>
                             Sync now
                         </Action>
                     )}
                 </LastUpdated>
             </dl>
             {job}
-            {sync.isError && (
-                <NoticeBox error title="The sync could not start">
-                    {sync.error.message}
-                </NoticeBox>
-            )}
+            {syncing && <SyncModal dataset={dataset} template={template} onClose={() => setSyncing(false)} />}
             {scheduled && <ReloadError />}
             {!syncs && (
                 <p className={styles.note}>This dataset does not update from a source, so there is nothing to sync.</p>
@@ -121,25 +119,6 @@ function Latest({ dataset, job }: Pick<Props, 'dataset' | 'job'>) {
             {job}
         </>
     )
-}
-
-/** Syncs everything the source has published since, leaving the dataset as published as it is. */
-function useSync(dataset: Dataset) {
-    const id = dataset.dataset_id
-    const { busy, follow } = useJobControl(id)
-    const sync = useMutation({
-        mutationFn: async () => {
-            const { response, error } = await api.POST('/sync/{dataset_id}', {
-                params: { path: { dataset_id: id }, header: { prefer: 'respond-async' } },
-                body: { end: null, publish: dataset.publication.status === 'published' },
-            })
-            if (response.status !== 202) {
-                throw new ApiError(response.status, error)
-            }
-        },
-        onSuccess: follow,
-    })
-    return { sync, busy }
 }
 
 /** Says that the scheduler still runs the schedules from before the last save. */

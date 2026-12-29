@@ -170,7 +170,7 @@ beside its name says how far it is:
 
 - **not added**: the form adds it.
 - **adding**: the range being ingested and its progress are shown where the map will be, and the page
-  turns into the dataset's page when the job ends.
+  turns into the dataset's page when the job ends, with a *Done* notice above the map.
 - **failed**: the first attempt failed. The page says why, and the form can be used again.
 
 #### Adding a dataset
@@ -259,10 +259,10 @@ There is no separate console: data is added from the page of the thing it concer
 - **Run again** on the page of a derived dataset with a recipe: the workflow runs over the whole
   range again and replaces the dataset.
 - **Sync now** on the page of a raster or table fetched from a provider: fetches everything the
-  source has published since the last period held. The page shows the new coverage when it
+  source has published since the last period held, or up to the period you give. The page shows the new coverage when it
   finishes. A sync keeps the dataset's current publication state: a published dataset stays
   published, because an incremental sync appends to the store the published version already points
-  at. To sync only up to a given period, use [`POST /sync/{dataset_id}`](../reference/api.md#sync).
+  at.
 - **Schedule** the sync of a raster on the same page: the Schedule row says when the source is
   checked, or *None*. **Set up** or **Edit** opens the schedule: choose daily, weekly or monthly
   checks, a time, and up to how many attempts a sync job may make. Custom cron is available for
