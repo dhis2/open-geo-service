@@ -103,20 +103,33 @@ export function useDataSource(id: string) {
     return useQuery({ queryKey: ['data-source', id], queryFn: () => fetchDataSource(id) })
 }
 
-/**
- * The data sources whose dataset can be added: those this instance can fetch, or derive by a recipe
- * (`ingestable` says which), and does not hold, a restricted one included, nor lists as being
- * added or failed. One whose plugin fails to load is kept, and its page says why.
- */
-export function addable(
-    sources: DataSource[],
-    { items, restricted, pending }: Schemas['DatasetListResponse'],
-): DataSource[] {
-    const held = new Set([
-        ...(items ?? []).map((d) => d.source_dataset_id || d.dataset_id),
-        ...[...(restricted ?? []), ...(pending ?? [])].map((d) => d.id),
+/** Whether it can be fetched, or derived by a recipe, here. One whose plugin fails to load is kept: its page says why. */
+export function isOffered(source: DataSource): boolean {
+    return source.ingestable || Boolean(source.ingestion_error)
+}
+
+/** How far a data source's dataset is, by the id of its template, with the dataset's own id. */
+export type Progress = { state: 'added' | 'adding' | 'failed'; id: string }
+
+/** The data sources whose dataset this instance holds, a restricted one included, is adding, or failed to add. */
+export function progressBySource({
+    items,
+    restricted,
+    pending,
+}: Schemas['DatasetListResponse']): Map<string, Progress> {
+    return new Map<string, Progress>([
+        ...(pending ?? []).map((d) => [d.id, { state: d.status, id: d.id }] as const),
+        ...(restricted ?? []).map((d) => [d.id, { state: 'added', id: d.id }] as const),
+        ...(items ?? []).map(
+            (d) => [d.source_dataset_id || d.dataset_id, { state: 'added', id: d.dataset_id }] as const,
+        ),
     ])
-    return sources.filter((s) => (s.ingestable || Boolean(s.ingestion_error)) && !held.has(s.id))
+}
+
+/** The data sources whose dataset is still to be added: none held, being added or failed. */
+export function addable(sources: DataSource[], datasets: Schemas['DatasetListResponse']): DataSource[] {
+    const progress = progressBySource(datasets)
+    return sources.filter((s) => isOffered(s) && !progress.has(s.id))
 }
 
 /**
@@ -150,9 +163,10 @@ export function originOf(
     return dataset.itemType === 'table' || (template && isDerived(template)) ? 'derived' : null
 }
 
-/** Who provides the data: the provider's name, or a feature template's provider plugin. */
-export function providerName(source: DataSource): string {
-    return source.source || source.provider || ''
+/** Who provides the data: the organisations its template names, else its source or its provider plugin. */
+export function providerNames(source: DataSource): string[] {
+    const named = (source.providers ?? []).map((provider) => provider.name ?? '').filter(Boolean)
+    return named.length > 0 ? named : [source.source || source.provider || ''].filter(Boolean)
 }
 
 /** A feature template's administrative level, its `subtype` filter. */

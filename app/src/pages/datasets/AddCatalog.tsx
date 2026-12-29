@@ -17,9 +17,19 @@ import { useDatasets, useDataSources } from '../../api/queries'
 import { Loaded } from '../../components/Page'
 import { datasetKind, type DatasetKind } from '../../format'
 import { datasetPath } from './dataset'
-import { addable, featureLevel, isDerived, producingWorkflow, providerName, type DataSource } from './dataSource'
+import {
+    featureLevel,
+    isDerived,
+    isOffered,
+    producingWorkflow,
+    progressBySource,
+    providerNames,
+    type DataSource,
+    type Progress,
+} from './dataSource'
 import styles from './AddCatalog.module.css'
 import { SourceStatus } from './SourceStatus'
+import { StageTag } from './StageTag'
 
 type Item = {
     id: string
@@ -27,20 +37,22 @@ type Item = {
     /** Who provides it, or which workflow computes it. */
     origin: string
     /** Empty for a derived dataset, which has no provider of its own. */
-    provider: string
+    providers: string[]
     description: string
     kind: DatasetKind
     chips: string[]
     period: string
     status: DataSource['status']
+    /** How far it is; none while it is only offered. */
+    state?: Progress['state']
     search: string
 }
 
 /**
- * The datasets this instance can add and does not hold yet, from the data sources (GET
- * /data-sources): fetched from a provider, or derived by a recipe. Each opens the dataset's page,
- * which has the form that adds it. Opens over the Datasets page, whose filters are in the address,
- * so its own are not.
+ * The datasets this instance can add, from the data sources (GET /data-sources): fetched from a
+ * provider, or derived by a recipe. Those it holds or is adding are kept in their place, greyed
+ * out. Each opens the dataset's page, which has the form that adds it. Opens over the Datasets
+ * page, whose filters are in the address, so its own are not.
  */
 export function AddCatalog({ onClose }: { onClose: () => void }) {
     const sources = useDataSources()
@@ -53,7 +65,8 @@ export function AddCatalog({ onClose }: { onClose: () => void }) {
                     <Loaded query={datasets} what="the datasets">
                         {(held) => (
                             <Browser
-                                sources={addable(templates as unknown as DataSource[], held)}
+                                sources={templates as unknown as DataSource[]}
+                                progress={progressBySource(held)}
                                 close={<Button onClick={onClose}>Close</Button>}
                             />
                         )}
@@ -64,24 +77,32 @@ export function AddCatalog({ onClose }: { onClose: () => void }) {
     )
 }
 
-function Browser({ sources, close }: { sources: DataSource[]; close: ReactNode }) {
+function Browser({
+    sources,
+    progress,
+    close,
+}: {
+    sources: DataSource[]
+    progress: Map<string, Progress>
+    close: ReactNode
+}) {
     const [text, setText] = useState('')
     const [provider, setProvider] = useState('all')
     const [kind, setKind] = useState('all')
     const [period, setPeriod] = useState('all')
 
-    const cards = sources.map(describe)
+    const cards = sources.filter(isOffered).map((source) => describe(source, progress.get(source.id)))
     const shown = cards.filter(
         (c) =>
             (!text || c.search.includes(text.toLowerCase())) &&
-            (provider === 'all' || c.provider === provider) &&
+            (provider === 'all' || c.providers.includes(provider)) &&
             (kind === 'all' || c.kind === kind) &&
             (period === 'all' || c.period === period),
     )
     return (
         <>
             <ModalContent>
-                <p className={styles.lead}>Datasets this instance can add and does not hold yet.</p>
+                <p className={styles.lead}>Datasets this instance can add. Those already added are greyed out.</p>
                 <div className={styles.toolbar}>
                     <div className={styles.search} role="search" aria-label="Search datasets to add">
                         <Input
@@ -96,7 +117,7 @@ function Browser({ sources, close }: { sources: DataSource[]; close: ReactNode }
                     <Filter
                         label="Provider"
                         all="All providers"
-                        values={cards.map((c) => c.provider)}
+                        values={cards.flatMap((c) => c.providers)}
                         selected={provider}
                         onChange={setProvider}
                     />
@@ -116,7 +137,7 @@ function Browser({ sources, close }: { sources: DataSource[]; close: ReactNode }
                     />
                 </div>
                 {cards.length === 0 ? (
-                    <p>Every dataset this instance can add has been added.</p>
+                    <p>This instance has no datasets to add.</p>
                 ) : shown.length === 0 ? (
                     <p>No datasets match.</p>
                 ) : (
@@ -165,18 +186,20 @@ function Filter({
     )
 }
 
-function describe(source: DataSource): Item {
+function describe(source: DataSource, progress: Progress | undefined): Item {
     const kind = datasetKind(source.itemType)
     const level = kind === 'vector' ? featureLevel(source) : ''
     const period = source.period_type ?? ''
     const derived = isDerived(source)
-    const provider = derived ? '' : providerName(source)
-    const origin = derived ? `Computed by the ${producingWorkflow(source)} workflow` : provider || 'Unknown provider'
+    const providers = derived ? [] : providerNames(source)
+    const origin = derived
+        ? `Computed by the ${producingWorkflow(source)} workflow`
+        : providers.join(', ') || 'Unknown provider'
     return {
-        id: source.id,
+        id: progress?.id ?? source.id,
         name: source.name || source.id,
         origin,
-        provider,
+        providers,
         description: (source.description ?? '').split(/\s+/).join(' ').trim(),
         kind,
         chips: [
@@ -190,7 +213,8 @@ function describe(source: DataSource): Item {
         ].filter(Boolean),
         period,
         status: source.status,
-        search: [source.name, source.id, origin, source.variable].join(' ').toLowerCase(),
+        state: progress?.state,
+        search: [source.name, source.id, origin, source.source, source.variable].join(' ').toLowerCase(),
     }
 }
 
@@ -199,8 +223,15 @@ function Tiles({ cards }: { cards: Item[] }) {
         <div className={styles.tiles}>
             {cards.map((c) => (
                 <Card key={c.id}>
-                    <Link className={styles.tile} to={datasetPath(c.id)}>
-                        <SourceStatus status={c.status} className={styles.state} />
+                    <Link
+                        className={`${styles.tile} ${c.state === 'added' || c.state === 'adding' ? styles.held : ''}`}
+                        to={datasetPath(c.id)}
+                    >
+                        {c.state ? (
+                            <StageTag stage={c.state} className={styles.state} />
+                        ) : (
+                            <SourceStatus status={c.status} className={styles.state} />
+                        )}
                         <h3 className={styles.name}>{c.name}</h3>
                         <span className={styles.provider} title={c.origin}>
                             {c.origin}

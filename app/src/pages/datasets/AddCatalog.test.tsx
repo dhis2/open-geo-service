@@ -11,6 +11,7 @@ const sources = [
         period_type: 'daily',
         units: 'mm',
         source: 'CHIRPS v3',
+        providers: [{ name: 'Climate Hazards Center' }, { name: 'dynamical.org' }],
         ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3DailyPlugin' },
         itemType: 'coverage',
         ingestable: true,
@@ -110,8 +111,12 @@ async function filter(catalog: HTMLElement, label: string, option: string) {
     fireEvent.click(await screen.findByText(option, { selector: options }))
 }
 
-test('offers what can be added and is not held, over the datasets, from the old address of the data sources too', async () => {
-    renderApp('/data-sources', routes)
+test('offers what can be added, with what is held greyed out in its place, over the datasets, from the old address of the data sources too', async () => {
+    const pending = [
+        { id: 'district_rainfall', name: 'Rainfall by district', itemType: 'table', status: 'adding' },
+        { id: 'broken_plugin', name: 'Broken plugin', itemType: 'coverage', status: 'failed' },
+    ]
+    renderApp('/data-sources', { ...routes, 'GET /datasets': { ...datasets, pending } })
     const catalog = await screen.findByRole('dialog')
     // A recipe is listed with its workflow in place of a provider, and one whose plugin fails to
     // load to say why; not a template with no recipe, or one an openEO job wrote.
@@ -119,8 +124,24 @@ test('offers what can be added and is not held, over the datasets, from the old 
     expect(anomaly?.getAttribute('href')).toBe('/datasets/rain_daily_anomaly')
     expect(anomaly?.textContent).toContain('Computed by the climate_anomaly workflow')
     expect(anomaly?.textContent).toContain('derived')
-    expect(names(catalog)).toEqual(['Precipitation anomaly', 'Broken plugin', 'Rainfall by district'])
-    expect(within(catalog).getByText('3 of 3 shown')).toBeTruthy()
+    expect(names(catalog)).toEqual([
+        'Precipitation (CHIRPS3, daily)',
+        'Precipitation anomaly',
+        'Broken plugin',
+        'Administrative divisions (Overture Maps)',
+        'Rainfall by district',
+    ])
+    expect(within(catalog).getByText('5 of 5 shown')).toBeTruthy()
+    // Held, being added or failed: tagged, and still leading to its page. A failed one can be added again.
+    const tile = (name: string) => within(catalog).getByText(name).closest('a')!
+    expect(tile('Precipitation (CHIRPS3, daily)').textContent).toMatch(/^added/)
+    expect(tile('Precipitation (CHIRPS3, daily)').getAttribute('href')).toBe('/datasets/chirps3_precipitation_daily')
+    expect(tile('Administrative divisions (Overture Maps)').textContent).toMatch(/^added/)
+    expect(tile('Rainfall by district').textContent).toMatch(/^adding/)
+    expect(tile('Broken plugin').textContent).toMatch(/^failed/)
+    const greyed = tile('Rainfall by district').className
+    expect(tile('Precipitation (CHIRPS3, daily)').className).toBe(greyed)
+    expect(tile('Broken plugin').className).not.toBe(greyed)
     // Part of Datasets in the menu, which has no entry for data sources.
     const menu = within(screen.getByRole('navigation', { name: 'Sections' }))
     expect(menu.getByText('Datasets').getAttribute('aria-current')).toBe('page')
@@ -128,8 +149,8 @@ test('offers what can be added and is not held, over the datasets, from the old 
 
     const search = within(catalog).getByPlaceholderText('Name, provider or variable')
     fireEvent.change(search, { target: { value: 'ministry' } })
-    expect(within(catalog).getByText('1 of 3 shown')).toBeTruthy()
-    fireEvent.change(search, { target: { value: 'chirps' } })
+    expect(within(catalog).getByText('1 of 5 shown')).toBeTruthy()
+    fireEvent.change(search, { target: { value: 'nowhere' } })
     expect(within(catalog).getByText('No datasets match.')).toBeTruthy()
 })
 
@@ -138,13 +159,18 @@ test('filters by provider, type and period, apart from the filters of the list i
     renderApp('/datasets?type=raster', { ...routes, 'GET /data-sources': [...sources, another] })
     fireEvent.click(await screen.findByRole('button', { name: 'Add dataset' }))
     const catalog = await screen.findByRole('dialog')
-    await within(catalog).findByText('4 of 4 shown')
+    await within(catalog).findByText('6 of 6 shown')
     await filter(catalog, 'Type', 'table')
     expect(names(catalog)).toEqual(['Rainfall by district', 'Rainfall by ward'])
     await filter(catalog, 'Provider', 'Ministry')
     expect(names(catalog)).toEqual(['Rainfall by district'])
     await filter(catalog, 'Period', 'daily')
     expect(within(catalog).getByText('No datasets match.')).toBeTruthy()
+    // By each of the organisations a template names, not by its product.
+    await filter(catalog, 'Type', 'All types')
+    await filter(catalog, 'Provider', 'dynamical.org')
+    expect(names(catalog)).toEqual(['Precipitation (CHIRPS3, daily)'])
+    expect(within(catalog).getByText('Climate Hazards Center, dynamical.org')).toBeTruthy()
 
     fireEvent.click(within(catalog).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()

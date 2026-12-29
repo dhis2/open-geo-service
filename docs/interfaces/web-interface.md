@@ -29,7 +29,7 @@ entry is a page of its own, an address that can be bookmarked and shared.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Overview** (`/app/`)    | The instance's extent on a globe, counts of datasets, of those that can be added and of workflows, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds or is adding, with temporal coverage and status |
-| **Add a dataset** (`/app/add-dataset`) | The datasets this instance can add and does not hold yet, in a window over the Datasets page, opened with **Add dataset**. Selecting one opens its [dataset page](#the-dataset-page-appdatasetsdataset_id), which has the form that adds it |
+| **Add a dataset** (`/app/add-dataset`) | The datasets this instance can add, in a window over the Datasets page, opened with **Add dataset**. Selecting one opens its [dataset page](#the-dataset-page-appdatasetsdataset_id), which has the form that adds it |
 | **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
 | **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file. Datasets saved by openEO jobs, and those of workflows not registered here, are listed below the workflows |
 | **Processes** (`/app/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
@@ -47,10 +47,11 @@ ordinary entry when its data has arrived, without reloading the page. If the fir
 stays listed, tagged *failed*, for operators, who can open it to see why and try again.
 
 **Add dataset** offers rasters, feature collections and tables by name with their provider,
-description and details, searched and filtered by provider, type and period. It leaves out what the
-Datasets list has. A derived dataset whose template holds a recipe is offered too, tagged *derived*,
-with the workflow that computes it in place of the provider. A warning above its title says
-*missing workflow* or *invalid workflow* when the recipe cannot run as it stands. The former Data
+description and details, searched and filtered by provider, type and period. Datasets it already
+holds or is adding are greyed out in their place, tagged *added* or *adding*; one whose first
+attempt failed is tagged *failed*, for operators. Each opens its page. A derived dataset whose
+template holds a recipe is offered too, tagged *derived*, with the workflow that computes it in
+place of the provider. A warning above its title says *missing workflow* or *invalid workflow* when the recipe cannot run as it stands. The former Data
 sources address, `/app/data-sources`, leads here.
 
 Each dataset shows its thumbnail, source, a short description, publication status, period,

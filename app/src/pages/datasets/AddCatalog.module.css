@@ -32,6 +32,15 @@
     color: inherit;
     text-decoration: none;
 }
+/* There is nothing to add: the dataset is held or on its way. */
+.tiles .held {
+    background: var(--colors-grey200);
+    opacity: 0.65;
+}
+.tiles .held:hover,
+.tiles .held:focus-visible {
+    opacity: 1;
+}
 .name {
     margin: 0;
     font-size: 15px;

@@ -68,7 +68,7 @@ test.each([
     expect(screen.queryByText('primary')).toBeNull()
 })
 
-test('lists what is being added or failed to be, out of the catalog, until it is a dataset', async () => {
+test('lists what is being added or failed to be, in the catalog too, until it is a dataset', async () => {
     const [monthly] = datasets.items
     const pending = [
         { id: monthly!.dataset_id, name: monthly!.dataset_name, itemType: 'coverage', status: 'adding' },
@@ -90,12 +90,15 @@ test('lists what is being added or failed to be, out of the catalog, until it is
     expect(failed.textContent).toContain('Rain normal')
     expect(within(failed).getByText('derived')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
-    expect(await screen.findByText('Every dataset this instance can add has been added.')).toBeTruthy()
+    const catalog = within(await screen.findByRole('dialog'))
+    expect(await catalog.findByText('adding')).toBeTruthy()
+    expect(catalog.getByText('failed')).toBeTruthy()
 
     // The list asks again while something is being added, whoever started it.
     routes['GET /datasets'] = { items: [monthly], pending: [pending[1]] }
     expect(await screen.findByText('published', undefined, { timeout: 5000 })).toBeTruthy()
     expect(screen.queryByText('adding')).toBeNull()
+    expect(catalog.getByText('added')).toBeTruthy()
 }, 10_000)
 
 test('leads to the datasets that can be added, but not on a reader', async () => {
