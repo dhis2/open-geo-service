@@ -10,6 +10,7 @@ import {
     storedBytes,
     useSourceFor,
     useStacCollection,
+    useStacDataFile,
     useStacProcessing,
     useStacThumbnail,
 } from '../../api/stac'
@@ -329,6 +330,7 @@ function reportsOn(dataset: Dataset, datasets: Pick<Dataset, 'dataset_id' | 'ite
 function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     const mayOperate = useMayOperate()
     const collection = reportsOn(dataset, useDatasets().data?.items ?? [])
+    const dataFile = useStacDataFile(stacPath(dataset)).data
     const id = dataset.dataset_id
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
@@ -371,6 +373,8 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                             {link.title}
                         </a>
                     ))}
+                {/* To download, or to copy into QGIS or DuckDB; a raster is a store, not one file. */}
+                {dataFile && <a href={dataFile}>Data file ({kind === 'vector' ? 'GeoParquet' : 'Parquet'})</a>}
                 <a href={instanceUrl(`/datasets/${encodeURIComponent(id)}`)}>Metadata (JSON)</a>
             </LinkButtons>
             {/* load_table refuses another key column (a class, a second reducer), at the dry run. */}

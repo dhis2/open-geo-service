@@ -513,7 +513,8 @@ provider this instance does not have, both before anything runs. With `Prefer: r
 answers `202` with `Location: /ingestions/jobs/{job_id}`.
 
 A published collection's files are served beside its STAC collection, under
-`/stac/vectors/{collection_id}/`, by the names its assets give:
+`/stac/vectors/{collection_id}/`, by the names its assets give
+([how to get a file's address](../interfaces/accessing-data.md#get-a-datasets-file)):
 
 - the stored GeoParquet, the `data` asset;
 - a PMTiles archive of vector tiles, the `tiles` asset, read with range requests, built from the
