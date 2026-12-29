@@ -74,7 +74,8 @@ def _warn_if_open_to_the_network(host: str) -> None:
     if not local and not authentication_on():
         logger.warning(
             "Authentication is off, and anyone who can reach this computer on the network can use and change "
-            "this instance. Set HOST=127.0.0.1 to keep it to this computer, or turn on authentication: "
+            "this instance. Set HOST=127.0.0.1 to keep it to this computer (in Docker, publish the port as "
+            "127.0.0.1:9000:9000 instead), or turn on authentication: "
             "https://open-geo-service.dhis2.org/security/authentication/"
         )
 

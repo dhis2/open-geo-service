@@ -1,4 +1,4 @@
-"""Startup diagnostics for instance plugins (datasets, processes, workflows).
+"""Startup diagnostics: the config file in use, and instance plugins (datasets, processes, workflows).
 
 A misconfigured or unset ``plugins_dir`` silently drops instance plugin workflows and
 processes — the loaders just return an empty list — which later surfaces as a cryptic
@@ -23,6 +23,21 @@ _PLUGIN_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("processes", "*.py"),
     ("workflows", "*.json"),
 )
+
+
+def log_config_file() -> None:
+    """Log which config file is used, or warn that there is none and where the data then goes."""
+    path = api_config.get_config_path()
+    if path is not None:
+        logger.info("Configuration: %s", path)
+        return
+    logger.warning(
+        "No configuration: GEOSERVICE_CONFIG is not set and there is no %s in %s. The instance has no extent, "
+        "and keeps its data in %s.",
+        api_config.DEFAULT_CONFIG_FILE,
+        Path.cwd(),
+        api_config.get_data_root(),
+    )
 
 
 def log_plugin_loading() -> None:
