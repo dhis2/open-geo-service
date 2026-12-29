@@ -7,6 +7,7 @@ export type Stage = 'not added' | 'adding' | 'failed'
 export function StageTag({ stage, className }: { stage: Stage | 'added'; className?: string }) {
     return (
         <Tag
+            positive={stage === 'added'}
             neutral={stage === 'adding'}
             negative={stage === 'failed'}
             className={stage === 'not added' ? styles.notAdded : className}

@@ -111,7 +111,7 @@ async function filter(catalog: HTMLElement, label: string, option: string) {
     fireEvent.click(await screen.findByText(option, { selector: options }))
 }
 
-test('offers what can be added, with what is held greyed out in its place, over the datasets, from the old address of the data sources too', async () => {
+test('offers what can be added, with what is held in its place, over the datasets, from the old address of the data sources too', async () => {
     const pending = [
         { id: 'district_rainfall', name: 'Rainfall by district', itemType: 'table', status: 'adding' },
         { id: 'broken_plugin', name: 'Broken plugin', itemType: 'coverage', status: 'failed' },
@@ -139,9 +139,9 @@ test('offers what can be added, with what is held greyed out in its place, over 
     expect(tile('Administrative divisions (Overture Maps)').textContent).toMatch(/^added/)
     expect(tile('Rainfall by district').textContent).toMatch(/^adding/)
     expect(tile('Broken plugin').textContent).toMatch(/^failed/)
-    const greyed = tile('Rainfall by district').className
-    expect(tile('Precipitation (CHIRPS3, daily)').className).toBe(greyed)
-    expect(tile('Broken plugin').className).not.toBe(greyed)
+    expect(tile('Precipitation (CHIRPS3, daily)').className).toMatch(/added/)
+    expect(tile('Rainfall by district').className).toMatch(/adding/)
+    expect(tile('Broken plugin').className).not.toMatch(/added|adding/)
     // Part of Datasets in the menu, which has no entry for data sources.
     const menu = within(screen.getByRole('navigation', { name: 'Sections' }))
     expect(menu.getByText('Datasets').getAttribute('aria-current')).toBe('page')

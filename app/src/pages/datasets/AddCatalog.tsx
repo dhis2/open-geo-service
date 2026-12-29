@@ -50,9 +50,9 @@ type Item = {
 
 /**
  * The datasets this instance can add, from the data sources (GET /data-sources): fetched from a
- * provider, or derived by a recipe. Those it holds or is adding are kept in their place, greyed
- * out. Each opens the dataset's page, which has the form that adds it. Opens over the Datasets
- * page, whose filters are in the address, so its own are not.
+ * provider, or derived by a recipe. Those it holds are kept in their place in green, and those it is
+ * adding greyed out. Each opens the dataset's page, which has the form that adds it. Opens over the
+ * Datasets page, whose filters are in the address, so its own are not.
  */
 export function AddCatalog({ onClose }: { onClose: () => void }) {
     const sources = useDataSources()
@@ -102,7 +102,9 @@ function Browser({
     return (
         <>
             <ModalContent>
-                <p className={styles.lead}>Datasets this instance can add. Those already added are greyed out.</p>
+                <p className={styles.lead}>
+                    Datasets this instance can add. Those already added are highlighted in green.
+                </p>
                 <div className={styles.toolbar}>
                     <div className={styles.search} role="search" aria-label="Search datasets to add">
                         <Input
@@ -224,7 +226,7 @@ function Tiles({ cards }: { cards: Item[] }) {
             {cards.map((c) => (
                 <Card key={c.id}>
                     <Link
-                        className={`${styles.tile} ${c.state === 'added' || c.state === 'adding' ? styles.held : ''}`}
+                        className={`${styles.tile} ${c.state === 'added' ? styles.added : c.state === 'adding' ? styles.adding : ''}`}
                         to={datasetPath(c.id)}
                     >
                         {c.state ? (
