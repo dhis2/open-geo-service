@@ -711,7 +711,7 @@
         "type": "null"
        }
       ],
-      "description": "Why a failed job failed; null for a caller the job itself does not show it to.",
+      "description": "Why a failed job failed; null for a caller who is not an operator.",
       "title": "Error"
      },
      "href": {
@@ -5640,7 +5640,7 @@
   },
   "/datasets/{dataset_id}/latest-job": {
    "get": {
-    "description": "The job writing the dataset now, or else the last that did, to whoever may read the dataset.\n\nAn ingestion, a sync, a feature collection refresh, a table save, or a run of a derived\ndataset's recipe. The dataset need not exist yet, so a first ingestion can be followed, and\nwhy it failed is known. Null when no job has written the dataset. A job that was cancelled is\nreturned only when there is no other. The error of a recipe's run is given to operators only,\nas `/jobs/{job_id}` gives it.",
+    "description": "The job writing the dataset now, or else the last that did, to whoever may read the dataset.\n\nAn ingestion, a sync, a feature collection refresh, a table save, or a run of a derived\ndataset's recipe. The dataset need not exist yet, so a first ingestion can be followed. Null\nwhen no job has written the dataset. A job that was cancelled is returned only when there is no\nother. Everyone sees that a job failed, and operators why.",
     "operationId": "get_dataset_latest_job_datasets__dataset_id__latest_job_get",
     "parameters": [
      {

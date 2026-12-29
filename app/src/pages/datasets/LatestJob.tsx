@@ -13,8 +13,8 @@ const WHAT: Record<string, { doing: string; name: string }> = {
 }
 
 /**
- * The dataset's latest job, whoever started it: its progress while it runs, why it failed until a
- * later one succeeds, and that it is done when it ended while the page was open.
+ * The dataset's latest job, whoever started it: its progress while it runs, that it failed until a
+ * later one succeeds, with why for operators, and that it is done when it ended while the page was open.
  */
 export function LatestJob({ job, ended }: Pick<FollowedJob, 'job' | 'ended'>) {
     if (!job || (!ended && !isActive(job) && job.status !== 'failed')) {
@@ -28,7 +28,7 @@ export function LatestJob({ job, ended }: Pick<FollowedJob, 'job' | 'ended'>) {
                     error
                     title={`The last ${WHAT[job.process]?.name ?? 'job'} failed (started ${dateTime(job.created_at)})`}
                 >
-                    {job.error ?? (derivation ? 'Only an operator can see why.' : 'The job failed.')}
+                    {job.error ?? 'Only an operator can see why.'}
                 </NoticeBox>
             ) : job.status === 'successful' ? (
                 <NoticeBox valid title="Done" />

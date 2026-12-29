@@ -18,7 +18,7 @@ def list_datasets_with_pending(caller: Principal) -> DatasetListResponse:
     held = {item.dataset_id for item in listing.items} | {item.id for item in listing.restricted}
     failed: set[str] = set()
     if caller.tier is Tier.OPERATOR:
-        failed = datasets_whose_latest_job_failed(caller, besides=adding | held)
+        failed = datasets_whose_latest_job_failed(besides=adding | held)
     pending: list[PendingDataset] = []
     for dataset_id in sorted((adding | failed) - held):
         # A job also names what has no template: a table saved from an export, or one since removed.

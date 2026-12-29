@@ -243,9 +243,9 @@ first version exists.
 
 `GET /datasets/{dataset_id}/latest-job` returns the job that is writing the dataset, or else the
 last one that did: an ingestion, a sync, a feature collection refresh, a table save, or a run of a
-derived dataset's recipe. It works before the dataset exists, so a first ingestion can be followed,
-and a failed one explained, by anyone who may read the dataset. The answer is `null` when no job has
-written it, and otherwise has:
+derived dataset's recipe. It works before the dataset exists, so a first ingestion can be followed
+by anyone who may read the dataset. The answer is `null` when no job has written it, and otherwise
+has:
 
 - `job_id`, and `href`, the job's own address;
 - `process`: what the job does, such as `ingestion`, `sync` or `derivation` (a recipe's run);
@@ -253,7 +253,7 @@ written it, and otherwise has:
 - `created_at`, and `progress`, which is empty for a recipe's run;
 - `start` and `end`: the periods asked for. A null `end` means as far as the source goes. A sync has
   no `start`, and a recipe's run has neither;
-- `error`: why a failed job failed. A recipe's run gives it to operators only, as `/jobs/{job_id}` does.
+- `error`: why a failed job failed, for operators only. Anyone else sees that it failed.
 
 A cancelled job is returned only when the dataset has no other, so it does not hide a failure.
 

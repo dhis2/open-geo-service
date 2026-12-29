@@ -344,10 +344,9 @@ export interface paths {
          * @description The job writing the dataset now, or else the last that did, to whoever may read the dataset.
          *
          *     An ingestion, a sync, a feature collection refresh, a table save, or a run of a derived
-         *     dataset's recipe. The dataset need not exist yet, so a first ingestion can be followed, and
-         *     why it failed is known. Null when no job has written the dataset. A job that was cancelled is
-         *     returned only when there is no other. The error of a recipe's run is given to operators only,
-         *     as `/jobs/{job_id}` gives it.
+         *     dataset's recipe. The dataset need not exist yet, so a first ingestion can be followed. Null
+         *     when no job has written the dataset. A job that was cancelled is returned only when there is no
+         *     other. Everyone sees that a job failed, and operators why.
          */
         get: operations["get_dataset_latest_job_datasets__dataset_id__latest_job_get"];
         put?: never;
@@ -1928,7 +1927,7 @@ export interface components {
             end?: string | null;
             /**
              * Error
-             * @description Why a failed job failed; null for a caller the job itself does not show it to.
+             * @description Why a failed job failed; null for a caller who is not an operator.
              */
             error?: string | null;
             /**

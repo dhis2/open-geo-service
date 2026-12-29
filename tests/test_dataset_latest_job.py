@@ -83,22 +83,27 @@ def test_the_job_at_work_comes_first_then_how_the_last_one_ended(client: TestCli
     assert latest("districts")["job_id"] == "refresh"
 
 
-def test_a_recipes_run_is_followed_by_every_reader_and_explained_to_operators(
+def test_a_job_is_followed_by_every_reader_and_its_failure_explained_to_operators(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _turn_on(monkeypatch)
     _derivation("run-1", 1, OpenEOJobStatus.ERROR, "anomaly", error_message="rain has no 2026-02")
     _derivation("elsewhere", 2, OpenEOJobStatus.RUNNING, "anomaly_2")
 
-    def latest(secret: str) -> Any:
-        return client.get("/datasets/anomaly/latest-job", headers=_bearer(secret)).json()
+    def latest(secret: str, dataset_id: str = "anomaly") -> Any:
+        return client.get(f"/datasets/{dataset_id}/latest-job", headers=_bearer(secret)).json()
 
     seen = latest(OPERATOR_SECRET)
     assert (seen["job_id"], seen["href"], seen["process"]) == ("run-1", "/jobs/run-1", "derivation")
     assert (seen["status"], seen["error"]) == ("failed", "rain has no 2026-02")
-    # /jobs/run-1 is refused to anyone else, so why it failed is too.
-    assert client.get("/jobs/run-1", headers=_bearer(CLIENT_SECRET)).status_code == 404
     assert latest(CLIENT_SECRET) == {**seen, "error": None}
+
+    # The message can name a provider's address or a path on the server.
+    refused = JobError(type="HTTPStatusError", message="https://provider.example/key answered 401")
+    _native("ingestion", 1, JobStatus.FAILED, {"dataset_id": "rain"}, error=refused)
+    seen = latest(OPERATOR_SECRET, "rain")
+    assert seen["error"] == refused.message
+    assert latest(CLIENT_SECRET, "rain") == {**seen, "error": None}
 
     _derivation("run-2", 3, OpenEOJobStatus.QUEUED, "anomaly")
     assert latest(CLIENT_SECRET)["status"] == "accepted"

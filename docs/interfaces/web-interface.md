@@ -164,14 +164,14 @@ shows what it would hold and the form that adds it; once the dataset exists, the
 dataset. An address from before the two were one, `/app/data-sources/{dataset_id}`, leads here.
 
 The page follows the latest job that writes the dataset, whoever started it: an ingestion, a sync,
-a refresh or a run of a recipe. It shows the job's progress, and why it failed until a later one
-succeeds. Only an operator sees why a recipe's run failed. While the dataset does not exist, a tag
+a refresh or a run of a recipe. It shows the job's progress, and that it failed until a later one
+succeeds. Only an operator sees why. While the dataset does not exist, a tag
 beside its name says how far it is:
 
 - **not added**: the form adds it.
 - **adding**: the range being ingested and its progress are shown where the map will be, and the page
   turns into the dataset's page when the job ends, with a *Done* notice above the map.
-- **failed**: the first attempt failed. The page says why, and the form can be used again.
+- **failed**: the first attempt failed. The page tells an operator why, and the form can be used again.
 
 #### Adding a dataset
 
@@ -220,7 +220,7 @@ Three panels say where the dataset comes from and how it is kept current:
   run made it, with the openEO process that ran.
 - **Updates**: its sync schedule, when it was last updated, and how to fetch or compute it again
   (see [Ingesting and syncing data](#ingesting-and-syncing-data)). A sync, refresh or run under way
-  shows its progress here to everyone who opens the page, and why it failed until a later one
+  shows its progress here to everyone who opens the page, and that it failed until a later one
   succeeds. The dataset can be read as before meanwhile, and keeps its *published* or *unpublished*
   tag.
 - **Derived datasets**: the published datasets computed from it, by the `derived_from` links in

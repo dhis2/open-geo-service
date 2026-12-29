@@ -7,7 +7,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from open_geo_service.auth.tokens import Principal
+from open_geo_service.auth.tokens import Principal, Tier
 from open_geo_service.derivations.service import TRIGGER_PREFIX, trigger_id
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE
 from open_geo_service.jobs.models import JobProgress, JobRecord, JobStatus
@@ -34,7 +34,7 @@ class DatasetJob(BaseModel):
     progress: JobProgress = Field(description="How far the job is; empty for a recipe's run, which reports none.")
     error: str | None = Field(
         default=None,
-        description="Why a failed job failed; null for a caller the job itself does not show it to.",
+        description="Why a failed job failed; null for a caller who is not an operator.",
     )
 
 
@@ -58,13 +58,17 @@ _ACTIVE = frozenset({JobStatus.ACCEPTED, JobStatus.RUNNING, JobStatus.RETRYING})
 def latest_job(dataset_id: str, caller: Principal) -> DatasetJob | None:
     """The job running or waiting to write *dataset_id*, or else the last to end; None when there is none.
 
-    The dataset need not exist yet: a first ingestion is followed, and a failed one explained,
-    before there is anything else to show. The caller must already be allowed to read the dataset.
+    The dataset need not exist yet: a first ingestion is followed before there is anything else to
+    show. The caller must already be allowed to read the dataset. Only an operator is told why a job
+    failed, since the message can name a provider's address or a path on the server.
     """
-    return _latest_jobs({dataset_id}, caller).get(dataset_id)
+    job = _latest_jobs({dataset_id}).get(dataset_id)
+    if job is None or caller.tier is Tier.OPERATOR:
+        return job
+    return job.model_copy(update={"error": None})
 
 
-def _latest_jobs(dataset_ids: Set[str], caller: Principal) -> dict[str, DatasetJob]:
+def _latest_jobs(dataset_ids: Set[str]) -> dict[str, DatasetJob]:
     """The latest job of each of *dataset_ids* that has one, read together."""
     jobs: list[tuple[str, DatasetJob]] = []
     for record in list_dataset_job_records(dataset_ids):
@@ -72,7 +76,7 @@ def _latest_jobs(dataset_ids: Set[str], caller: Principal) -> dict[str, DatasetJ
         jobs += [(dataset_id, _native(record)) for dataset_id in dataset_ids & named]
     outputs = {trigger_id(dataset_id): dataset_id for dataset_id in dataset_ids}
     for run in store_list_triggered_jobs(outputs):
-        jobs.append((outputs[run.trigger_id or ""], _derivation(run, caller)))
+        jobs.append((outputs[run.trigger_id or ""], _derivation(run)))
     # In the order of the rule, so the last of each dataset is its latest.
     return dict(sorted(jobs, key=lambda item: (_RANK.get(item[1].status, 1), db.utc_text(item[1].created_at))))
 
@@ -82,12 +86,12 @@ def datasets_with_active_jobs() -> set[str]:
     return _datasets_with_status(_ACTIVE)
 
 
-def datasets_whose_latest_job_failed(caller: Principal, *, besides: Set[str]) -> set[str]:
+def datasets_whose_latest_job_failed(*, besides: Set[str]) -> set[str]:
     """The ids whose latest job failed, without *besides*, whose jobs are not read."""
     failed = _datasets_with_status({JobStatus.FAILED}) - besides
     if not failed:
         return set()
-    return {id_ for id_, job in _latest_jobs(failed, caller).items() if job.status is JobStatus.FAILED}
+    return {id_ for id_, job in _latest_jobs(failed).items() if job.status is JobStatus.FAILED}
 
 
 def _datasets_with_status(statuses: Set[JobStatus]) -> set[str]:
@@ -110,8 +114,7 @@ def _native(record: JobRecord) -> DatasetJob:
     )
 
 
-def _derivation(record: OpenEOJobRecord, caller: Principal) -> DatasetJob:
-    failed = record.status is OpenEOJobStatus.ERROR
+def _derivation(record: OpenEOJobRecord) -> DatasetJob:
     return DatasetJob(
         job_id=record.id,
         href=f"/jobs/{record.id}",
@@ -119,6 +122,5 @@ def _derivation(record: OpenEOJobRecord, caller: Principal) -> DatasetJob:
         status=_STATUS[record.status],
         created_at=record.created,
         progress=JobProgress(),
-        # `/jobs/{id}` and its logs answer only the job's owner and operators, so its error does too.
-        error=record.error_message if failed and caller.may_access(record.owner) else None,
+        error=record.error_message if record.status is OpenEOJobStatus.ERROR else None,
     )
