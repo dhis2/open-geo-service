@@ -87,6 +87,7 @@ nav:
       - Setup:
           - Quick start: setup/quick-start.md
           - Instance guide: setup/instance-guide.md
+          - Copy an instance's setup: setup/copy-an-instance.md
           - Data source credentials: setup/credentials.md
           - Run on an S3 bucket: setup/s3-bucket.md
       - Datasets:

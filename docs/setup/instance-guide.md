@@ -192,6 +192,9 @@ Visit `http://127.0.0.1:9000` to confirm the service is running. From there, ope
 source to ingest it and `/app/map` to view the result — see [Using the web interface](../interfaces/web-interface.md).
 The `/extent` endpoint should return your configured bounding box.
 
+To set it up like another instance, with the same datasets, schedules and pipelines, apply that
+instance's manifest — see [Copy an instance's setup](copy-an-instance.md).
+
 ---
 
 ## Adding plugins
