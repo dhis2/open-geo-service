@@ -19,7 +19,7 @@ import { Actions, useMayOperate } from '../../components/Actions'
 import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
 import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
 import { bytes, capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
-import { producingWorkflow, releaseLabel } from '../dataSources/dataSource'
+import { producingWorkflow } from '../dataSources/dataSource'
 import {
     datasetPath,
     describe,
@@ -105,7 +105,7 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                             <Updates dataset={dataset} template={template} />
                         </Section>
                         <Access dataset={dataset} onMap={onMap} />
-                        <Status dataset={dataset} template={template} />
+                        <Status dataset={dataset} template={template} release={described.release} />
                     </>
                 }
             >
@@ -160,10 +160,7 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
     )
 }
 
-/**
- * What the dataset measures, then where it came from; a fact without a value is left out. Short
- * name, resolution and the source's name are the template's alone: STAC has no field for them.
- */
+/** What the dataset measures, then where it came from; a fact without a value is left out. */
 function about(
     dataset: Dataset,
     template: Template | null,
@@ -189,10 +186,10 @@ function about(
         // stays here rather than disappearing from the page.
         ['Period type', hasCoverage ? '' : dataset.period_type],
         ['Direction', template?.temporal_direction],
-        ['Resolution', template?.resolution],
+        ['Resolution', described.resolution],
         ['Bounding box', [xmin, ymin, xmax, ymax].map((value) => value.toFixed(4)).join(', ')],
-        ['Short name', template?.short_name],
-        ['Source', linked(template?.source || (described.sourceUrl ? 'Source' : ''), described.sourceUrl)],
+        ['Short name', described.shortName],
+        ['Source', linked(described.source ?? '', described.sourceUrl)],
         origin(kind, template),
         ['Licence', linked(described.licence, described.licenceUrl)],
         ['Providers', described.providers.join(', ')],
@@ -390,7 +387,15 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
     )
 }
 
-function Status({ dataset, template }: { dataset: Dataset; template: Template | null }) {
+function Status({
+    dataset,
+    template,
+    release,
+}: {
+    dataset: Dataset
+    template: Template | null
+    release: string | null
+}) {
     const raster = datasetKind(dataset.itemType) === 'raster'
     const classes = template?.classes ?? []
     const syncKind = template?.sync?.kind ?? ''
@@ -404,7 +409,7 @@ function Status({ dataset, template }: { dataset: Dataset; template: Template | 
                     ['Published', dateTime(dataset.publication.published_at)],
                     ['Last updated', dateTime(dataset.last_updated)],
                     ['Updates', UPDATES[syncKind] ?? syncKind],
-                    ['Release', releaseLabel(template)],
+                    ['Release', release],
                     // Above the scale it describes: the range is what makes the colours mean anything.
                     ['Display range', scaled ? <RangeLabel display={template?.display} /> : ''],
                     ['Colour scale', scaled ? colormapLabel(colormap) : ''],

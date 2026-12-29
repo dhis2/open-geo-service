@@ -18,7 +18,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from open_geo_service.ingestions.schemas import ArtifactRecord
-from open_geo_service.shared.licences import STAC_LICENSE_OTHER, DatasetLicence, declared_providers, parse_licence
+from open_geo_service.shared.licences import (
+    STAC_LICENSE_OTHER,
+    DatasetLicence,
+    declared_providers,
+    parse_licence,
+    source_name,
+)
 
 
 @dataclass(frozen=True)
@@ -108,7 +114,7 @@ class TableSources:
         """The sources' own names, joined, for the table's collection and README."""
         names: list[str] = []
         for template in self.templates:
-            name = _template_source(template)
+            name = source_name(template)
             if name is not None and name not in names:
                 names.append(name)
         return ", ".join(names) or None
@@ -183,16 +189,3 @@ def table_sources(record: ArtifactRecord) -> TableSources:
 
     visit(record)
     return TableSources(templates=tuple(templates))
-
-
-def _template_source(template: dict[str, Any]) -> str | None:
-    """The short name of where a dataset comes from.
-
-    A raster template says it in ``source``; a feature template declares structured
-    ``providers`` instead, so the first declared provider's name stands in for it.
-    """
-    source = template.get("source")
-    if isinstance(source, str):
-        return source
-    providers = declared_providers(template)
-    return str(providers[0]["name"]) if providers else None

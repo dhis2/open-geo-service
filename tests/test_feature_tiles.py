@@ -233,7 +233,7 @@ def test_the_archive_is_linked_for_web_map_clients(client: TestClient) -> None:
 def test_the_style_draws_the_tiles_with_the_collections_attribution(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    template = {**TEMPLATE, "providers": [{"name": "Overture Maps"}]}
+    template = {**TEMPLATE, "providers": [{"name": " Overture Maps "}, {"roles": ["host"]}, {"name": "OpenStreetMap"}]}
     monkeypatch.setattr(feature_services.feature_templates, "get_feature_template", lambda _id: template)
     record = feature_services.refresh_feature_collection(
         template=template,
@@ -253,7 +253,7 @@ def test_the_style_draws_the_tiles_with_the_collections_attribution(
             "type": "vector",
             # The archive in the catalog, the one address it is served at.
             "url": f"pmtiles://http://testserver/stac/vectors/districts/{archive.name}",
-            "attribution": "Overture Maps",
+            "attribution": "Overture Maps; OpenStreetMap",
         }
     }
     # The viewer's click handlers and clean-up are registered for these layer ids.

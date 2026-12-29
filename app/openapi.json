@@ -1417,36 +1417,12 @@
     "type": "object"
    },
    "FeatureCollectionRecord": {
-    "description": "One registered feature collection, as `GET /features` reports it.\n\nTwo kinds of fact meet here. Record-derived ones \u2014 count, geometry types, CRS, coverage,\nversion \u2014 describe what was actually stored, and are answerable for every collection.\nTemplate-derived ones \u2014 licence, attribution, description \u2014 describe what the collection\n*is*, and are only as good as the template that declared it.",
+    "description": "One registered feature collection, as `GET /features` reports it.\n\nWhat was stored: count, geometry types, CRS, coverage and version. What the collection *is*\n(description, licence, providers) is in its STAC collection once published, else in its\ntemplate (`GET /data-sources/{id}`).",
     "properties": {
-     "attribution": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Required attribution for the collection. Not decoration: Overture divisions carry an obligation from the OpenStreetMap data they incorporate.",
-      "title": "Attribution"
-     },
      "crs": {
       "description": "Coordinate reference system the geometry is stored in.",
       "title": "Crs",
       "type": "string"
-     },
-     "description": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Prose from the collection's template, where caveats about what the features mean belong.",
-      "title": "Description"
      },
      "extent": {
       "$ref": "#/components/schemas/ArtifactCoverage",
@@ -1480,24 +1456,6 @@
       "format": "date-time",
       "title": "Last Updated",
       "type": "string"
-     },
-     "license": {
-      "default": "other",
-      "description": "SPDX identifier for the collection's licence, or 'other' when it has none. Never absent: an undeclared licence reports 'other' rather than something that reads as permissive.",
-      "title": "License",
-      "type": "string"
-     },
-     "license_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "URL of the licence text, when known.",
-      "title": "License Url"
      },
      "name": {
       "description": "Display name of the collection.",

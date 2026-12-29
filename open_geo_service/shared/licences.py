@@ -500,6 +500,19 @@ def declared_providers(source_dataset: Mapping[str, Any]) -> list[dict[str, Any]
     return providers
 
 
+def source_name(template: Mapping[str, Any]) -> str | None:
+    """The short name of where a dataset comes from.
+
+    A raster template says it in ``source``; a feature template declares structured
+    ``providers`` instead, so the first declared provider's name stands in for it.
+    """
+    source = template.get("source")
+    if isinstance(source, str) and source.strip():
+        return source.strip()
+    providers = declared_providers(template)
+    return str(providers[0]["name"]) if providers else None
+
+
 def licence_label(declared: Any) -> str | None:
     """A template's licence as a short label: an SPDX id as written, or a named licence's name."""
     if isinstance(declared, str):

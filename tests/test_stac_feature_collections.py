@@ -391,13 +391,18 @@ def test_a_mirrored_collection_links_its_source_and_when_it_was_refreshed(
 ) -> None:
     _declare_template(
         monkeypatch,
-        {"source_url": "https://source.example/divisions", "source_stac": "https://stac.source.example/catalog.json"},
+        {
+            "providers": [{"name": "Upstream"}],
+            "source_url": "https://source.example/divisions",
+            "source_stac": "https://stac.source.example/catalog.json",
+        },
     )
 
     doc = client.get("/stac/vectors/districts/collection.json").json()
 
     links = {link["rel"]: link for link in doc["links"]}
     assert links["via"]["href"] == "https://source.example/divisions" and links["via"]["type"] == "text/html"
+    assert links["via"]["title"] == "Upstream", "a vector template names no `source`, so its first provider does"
     assert links["canonical"]["href"] == "https://stac.source.example/catalog.json"
     assert links["canonical"]["type"] == "application/json"
     assert doc["updated"] == districts.created_at.isoformat().replace("+00:00", "Z")
@@ -418,11 +423,10 @@ def test_canonical_names_the_upstream_collection_for_the_release_read(
         store_records([stored])
     _declare_template(monkeypatch, {"source_stac": "https://stac.source.example/{version}/area/collection.json"})
 
-    links = [
-        link
-        for link in client.get("/stac/vectors/districts/collection.json").json()["links"]
-        if link["rel"] == "canonical"
-    ]
+    doc = client.get("/stac/vectors/districts/collection.json").json()
+    links = [link for link in doc["links"] if link["rel"] == "canonical"]
+    assert doc.get("version") == version
+    assert (document_parts.VERSION_EXTENSION in doc["stac_extensions"]) == expected
 
     if expected:
         assert [link["href"] for link in links] == ["https://stac.source.example/2026-09-23.0/area/collection.json"]

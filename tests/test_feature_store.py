@@ -1125,78 +1125,13 @@ def test_features_ignores_raster_artifacts(client: TestClient, monkeypatch: pyte
     assert [item["id"] for item in client.get("/features").json()["items"]] == ["districts"]
 
 
-def test_features_reports_the_licence_and_prose_a_template_declares(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Sourced through the existing registry, so these populate when CLIM-926 adds templates."""
-    _register()
-    monkeypatch.setattr(
-        feature_services.feature_templates,
-        "get_feature_template",
-        lambda _: {
-            "license": "CC-BY-4.0",
-            "description": "  District boundaries from the national hierarchy.\n",
-            "attribution": "Ministry of Health",
-        },
-    )
-
-    listed = client.get("/features/districts").json()
-
-    assert listed["license"] == "CC-BY-4.0"
-    assert listed["description"] == "District boundaries from the national hierarchy."
-    assert listed["attribution"] == "Ministry of Health"
-
-
-def test_features_derives_attribution_from_the_template_providers(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The same provider declaration that reaches STAC must also reach /features."""
-    _register()
-    monkeypatch.setattr(
-        feature_services.feature_templates,
-        "get_feature_template",
-        lambda _: {
-            "providers": [
-                {"name": " OpenStreetMap contributors ", "roles": ["licensor"]},
-                {"name": "National Mapping Agency", "roles": ["producer"]},
-                {"roles": ["host"]},
-            ]
-        },
-    )
-
-    listed = client.get("/features/districts").json()
-
-    assert listed["attribution"] == "OpenStreetMap contributors; National Mapping Agency"
-
-
-def test_explicit_attribution_takes_precedence_over_provider_names(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A template can supply intentional prose when provider names alone are insufficient."""
-    _register()
-    monkeypatch.setattr(
-        feature_services.feature_templates,
-        "get_feature_template",
-        lambda _: {
-            "attribution": "Contains OpenStreetMap data",
-            "providers": [{"name": "OpenStreetMap contributors", "roles": ["licensor"]}],
-        },
-    )
-
-    listed = client.get("/features/districts").json()
-
-    assert listed["attribution"] == "Contains OpenStreetMap data"
-
-
-def test_features_reports_other_when_no_template_declares_a_licence(client: TestClient) -> None:
-    """Never absent, and never something that reads as permissive."""
+def test_features_leaves_what_a_collection_is_to_its_stac_collection(client: TestClient) -> None:
+    """Description, licence and attribution have one place (CLIM-2137)."""
     _register()
 
     listed = client.get("/features/districts").json()
 
-    assert listed["license"] == "other"
-    assert listed["description"] is None
-    assert listed["attribution"] is None
+    assert not {"description", "license", "license_url", "attribution"} & listed.keys()
 
 
 def test_features_reports_the_release_a_collection_was_cut_from(client: TestClient) -> None:

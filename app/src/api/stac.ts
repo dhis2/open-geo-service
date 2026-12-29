@@ -34,7 +34,9 @@ export type StacCollection = {
     assets?: Record<string, StacAsset>
     links?: StacLink[]
     providers?: StacProvider[]
-    'cube:variables'?: Record<string, { unit?: string }>
+    /** The release the stored data was read from, when its source has releases. */
+    version?: string
+    'cube:variables'?: Record<string, { unit?: string; attrs?: { short_name?: string; resolution?: string } }>
     renders?: Record<string, unknown>
     'table:row_count'?: number
 }
