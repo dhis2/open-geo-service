@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import xarray as xr
 from pyproj import Transformer
+from zarr.errors import GroupNotFoundError
 
 from open_geo_service import storage
 
@@ -37,14 +38,19 @@ def get_data(dataset: dict[str, Any]) -> xr.Dataset:
     """Load a raster dataset's ingested data from its Icechunk store."""
     logger.info("Opening dataset")
     icechunk_path = get_icechunk_path(dataset)
+    # Nothing has been ingested. A typed error, so a caller can tell it apart from a
+    # genuinely broken store (CLIM-897).
+    absent = DatasetDataUnavailable(
+        f"Dataset '{dataset['id']}' has no ingested data: no Icechunk store. Ingest it before reading it."
+    )
     if not storage.repository_exists(icechunk_path):
-        # Nothing has been ingested. A typed error, so a caller can tell it apart from a
-        # genuinely broken store (CLIM-897).
-        raise DatasetDataUnavailable(
-            f"Dataset '{dataset['id']}' has no ingested data: no Icechunk store. Ingest it before reading it."
-        )
+        raise absent
     logger.info("Using Icechunk-backed store: %s", icechunk_path)
-    return open_icechunk_dataset(icechunk_path)
+    try:
+        return open_icechunk_dataset(icechunk_path)
+    except GroupNotFoundError as exc:
+        # A first ingestion that failed before its first period leaves a repository without data.
+        raise absent from exc
 
 
 def get_data_coverage(dataset: dict[str, Any]) -> dict[str, Any]:

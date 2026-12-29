@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
-from open_geo_service.jobs.models import JobRecord
+from open_geo_service.jobs.models import JobRecord, JobStatus
 from open_geo_service.state import db
 
 # A new job goes last, as it was appended to the file; an upsert keeps a job's place.
@@ -23,6 +23,27 @@ def list_job_records() -> list[JobRecord]:
     """Return all persisted job records, in the order they were created."""
     rows = db.connection().execute("SELECT record FROM jobs ORDER BY seq")
     return [_decode(row[0]) for row in rows]
+
+
+def list_dataset_job_records(dataset_ids: Collection[str]) -> list[JobRecord]:
+    """The jobs whose request names one of *dataset_ids* (or a feature refresh's collection), in creation order."""
+    listed = ", ".join("?" for _ in dataset_ids)
+    rows = db.connection().execute(
+        f"SELECT record FROM jobs WHERE json_extract(record, '$.request.dataset_id') IN ({listed}) "
+        f"OR json_extract(record, '$.request.collection_id') IN ({listed}) ORDER BY seq",
+        (*dataset_ids, *dataset_ids),
+    )
+    return [_decode(row[0]) for row in rows]
+
+
+def list_dataset_ids_with_status(statuses: Collection[JobStatus]) -> set[str]:
+    """The datasets that jobs with one of *statuses* name, found by the index on status."""
+    rows = db.connection().execute(
+        "SELECT DISTINCT json_extract(record, '$.request.dataset_id'), json_extract(record, '$.request.collection_id') "
+        f"FROM jobs WHERE status IN ({', '.join('?' for _ in statuses)})",
+        [status.value for status in statuses],
+    )
+    return {dataset_id for row in rows for dataset_id in row if dataset_id}
 
 
 def get_job_record(job_id: str) -> JobRecord | None:

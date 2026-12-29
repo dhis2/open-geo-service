@@ -1,69 +1,82 @@
-import { NoticeBox, Tag } from '@dhis2/ui'
+import { CircularLoader, Tag } from '@dhis2/ui'
 import { isDimensionless } from 'open-geo-service'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useDatasets } from '../../api/queries'
-import {
-    stacKey,
-    storedBytes,
-    useSourceFor,
-    useStacCollection,
-    useStacDataFile,
-    useStacProcessing,
-    useStacThumbnail,
-} from '../../api/stac'
+import { storedBytes, useStacCollection, useStacDataFile, useStacThumbnail } from '../../api/stac'
 import { instanceUrl } from '../../app/config'
-import { Actions, useMayOperate } from '../../components/Actions'
-import { ColourRamp, colormapLabel } from '../../components/ColourRamp'
-import { Code, Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
-import { bytes, capitalise, datasetKind, dateTime, paragraphs, periodRange } from '../../format'
-import { producingWorkflow } from '../dataSources/dataSource'
-import {
-    datasetPath,
-    describe,
-    stacPath,
-    useDataset,
-    useTemplate,
-    type Dataset,
-    type Described,
-    type Template,
-} from './dataset'
-import { ClassLegend, RangeLabel, UPDATES } from '../../components/Display'
-import { SyncPanel } from './SyncPanel'
+import { useMayOperate } from '../../components/Actions'
+import { Columns, Facts, LinkButtons, Loaded, PageHeader, primaryLink, Section } from '../../components/Page'
+import { bytes, capitalise, datasetKind, paragraphs, periodRange } from '../../format'
+import { originOf } from './dataSource'
+import { describe, stacPath, useDataset, useTemplate, type Dataset, type Described, type Template } from './dataset'
+import { AddDataset } from './AddDataset'
+import { Derived } from './Derived'
+import { DisplayPanel } from './DisplayPanel'
+import { useFollowedJob } from './job'
+import { LatestJob } from './LatestJob'
+import { LicencePanel } from './LicencePanel'
+import { Source } from './Source'
+import { Updates } from './Updates'
 import styles from './DatasetPage.module.css'
 
 /**
- * One dataset, from GET /datasets/{id}, with what its template (GET /data-sources/{id}) adds:
- * what it holds, where it came from, how it is kept current, and where to read it.
+ * One dataset, at one address: the form that adds it while this instance does not hold it, and the
+ * dataset once it does. The job writing it is followed here, so the page goes from one to the other
+ * when a first ingestion ends, and every visitor sees its progress or why it failed.
  */
 export function DatasetPage() {
     const { id = '' } = useParams()
+    // Afresh for each dataset: what was followed on one page is not news on the next.
+    return <OneDataset key={id} id={id} />
+}
+
+function OneDataset({ id }: { id: string }) {
     const query = useDataset(id)
+    const followed = useFollowedJob(id)
+    // The job last seen while there was no dataset yet: the one that added it, once there is.
+    const [addedBy, setAddedBy] = useState<string>()
+    const jobId = followed.job?.job_id
+    if (query.data === null && jobId && jobId !== addedBy) {
+        setAddedBy(jobId)
+    }
+    const added = followed.job?.status === 'successful' && jobId === addedBy
     return (
         <Loaded query={query} what="the dataset">
-            {(dataset) => <WithTemplate dataset={dataset} />}
+            {(dataset) =>
+                dataset ? (
+                    <WithTemplate dataset={dataset} job={<LatestJob {...followed} />} added={added} />
+                ) : followed.pending ? (
+                    // Its job says whether to offer the form, so the form does not flash by.
+                    <CircularLoader small />
+                ) : (
+                    <AddDataset id={id} followed={followed} />
+                )
+            }
         </Loaded>
     )
 }
 
-function WithTemplate({ dataset }: { dataset: Dataset }) {
+type JobProps = {
+    job: ReactNode
+    /** Whether that job has just added the dataset. */
+    added: boolean
+}
+
+function WithTemplate({ dataset, ...job }: { dataset: Dataset } & JobProps) {
     const template = useTemplate(dataset)
     if (template.isPending) {
         return null
     }
     // The page still describes the dataset when its template cannot be read.
-    return <Detail dataset={dataset} template={template.data ?? null} />
+    return <Detail dataset={dataset} template={template.data ?? null} {...job} />
 }
 
-/** A fact as a link: an app page for a path, the address itself for a URL. */
-function linked(value: string, href: string | null | undefined): ReactNode {
-    if (!value || !href) {
-        return value
-    }
-    return href.startsWith('http') ? <a href={href}>{value}</a> : <Link to={href}>{value}</Link>
-}
-
-function Detail({ dataset, template }: { dataset: Dataset; template: Template | null }) {
+/**
+ * The dataset, from GET /datasets/{id}, described by its STAC collection or its template: what it
+ * holds, where it came from, how it is kept current, and where to read it.
+ */
+function Detail({ dataset, template, job, added }: { dataset: Dataset; template: Template | null } & JobProps) {
     const kind = datasetKind(dataset.itemType)
     const published = dataset.publication.status === 'published'
     const coverage = periodRange(dataset.extent)
@@ -81,9 +94,12 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                 crumbs={[{ to: '/datasets', label: 'Datasets' }]}
                 current={dataset.dataset_id}
                 tags={
-                    <Tag positive={published} neutral={!published}>
-                        {published ? 'published' : 'unpublished'}
-                    </Tag>
+                    <>
+                        <Tag positive={published} neutral={!published}>
+                            {published ? 'published' : 'unpublished'}
+                        </Tag>
+                        {originOf(dataset, template ? [template] : []) === 'derived' && <Tag>derived</Tag>}
+                    </>
                 }
                 lead={
                     coverage && (
@@ -99,14 +115,18 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
             <Columns
                 side={
                     <>
-                        <Section title={kind === 'vector' ? 'Refresh' : kind === 'table' ? 'Updates' : 'Sync'}>
-                            <Updates dataset={dataset} template={template} />
+                        {/* First, beside the map it explains. */}
+                        {kind === 'raster' && <DisplayPanel template={template} />}
+                        <Section title="Updates">
+                            <Updates dataset={dataset} template={template} job={added ? null : job} />
                         </Section>
                         <Access dataset={dataset} onMap={onMap} />
-                        <Status dataset={dataset} template={template} release={described.release} />
+                        <Derived dataset={dataset} />
                     </>
                 }
             >
+                {/* Where its progress was while it was added; a later job's is under Updates. */}
+                {added && job}
                 {onMap && <Thumbnail dataset={dataset} />}
                 <Section title="Description">
                     {described.description ? (
@@ -115,11 +135,17 @@ function Detail({ dataset, template }: { dataset: Dataset; template: Template | 
                         <p className={styles.note}>No description has been provided for this dataset.</p>
                     )}
                 </Section>
+                <Section title="Source">
+                    <Source dataset={dataset} template={template} described={described} />
+                </Section>
                 <Section title="About">
                     <Facts rows={about(dataset, template, described, coverage !== null, rows, stored)} />
                 </Section>
-                <Provenance dataset={dataset} />
-                <Derived dataset={dataset} />
+                <LicencePanel
+                    licence={described.licence}
+                    attribution={described.attribution}
+                    what={kind === 'vector' ? 'collection' : 'data'}
+                />
             </Columns>
         </>
     )
@@ -158,7 +184,7 @@ function Thumbnail({ dataset }: { dataset: Dataset }) {
     )
 }
 
-/** What the dataset measures, then where it came from; a fact without a value is left out. */
+/** What the dataset measures; a fact without a value is left out. Where it came from is under Source. */
 function about(
     dataset: Dataset,
     template: Template | null,
@@ -167,7 +193,6 @@ function about(
     rows: number | undefined,
     stored: number,
 ): [string, ReactNode][] {
-    const kind = datasetKind(dataset.itemType)
     const { xmin, ymin, xmax, ymax } = dataset.extent.spatial
     return [
         // First, because it is what a reader copies into a process graph or an export.
@@ -187,121 +212,7 @@ function about(
         ['Resolution', described.resolution],
         ['Bounding box', [xmin, ymin, xmax, ymax].map((value) => value.toFixed(4)).join(', ')],
         ['Short name', described.shortName],
-        ['Source', linked(described.source ?? '', described.sourceUrl)],
-        origin(kind, template),
-        ['Licence', linked(described.licence, described.licenceUrl)],
-        ['Providers', described.providers.join(', ')],
     ]
-}
-
-function origin(kind: string, template: Template | null): [string, ReactNode] {
-    if (!template) {
-        return ['Origin', '']
-    }
-    const page = `/data-sources/${encodeURIComponent(template.id)}`
-    if (kind === 'vector') {
-        // Linked, not described: a template without a provider declares a hand-registered
-        // collection, so a matching template does not show the collection was fetched.
-        return ['Data source', linked(template.name || template.id, page)]
-    }
-    const workflow = producingWorkflow(template)
-    if (!template.ingestable && workflow) {
-        return ['Produced by', linked(`${workflow} workflow`, `/workflows/${encodeURIComponent(workflow)}`)]
-    }
-    if (template.ingestable) {
-        return ['Origin', linked('Fetched from the data source', page)]
-    }
-    return ['Origin', '']
-}
-
-/** The Sync, Refresh or Updates card: how this kind of dataset is kept current. */
-function Updates({ dataset, template }: { dataset: Dataset; template: Template | null }) {
-    const kind = datasetKind(dataset.itemType)
-    const id = dataset.dataset_id
-    if (kind === 'table') {
-        return template ? (
-            <p className={styles.note}>
-                Rows come from <Link to={`/data-sources/${encodeURIComponent(template.id)}`}>its data source</Link>;
-                ingest a range there again, or sync with <Code>POST /sync/{id}</Code> to add the periods after the
-                latest. A value fetched again replaces the one before, so the table holds current values only.
-            </p>
-        ) : dataset.provenance?.producer_kind === 'workflow_run' ? (
-            <p className={styles.note}>
-                Saved once from a workflow run, so nothing updates it on its own: run and save it to this table again
-                from the workflow&apos;s page. A save with dates replaces the periods wholly inside them and updates
-                those it covers in part; a save without dates, or to a table with no period, replaces the whole table.
-            </p>
-        ) : (
-            <p className={styles.note}>
-                The pipeline that computes this table writes its rows. A value written again replaces the one before, so
-                the table holds current values only.
-            </p>
-        )
-    }
-    if (kind === 'vector') {
-        return <Refresh dataset={dataset} template={template} />
-    }
-    const syncKind = template?.sync?.kind ?? ''
-    // Static datasets and workflow outputs have no upstream to sync from.
-    if (!template || !['temporal', 'release'].includes(syncKind)) {
-        return (
-            <p className={styles.note}>
-                {syncKind === 'static'
-                    ? 'This dataset does not update from a source, so there is nothing to sync.'
-                    : 'This dataset has no source to sync from.'}
-            </p>
-        )
-    }
-    return (
-        <Actions action="sync this dataset or schedule its sync">
-            <SyncPanel dataset={dataset} template={template} />
-        </Actions>
-    )
-}
-
-function Refresh({ dataset, template }: { dataset: Dataset; template: Template | null }) {
-    const blocked = template ? dataset.refresh_blocked : 'no provider on this instance fetches it'
-    // Only where the data source page offers a fetch: a provider this instance has.
-    if (template && !blocked) {
-        return (
-            <p className={styles.note}>
-                This collection is refreshed from{' '}
-                <Link to={`/data-sources/${encodeURIComponent(template.id)}`}>its data source</Link>, which fetches it
-                again from the provider.
-            </p>
-        )
-    }
-    return (
-        <p className={styles.note}>
-            This collection cannot be refreshed here: {blocked || 'no provider on this instance fetches it'}.
-        </p>
-    )
-}
-
-const KINDS = { raster: 'Raster', vector: 'Vector', table: 'Table' }
-
-/** The published datasets computed from this one, by the `source_for` links in its STAC collection. */
-function Derived({ dataset }: { dataset: Dataset }) {
-    const derived = new Set(useSourceFor(stacPath(dataset)).data ?? [])
-    const items = useDatasets().data?.items ?? []
-    const rows = items
-        .filter((item) => {
-            const path = stacPath(item)
-            return path !== undefined && derived.has(stacKey(path))
-        })
-        .map((item): [string, ReactNode] => [
-            KINDS[datasetKind(item.itemType)],
-            <Link to={datasetPath(item.dataset_id)}>{item.dataset_name || item.dataset_id}</Link>,
-        ])
-    if (rows.length === 0) {
-        return null
-    }
-    return (
-        <Section title="Derived datasets">
-            <p className={styles.note}>Computed from this dataset, as their provenance records it.</p>
-            <Facts rows={rows} />
-        </Section>
-    )
 }
 
 /**
@@ -374,95 +285,5 @@ function Access({ dataset, onMap }: { dataset: Dataset; onMap: boolean }) {
                 </p>
             )}
         </Section>
-    )
-}
-
-function Status({
-    dataset,
-    template,
-    release,
-}: {
-    dataset: Dataset
-    template: Template | null
-    release: string | null
-}) {
-    const raster = datasetKind(dataset.itemType) === 'raster'
-    const classes = template?.classes ?? []
-    const syncKind = template?.sync?.kind ?? ''
-    const colormap = template?.display?.colormap
-    const scaled = raster && classes.length === 0
-    return (
-        <Section title={raster ? 'Status and display' : 'Status'}>
-            <Facts
-                rows={[
-                    ['Publication', dataset.publication.status === 'published' ? 'published' : 'unpublished'],
-                    ['Published', dateTime(dataset.publication.published_at)],
-                    ['Last updated', dateTime(dataset.last_updated)],
-                    ['Updates', UPDATES[syncKind] ?? syncKind],
-                    ['Release', release],
-                    // Above the scale it describes: the range is what makes the colours mean anything.
-                    ['Display range', scaled ? <RangeLabel display={template?.display} /> : ''],
-                    ['Colour scale', scaled ? colormapLabel(colormap) : ''],
-                ]}
-            />
-            {classes.length > 0 ? <ClassLegend classes={classes} /> : scaled && <ColourRamp colormap={colormap} />}
-        </Section>
-    )
-}
-
-function Provenance({ dataset }: { dataset: Dataset }) {
-    const provenance = dataset.provenance
-    // A published dataset's collection says how it was computed, after its job is deleted too.
-    const processing = useStacProcessing(provenance ? stacPath(dataset) : undefined).data
-    if (!provenance) {
-        return null
-    }
-    const inputs = provenance.inputs ?? []
-    const changed = inputs.filter((input) => input.changed).map((input) => input.dataset_id)
-    const rows: [string, ReactNode][] = [
-        ...inputs.map((input): [string, ReactNode] => [
-            'Input',
-            <Link to={datasetPath(input.dataset_id)}>
-                {input.changed ? `${input.dataset_id} (updated since)` : input.dataset_id}
-            </Link>,
-        ]),
-        processing?.process
-            ? [
-                  'Process',
-                  <details>
-                      <summary>openEO process graph</summary>
-                      <pre className={styles.graph}>{JSON.stringify(processing.process, null, 2)}</pre>
-                  </details>,
-              ]
-            : ['Process graph digest', provenance.process_sha256 && <Code>{provenance.process_sha256}</Code>],
-        ['Open Geo Service version', provenance.ogs_version && <Code>{provenance.ogs_version}</Code>],
-    ]
-    return (
-        <Section title="Provenance">
-            {changed.length > 0 && (
-                <NoticeBox warning>
-                    {changed.join(', ')} {changed.length === 1 ? 'has' : 'have'} been updated since this dataset was
-                    produced. Run its workflow again to bring it up to date.
-                </NoticeBox>
-            )}
-            {processing?.lineage && <p className={styles.note}>{processing.lineage}</p>}
-            <ProvenanceFacts rows={rows} />
-        </Section>
-    )
-}
-
-// Several inputs share the label "Input", which Facts would key alike; each gets its own row.
-function ProvenanceFacts({ rows }: { rows: [string, ReactNode][] }) {
-    return (
-        <dl className={styles.facts}>
-            {rows
-                .filter(([, value]) => value)
-                .map(([label, value], index) => (
-                    <div key={index}>
-                        <dt>{label}</dt>
-                        <dd>{value}</dd>
-                    </div>
-                ))}
-        </dl>
     )
 }

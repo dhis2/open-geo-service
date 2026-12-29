@@ -1,29 +1,52 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button, CheckboxField, InputField, NoticeBox } from '@dhis2/ui'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { Controller, useForm } from 'react-hook-form'
-import { Link } from 'react-router-dom'
 import { z } from 'zod'
 import { api, ApiError } from '../../api/client'
-import { datasetPath } from '../datasets/dataset'
-import { isRunning, jobIdFrom, useJob } from '../../api/jobs'
-import { JobProgress } from '../../components/JobProgress'
-import type { IngestForm as Defaults } from './dataSource'
-import styles from './DataSourcePage.module.css'
+import { useExtent } from '../../api/queries'
+import { Code } from '../../components/Page'
+import type { DataSource, IngestForm as Defaults } from './dataSource'
+import { useJobControl } from './job'
+import styles from './AddDataset.module.css'
 
 type Values = { start: string; end: string; publish: boolean; overwrite: boolean }
 
+/** The dataset a form fetches again. A published one stays published; an unpublished one can be published with it. */
+export type Held = { published: boolean; start?: string | null; end?: string | null }
+
 /**
- * Ingests a raster or table data source for the instance's extent with `POST /ingestions`, as
- * a job, prefilled from the data source's `ingest` defaults. The server decides whether a start
- * is required; the form only asks for one when it is.
+ * Ingests a raster or table data source for the instance's extent, or says why it cannot be
+ * ingested here. With `held`, the dataset exists already.
  */
-export function IngestForm({ sourceId, defaults }: { sourceId: string; defaults: Defaults }) {
-    const queryClient = useQueryClient()
-    const [jobId, setJobId] = useState<string | null>(null)
-    // The same query JobProgress follows, so it is asked for once.
-    const job = useJob(jobId)
+export function Ingest({ source, held }: { source: DataSource; held?: Held }) {
+    const extent = useExtent()
+    if (source.ingestion_error) {
+        return <p className={styles.note}>This dataset cannot be ingested here: {source.ingestion_error}.</p>
+    }
+    if (!source.ingestable || !source.ingest) {
+        return <p className={styles.note}>This dataset is not fetched from a provider.</p>
+    }
+    if (extent.isPending) {
+        return null
+    }
+    if (extent.isError) {
+        return (
+            <p className={styles.note}>
+                No extent is configured for this instance. Set <Code>extent:</Code> in <Code>GEOSERVICE_CONFIG</Code>{' '}
+                before ingesting data.
+            </p>
+        )
+    }
+    return <IngestForm sourceId={source.id} defaults={source.ingest} held={held} />
+}
+
+/**
+ * Sends `POST /ingestions` as a job the page follows, prefilled from the data source's `ingest`
+ * defaults. The server decides whether a start is required; the form only asks for one when it is.
+ */
+function IngestForm({ sourceId, defaults, held }: { sourceId: string; defaults: Defaults; held?: Held }) {
+    const { busy, follow } = useJobControl(sourceId)
     const dated = defaults.direction !== 'static' && defaults.direction !== 'ordinal'
     const table = defaults.direction === 'table'
     const schema = z.object({
@@ -32,9 +55,17 @@ export function IngestForm({ sourceId, defaults }: { sourceId: string; defaults:
         publish: z.boolean(),
         overwrite: z.boolean(),
     })
+    // The range the dataset holds, so that fetching it again is a click away. Not for a forecast,
+    // whose range is past by then: its blank start means from now.
+    const range = held?.start && defaults.direction !== 'future' ? held : defaults
     const { control, handleSubmit } = useForm<Values>({
         resolver: zodResolver(schema),
-        defaultValues: { start: defaults.start, end: defaults.end, publish: true, overwrite: false },
+        defaultValues: {
+            start: range.start ?? '',
+            end: range.end ?? '',
+            publish: !held,
+            overwrite: false,
+        },
     })
     const ingest = useMutation({
         mutationFn: async (values: Values) => {
@@ -44,18 +75,16 @@ export function IngestForm({ sourceId, defaults }: { sourceId: string; defaults:
                     dataset_id: sourceId,
                     start: dated ? values.start.trim() || null : null,
                     end: dated ? values.end.trim() || null : null,
-                    publish: values.publish,
-                    overwrite: table ? false : values.overwrite,
+                    publish: held?.published || values.publish,
+                    overwrite: values.overwrite,
                 },
             })
             if (response.status !== 202) {
                 throw new ApiError(response.status, error)
             }
-            return jobIdFrom(response)
         },
-        onSuccess: setJobId,
+        onSuccess: follow,
     })
-    const running = ingest.isPending || (jobId !== null && isRunning(job))
 
     return (
         <form onSubmit={handleSubmit((values) => ingest.mutate(values))} noValidate>
@@ -99,7 +128,7 @@ export function IngestForm({ sourceId, defaults }: { sourceId: string; defaults:
                                 onBlur={() => field.onBlur()}
                                 placeholder={defaults.format_hint || undefined}
                                 helpText={
-                                    defaults.direction === 'spanning'
+                                    defaults.direction === 'spanning' && !held
                                         ? 'Prefilled to the end of what the source covers.'
                                         : 'Blank means as far as the source goes.'
                                 }
@@ -108,19 +137,24 @@ export function IngestForm({ sourceId, defaults }: { sourceId: string; defaults:
                     />
                 </div>
             )}
+            {held && table && (
+                <p className={styles.hint}>Replaces the rows of the periods it fetches and keeps the rest.</p>
+            )}
             <div className={styles.checks}>
-                <Controller
-                    name="publish"
-                    control={control}
-                    render={({ field }) => (
-                        <CheckboxField
-                            label="Publish after ingestion"
-                            checked={field.value}
-                            onChange={({ checked }) => field.onChange(checked)}
-                        />
-                    )}
-                />
-                {!table && (
+                {!held?.published && (
+                    <Controller
+                        name="publish"
+                        control={control}
+                        render={({ field }) => (
+                            <CheckboxField
+                                label="Publish after ingestion"
+                                checked={field.value}
+                                onChange={({ checked }) => field.onChange(checked)}
+                            />
+                        )}
+                    />
+                )}
+                {held && !table && (
                     <Controller
                         name="overwrite"
                         control={control}
@@ -135,10 +169,11 @@ export function IngestForm({ sourceId, defaults }: { sourceId: string; defaults:
                 )}
             </div>
             <div className={styles.formActions}>
-                <Button primary type="submit" disabled={running}>
-                    Ingest
+                <Button primary={!held} type="submit" disabled={ingest.isPending || busy}>
+                    {held ? 'Ingest again' : 'Add dataset'}
                 </Button>
                 <span className={styles.note}>
+                    {held?.published && 'The dataset stays published. '}
                     Data is fetched for this instance&apos;s extent. This may take several minutes.
                 </span>
             </div>
@@ -146,24 +181,6 @@ export function IngestForm({ sourceId, defaults }: { sourceId: string; defaults:
                 <NoticeBox error title="The ingestion could not start">
                     {ingest.error.message}
                 </NoticeBox>
-            )}
-            {jobId && (
-                <div className={styles.progress}>
-                    <JobProgress
-                        key={jobId}
-                        jobId={jobId}
-                        onFinished={() => {
-                            void queryClient.invalidateQueries({ queryKey: ['datasets'] })
-                            void queryClient.invalidateQueries({ queryKey: ['data-source', sourceId] })
-                            void queryClient.invalidateQueries({ queryKey: ['data-sources'] })
-                        }}
-                    />
-                    {job.data?.status === 'successful' && (
-                        <p>
-                            <Link to={datasetPath(sourceId)}>View the dataset</Link>
-                        </p>
-                    )}
-                </div>
             )}
         </form>
     )

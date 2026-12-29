@@ -1,22 +1,29 @@
 import { Card, Tag } from '@dhis2/ui'
 import { Link } from 'react-router-dom'
-import { useDataSources } from '../../api/queries'
+import { useDatasets, useDataSources } from '../../api/queries'
 import { Loaded, Muted, PageHeader, Section } from '../../components/Page'
+import { datasetPath } from '../datasets/dataset'
 import { ResultTags } from './Parameters'
 import { useWorkflows, workflowOutputs, workflowResults, workflowTitle, type Output, type Workflow } from './model'
 import styles from './Workflows.module.css'
 
-/** The workflows (GET /process_graphs), with the datasets each produces (GET /data-sources). */
+/** The workflows (GET /process_graphs), with the datasets each has produced (GET /datasets). */
 export function WorkflowsPage() {
     const workflows = useWorkflows()
     const sources = useDataSources()
+    const datasets = useDatasets()
     return (
         <>
             <PageHeader title="Workflows" lead="Processing chains that turn data into new datasets and exports." />
             <Loaded query={workflows} what="the workflows">
                 {(data) => (
                     <Loaded query={sources} what="the data sources">
-                        {(list) => <Catalogue workflows={data.processes} outputs={workflowOutputs(list)} />}
+                        {(list) => (
+                            <Catalogue
+                                workflows={data.processes}
+                                outputs={workflowOutputs(list, datasets.data?.items)}
+                            />
+                        )}
                     </Loaded>
                 )}
             </Loaded>
@@ -69,7 +76,7 @@ function Catalogue({ workflows, outputs }: { workflows: Workflow[]; outputs: Out
     )
 }
 
-/** Outputs no registered workflow lists, each linked to its data source page. */
+/** Outputs no registered workflow lists, each linked to its page. */
 function OutputSection({ title, lead, outputs }: { title: string; lead: string; outputs: Output[] }) {
     if (outputs.length === 0) {
         return null
@@ -82,7 +89,7 @@ function OutputSection({ title, lead, outputs }: { title: string; lead: string; 
             <ul className={styles.plain}>
                 {outputs.map((o) => (
                     <li key={o.id}>
-                        <Link to={`/data-sources/${encodeURIComponent(o.id)}`}>{o.name}</Link>
+                        <Link to={datasetPath(o.id)}>{o.name}</Link>
                     </li>
                 ))}
             </ul>

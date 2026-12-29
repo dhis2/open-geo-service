@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError, unwrap, type Schemas } from '../../api/client'
-import type { StacCollection, StacLink } from '../../api/stac'
+import type { StacCollection } from '../../api/stac'
+import { fetchDataSource, releaseLabel, type DataSource, type Licence } from './dataSource'
 
 // The queries the dataset and schedules pages share, and how they read what the API returns.
 
@@ -33,40 +34,28 @@ export function scheduleDescription({ timing, timezone }: Pick<Schedule, 'timing
     return timing.frequency === 'monthly' ? `Day ${timing.month_day} of every month ${at}` : `Every day ${at}`
 }
 
-/**
- * The fields of a dataset template (GET /data-sources/{id}) the dataset page reads. The route
- * answers the template as written, so the schema types it as an open object.
- */
-export type Template = {
-    id: string
-    itemType: Schemas['DatasetItemType']
-    name?: string
-    short_name?: string
-    description?: string
-    ingestable?: boolean
-    license?: { label?: string | null; url?: string | null }
-    source?: string
-    source_url?: string
-    providers?: { name?: string }[]
-    units?: string
-    resolution?: string
-    standard_name?: string
-    cell_methods?: string
-    temporal_direction?: string
-    sync?: { kind?: string; version?: string | { authority?: string; value?: string } }
-    display?: { colormap?: unknown; range?: unknown; midpoint?: unknown }
-    classes?: { value: number; label: string; color?: string }[]
-    produced_by?: string | { workflow?: string }
-    provider?: string
-    ingest?: { format_hint?: string }
-}
+/** A dataset template (GET /data-sources/{id}), as the pages read it. */
+export type Template = DataSource
 
 function fetchDataset(id: string) {
     return unwrap(api.GET('/datasets/{dataset_id}', { params: { path: { dataset_id: id } } }))
 }
 
+/** The dataset, or null when this instance does not hold it (yet), which its page then offers to add. */
 export function useDataset(id: string) {
-    return useQuery({ queryKey: ['dataset', id], queryFn: () => fetchDataset(id) })
+    return useQuery({ queryKey: ['dataset', id], queryFn: () => orNull(fetchDataset(id)) })
+}
+
+/** What the request answers, or null for a 404. */
+async function orNull<T>(request: Promise<T>): Promise<T | null> {
+    try {
+        return await request
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+            return null
+        }
+        throw error
+    }
 }
 
 /**
@@ -78,20 +67,9 @@ export function useTemplate(dataset: Dataset) {
     const id = dataset.source_dataset_id || dataset.dataset_id
     return useQuery({
         // Its own entry under the data source's key: it caches a missing template as null, which
-        // the data source page must not read, and invalidating the data source still refreshes it.
+        // `useDataSource` must not read, and invalidating the data source still refreshes it.
         queryKey: ['data-source', id, 'or-none'],
-        queryFn: async () => {
-            try {
-                return (await unwrap(
-                    api.GET('/data-sources/{dataset_id}', { params: { path: { dataset_id: id } } }),
-                )) as unknown as Template
-            } catch (error) {
-                if (error instanceof ApiError && error.status === 404) {
-                    return null
-                }
-                throw error
-            }
-        },
+        queryFn: () => orNull(fetchDataSource(id)),
         select: (template) => (template && template.itemType === dataset.itemType ? template : null),
     })
 }
@@ -112,16 +90,20 @@ export type Described = {
     shortName: string | null
     resolution: string | null
     release: string | null
-    licence: string
-    licenceUrl: string | null
-    providers: string[]
+    /** Null while the collection that says it loads, and when nothing says it. */
+    licence: Licence | null
+    /** The credit to give. */
+    attribution: string | null
+    providers: { name?: string; url?: string }[]
     source: string | null
     sourceUrl: string | null
 }
 
 /**
  * What a dataset is, from one place: a published dataset's STAC collection (`collection`, undefined
- * while it loads), else its template. A computed table that is not published has neither.
+ * while it loads), else its template. A computed table that is not published has neither. Only what
+ * the licence requires is always the template's, since STAC has no field for it, and the credit of a
+ * table, whose collection has none.
  */
 export function describe(
     dataset: Dataset,
@@ -129,7 +111,6 @@ export function describe(
     collection: StacCollection | undefined,
 ): Described {
     if (stacPath(dataset)) {
-        const licences = (collection?.links ?? []).filter((link) => link.rel === 'license')
         const via = collection?.links?.find((link) => link.rel === 'via')
         const variables = collection?.['cube:variables'] ?? {}
         const variable = dataset.variable ? variables[dataset.variable] : Object.values(variables).find((v) => v.unit)
@@ -139,42 +120,47 @@ export function describe(
             shortName: variable?.attrs?.short_name ?? null,
             resolution: variable?.attrs?.resolution ?? null,
             release: collection?.version ?? null,
-            licence: collection ? stacLicence(collection.license, licences) : '',
-            licenceUrl: licences.length === 1 ? (licences[0]?.href ?? null) : null,
-            providers: (collection?.providers ?? []).map((provider) => provider.name),
+            licence: collection ? stacLicence(collection, template) : null,
+            attribution: collection?.['sci:citation'] ?? template?.attribution ?? null,
+            // The host is this instance, not where the data came from.
+            providers: (collection?.providers ?? []).filter((provider) => !provider.roles?.includes('host')),
             source: via?.title ?? null,
             sourceUrl: via?.href ?? null,
         }
     }
-    const version = template?.sync?.version
     return {
         description: template?.description ?? null,
         units: template?.units ?? null,
         shortName: template?.short_name ?? null,
         resolution: template?.resolution ?? null,
-        release: (typeof version === 'object' ? version.value : version) ?? null,
-        licence: template ? template.license?.label || 'Not specified' : '',
-        licenceUrl: template?.license?.url ?? null,
-        providers: (template?.providers ?? []).flatMap((provider) => (provider.name ? [provider.name] : [])),
+        release: releaseLabel(template) || null,
+        licence: template && (template.license?.label ? template.license : NO_LICENCE),
+        attribution: template?.attribution ?? null,
+        providers: template?.providers ?? [],
         source: template?.source ?? (template?.source_url ? (template.providers?.[0]?.name ?? 'Source') : null),
         sourceUrl: template?.source_url ?? null,
     }
 }
 
+const NO_LICENCE: Licence = { label: 'Not specified', url: null, obligations: [] }
+
 /**
- * A STAC licence as a short label. STAC takes one SPDX id or `other`, which, shown bare, reads like
+ * A STAC licence with a short label. STAC takes one SPDX id or `other`, which, shown bare, reads like
  * a licence called "other": then the licences its links name, as a table computed from several
  * sources has.
  */
-function stacLicence(license: string | undefined, links: StacLink[]): string {
-    if (license && license !== 'other') {
-        return license
+function stacLicence({ license, links = [] }: StacCollection, template: Template | null): Licence {
+    const named = links.filter((link) => link.rel === 'license')
+    const titles = named.flatMap((link) => (link.title ? [link.title] : []))
+    const label = license && license !== 'other' ? license : titles.join(', ')
+    if (!label && named.length === 0) {
+        return NO_LICENCE
     }
-    const titles = links.flatMap((link) => (link.title ? [link.title] : []))
-    if (titles.length) {
-        return titles.join(', ')
+    return {
+        label: label || 'See licence',
+        url: named.length === 1 ? (named[0]?.href ?? null) : null,
+        obligations: template?.license?.obligations ?? null,
     }
-    return links.length ? 'See licence' : 'Not specified'
 }
 
 /** The address of a dataset's page in the app. */

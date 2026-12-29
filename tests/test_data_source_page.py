@@ -1,4 +1,4 @@
-"""The data source JSON the web app's data source page reads, and the ingest form it offers (CLIM-940).
+"""The data source JSON the web app's dataset page reads, and the ingest form it offers (CLIM-940).
 
 A data source shares its URL with the web app's page: `GET /data-sources/{id}` answers JSON by
 default and the page to a browser, on the same terms as `/datasets/{id}`.

@@ -6,6 +6,7 @@ import { instanceUrl } from '../../app/config'
 import { Actions, READER_NOTE } from '../../components/Actions'
 import { Code, Facts, PageHeader, Section } from '../../components/Page'
 import { bytes } from '../../format'
+import { isOffered, type DataSource } from '../datasets/dataSource'
 import { GLOBE_HEIGHT, GLOBE_WIDTH, globe } from './globe'
 import styles from './OverviewPage.module.css'
 
@@ -13,6 +14,7 @@ import styles from './OverviewPage.module.css'
 export function OverviewPage() {
     const datasets = useDatasets()
     const sources = useDataSources()
+    const reader = useAccount().data?.actions_closed === 'reader'
     const workflows = useQuery({
         queryKey: ['process_graphs'],
         queryFn: () => unwrap(api.GET('/process_graphs')),
@@ -25,12 +27,16 @@ export function OverviewPage() {
             />
             <div className={styles.stats}>
                 <Stat to="/datasets" label="Datasets" value={figure(datasets, (d) => String(d.items?.length ?? 0))} />
-                <Stat
-                    to="/data-sources"
-                    label="Data sources"
-                    // The JSON lists every data source; the overview counts those this instance can fetch.
-                    value={figure(sources, (list) => String(list.filter((s) => s.ingestable === true).length))}
-                />
+                {!reader && (
+                    <Stat
+                        to="/add-dataset"
+                        label="Available datasets"
+                        // All the page it opens lists, those already added too.
+                        value={figure(sources, (list) =>
+                            String((list as unknown as DataSource[]).filter(isOffered).length),
+                        )}
+                    />
+                )}
                 <Stat to="/workflows" label="Workflows" value={figure(workflows, (w) => String(w.processes.length))} />
                 <Stat to="/datasets" label="Data stored" value={figure(datasets, storedLabel)} />
             </div>

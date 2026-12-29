@@ -81,6 +81,8 @@ export type DataSource = {
     display?: { colormap?: unknown; range?: unknown; midpoint?: unknown }
     classes?: { value: number; label: string; color?: string }[]
     produced_by?: string | { workflow?: string }
+    /** On a template an openEO job wrote when it published the dataset. */
+    generated?: boolean
     ingestion?: { plugin?: string }
     ingest?: IngestForm
     recipe?: Recipe
@@ -94,36 +96,74 @@ export type DataSource = {
     has_data?: boolean
 }
 
+export async function fetchDataSource(id: string): Promise<DataSource> {
+    return (await unwrap(
+        api.GET('/data-sources/{dataset_id}', { params: { path: { dataset_id: id } } }),
+    )) as unknown as DataSource
+}
+
 export function useDataSource(id: string) {
-    return useQuery({
-        queryKey: ['data-source', id],
-        queryFn: async () =>
-            (await unwrap(
-                api.GET('/data-sources/{dataset_id}', { params: { path: { dataset_id: id } } }),
-            )) as unknown as DataSource,
-    })
+    return useQuery({ queryKey: ['data-source', id], queryFn: () => fetchDataSource(id) })
 }
 
-/**
- * Whether the list offers a data source: one this instance can fetch, one it derives from other
- * datasets, or one whose plugin fails to load, to say why.
- */
+/** Whether it can be fetched, or derived by a recipe, here. One whose plugin fails to load is kept: its page says why. */
 export function isOffered(source: DataSource): boolean {
-    return source.ingestable || Boolean(source.ingestion_error) || isDerived(source)
+    return source.ingestable || Boolean(source.ingestion_error)
+}
+
+/** How far a data source's dataset is, by the id of its template, with the dataset's own id. */
+export type Progress = { state: 'added' | 'adding' | 'failed'; id: string }
+
+/** The data sources whose dataset this instance holds, a restricted one included, is adding, or failed to add. */
+export function progressBySource({
+    items,
+    restricted,
+    pending,
+}: Schemas['DatasetListResponse']): Map<string, Progress> {
+    return new Map<string, Progress>([
+        ...(pending ?? []).map((d) => [d.id, { state: d.status, id: d.id }] as const),
+        ...(restricted ?? []).map((d) => [d.id, { state: 'added', id: d.id }] as const),
+        ...(items ?? []).map(
+            (d) => [d.source_dataset_id || d.dataset_id, { state: 'added', id: d.dataset_id }] as const,
+        ),
+    ])
 }
 
 /**
- * Whether a data source is computed from other datasets by a workflow, rather than fetched: a
- * raster template with no ingestion plugin, as the server decides it (`is_fetched`). That takes in
- * the templates an openEO job writes when it publishes a dataset, which name no workflow.
+ * Whether a data source is computed from other datasets by a workflow, rather than fetched: its
+ * template names the workflow that produces it, or an openEO job wrote it when it published the
+ * dataset (`generated`). One with an ingestion plugin is fetched, whatever else it declares.
  */
-export function isDerived(source: Pick<DataSource, 'itemType' | 'ingestion'>): boolean {
-    return source.itemType === 'coverage' && !source.ingestion?.plugin?.trim()
+export function isDerived(source: Pick<DataSource, 'ingestion' | 'produced_by' | 'generated'>): boolean {
+    return !source.ingestion?.plugin?.trim() && Boolean(source.produced_by || source.generated)
 }
 
-/** Who provides the data: the provider's name, or a feature template's provider plugin. */
-export function providerName(source: DataSource): string {
-    return source.source || source.provider || ''
+/** Whether a data source is fetched from a provider: a raster or table with a plugin, or a feature collection. */
+export function isPrimary(source: Pick<DataSource, 'itemType' | 'ingestion'>): boolean {
+    return source.itemType === 'feature' || Boolean(source.ingestion?.plugin?.trim())
+}
+
+/**
+ * Whether a dataset was fetched from a provider or computed from other datasets, by its template.
+ * A table without one was computed, by a pipeline or a workflow run; null for a raster without one,
+ * whose template has been removed.
+ */
+export function originOf(
+    dataset: Pick<Schemas['DatasetRecord'], 'dataset_id' | 'source_dataset_id' | 'itemType'>,
+    sources: DataSource[],
+): 'primary' | 'derived' | null {
+    const id = dataset.source_dataset_id || dataset.dataset_id
+    const template = sources.find((s) => s.id === id && s.itemType === dataset.itemType)
+    if (dataset.itemType === 'feature' || (template && isPrimary(template))) {
+        return 'primary'
+    }
+    return dataset.itemType === 'table' || (template && isDerived(template)) ? 'derived' : null
+}
+
+/** Who provides the data: the organisations its template names, else its source or its provider plugin. */
+export function providerNames(source: DataSource): string[] {
+    const named = (source.providers ?? []).map((provider) => provider.name ?? '').filter(Boolean)
+    return named.length > 0 ? named : [source.source || source.provider || ''].filter(Boolean)
 }
 
 /** A feature template's administrative level, its `subtype` filter. */
@@ -141,13 +181,10 @@ export function producingWorkflow(source: Pick<DataSource, 'produced_by'>): stri
     return producedBy?.workflow ?? null
 }
 
-/** `sync.version` as `authority:value`, or as written. */
+/** The release a template pins, as its STAC collection's `version` gives it. */
 export function releaseLabel(source: Pick<DataSource, 'sync'> | null): string {
     const version = source?.sync?.version
-    if (typeof version === 'object' && version?.value) {
-        return `${version.authority}:${version.value}`
-    }
-    return typeof version === 'string' ? version : ''
+    return (typeof version === 'object' ? version.value : version) ?? ''
 }
 
 /** The dataset ingested from a data source: a managed dataset records the template it came from. */

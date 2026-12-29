@@ -74,10 +74,19 @@
     gap: var(--spacers-dp4);
     color: var(--colors-yellow900);
 }
-.progress {
-    margin-top: var(--spacers-dp12);
+/* The frame the dataset's map will have, holding the progress of what adds it now. Doubled to
+   outrank the frame's own background. */
+.progress.progress {
+    padding: 0 min(60px, 12%);
+    background: var(--colors-grey300);
+    color: var(--colors-grey700);
+    text-align: center;
 }
-.licence {
-    margin: 0 0 var(--spacers-dp8);
-    font-weight: 500;
+.progress > * {
+    flex: 1;
+    margin: 0;
+}
+/* Darker than on a white panel, to show on the frame's grey. */
+.progress [role='progressbar'] {
+    background: var(--colors-grey400);
 }

@@ -16,6 +16,11 @@ const chirps = {
     period_type: 'daily',
     source: 'CHIRPS v3',
     source_url: 'https://www.chc.ucsb.edu/data/chirps3',
+    providers: [
+        { name: 'UCSB Climate Hazards Center', url: 'https://www.chc.ucsb.edu' },
+        { name: 'dynamical.org', url: 'https://dynamical.org' },
+    ],
+    attribution: 'Funk et al. (2026)',
     extents: { spatial: { bbox: [-180, -50, 180, 50] }, temporal: { begin: '1981-01-01' } },
     sync: { kind: 'temporal' },
     ingestion: { plugin: 'open_geo_service.plugins.rasters.chirps3.Chirps3DailyPlugin' },
@@ -34,17 +39,18 @@ const chirps = {
     },
 }
 
-const job = (status: string) => ({
-    jobID: 'job-1',
+// As GET /datasets/{id}/latest-job answers for an ingestion.
+const job = (status: string, more = {}) => ({
+    job_id: 'job-1',
+    href: '/ingestions/jobs/job-1',
+    process: 'ingestion',
     status,
-    type: 'process',
-    processID: 'ingestion',
-    attempt: 1,
-    maxAttempts: 1,
-    cancelRequested: false,
-    createdAt: '2026-12-05T10:00:00Z',
-    executorKind: 'thread',
-    progress: { message: status === 'successful' ? 'Ingested 365 periods' : 'Fetching' },
+    created_at: '2026-12-05T10:00:00Z',
+    start: '2026-01-01',
+    end: null,
+    progress: { message: 'Wrote 2026-05-26', percent: 40, done: 146, total: 365 },
+    error: null,
+    ...more,
 })
 
 const accepted = () =>
@@ -53,46 +59,77 @@ const accepted = () =>
         headers: { 'Content-Type': 'application/json', Location: '/ingestions/jobs/job-1' },
     })
 
-test('describes a raster data source and ingests it as a job, then links to the dataset', async () => {
-    const requests = renderApp('/data-sources/chirps3_precipitation_daily', {
+test('describes a dataset not added yet, adds it, and turns into its page when the job ends', async () => {
+    const id = 'chirps3_precipitation_daily'
+    const routes: Record<string, unknown> = {
         ...FRAME,
         ...EXTENT,
         ...NOTHING_INGESTED,
-        'GET /data-sources/chirps3_precipitation_daily': chirps,
-        'POST /ingestions': accepted,
-        'GET /ingestions/jobs/job-1': job('successful'),
-    })
-    await screen.findByRole('heading', { name: 'Precipitation (CHIRPS3, daily)' })
+        [`GET /data-sources/${id}`]: chirps,
+        [`GET /datasets/${id}/latest-job`]: () => null,
+        'POST /ingestions': () => {
+            routes[`GET /datasets/${id}/latest-job`] = job('running')
+            return accepted()
+        },
+    }
+    // A data source's old address leads to the dataset's.
+    const requests = renderApp(`/data-sources/${id}`, routes)
+    // The first render also loads the page's module.
+    await screen.findByRole('heading', { name: 'Precipitation (CHIRPS3, daily)' }, { timeout: 5000 })
     expect(screen.getByText('From stations and satellites.')).toBeTruthy()
     expect(screen.getByText('CHIRPS v3').closest('a')?.getAttribute('href')).toBe(chirps.source_url)
-    expect(screen.getByText('1981-01-01 – …')).toBeTruthy()
+    // Each provider links to its own page.
+    const centre = screen.getByText('UCSB Climate Hazards Center')
+    expect(centre.getAttribute('href')).toBe('https://www.chc.ucsb.edu')
+    expect(centre.closest('dd')?.textContent).toBe('UCSB Climate Hazards Center, dynamical.org')
+    expect(screen.getByText('not added')).toBeTruthy()
+    expect(screen.getByText(/available 1981-01-01 – …/)).toBeTruthy()
+    expect(screen.getByText(chirps.ingestion.plugin)).toBeTruthy()
     expect(screen.getByText('New periods are added as the source publishes them')).toBeTruthy()
     expect(screen.getByText('p98').getAttribute('title')).toBe('98th percentile')
     expect(screen.getByText(/centred on 0/)).toBeTruthy()
     expect(screen.getByText('Custom')).toBeTruthy()
     expect(screen.getByText('Serving or sharing this data requires attribution.')).toBeTruthy()
+    expect(screen.getByText('Credit: Funk et al. (2026)')).toBeTruthy()
 
     const start = (await screen.findByLabelText(/^Start/)) as HTMLInputElement
     expect(start.value).toBe('2025-12-05')
     fireEvent.change(start, { target: { value: '2026-01-01' } })
-    fireEvent.click(screen.getByText('Overwrite if already ingested'))
-    fireEvent.click(screen.getByRole('button', { name: 'Ingest' }))
+    // Nothing is held yet, so there is nothing to overwrite.
+    expect(screen.queryByText('Overwrite if already ingested')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
 
-    expect(await screen.findByText('Ingested 365 periods')).toBeTruthy()
+    expect(await screen.findByText('Ingesting 2026-01-01 to latest')).toBeTruthy()
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40')
+    expect(screen.getByText('Wrote 2026-05-26 · 146 of 365')).toBeTruthy()
     expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
-        dataset_id: 'chirps3_precipitation_daily',
+        dataset_id: id,
         start: '2026-01-01',
         end: '2026-12-05',
         publish: true,
-        overwrite: true,
+        overwrite: false,
     })
-    expect(screen.getByText('View the dataset').closest('a')?.getAttribute('href')).toBe(
-        '/datasets/chirps3_precipitation_daily',
-    )
+    // Its progress takes the form's place, for whoever opens the page.
+    expect(screen.getByText('adding')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add dataset' })).toBeNull()
+
+    routes[`GET /datasets/${id}`] = {
+        ...held(id, 'published'),
+        extent: { spatial: { xmin: 80, ymin: 26, xmax: 88, ymax: 30 }, temporal: { start: '2026-01', end: '2026-12' } },
+    }
+    routes[`GET /datasets/${id}/latest-job`] = job('successful')
+    // The dataset's page, without a reload, which still says how the job ended.
+    expect(await screen.findByRole('heading', { name: 'Access' }, { timeout: 3000 })).toBeTruthy()
+    // Where the progress was, rather than under Updates as for a later job.
+    const done = screen.getByText('Done')
+    expect(done.closest('section')).toBeNull()
+    const preview = screen.getByText('Preview shown once published')
+    expect(done.compareDocumentPosition(preview)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(screen.queryByRole('button', { name: 'Add dataset' })).toBeNull()
 })
 
-test('asks for a start where the data source requires one, before sending anything', async () => {
-    const requests = renderApp('/data-sources/chirps3_precipitation_daily', {
+test('asks for a start where the provider needs one, before sending anything', async () => {
+    const requests = renderApp('/datasets/chirps3_precipitation_daily', {
         ...FRAME,
         ...EXTENT,
         ...NOTHING_INGESTED,
@@ -105,34 +142,61 @@ test('asks for a start where the data source requires one, before sending anythi
     // A licence whose terms are not recorded says so, rather than reading as one with none.
     expect(screen.getByText(/What this licence requires is not recorded here/)).toBeTruthy()
     fireEvent.change(start, { target: { value: '' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Ingest' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
     expect(await screen.findByText('A start period is required')).toBeTruthy()
     expect(requests.some((r) => r.call.startsWith('POST'))).toBe(false)
 })
 
-test('shows why the server refuses an ingestion, and why its job failed', async () => {
+test('shows why the server refuses an ingestion, and to every visitor why the last one failed', async () => {
+    const id = 'chirps3_precipitation_daily'
     const routes: Record<string, unknown> = {
         ...FRAME,
         ...EXTENT,
         ...NOTHING_INGESTED,
-        'GET /data-sources/chirps3_precipitation_daily': chirps,
+        [`GET /data-sources/${id}`]: chirps,
         'POST /ingestions': new Response(JSON.stringify({ detail: 'No extent configured' }), { status: 404 }),
     }
-    renderApp('/data-sources/chirps3_precipitation_daily', routes)
-    fireEvent.click(await screen.findByRole('button', { name: 'Ingest' }))
+    renderApp(`/datasets/${id}`, routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add dataset' }))
     expect(await screen.findByText('No extent configured')).toBeTruthy()
 
-    // A provider's refusal arrives in the job, with the message the server's 502 carries.
+    // A provider's refusal arrives in the job, which the page finds by the dataset's id.
+    cleanup()
     const refusal = 'The data provider arco.datastores.ecmwf.int answered 401 Unauthorized'
-    routes['POST /ingestions'] = accepted
-    routes['GET /ingestions/jobs/job-1'] = { ...job('failed'), error: { type: 'HTTPStatusError', message: refusal } }
-    fireEvent.click(screen.getByRole('button', { name: 'Ingest' }))
+    routes[`GET /datasets/${id}/latest-job`] = job('failed', { error: refusal })
+    renderApp(`/datasets/${id}`, routes)
     expect(await screen.findByText(refusal)).toBeTruthy()
-    expect(screen.getByText('Failed')).toBeTruthy()
+    expect(screen.getByText('The last ingestion failed (started 2026-12-05 10:00 UTC)')).toBeTruthy()
+    expect(screen.getByText('failed')).toBeTruthy()
+    // It can be tried again.
+    expect(((await screen.findByRole('button', { name: 'Add dataset' })) as HTMLButtonElement).disabled).toBe(false)
+
+    // One that succeeded before the page opened is not news, as after its dataset was deleted.
+    cleanup()
+    routes[`GET /datasets/${id}/latest-job`] = job('successful')
+    renderApp(`/datasets/${id}`, routes)
+    expect(await screen.findByRole('button', { name: 'Add dataset' })).toBeTruthy()
+    expect(screen.queryByText('Done')).toBeNull()
+    expect(screen.getByText('not added')).toBeTruthy()
+
+    // Nor is one that was cancelled a failure.
+    cleanup()
+    routes[`GET /datasets/${id}/latest-job`] = job('cancelled')
+    renderApp(`/datasets/${id}`, routes)
+    expect(await screen.findByText('not added')).toBeTruthy()
+    expect(screen.queryByText('Cancelled')).toBeNull()
+
+    // Cancelled while the page is open, it uncovers the job before it, which is not news either.
+    cleanup()
+    routes[`GET /datasets/${id}/latest-job`] = job('running', { job_id: 'job-2', created_at: '2026-12-06T10:00:00Z' })
+    renderApp(`/datasets/${id}`, routes)
+    expect(await screen.findByText('adding')).toBeTruthy()
+    routes[`GET /datasets/${id}/latest-job`] = job('successful')
+    expect(await screen.findByText('not added', {}, { timeout: 3000 })).toBeTruthy()
 })
 
 test('asks a viewer who is not an operator to sign in as one, in place of the form', async () => {
-    renderApp('/data-sources/chirps3_precipitation_daily', {
+    renderApp('/datasets/chirps3_precipitation_daily', {
         ...FRAME,
         ...EXTENT,
         ...NOTHING_INGESTED,
@@ -148,25 +212,14 @@ test('asks a viewer who is not an operator to sign in as one, in place of the fo
     expect(await screen.findByText(/You are signed in as Ada, who is not an operator/)).toBeTruthy()
     // Back to the page it was opened from, as the browser's address names it.
     expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toMatch(/^\/sign-in\?next=/)
-    expect(screen.queryByRole('button', { name: 'Ingest' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add dataset' })).toBeNull()
 })
 
-test('a table data source takes no overwrite and an optional start, and says it is ingested', async () => {
-    const routes: Record<string, unknown> = {
+test('a table takes an optional start, and reports on its feature collection', async () => {
+    const requests = renderApp('/datasets/district_rainfall', {
         ...FRAME,
         ...EXTENT,
-        'GET /datasets': {
-            items: [
-                {
-                    dataset_id: 'district_rainfall',
-                    source_dataset_id: 'district_rainfall',
-                    dataset_name: 'Rainfall by district',
-                    itemType: 'table',
-                    extent: { temporal: { start: '2026-01', end: '2026-02' } },
-                    publication: { status: 'published' },
-                },
-            ],
-        },
+        ...NOTHING_INGESTED,
         'GET /data-sources/district_rainfall': {
             id: 'district_rainfall',
             name: 'Rainfall by district',
@@ -175,44 +228,29 @@ test('a table data source takes no overwrite and an optional start, and says it 
             collection: 'districts',
             itemType: 'table',
             ingestable: true,
-            has_data: true,
+            has_data: false,
             license: { label: null, url: null, obligations: [] },
             ingest: { start: '', end: '', start_required: false, direction: 'table', format_hint: 'YYYY-MM' },
         },
         'POST /ingestions': accepted,
-        'GET /ingestions/jobs/job-1': job('running'),
-    }
-    const requests = renderApp('/data-sources/district_rainfall', routes)
-    expect(await screen.findByText(/Already ingested for 2026-01 – 2026-02/)).toBeTruthy()
-    expect(
-        screen.getByText('Ingesting again replaces the rows of the periods it fetches and keeps the rest.'),
-    ).toBeTruthy()
-    expect(screen.getByText('districts')).toBeTruthy()
-    expect(screen.getByText('Start (optional)')).toBeTruthy()
-    expect(screen.queryByText('Overwrite if already ingested')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Ingest' }))
-    expect(await screen.findByText('Fetching')).toBeTruthy()
-    expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
-        dataset_id: 'district_rainfall',
-        start: null,
-        end: null,
-        publish: true,
-        overwrite: false,
     })
-    // While the job runs the form cannot start another.
-    const button = screen.getByRole('button', { name: 'Ingest' }) as HTMLButtonElement
-    expect(button.disabled).toBe(true)
-    // A job that can no longer be read is not waited for.
-    routes['GET /ingestions/jobs/job-1'] = () => new Response(JSON.stringify({ detail: 'gone' }), { status: 404 })
-    expect(await screen.findByText('The job could not be followed', {}, { timeout: 3000 })).toBeTruthy()
-    expect(button.disabled).toBe(false)
-    const polls = requests.filter((r) => r.call === 'GET /ingestions/jobs/job-1').length
-    await new Promise((resolve) => setTimeout(resolve, 1500))
-    expect(requests.filter((r) => r.call === 'GET /ingestions/jobs/job-1').length).toBe(polls)
+    expect(await screen.findByText('Start (optional)')).toBeTruthy()
+    expect(screen.getByText('districts')).toBeTruthy()
+    fireEvent.click(screen.getByText('Publish after ingestion'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
+    await waitFor(() =>
+        expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
+            dataset_id: 'district_rainfall',
+            start: null,
+            end: null,
+            publish: false,
+            overwrite: false,
+        }),
+    )
 })
 
-test('a feature data source is fetched through its refresh route, and shows what its licence requires', async () => {
-    const requests = renderApp('/data-sources/overture_divisions', {
+test('a feature collection is added through its refresh route, and shows what its licence requires', async () => {
+    const requests = renderApp('/datasets/overture_divisions', {
         ...FRAME,
         ...NOTHING_INGESTED,
         'GET /data-sources/overture_divisions': {
@@ -232,18 +270,19 @@ test('a feature data source is fetched through its refresh route, and shows what
                 status: 202,
                 headers: { 'Content-Type': 'application/json', Location: '/ingestions/jobs/job-1' },
             }),
-        'GET /ingestions/jobs/job-1': job('successful'),
     })
     await screen.findByRole('heading', { name: 'Administrative divisions (Overture Maps)' })
     expect(screen.getByText('vector')).toBeTruthy()
     expect(screen.getByText('subtype: county')).toBeTruthy()
     expect(screen.getByText('Serving or sharing this collection requires attribution and share-alike.')).toBeTruthy()
-    expect(screen.queryByText('Updates and display')).toBeNull()
+    expect(screen.queryByText('Display')).toBeNull()
+    expect(screen.getByText('Credit: © OpenStreetMap contributors')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Publish after fetching'))
-    fireEvent.click(screen.getByRole('button', { name: 'Fetch' }))
-    expect(await screen.findByText('View the collection')).toBeTruthy()
-    expect(requests.some((r) => r.call === 'POST /features/overture_divisions/refresh?publish=false')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Add dataset' }))
+    await waitFor(() =>
+        expect(requests.some((r) => r.call === 'POST /features/overture_divisions/refresh?publish=false')).toBe(true),
+    )
 })
 
 // Shaped as GET /data-sources/{id} answers for a derived template: `recipe` in place of `ingest`.
@@ -280,10 +319,12 @@ const held = (id: string, status: string) => ({
     publication: { status },
 })
 
-const openeoJob = (status: string) => ({ id: 'run-1', status, created: '2026-12-09T10:00:00Z', process: {} })
+// As GET /datasets/{id}/latest-job answers for a recipe's run, an openEO job, which reports no progress.
+const run = (status: string, error: string | null = null) =>
+    job(status, { job_id: 'run-1', href: '/jobs/run-1', process: 'derivation', start: null, progress: {}, error })
 
-test('a derived data source without a recipe, or saved by an openEO job, offers nothing to run', async () => {
-    renderApp('/data-sources/rain_normal', {
+test('a derived dataset without a recipe, or that an openEO job saves, offers nothing to run', async () => {
+    renderApp('/datasets/rain_normal', {
         ...FRAME,
         ...NOTHING_INGESTED,
         'GET /data-sources/rain_normal': {
@@ -298,25 +339,28 @@ test('a derived data source without a recipe, or saved by an openEO job, offers 
     expect(await screen.findByText('No recipe')).toBeTruthy()
     expect(screen.getByText('openEO editor', { selector: 'main a' }).getAttribute('href')).toBe('/openeo/')
     // The same pill as on the list.
-    expect(screen.getByText('Missing recipe')).toBeTruthy()
-    expect(screen.getByText('climate_normal').closest('a')?.getAttribute('href')).toBe('/workflows/climate_normal')
+    expect(screen.getByText('missing recipe')).toBeTruthy()
+    for (const link of screen.getAllByText('climate_normal', { selector: 'a' })) {
+        expect(link.getAttribute('href')).toBe('/workflows/climate_normal')
+    }
     expect(screen.queryByRole('button')).toBeNull()
 
+    // The template a job wrote before it failed to save the dataset.
     cleanup()
-    renderApp('/data-sources/rain_hotspots', {
+    renderApp('/datasets/rain_hotspots', {
         ...FRAME,
-        'GET /datasets': { items: [held('rain_hotspots', 'published')] },
+        ...NOTHING_INGESTED,
         'GET /data-sources/rain_hotspots': {
             ...anomaly,
             id: 'rain_hotspots',
+            generated: true,
             produced_by: undefined,
             status: undefined,
             ingestable: false,
             recipe: { workflow: null, registered: false },
         },
     })
-    expect(await screen.findByText('Saved by an openEO job')).toBeTruthy()
-    expect(await screen.findByText('Created')).toBeTruthy()
+    expect(await screen.findByText('This dataset has not been created yet.')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
 })
 
@@ -328,8 +372,8 @@ const queued = () =>
         headers: { 'Content-Type': 'application/json', Location: '/geoservice/jobs/run-1' },
     })
 
-test('a derived data source shows its recipe, and what to publish before it can be created', async () => {
-    renderApp('/data-sources/rain_anomaly', {
+test('a derived dataset shows its recipe, and what to publish before it can be created', async () => {
+    renderApp('/datasets/rain_anomaly', {
         ...FRAME,
         'GET /datasets': { items: [held('rain', 'unpublished')] },
         'GET /data-sources/rain_anomaly': anomaly,
@@ -341,12 +385,12 @@ test('a derived data source shows its recipe, and what to publish before it can 
     await screen.findByRole('heading', { name: 'Precipitation anomaly' })
     // Waiting for its inputs, the normal state, has no pill; its inputs say what to do.
     expect(screen.queryByText('Ready')).toBeNull()
-    // Each input by name, under the parameter that names it, linked to its data source page, where
-    // it is created or published, and tagged with what POST /ingestions would refuse it for.
+    // Each input by name, under the parameter that names it, linked to its page, where it is added,
+    // and tagged with what POST /ingestions would refuse it for.
     const rain = await screen.findByText('Rain', { selector: 'dd a' })
-    expect(rain.getAttribute('href')).toBe('/data-sources/rain')
+    expect(rain.getAttribute('href')).toBe('/datasets/rain')
     expect(rain.closest('dd')?.textContent).toBe('Rainunpublished')
-    expect(screen.getByText('Rain normal').closest('dd')?.textContent).toBe('Rain normalnot created')
+    expect(screen.getByText('Rain normal').closest('dd')?.textContent).toBe('Rain normalnot added')
     expect(screen.getByText('Rain normal').closest('dd')?.previousElementSibling?.textContent).toBe('normal_dataset_id')
     // The settings apart from them; the range is the input's, as far as it is published.
     expect(screen.getByText('All of Rain')).toBeTruthy()
@@ -355,9 +399,9 @@ test('a derived data source shows its recipe, and what to publish before it can 
     expect(screen.getByRole('button', { name: 'Create dataset' }).hasAttribute('disabled')).toBe(true)
 })
 
-test('a derived data source whose workflow can no longer run it says why, with the button disabled', async () => {
+test('a derived dataset whose workflow can no longer run it says why, with the button disabled', async () => {
     const problem = "workflow 'climate_anomaly' does not publish a dataset named by output_dataset_id"
-    renderApp('/data-sources/rain_anomaly', {
+    renderApp('/datasets/rain_anomaly', {
         ...FRAME,
         'GET /datasets': { items: published },
         'GET /data-sources/rain_anomaly': { ...ready, recipe: { ...ready.recipe, reads: [], problem } },
@@ -368,52 +412,44 @@ test('a derived data source whose workflow can no longer run it says why, with t
     expect(screen.getByRole('button', { name: 'Create dataset' }).hasAttribute('disabled')).toBe(true)
 })
 
-test('a derived data source is created as an openEO job, followed until it is published', async () => {
-    const requests = renderApp('/data-sources/rain_anomaly', {
+test('a derived dataset is created as an openEO job, whose failure says why to whoever may know', async () => {
+    const routes: Record<string, unknown> = {
         ...FRAME,
         'GET /datasets': { items: published },
         'GET /data-sources/rain_anomaly': ready,
-        'POST /ingestions': queued,
-        'GET /jobs/run-1': openeoJob('finished'),
-    })
+        'GET /datasets/rain_anomaly/latest-job': () => null,
+        'POST /ingestions': () => {
+            routes['GET /datasets/rain_anomaly/latest-job'] = run('running')
+            return queued()
+        },
+    }
+    const requests = renderApp('/datasets/rain_anomaly', routes)
     expect(await screen.findByText('All of rain, 1991-01 – 2026-01')).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Create dataset' }))
-    expect(await screen.findByText('The dataset was computed and published.')).toBeTruthy()
+    expect(await screen.findByText('Computing the dataset…')).toBeTruthy()
     // The whole range: a start, an end, overwrite or publish: false would be refused.
     expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
         dataset_id: 'rain_anomaly',
         publish: true,
         overwrite: false,
     })
-    expect(screen.getByText('View the dataset').closest('a')?.getAttribute('href')).toBe('/datasets/rain_anomaly')
+    routes['GET /datasets/rain_anomaly/latest-job'] = run('failed', 'rain has no 2026-02')
+    expect(await screen.findByText('rain has no 2026-02', {}, { timeout: 3000 })).toBeTruthy()
+
+    // The API tells only an operator why.
+    cleanup()
+    routes['GET /datasets/rain_anomaly/latest-job'] = run('failed')
+    renderApp('/datasets/rain_anomaly', routes)
+    expect(await screen.findByText('Contact an administrator for details.')).toBeTruthy()
 })
 
-test('a created derived dataset is rerun from its page, and a failed run says why', async () => {
-    renderApp('/data-sources/rain_anomaly', {
+test('says an id that names neither a dataset nor a data source could not be loaded', async () => {
+    renderApp('/datasets/nope', {
         ...FRAME,
-        'GET /datasets': { items: [...published, held('rain_anomaly', 'published')] },
-        'GET /data-sources/rain_anomaly': ready,
-        'POST /ingestions': queued,
-        'GET /jobs/run-1': openeoJob('error'),
-        // The job record leaves the error to its logs.
-        'GET /jobs/run-1/logs?level=error': {
-            level: 'error',
-            logs: [{ id: '1', level: 'error', message: 'rain has no 2026-02' }],
-        },
-    })
-    fireEvent.click(await screen.findByRole('button', { name: 'Rerun' }))
-    expect(await screen.findByText('rain has no 2026-02')).toBeTruthy()
-    expect(screen.getByText('Failed')).toBeTruthy()
-})
-
-test('says an unknown data source could not be loaded', async () => {
-    renderApp('/data-sources/nope', {
-        ...FRAME,
-        ...NOTHING_INGESTED,
         'GET /data-sources/nope': new Response(JSON.stringify({ detail: "Data source 'nope' not found" }), {
             status: 404,
         }),
     })
     expect(await screen.findByText("Data source 'nope' not found")).toBeTruthy()
-    await waitFor(() => expect(screen.getByText('The data source could not be loaded')).toBeTruthy())
+    expect(screen.getByText('The dataset could not be loaded')).toBeTruthy()
 })

@@ -15,8 +15,14 @@ export function useExtent() {
     return useQuery({ queryKey: ['extent'], queryFn: () => unwrap(api.GET('/extent')), staleTime: Infinity })
 }
 
-export function useDatasets() {
-    return useQuery({ queryKey: ['datasets'], queryFn: () => unwrap(api.GET('/datasets')) })
+/** `follow` asks again while a dataset is being added, so a list shows it arrive. */
+export function useDatasets({ follow = false } = {}) {
+    return useQuery({
+        queryKey: ['datasets'],
+        queryFn: () => unwrap(api.GET('/datasets')),
+        refetchInterval: ({ state }) =>
+            follow && state.data?.pending?.some((dataset) => dataset.status === 'adding') ? 3000 : false,
+    })
 }
 
 export function useDataSources() {

@@ -359,9 +359,17 @@ def test_successful_job_persists_result_and_events_atomically(monkeypatch: pytes
 def test_execute_sync_returns_dataset_updated_after_completed_change(
     action: SyncAction, expected_start: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(processes.services, "sync_dataset", lambda **_: _sync_response(action))
+    def sync(*, on_progress: Callable[[int, int, str], None], **_: Any) -> SyncResponse:
+        on_progress(1, 1, "Wrote 2026-01-03")
+        return _sync_response(action)
 
-    outcome = processes.execute_sync(dataset_id="managed-dataset")
+    monkeypatch.setattr(processes.services, "sync_dataset", sync)
+    report = MagicMock()
+
+    outcome = processes.execute_sync(dataset_id="managed-dataset", on_progress=report)
+
+    # The job service offers its progress only to a function that takes it.
+    report.assert_called_once_with(1, 1, "Wrote 2026-01-03")
 
     assert isinstance(outcome.result, SyncResponse)
     assert len(outcome.events) == 1

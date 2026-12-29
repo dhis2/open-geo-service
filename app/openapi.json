@@ -681,6 +681,86 @@
     "title": "DatasetItemType",
     "type": "string"
    },
+   "DatasetJob": {
+    "description": "The latest job writing a dataset: an ingestion, sync, refresh or table save, or a run of its recipe.",
+    "properties": {
+     "created_at": {
+      "description": "When the job was created.",
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The last period asked for; null for the latest, and for a recipe's run.",
+      "title": "End"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why a failed job failed; null for a caller who is not an operator.",
+      "title": "Error"
+     },
+     "href": {
+      "description": "Where the job itself is; a recipe's run is an openEO job, for operators only.",
+      "title": "Href",
+      "type": "string"
+     },
+     "job_id": {
+      "description": "The job's id.",
+      "title": "Job Id",
+      "type": "string"
+     },
+     "process": {
+      "description": "What the job does, such as 'ingestion', 'sync' or 'derivation'.",
+      "title": "Process",
+      "type": "string"
+     },
+     "progress": {
+      "$ref": "#/components/schemas/JobProgress",
+      "description": "How far the job is; empty for a recipe's run, which reports none."
+     },
+     "start": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The first period asked for; null for none, and for a sync or a recipe's run.",
+      "title": "Start"
+     },
+     "status": {
+      "$ref": "#/components/schemas/JobStatus",
+      "description": "The job's status, in the terms of `/ingestions/jobs` for either kind."
+     }
+    },
+    "required": [
+     "job_id",
+     "href",
+     "process",
+     "status",
+     "created_at",
+     "progress"
+    ],
+    "title": "DatasetJob",
+    "type": "object"
+   },
    "DatasetListResponse": {
     "description": "Envelope response for managed datasets.",
     "properties": {
@@ -741,6 +821,14 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "pending": {
+      "description": "Datasets being added for the first time and, for operators, those whose latest attempt failed; `GET /datasets/{dataset_id}/latest-job` says more.",
+      "items": {
+       "$ref": "#/components/schemas/PendingDataset"
+      },
+      "title": "Pending",
+      "type": "array"
      },
      "restricted": {
       "description": "Restricted datasets the caller may not read, by id and title only; reading them needs sign-in as one of their readers.",
@@ -2910,6 +2998,42 @@
      "required"
     ],
     "title": "ParameterField",
+    "type": "object"
+   },
+   "PendingDataset": {
+    "description": "A dataset on its way, as a listing names it: a job is adding it, or failed to.",
+    "properties": {
+     "id": {
+      "description": "The id the dataset will have, which is its data source's.",
+      "title": "Id",
+      "type": "string"
+     },
+     "itemType": {
+      "$ref": "#/components/schemas/DatasetItemType",
+      "description": "What the dataset will hold, as on a dataset record."
+     },
+     "name": {
+      "description": "The data source's name.",
+      "title": "Name",
+      "type": "string"
+     },
+     "status": {
+      "description": "`adding` while a job runs or waits to; `failed` when the latest one failed.",
+      "enum": [
+       "adding",
+       "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "itemType",
+     "status"
+    ],
+    "title": "PendingDataset",
     "type": "object"
    },
    "PipelineChange": {
@@ -5237,7 +5361,7 @@
   },
   "/datasets": {
    "get": {
-    "description": "List managed datasets.",
+    "description": "List managed datasets, and those being added.",
     "operationId": "list_datasets_datasets_get",
     "responses": {
      "200": {
@@ -5509,6 +5633,57 @@
      }
     },
     "summary": "Get Dataset Credentials",
+    "tags": [
+     "Datasets"
+    ]
+   }
+  },
+  "/datasets/{dataset_id}/latest-job": {
+   "get": {
+    "description": "The job writing the dataset now, or else the last that did, to whoever may read the dataset.\n\nAn ingestion, a sync, a feature collection refresh, a table save, or a run of a derived\ndataset's recipe. The dataset need not exist yet, so a first ingestion can be followed. Null\nwhen no job has written the dataset. A job that was cancelled is returned only when there is no\nother. Everyone sees that a job failed, and operators why.",
+    "operationId": "get_dataset_latest_job_datasets__dataset_id__latest_job_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "dataset_id",
+      "required": true,
+      "schema": {
+       "title": "Dataset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/DatasetJob"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Response Get Dataset Latest Job Datasets  Dataset Id  Latest Job Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Dataset Latest Job",
     "tags": [
      "Datasets"
     ]

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, unwrap, type Schemas } from '../../api/client'
-import { isDerived, producingWorkflow, type DataSource } from '../dataSources/dataSource'
+import { isDerived, producingWorkflow, type DataSource } from '../datasets/dataSource'
 
 // The area's queries and how it words what they return.
 
@@ -151,10 +151,14 @@ export function usesProcess(graph: unknown, processId: string): boolean {
  */
 export type Output = { id: string; name: string; workflow: string | null }
 
-/** The workflow outputs among the data sources: the derived ones, as the Data sources page has them. */
-export function workflowOutputs(sources: Record<string, unknown>[]): Output[] {
+/** The datasets this instance holds that a workflow made, by the templates that say so. */
+export function workflowOutputs(
+    sources: Record<string, unknown>[],
+    datasets: { dataset_id: string }[] | undefined,
+): Output[] {
+    const held = new Set(datasets?.map((d) => d.dataset_id))
     return (sources as unknown as DataSource[])
-        .filter(isDerived)
+        .filter((s) => isDerived(s) && held.has(s.id))
         .map((s) => ({ id: s.id, name: s.name || s.id, workflow: producingWorkflow(s) }))
         .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
 }

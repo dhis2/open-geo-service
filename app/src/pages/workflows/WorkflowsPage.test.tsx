@@ -66,7 +66,7 @@ const dataSources = [
         ingestion_error: 'No module',
     },
     // The template an openEO job writes when it publishes a dataset: no plugin and no workflow.
-    { id: 'hotspots', name: 'Hotspots', itemType: 'coverage', ingestable: false },
+    { id: 'hotspots', name: 'Hotspots', itemType: 'coverage', ingestable: false, generated: true },
     { id: 'districts', name: 'Districts', itemType: 'feature', ingestable: true },
 ]
 
@@ -79,6 +79,8 @@ const API = {
         items: [
             { dataset_id: 'chirps_monthly', itemType: 'coverage', extent: {}, publication: { status: 'published' } },
             { dataset_id: 'chirps_anomaly', itemType: 'coverage', extent: {}, publication: { status: 'published' } },
+            { dataset_id: 'old_output', itemType: 'coverage', extent: {}, publication: { status: 'published' } },
+            { dataset_id: 'hotspots', itemType: 'coverage', extent: {}, publication: { status: 'published' } },
         ],
     },
 }
@@ -90,11 +92,12 @@ test('lists the workflows with what they produce, and the outputs of jobs and of
     expect(screen.getByText('Aggregate to CHAP CSV')).toBeTruthy()
     expect(screen.getByText('Exports CHAP CSV')).toBeTruthy()
     expect(screen.getByText('Publishes a dataset')).toBeTruthy()
-    expect(screen.getByText('2 datasets')).toBeTruthy()
+    // ERA5 anomaly has a template only: a dataset that does not exist is not counted or listed.
+    expect(await screen.findByText('1 dataset')).toBeTruthy()
     expect(screen.getByText('Other workflow outputs')).toBeTruthy()
-    expect(screen.getByText('Old output').closest('a')?.getAttribute('href')).toBe('/data-sources/old_output')
+    expect(screen.getByText('Old output').closest('a')?.getAttribute('href')).toBe('/datasets/old_output')
     expect(screen.getByText('Saved by openEO jobs')).toBeTruthy()
-    expect(screen.getByText('Hotspots').closest('a')?.getAttribute('href')).toBe('/data-sources/hotspots')
+    expect(screen.getByText('Hotspots').closest('a')?.getAttribute('href')).toBe('/datasets/hotspots')
     expect(screen.queryByText('Broken')).toBeNull()
 })
 
@@ -107,11 +110,11 @@ test('shows a workflow: its description, parameters, outputs and the recipes tha
     expect(screen.getByText('string or null')).toBeTruthy()
     expect(screen.getByText('null', { selector: 'code' })).toBeTruthy()
 
-    // Produced datasets: linked when held.
+    // Produced datasets: those that exist.
     expect((await screen.findByText('CHIRPS anomaly')).closest('a')?.getAttribute('href')).toBe(
         '/datasets/chirps_anomaly',
     )
-    expect(screen.getByText('ERA5 anomaly').closest('a')).toBeNull()
+    expect(screen.queryByText('ERA5 anomaly')).toBeNull()
 
     // The refresh of the held output, its input linked, with its arguments.
     const output = await screen.findByText('chirps_anomaly')
