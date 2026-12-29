@@ -66,11 +66,13 @@ def test_the_job_at_work_comes_first_then_how_the_last_one_ended(client: TestCli
     assert (failed["job_id"], failed["status"], failed["error"]) == ("first", "failed", refused.message)
     assert failed["href"] == "/ingestions/jobs/first"
 
-    _native("third", 3, JobStatus.RUNNING, rain, progress=JobProgress(percent=40, message="Fetching"))
+    asked = {**rain, "start": "2026-01", "end": None}
+    _native("third", 3, JobStatus.RUNNING, asked, progress=JobProgress(percent=40, message="Fetching"))
     _native("fourth", 4, JobStatus.ACCEPTED, rain)
     running = latest()
     assert (running["job_id"], running["process"], running["error"]) == ("third", "ingestion", None)
     assert running["progress"]["percent"] == 40 and running["progress"]["message"] == "Fetching"
+    assert (running["start"], running["end"]) == ("2026-01", None)
 
     # A feature collection's refresh names its collection.
     _native("refresh", 5, JobStatus.SUCCESSFUL, {"collection_id": "districts"})

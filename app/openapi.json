@@ -776,6 +776,18 @@
       "title": "Created At",
       "type": "string"
      },
+     "end": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The last period asked for; null for the latest, and for a recipe's run.",
+      "title": "End"
+     },
      "error": {
       "anyOf": [
        {
@@ -806,6 +818,18 @@
      "progress": {
       "$ref": "#/components/schemas/JobProgress",
       "description": "How far the job is; empty for a recipe's run, which reports none."
+     },
+     "start": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The first period asked for; null for none, and for a sync or a recipe's run.",
+      "title": "Start"
      },
      "status": {
       "$ref": "#/components/schemas/JobStatus",

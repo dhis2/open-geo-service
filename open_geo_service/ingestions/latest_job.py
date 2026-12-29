@@ -24,6 +24,12 @@ class DatasetJob(BaseModel):
     process: str = Field(description="What the job does, such as 'ingestion', 'sync' or 'derivation'.")
     status: JobStatus = Field(description="The job's status, in the terms of `/ingestions/jobs` for either kind.")
     created_at: datetime = Field(description="When the job was created.")
+    start: str | None = Field(
+        default=None, description="The first period asked for; null for none, and for a sync or a recipe's run."
+    )
+    end: str | None = Field(
+        default=None, description="The last period asked for; null for the latest, and for a recipe's run."
+    )
     progress: JobProgress = Field(description="How far the job is; empty for a recipe's run, which reports none.")
     error: str | None = Field(
         default=None,
@@ -63,6 +69,8 @@ def _native(record: JobRecord) -> DatasetJob:
         process=record.process_id,
         status=record.status,
         created_at=record.created_at,
+        start=record.request.get("start"),
+        end=record.request.get("end"),
         progress=record.progress,
         error=record.error.message if record.error is not None else None,
     )

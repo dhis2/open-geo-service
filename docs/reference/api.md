@@ -263,6 +263,8 @@ written it, and otherwise has:
 - `process`: what the job does, such as `ingestion`, `sync` or `derivation` (a recipe's run);
 - `status`: as on `/ingestions/jobs/{job_id}`, also for a recipe's run, which is an openEO job;
 - `created_at`, and `progress`, which is empty for a recipe's run;
+- `start` and `end`: the periods asked for. A null `end` means as far as the source goes. A sync has
+  no `start`, and a recipe's run has neither;
 - `error`: why a failed job failed. A recipe's run gives it to operators only, as `/jobs/{job_id}` does.
 
 A cancelled job is returned only when the dataset has no other, so it does not hide a failure.

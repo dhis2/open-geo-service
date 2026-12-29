@@ -2106,6 +2106,11 @@ export interface components {
              */
             created_at: string;
             /**
+             * End
+             * @description The last period asked for; null for the latest, and for a recipe's run.
+             */
+            end?: string | null;
+            /**
              * Error
              * @description Why a failed job failed; null for a caller the job itself does not show it to.
              */
@@ -2127,6 +2132,11 @@ export interface components {
             process: string;
             /** @description How far the job is; empty for a recipe's run, which reports none. */
             progress: components["schemas"]["JobProgress"];
+            /**
+             * Start
+             * @description The first period asked for; null for none, and for a sync or a recipe's run.
+             */
+            start?: string | null;
             /** @description The job's status, in the terms of `/ingestions/jobs` for either kind. */
             status: components["schemas"]["JobStatus"];
         };
