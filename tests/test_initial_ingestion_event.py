@@ -139,13 +139,24 @@ def test_initial_ingestion_emits_one_event_and_hands_it_on_once(instance: dict[s
     assert _handed_on(instance) == [event]
 
 
-def test_reingesting_a_current_dataset_emits_nothing(instance: dict[str, Any]) -> None:
+def _told_as_changed(client: TestClient) -> Any:
+    """The periods the dataset's page says its latest job fetched."""
+    return client.get(f"/datasets/{_DATASET_ID}/latest-job").json()["changes"]
+
+
+def test_reingesting_a_current_dataset_emits_nothing(instance: dict[str, Any], client: TestClient) -> None:
     _ingest(instance)
+    assert _told_as_changed(client) == [{"start": "2026-01-01", "end": "2026-01-02"}]
     again = _ingest(instance)
+    assert _told_as_changed(client) == []
 
     assert again.status == JobStatus.SUCCESSFUL, again.error
     assert again.events == []
     assert len(_handed_on(instance)) == 1
+
+    # An overwrite fetches the same range again.
+    _ingest(instance, overwrite=True)
+    assert _told_as_changed(client) == [{"start": "2026-01-01", "end": "2026-01-02"}]
 
 
 def test_extending_ingestion_reports_what_was_stored_before(instance: dict[str, Any]) -> None:

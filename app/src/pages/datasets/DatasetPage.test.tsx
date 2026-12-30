@@ -59,6 +59,7 @@ const synced = {
     start: null,
     end: null,
     progress: { message: 'Completed' },
+    changes: null as { start: string; end: string }[] | null,
     error: null,
 }
 
@@ -108,6 +109,9 @@ const raster = {
         links: [
             { rel: 'license', href: 'https://example.org/chc-terms', title: 'CHC terms of use' },
             { rel: 'via', href: 'https://example.org/chirps', title: 'CHIRPS v3' },
+            { rel: 'source_for', href: '../../tables/precip_districts/collection.json' },
+            { rel: 'source_for', href: '../rain_anomaly/collection.json' },
+            { rel: 'source_for', href: '../rain_normal/collection.json' },
         ],
     },
 }
@@ -154,7 +158,6 @@ const templates = [
         produced_by: { workflow: 'climate_normal', arguments: { dataset_id: 'chirps3_monthly' } },
     },
 ]
-const computedFromChirps = { links: [{ rel: 'derived_from', href: '../../rasters/chirps3_monthly/collection.json' }] }
 
 const tablePipeline = {
     spec: {
@@ -179,23 +182,25 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     let latest = synced
     const requests = renderApp('/datasets/chirps3_monthly', {
         ...raster,
-        // Derived datasets are found by the `derived_from` links in their own collections: the
-        // others were computed from this dataset, the last one from something else.
+        // Derived datasets are found by the `source_for` links in the dataset's own collection,
+        // which names all but the last.
         'GET /datasets': { items: [chirps, derivedTable, anomaly, normal, other] },
         'GET /data-sources': templates,
         'GET /pipelines': { items: [tablePipeline] },
-        'GET /stac/tables/precip_districts/collection.json': computedFromChirps,
-        'GET /stac/rasters/rain_anomaly/collection.json': computedFromChirps,
-        'GET /stac/rasters/rain_normal/collection.json': computedFromChirps,
-        'GET /stac/tables/other/collection.json': {
-            links: [{ rel: 'derived_from', href: '../../rasters/elevation/collection.json' }],
-        },
+        'GET /stac/rasters/rain_anomaly/collection.json': {},
         'GET /schedules': noSchedules,
         'GET /datasets/rain_anomaly': anomaly,
         'GET /datasets/rain_anomaly/latest-job': { ...synced, job_id: 'job-3', created_at: '2026-12-06T10:00:00Z' },
         'GET /datasets/chirps3_monthly/latest-job': () => latest,
         'POST /sync/chirps3_monthly': () => {
-            latest = { ...synced, job_id: 'job-2' }
+            latest = {
+                ...synced,
+                job_id: 'job-2',
+                changes: [
+                    { start: '2024-02', end: '2024-02' },
+                    { start: '2024-04', end: '2024-05' },
+                ],
+            }
             return accepted()
         },
     })
@@ -280,6 +285,7 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     fireEvent.click(screen.getByRole('button', { name: 'Start sync' }))
     // How the sync goes is said under it.
     expect((await screen.findByText('Done')).closest('section')).toBe(updated.closest('section'))
+    expect(screen.getByText('Fetched 2024-02 and 2024-04 to 2024-05.')).toBeTruthy()
     expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({
         end: '2024-05',
         publish: true,
@@ -307,7 +313,7 @@ test('ingests a range again, as unpublished as it was, and shows why the last on
     // Filled in with the range it holds, not the year before today a new dataset is offered.
     expect(((await screen.findByLabelText(/^Start/)) as HTMLInputElement).value).toBe('2024-01')
     expect((screen.getByLabelText(/^End/) as HTMLInputElement).value).toBe('2024-03')
-    fireEvent.click(screen.getByText('Overwrite if already ingested'))
+    // Ticked, or the range it holds already would not be fetched.
     fireEvent.click(screen.getByRole('button', { name: 'Ingest again' }))
     await waitFor(() =>
         expect(requests.find((r) => r.call === 'POST /ingestions')?.body).toEqual({
@@ -329,7 +335,6 @@ test('shows why a published dataset cannot be overwritten with a shorter range',
     })
     fireEvent.click(await screen.findByText('Ingest a range again'))
     fireEvent.change(await screen.findByLabelText(/^Start/), { target: { value: '2024-02' } })
-    fireEvent.click(screen.getByText('Overwrite if already ingested'))
     fireEvent.click(screen.getByRole('button', { name: 'Ingest again' }))
     expect(await screen.findByText(detail)).toBeTruthy()
 })

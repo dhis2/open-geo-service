@@ -1,5 +1,5 @@
 import { GeoService } from 'open-geo-service'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { instanceUrl } from '../app/config'
 import { ApiError } from './client'
 
@@ -143,38 +143,28 @@ export function useStacProcessing(path: string | undefined) {
 }
 
 /**
- * Which of the collections at `candidates` were computed from the one at `path`, by the
- * `derived_from` links in each of them, and whether some are still to be read.
+ * The collections computed from the one at `path`, by its `source_for` links, each as
+ * `{kind}/{id}` (see `stacKey`).
  */
-export function useDerivedFrom(
-    path: string | undefined,
-    candidates: string[],
-): { derived: string[]; loading: boolean } {
-    return useQueries({
-        queries: candidates.map((candidate) => ({ ...collectionQuery(candidate), enabled: path !== undefined })),
-        combine: (results) => ({
-            loading: results.some((result) => result.isLoading),
-            derived: candidates.filter((_, index) => {
-                const data = results[index]?.data
-                return data?.document.links?.some(
-                    (link) =>
-                        link.rel === 'derived_from' &&
-                        collectionKey(new URL(link.href, data.url).href) === stacKey(path ?? ''),
-                )
-            }),
-        }),
+export function useSourceFor(path: string | undefined) {
+    return useQuery({
+        ...collectionQuery(path),
+        select: ({ url, document }) =>
+            (document.links ?? [])
+                .filter((link) => link.rel === 'source_for')
+                .map((link) => collectionKey(new URL(link.href, url).href)),
     })
 }
 
 /** The `{kind}/{id}` of the collection at `path` on this instance. */
-function stacKey(path: string): string {
+export function stacKey(path: string): string {
     return collectionKey(new URL(instanceUrl(path), window.location.origin).href)
 }
 
 /**
  * A collection's `{kind}/{id}`, from the end of its address. The same collection is at
  * `/stac/{kind}/{id}/collection.json` on the instance and `{kind}/{id}/collection.json` in the
- * bucket, and a dataset's link and a `derived_from` link can each name either.
+ * bucket, and a dataset's link and a `source_for` link can each name either.
  */
 function collectionKey(url: string): string {
     return new URL(url).pathname.split('/').slice(-3, -1).map(decodeURIComponent).join('/')

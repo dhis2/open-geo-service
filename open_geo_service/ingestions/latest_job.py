@@ -4,17 +4,27 @@ from __future__ import annotations
 
 from collections.abc import Set
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from open_geo_service.auth.tokens import Principal, Tier
 from open_geo_service.derivations.service import TRIGGER_PREFIX, trigger_id
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE
-from open_geo_service.jobs.models import JobProgress, JobRecord, JobStatus
+from open_geo_service.ingestions.processes import update_intervals
+from open_geo_service.ingestions.schemas import DatasetItemType
+from open_geo_service.jobs.models import DATASET_UPDATED_EVENT_TYPE, JobProgress, JobRecord, JobStatus
 from open_geo_service.jobs.store import list_dataset_ids_with_status, list_dataset_job_records
 from open_geo_service.openeo.job_store import store_list_trigger_ids_with_status, store_list_triggered_jobs
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 from open_geo_service.state import db
+
+
+class PeriodRange(BaseModel):
+    """Consecutive periods, both ends included."""
+
+    start: str
+    end: str
 
 
 class DatasetJob(BaseModel):
@@ -32,6 +42,13 @@ class DatasetJob(BaseModel):
         default=None, description="The last period asked for; null for the latest, and for a recipe's run."
     )
     progress: JobProgress = Field(description="How far the job is; empty for a recipe's run, which reports none.")
+    changes: list[PeriodRange] | None = Field(
+        default=None,
+        description=(
+            "The periods a successful ingestion or sync wrote, empty when it had no new data to write; null for "
+            "any other job, and where the periods are not known: a dataset without dates, or a table ingested by range."
+        ),
+    )
     error: str | None = Field(
         default=None,
         description="Why a failed job failed; null for a caller who is not an operator.",
@@ -52,6 +69,7 @@ _STATUS = {
 _RANK = {JobStatus.RUNNING: 3, JobStatus.RETRYING: 3, JobStatus.ACCEPTED: 2, JobStatus.CANCELLED: 0}
 
 
+_WRITES_PERIODS = frozenset({"ingestion", "sync", "scheduled-sync"})
 _ACTIVE = frozenset({JobStatus.ACCEPTED, JobStatus.RUNNING, JobStatus.RETRYING})
 
 
@@ -110,8 +128,25 @@ def _native(record: JobRecord) -> DatasetJob:
         start=record.request.get("start"),
         end=record.request.get("end"),
         progress=record.progress,
+        changes=_changes(record),
         error=record.error.message if record.error is not None else None,
     )
+
+
+def _changes(record: JobRecord) -> list[PeriodRange] | None:
+    """The periods *record* wrote, by the update it announced; it announces none when it wrote nothing."""
+    if record.status is not JobStatus.SUCCESSFUL or record.process_id not in _WRITES_PERIODS:
+        return None
+    result: Any = record.result
+    dataset: Any = result.get("dataset") if isinstance(result, dict) else None
+    # Without dates, a job that wrote the dataset again announces nothing either.
+    if not isinstance(dataset, dict) or not (dataset["extent"]["temporal"] or {}).get("end"):
+        return None
+    # A table's ingestion announces its whole coverage, whichever of its periods it replaced.
+    if record.process_id == "ingestion" and dataset["item_type"] == DatasetItemType.TABLE:
+        return None
+    updates = [event.data for event in record.events if event.type == DATASET_UPDATED_EVENT_TYPE]
+    return [PeriodRange(start=start, end=end) for data in updates for start, end in update_intervals(data)]
 
 
 def _derivation(record: OpenEOJobRecord) -> DatasetJob:

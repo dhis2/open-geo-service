@@ -14,7 +14,7 @@ const WHAT: Record<string, { doing: string; name: string }> = {
 
 /**
  * The dataset's latest job, whoever started it: its progress while it runs, that it failed until a
- * later one succeeds, with why for operators, and that it is done when it ended while the page was open.
+ * later one succeeds, with why for operators, and what it fetched when it ended while the page was open.
  */
 export function LatestJob({ job, ended }: Pick<FollowedJob, 'job' | 'ended'>) {
     if (!job || (!ended && !isActive(job) && job.status !== 'failed')) {
@@ -31,7 +31,9 @@ export function LatestJob({ job, ended }: Pick<FollowedJob, 'job' | 'ended'>) {
                     {job.error ?? 'Contact an administrator for details.'}
                 </NoticeBox>
             ) : job.status === 'successful' ? (
-                <NoticeBox valid title="Done" />
+                <NoticeBox valid title="Done">
+                    {job.changes && fetched(job.changes)}
+                </NoticeBox>
             ) : !isActive(job) ? (
                 <span className={styles.note}>Cancelled.</span>
             ) : derivation ? (
@@ -67,6 +69,12 @@ function Progress({ job }: { job: DatasetJob }) {
             <div className={styles.note}>{done && total ? `${step} · ${done} of ${total}` : step}</div>
         </>
     )
+}
+
+/** "Fetched 2026-04 to 2026-05." */
+function fetched(changes: NonNullable<DatasetJob['changes']>): string {
+    const ranges = changes.map(({ start, end }) => (start === end ? start : `${start} to ${end}`))
+    return ranges.length > 0 ? `Fetched ${ranges.join(' and ')}.` : 'No new data was added.'
 }
 
 /** What the job does, over the range it was asked for: "Ingesting 2026-01 to latest". */

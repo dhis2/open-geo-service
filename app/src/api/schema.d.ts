@@ -1915,6 +1915,11 @@ export interface components {
          */
         DatasetJob: {
             /**
+             * Changes
+             * @description The periods a successful ingestion or sync wrote, empty when it had no new data to write; null for any other job, and where the periods are not known: a dataset without dates, or a table ingested by range.
+             */
+            changes?: components["schemas"]["PeriodRange"][] | null;
+            /**
              * Created At
              * Format: date-time
              * @description When the job was created.
@@ -3080,6 +3085,16 @@ export interface components {
              * @enum {string}
              */
             status: "adding" | "failed";
+        };
+        /**
+         * PeriodRange
+         * @description Consecutive periods, both ends included.
+         */
+        PeriodRange: {
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
         };
         /**
          * PipelineChange
