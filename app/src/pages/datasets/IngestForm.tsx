@@ -172,7 +172,7 @@ function IngestForm({ sourceId, defaults, held }: { sourceId: string; defaults: 
                 )}
             </div>
             <div className={styles.formActions}>
-                <Button primary={!held} type="submit" disabled={ingest.isPending || busy}>
+                <Button primary type="submit" disabled={ingest.isPending || busy}>
                     {held ? 'Ingest again' : 'Add dataset'}
                 </Button>
                 <span className={styles.note}>
