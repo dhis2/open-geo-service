@@ -76,7 +76,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--spacers-dp4);
-    margin-top: auto;
     padding-top: var(--spacers-dp8);
 }
 /* A card's state, above its title, as wide as its text. */
@@ -106,7 +105,6 @@
     height: 100%;
 }
 .group .tile {
-    flex: 1;
     height: auto;
 }
 .variants {
