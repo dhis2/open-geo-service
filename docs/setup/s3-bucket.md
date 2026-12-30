@@ -26,8 +26,8 @@ infrastructure. On Kubernetes, a StatefulSet with one replica and a persistent v
   before it kills the process. Set `stop_grace_period: 60s` on the service in the compose
   file, or `terminationGracePeriodSeconds: 60` on Kubernetes. A writer killed before the
   release leaves the lease unreleased, so the next start needs
-  `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. An ingest started from the Data sources page streams
-  its progress until it ends, and the stop waits for it.
+  `GEOSERVICE_TAKE_OVER_WRITER_LEASE=1`. A `POST /ingestions` sent without
+  `Prefer: respond-async` answers only when the ingest ends, and the stop waits for it.
 
 ## The writer lease in the bucket
 

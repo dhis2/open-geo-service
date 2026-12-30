@@ -247,7 +247,7 @@ def test_two_templates_with_one_provider_name_keep_their_own_data_source_box(
 
     # The scheduled temperature template is read first; the precipitation box must not borrow its link.
     assert nodes["source:era5_precip_monthly"].label == "ERA5-Land Reanalysis"
-    assert nodes["source:era5_precip_monthly"].href == "/app/data-sources/era5_precip_monthly"
+    assert nodes["source:era5_precip_monthly"].href == "/app/datasets/era5_precip_monthly"
 
 
 def test_a_pipeline_that_reads_nothing_still_draws_its_workflow_and_destination(

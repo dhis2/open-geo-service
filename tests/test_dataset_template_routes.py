@@ -18,7 +18,9 @@ import xarray as xr
 from fastapi.testclient import TestClient
 
 from open_geo_service import config as api_config
+from open_geo_service import storage
 from open_geo_service.data_accessor.services import accessor
+from open_geo_service.storage import layout
 
 
 @pytest.fixture(autouse=True)
@@ -130,6 +132,17 @@ def test_get_data_raises_a_typed_error_when_no_source_exists(monkeypatch: pytest
 
     with pytest.raises(accessor.DatasetDataUnavailable, match="has no ingested data"):
         accessor.get_data({"id": "never_ingested", "period_type": "daily"})
+
+
+def test_a_first_ingestion_that_failed_leaves_the_data_source_readable(client: TestClient) -> None:
+    """It creates the repository before it fetches, so one that failed at once leaves it without data."""
+    store = layout.raster_store("chirps3_precipitation_daily")
+    store.parent.mkdir(parents=True)
+    storage.open_or_create_repository(store)
+
+    response = client.get("/data-sources/chirps3_precipitation_daily")
+    assert response.status_code == 200, response.text
+    assert response.json()["has_data"] is False
 
 
 def test_reading_data_still_fails_while_describing_it_does_not(monkeypatch: pytest.MonkeyPatch) -> None:

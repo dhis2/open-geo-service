@@ -309,7 +309,7 @@ def test_a_derived_dataset_recomputes_each_range_its_input_changed_one_at_a_time
 def test_an_operator_creates_and_reruns_a_derived_dataset_by_ingesting_it(
     instance: _Instance, monkeypatch: pytest.MonkeyPatch, client: Any, mounted_client_factory: MountedClientFactory
 ) -> None:
-    """`POST /ingestions` runs the recipe, as the data source page does; the dataset then keeps current (CLIM-2072)."""
+    """`POST /ingestions` runs the recipe, as the dataset's page does; the dataset then keeps current (CLIM-2072)."""
     from types import SimpleNamespace
 
     from open_geo_service.ingestions import services as ingestion_services

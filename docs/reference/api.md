@@ -119,7 +119,8 @@ With `Prefer: respond-async` the ingestion runs as a background job. The answer 
 `successful`, `failed` or `cancelled`), its progress, and its result or `error`.
 `DELETE /ingestions/jobs/{job_id}` asks it to stop, and answers `202`: a job stops at its next
 checkpoint. Syncs and feature collection
-refreshes sent with the same header are jobs at the same path.
+refreshes sent with the same header are jobs at the same path. To follow a dataset rather than one
+job, use [`GET /datasets/{dataset_id}/latest-job`](#the-latest-job).
 
 A [derived data source](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe), such as an anomaly an instance defines in its `plugins_dir`,
 with a recipe is created the same way, after its inputs have been ingested and published:
@@ -184,17 +185,24 @@ openEO publication or table write under an id a dataset of another kind holds is
 
 `GET /datasets` lists the managed datasets: rasters, feature collections and tables. A dataset
 the caller may not read is not among `items`; it is named, by id and title only, in
-`restricted`:
+`restricted`. A dataset still being added for the first time is in `pending`:
 
 ```json
 {
   "kind": "DatasetList",
   "items": [ { "dataset_id": "chirps3_precipitation_daily", "...": "as in the ingestion response" } ],
   "restricted": [],
+  "pending": [
+    { "id": "chirps3_precipitation_monthly", "name": "Precipitation (CHIRPS3, monthly)", "itemType": "coverage", "status": "adding" }
+  ],
   "stored_bytes": 52428800,
   "unsized": 0
 }
 ```
+
+`status` in `pending` comes from the data source's [latest job](#the-latest-job): `adding` while it
+runs or waits to, and `failed` when it failed, which only operators are told. Deleting a dataset
+keeps its jobs, so one deleted after a failed sync is listed as `failed` until it is added again.
 
 Worth knowing about a dataset record:
 
@@ -230,6 +238,27 @@ serve the newest published one, as does `main` in a raster's repository.
 only; see [Private data](../security/restricting-data-access.md#private-data). `PUT` is `409` while authentication is
 off, and works on an id nothing has been ingested to yet, so data can be restricted before its
 first version exists.
+
+### The latest job
+
+`GET /datasets/{dataset_id}/latest-job` returns the job that is writing the dataset, or else the
+last one that did: an ingestion, a sync, a feature collection refresh, a table save, or a run of a
+derived dataset's recipe. It works before the dataset exists, so a first ingestion can be followed
+by anyone who may read the dataset. The answer is `null` when no job has written it, and otherwise
+has:
+
+- `job_id`, and `href`, the job's own address;
+- `process`: what the job does, such as `ingestion`, `sync` or `derivation` (a recipe's run);
+- `status`: as on `/ingestions/jobs/{job_id}`, also for a recipe's run, which is an openEO job;
+- `created_at`, and `progress`, which is empty for a recipe's run;
+- `start` and `end`: the periods asked for. A null `end` means as far as the source goes. A sync has
+  no `start`, and a recipe's run has neither;
+- `changes`: the periods a successful ingestion or sync wrote, as a list of ranges with a `start` and
+  an `end`, empty when there was no new data to write. It is `null` for other jobs, and where the
+  periods are not known: a dataset without dates, or a table ingested by range;
+- `error`: why a failed job failed, for operators only. Anyone else sees that it failed.
+
+A cancelled job is returned only when the dataset has no other, so it does not hide a failure.
 
 ### Thumbnails
 

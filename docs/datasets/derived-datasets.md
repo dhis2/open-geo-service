@@ -13,12 +13,12 @@ ways to make one:
   [Workflows](../analysis/workflows.md#climate-normals)). If no template has the output id,
   `save_result` registers one from the result.
 - **Define it in a template** in the instance's `plugins_dir/rasters/`, with a recipe in
-  `produced_by`. The dataset then has a data source page it can be created from, and a recipe
+  `produced_by`. The dataset can then be created from its page, and a recipe
   with `refresh_on` keeps it current.
 
 This file defines a monthly rainfall normal over 1991-2020 and the anomaly measured against it,
 both from the CHIRPS3 monthly data source. Ingest `chirps3_precipitation_monthly` for 1991 to now,
-create the normal from its data source page, then the anomaly:
+create the normal from its page, then the anomaly:
 
 ```yaml
 # plugins_dir/rasters/rainfall.yaml
@@ -108,7 +108,7 @@ A recipe can run any registered workflow that publishes through `output_dataset_
 one the instance defined itself.
 
 A template with a recipe is listed as ingestable, and an operator creates its dataset the way a
-fetched one is ingested: from its data source page, or with `POST /ingestions` and the template's
+fetched one is ingested: from its page, or with `POST /ingestions` and the template's
 id. Open Geo Service runs the recipe as an openEO batch job and answers `202` with the job in the
 `Location` header: `/jobs/{id}`, an openEO job, where a fetched data source answers with an
 ingestion job under `/ingestions/jobs/{id}`. A recipe with `refresh_on` runs over its input's
@@ -119,7 +119,7 @@ defaults filled in, so a dataset the workflow names itself counts too, as does t
 dataset, whose coverage sets the range. One read by
 `load_collection` or `load_table` must be published, and a feature collection read by
 `load_features` or bound with `from_features` must be ingested. Otherwise the request is refused
-with `409`, and the data source page and list say what the recipe is waiting for. A run also
+with `409`, and the dataset's page says what the recipe is waiting for. A run also
 checks that its workflow still publishes, since it can be edited after startup. `start`, `end`,
 `overwrite` and `publish: false` are refused: every run covers the
 whole range and replaces the dataset, and the workflow always publishes. A narrower run would

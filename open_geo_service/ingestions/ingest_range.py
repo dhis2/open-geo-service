@@ -1,6 +1,6 @@
 """The range an ingestion asks for: whether it needs a start, and what a form offers by default.
 
-Decided here once for `POST /ingestions`, the data source page's form and the data source JSON
+Decided here once for `POST /ingestions`, the dataset page's form and the data source JSON
 (`GET /data-sources/{id}`, its `ingest` object), so the form never offers a blank start that
 the route then refuses, or demands one the route would accept without.
 """

@@ -13,10 +13,12 @@ export function ScheduleControls({
     schedule,
     name,
     deleteLabel = 'Delete schedule',
+    onDeleted,
 }: {
     schedule: Schedule
     name: string
     deleteLabel?: string
+    onDeleted?: () => void
 }) {
     const queryClient = useQueryClient()
     const [confirming, setConfirming] = useState(false)
@@ -33,6 +35,7 @@ export function ScheduleControls({
                 throw new ApiError(response.status, error)
             }
         },
+        onSuccess: (_, action) => action === 'delete' && onDeleted?.(),
         onSettled: () => {
             setConfirming(false)
             // A refused change can still have been saved (409, saved but not applied).

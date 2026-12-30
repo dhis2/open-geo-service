@@ -2,7 +2,7 @@
 
 The inputs come from the workflow itself, with the recipe's arguments and the workflow's
 defaults filled in, so a dataset the workflow names on its own is found as surely as one the
-recipe passes. The Data sources list, the recipe on the page and `POST /ingestions` all ask
+recipe passes. The list of data sources, the recipe on the page and `POST /ingestions` all ask
 `missing_inputs`, so none of them can call a recipe ready that its job would fail to load.
 """
 

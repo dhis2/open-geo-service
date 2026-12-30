@@ -285,11 +285,13 @@ def execute_sync(
     dataset_id: str,
     end: str | None = None,
     publish: bool = True,
+    on_progress: Callable[[int | None, int | None, str | None], None] | None = None,
 ) -> JobExecutionResult:
     """Execute one sync and describe any resulting dataset update."""
     response = services.sync_dataset(
         dataset_id=dataset_id,
         end=end,
         publish=publish,
+        on_progress=on_progress,
     )
     return JobExecutionResult(result=response, events=sync_update_events(dataset_id, response))

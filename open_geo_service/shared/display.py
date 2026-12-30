@@ -11,7 +11,7 @@ its neutral colour on the neutral value: zero for an anomaly, where blue has to 
 normal. A range of two numbers is used as written: its ends are the author's choice, and one who
 wants it centred declares it symmetric.
 
-Decided here once, for the map viewer's STAC render hints, the dataset and data source pages,
+Decided here once, for the map viewer's STAC render hints, the dataset pages,
 and openEO PNG output.
 """
 

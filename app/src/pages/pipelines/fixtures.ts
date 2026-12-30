@@ -240,7 +240,7 @@ export const graph = {
             kind: 'source',
             label: 'CHIRPS v3',
             meta: [],
-            href: '/app/data-sources/rain_monthly',
+            href: '/app/datasets/rain_monthly',
         },
         {
             id: 'dataset:rain_monthly',

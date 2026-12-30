@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from open_geo_service.openeo.schemas import OpenEOJobRecord, OpenEOJobStatus
 from open_geo_service.state import db
@@ -42,6 +42,26 @@ def store_list_jobs() -> list[OpenEOJobRecord]:
     """Return all persisted openEO job records, in the order they were created."""
     rows = db.connection().execute("SELECT record FROM openeo_jobs ORDER BY seq")
     return [_decode(row[0]) for row in rows]
+
+
+def store_list_triggered_jobs(trigger_ids: Collection[str]) -> list[OpenEOJobRecord]:
+    """The jobs these automation triggers created, in the order they were created."""
+    rows = db.connection().execute(
+        "SELECT record FROM openeo_jobs "
+        f"WHERE json_extract(record, '$.trigger_id') IN ({', '.join('?' for _ in trigger_ids)}) ORDER BY seq",
+        list(trigger_ids),
+    )
+    return [_decode(row[0]) for row in rows]
+
+
+def store_list_trigger_ids_with_status(statuses: Collection[OpenEOJobStatus]) -> set[str]:
+    """The automation triggers of the jobs with one of *statuses*, found by the index on status."""
+    rows = db.connection().execute(
+        "SELECT DISTINCT json_extract(record, '$.trigger_id') FROM openeo_jobs "
+        f"WHERE status IN ({', '.join('?' for _ in statuses)})",
+        [status.value for status in statuses],
+    )
+    return {trigger_id for (trigger_id,) in rows if trigger_id}
 
 
 def store_get_job(job_id: str) -> OpenEOJobRecord | None:
