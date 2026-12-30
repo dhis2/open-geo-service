@@ -223,7 +223,7 @@ function RunForm({
             }}
         >
             <div className={styles.formActions}>
-                <Button primary={!held} type="submit" disabled={blocked !== null || run.isPending || busy}>
+                <Button primary type="submit" disabled={blocked !== null || run.isPending || busy}>
                     {held ? 'Run again' : 'Create dataset'}
                 </Button>
                 {blocked?.fault ? (
