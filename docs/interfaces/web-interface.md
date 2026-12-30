@@ -223,8 +223,8 @@ Three panels say where the dataset comes from and how it is kept current:
   shows its progress here to everyone who opens the page, and that it failed until a later one
   succeeds. The dataset can be read as before meanwhile, and keeps its *published* or *unpublished*
   tag.
-- **Derived datasets**: the published datasets computed from it, by the `derived_from` links in
-  their STAC collections, such as an anomaly or a table of values per district. Each is listed with
+- **Derived datasets**: the published datasets computed from it, by the `source_for` links in
+  its STAC collection, such as an anomaly or a table of values per district. Each is listed with
   the workflow that computes it, and tagged *kept up to date* when an update of the dataset it
   follows computes it again, or *fixed* when it does not.
 
@@ -249,9 +249,9 @@ There is no separate console: data is added from the page of the thing it concer
   [described above](#adding-a-dataset), and choose whether to publish it. The page follows the job's
   progress and shows the dataset when it finishes.
 - **Ingest a range again**, folded away under Updates on the page of a raster or table fetched from
-  a provider. Start and end are filled in with the range the dataset holds. A raster gains the
-  periods it lacks, or with **Overwrite if already ingested** is replaced by the range; a table's rows are replaced for
-  the periods it fetches. A published dataset stays published, and cannot be made shorter this way:
+  a provider. Start and end are filled in with the range the dataset holds. A raster is
+  replaced by the range, or with **Overwrite if already ingested** unticked only gains the periods it
+  lacks; a table's rows are replaced for the periods it fetches. For a forecast the box starts unticked. A published dataset stays published, and cannot be made shorter this way:
   to keep a shorter range, delete the dataset through the API and add it again. An unpublished one
   can be published with it.
 - **Refresh** a feature collection from its page: the provider is asked again and what it returns

@@ -57,14 +57,17 @@ function IngestForm({ sourceId, defaults, held }: { sourceId: string; defaults: 
     })
     // The range the dataset holds, so that fetching it again is a click away. Not for a forecast,
     // whose range is past by then: its blank start means from now.
-    const range = held?.start && defaults.direction !== 'future' ? held : defaults
+    const forecast = defaults.direction === 'future'
+    const range = held?.start && !forecast ? held : defaults
     const { control, handleSubmit } = useForm<Values>({
         resolver: zodResolver(schema),
         defaultValues: {
             start: range.start ?? '',
             end: range.end ?? '',
             publish: !held,
-            overwrite: false,
+            // Without it the range the dataset holds has nothing to add, so nothing would be fetched.
+            // A forecast from now on would lose the periods before it.
+            overwrite: Boolean(held) && !table && !forecast,
         },
     })
     const ingest = useMutation({

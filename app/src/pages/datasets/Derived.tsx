@@ -2,30 +2,26 @@ import { Tag } from '@dhis2/ui'
 import { Link } from 'react-router-dom'
 import type { Schemas } from '../../api/client'
 import { useDatasets, useDataSources } from '../../api/queries'
-import { useDerivedFrom } from '../../api/stac'
+import { stacKey, useSourceFor } from '../../api/stac'
 import { Section } from '../../components/Page'
 import { usePipelines } from '../pipelines/api'
 import { recipesOf } from '../workflows/model'
 import { datasetPath, stacPath, type Dataset } from './dataset'
-import { originOf, producingWorkflow, type DataSource } from './dataSource'
+import { producingWorkflow, type DataSource } from './dataSource'
 import styles from './Derived.module.css'
 
 type Item = Schemas['DatasetRecord']
 
-/**
- * The published datasets computed from this one, by the `derived_from` links in their own STAC
- * collections. Only those that can have one are read, so not a dataset fetched from a provider.
- */
+/** The published datasets computed from this one, by the `source_for` links in its STAC collection. */
 export function Derived({ dataset }: { dataset: Dataset }) {
     const datasets = useDatasets()
     const templates = useDataSources()
     const sources = (templates.data ?? []) as unknown as DataSource[]
-    const items = (templates.data && datasets.data?.items ? datasets.data.items : []).filter(
-        (item) => item.dataset_id !== dataset.dataset_id && originOf(item, sources) !== 'primary',
-    )
-    const candidates = items.map(stacPath).filter((path) => path !== undefined)
-    const { derived, loading } = useDerivedFrom(stacPath(dataset), candidates)
-    const found = items.filter((item) => derived.includes(stacPath(item) ?? ''))
+    const derived = useSourceFor(stacPath(dataset))
+    const found = (templates.data && datasets.data?.items ? datasets.data.items : []).filter((item) => {
+        const path = stacPath(item)
+        return path !== undefined && derived.data?.includes(stacKey(path))
+    })
     return (
         <Section title="Derived datasets">
             {found.length > 0 ? (
@@ -35,7 +31,7 @@ export function Derived({ dataset }: { dataset: Dataset }) {
                     ))}
                 </ul>
             ) : (
-                !(loading || datasets.isPending || templates.isPending) && (
+                !(derived.isLoading || datasets.isPending || templates.isPending) && (
                     <span className={styles.note}>Nothing yet.</span>
                 )
             )}
