@@ -1,6 +1,7 @@
 - id: era5land_temperature_monthly
   name: 2m temperature (ERA5-Land, monthly)
-  short_name: 2m temperature
+  variant_of: era5land_temperature_daily
+  short_name: 2m temperature (monthly)
   description: >-
     Monthly mean air temperature 2 m above the ground at 9 km worldwide, aggregated from the
     Earth Data Hub daily archive. Months run in UTC.
@@ -42,7 +43,8 @@
 
 - id: era5land_precipitation_monthly
   name: Precipitation (ERA5-Land, monthly)
-  short_name: Precipitation
+  variant_of: era5land_precipitation_daily
+  short_name: Precipitation (monthly)
   description: >-
     Monthly rainfall total at 9 km worldwide, summed from the Earth Data Hub daily archive. Months
     run in UTC.

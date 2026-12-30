@@ -19,6 +19,7 @@ from xstac import xarray_to_stac
 from open_geo_service.data_accessor.services.accessor import open_icechunk_dataset
 from open_geo_service.data_manager.services.utils import get_time_dim, get_x_y_dims
 from open_geo_service.data_registry.services import datasets as registry_datasets
+from open_geo_service.data_registry.variants import keywords_of
 from open_geo_service.ingestions.schemas import ArtifactRecord
 from open_geo_service.shared.classes import (
     STAC_CLASSIFICATION_EXTENSION,
@@ -39,6 +40,7 @@ from open_geo_service.shared.urls import path_segment
 from open_geo_service.stac import datacube, document_parts, file_fields, provenance
 from open_geo_service.stac import links as stac_links
 from open_geo_service.stac.media_types import ZARR_V3_MEDIA_TYPE, data_group_open_kwargs, zarr_media_type
+from open_geo_service.stac.variants import variant_links
 from open_geo_service.storage import layout
 
 logger = logging.getLogger(__name__)
@@ -115,6 +117,7 @@ def _build_raster_collection(dataset_id: str, artifact: ArtifactRecord, where: s
         )
     template_links.extend(provenance._derived_from(artifact, where))
     template_links.extend(provenance._source_for(artifact.dataset_id, where))
+    template_links.extend(variant_links(artifact.dataset_id, where))
     # As for a feature collection: the original source this collection mirrors, and when the copy
     # was last synced from it. A workflow output names the sources of the data it was made from.
     template_links.extend(provenance._source_links(artifact.dataset_id, source_dataset))
@@ -609,12 +612,12 @@ def _artifact_store_path(artifact: ArtifactRecord) -> str:
 def _keywords(artifact: ArtifactRecord, source_dataset: dict[str, Any]) -> list[str]:
     # `variable` is optional on the record since CLIM-1067, so it is only a keyword when the
     # artifact actually names one. Reached only for a raster, which normally does.
-    keywords = [artifact.dataset_id, *([artifact.variable] if artifact.variable else []), "zarr", "stac"]
+    keywords = [artifact.dataset_id, *([artifact.variable] if artifact.variable else [])]
     for key in ("source", "short_name"):
         value = source_dataset.get(key)
         if isinstance(value, str) and value:
             keywords.append(value)
-    return keywords
+    return list(dict.fromkeys([*keywords, *keywords_of(source_dataset)]))
 
 
 def _open_published_store(artifact: ArtifactRecord) -> xr.Dataset:

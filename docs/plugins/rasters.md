@@ -213,7 +213,7 @@ from the dimension's metadata, so there's nothing extra to configure.
 | ------------ | -------- | ------------------------------------------------------------------------------ |
 | `id`         | Yes      | Unique template identifier. This becomes the dataset ID in the API and names the dataset's files (and, for a table, its folder): lowercase letters, digits, `_` and `-`, starting with a letter |
 | `name`       | Yes      | Full human-readable name shown in API responses and STAC metadata              |
-| `short_name` | No       | Short label used in compact displays                                           |
+| `short_name` | No       | Short label used in compact displays, without the source: `Precipitation`. For a variant, with what sets it apart in brackets: `Precipitation (monthly)`. See [Variants](#variants) |
 | `variable`   | Yes      | Name of the data variable in the Zarr store (e.g. `precip`, `t2m`, `rainfall`) |
 | `source`     | No       | Name of the upstream data source                                               |
 | `source_url` | Yes, with an `ingestion` plugin | The upstream dataset's landing page. Published as the STAC collection's `via` link, which Portolan requires of a collection this instance hosts but did not produce. A derived template (one with `produced_by`) may leave it out: its collection links its inputs' sources |
@@ -221,6 +221,8 @@ from the dimension's metadata, so there's nothing extra to configure.
 | `attribution` | No      | The credit or citation the licence asks for, as the source gives it. Published as the STAC collection's `sci:citation`, and written with the licence to the root of the dataset's store, so a reader that opens the store without the catalogue still has both |
 | `description` | No      | What the dataset holds, in a sentence or two. Published in `GET /data-sources` and the STAC collection, so write it for whoever uses the data |
 | `produced_by` | No      | The workflow that produces a non-ingestable template, or its recipe. See [Derived datasets](#derived-datasets) |
+| `variant_of` | No       | The id of the template this one is a variant of: the same variable from the same source at another period, statistic or resolution. See [Variants](#variants) |
+| `keywords`   | No       | Words that describe the data's subject, such as `air temperature` or `drought`, added to the STAC collection's `keywords`. Not the licence, units or period, which have fields of their own |
 
 **Period and sync**
 
@@ -292,6 +294,39 @@ class ElevationPlugin(BaseDatasetPlugin):
 
 A template without `ingestion.plugin` is not fetched but produced by a workflow, such as an
 anomaly, a normal or a change raster. See [Derived datasets](../datasets/derived-datasets.md).
+
+### Variants
+
+The daily maximum of a variable is the same data as its daily mean, summarised another way, and
+its monthly mean is the same data at another period. Each is a dataset of its own, with its own
+template and store, and a template says which dataset it is a variant of:
+
+```yaml
+- id: era5land_temperature_daily_max
+  name: 2m temperature daily maximum (ERA5-Land)
+  short_name: 2m temperature (daily maximum)
+  variant_of: era5land_temperature_daily
+  cell_methods: "time: maximum"
+```
+
+The dataset it names and its variants are one group, named by that dataset. A variant of a
+variant joins the group of the first. Each published collection of a group links the others as
+`related`, so a client can offer them as one layer with a choice of period and statistic: what
+sets them apart is the period in the time dimension's `step` and the statistic in the variable's
+`cf:cell_methods`, so declare `cell_methods` on each. A variant that differs in neither, such as
+another resolution or a preliminary release, is told apart by its name. A `variant_of` that
+names no template, or leads round in a loop, is warned about at startup and its template listed
+on its own. The web interface lists a group as one entry, and the [Python client](../interfaces/python.md) and
+[JavaScript library](../interfaces/javascript.md) read it with `variants()`.
+
+Give each variant a `short_name` that names the variable, then what differs from the main dataset
+in brackets, without the source: `2m temperature (daily maximum)`, `Precipitation (preliminary)`,
+`Elevation (90 m)`. The main dataset needs no brackets. The web interface lists variants by it, and
+by `name` where a variant has none or shares it with another in its group.
+
+The values of each variant stay in a store of their own rather than as variables of one store:
+daily and monthly data have different time axes, an array holds one cell method as CF requires,
+and each variant can be ingested and made available on its own.
 
 ### Dekads: a period type with no fixed length
 

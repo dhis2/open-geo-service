@@ -177,3 +177,52 @@ test('filters by provider, type and period, apart from the filters of the list i
     const kind = screen.getByRole('group', { name: 'Type' })
     expect(within(kind).getByText('Raster')).toBeTruthy()
 })
+
+test('lists the variants of a dataset on its tile, each with its own state, and alone when only it matches', async () => {
+    const daily = { ...sources[0]!, short_name: 'Precipitation' }
+    const variant = (id: string, name: string, period_type: string, short_name?: string) => ({
+        ...daily,
+        id,
+        name,
+        short_name,
+        period_type,
+        variant_of: daily.id,
+        keywords: ['rainfall'],
+    })
+    const pending = [{ id: 'chirps3_monthly', name: 'CHIRPS3 monthly', itemType: 'coverage', status: 'adding' }]
+    renderApp('/add-dataset', {
+        ...FRAME,
+        'GET /data-sources': [
+            daily,
+            variant('chirps3_monthly', 'CHIRPS3 monthly', 'monthly', 'Precipitation (monthly)'),
+            variant('chirps3_prelim', 'CHIRPS3 preliminary', 'daily', 'Precipitation'),
+            variant('chirps3_pentad', 'CHIRPS3 pentadal', 'pentadal'),
+        ],
+        'GET /datasets': { ...datasets, pending },
+    })
+    const catalog = await screen.findByRole('dialog')
+    // By short name, or by name where another has the same one or there is none.
+    const variants = () => within(catalog).getAllByRole('listitem')
+    const monthly = await within(catalog).findByText('Precipitation (monthly)')
+    expect(variants().map((item) => item.textContent)).toEqual([
+        'Precipitation (monthly)adding',
+        'CHIRPS3 preliminary',
+        'CHIRPS3 pentadal',
+    ])
+    expect(monthly.getAttribute('href')).toBe('/datasets/chirps3_monthly')
+    expect(names(catalog)).toEqual(['Precipitation (CHIRPS3, daily)'])
+    expect(within(catalog).getByText('1 of 1 shown')).toBeTruthy()
+    // The tile is the dataset's own, tagged as such, and green only when its variants are added too.
+    const card = within(catalog).getByRole('heading', { level: 3 }).closest('a')!
+    expect(card.getAttribute('href')).toBe('/datasets/chirps3_precipitation_daily')
+    expect(card.textContent).toMatch(/^added/)
+    expect(within(card).getByText('daily')).toBeTruthy()
+    expect(card.className + card.parentElement!.className).not.toMatch(/added/)
+
+    const search = within(catalog).getByPlaceholderText('Name, provider or variable')
+    fireEvent.change(search, { target: { value: 'monthly' } })
+    expect(names(catalog)).toEqual(['CHIRPS3 monthly'])
+    // By a template's own keywords too, which only the variants have here.
+    fireEvent.change(search, { target: { value: 'rainfall' } })
+    expect(variants().map((item) => item.textContent)).toEqual(['CHIRPS3 preliminary', 'CHIRPS3 pentadal'])
+})

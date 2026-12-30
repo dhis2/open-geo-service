@@ -300,6 +300,51 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     expect(screen.queryByText('Done')).toBeNull()
 })
 
+test('lists the other variants of a dataset, before and after it is added, by name and how far each is', async () => {
+    const template = { itemType: 'coverage', ingestable: true, ingestion: { plugin: 'pkg.Chirps' } }
+    const daily = { ...template, id: 'daily', name: 'Precipitation (CHIRPS3)', short_name: 'Precipitation' }
+    const variant = (id: string, short_name: string) => ({ ...template, id, name: id, short_name, variant_of: 'daily' })
+    const answers = {
+        ...raster,
+        'GET /datasets': {
+            items: [chirps],
+            pending: [{ id: 'prelim', name: 'prelim', itemType: 'coverage', status: 'failed' }],
+        },
+        'GET /data-sources': [
+            daily,
+            { ...chirpsTemplate, ...variant('chirps3_monthly', 'Precipitation (monthly)') },
+            variant('prelim', 'Precipitation (preliminary)'),
+            { ...template, id: 'elevation', name: 'Elevation' },
+        ],
+        'GET /data-sources/daily': daily,
+        'GET /schedules': noSchedules,
+    }
+    const listed = async () => {
+        const section = (await screen.findByRole('heading', { name: 'Variants' })).closest('section')!
+        return within(section)
+            .getAllByRole('listitem')
+            .map((item) => item.textContent)
+    }
+    renderApp('/datasets/chirps3_monthly', answers)
+    expect(await listed()).toEqual(['Precipitation (CHIRPS3)not added', 'Precipitation (preliminary)failed'])
+
+    // The page of the one not added lists this one.
+    fireEvent.click(screen.getByRole('link', { name: 'Precipitation (CHIRPS3)' }))
+    await screen.findByRole('heading', { name: 'Precipitation (CHIRPS3)' })
+    await waitFor(async () =>
+        expect(await listed()).toEqual(['Precipitation (monthly)added', 'Precipitation (preliminary)failed']),
+    )
+    cleanup()
+
+    // A reader server adds nothing, so it lists only the others it holds.
+    renderApp('/datasets/chirps3_monthly', {
+        ...answers,
+        'GET /datasets': { items: [chirps, { ...chirps, dataset_id: 'prelim', source_dataset_id: 'prelim' }] },
+        'GET /account': { ...FRAME['GET /account'], actions_closed: 'reader' },
+    })
+    await waitFor(async () => expect(await listed()).toEqual(['Precipitation (preliminary)added']))
+})
+
 test('ingests a range again, as unpublished as it was, and shows why the last one failed', async () => {
     const requests = renderApp('/datasets/chirps3_monthly', {
         ...raster,

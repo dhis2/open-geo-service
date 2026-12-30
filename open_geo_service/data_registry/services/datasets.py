@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 
 from open_geo_service import config as api_config
-from open_geo_service.data_registry import recipes
+from open_geo_service.data_registry import recipes, variants
 from open_geo_service.ingestions.schemas import parse_declared_artifact_version
 from open_geo_service.shared.provisional import parse_refresh_after
 from open_geo_service.shared.time import SUPPORTED_PERIOD_TYPES
@@ -499,6 +499,8 @@ def _validate_dataset_template(dataset: object, *, source: str) -> None:
             classification_from_template(dataset)
         except ValueError as exc:
             raise ValueError(f"Dataset template '{dataset_id}' in {source}: {exc}") from exc
+    variants.check_variant_of(dataset, where=f"Dataset template '{dataset_id}' in {source}")
+    variants.check_keywords(dataset, where=f"Dataset template '{dataset_id}' in {source}")
     # A misspelt statistic name in `display.range` would otherwise fall back to the default
     # range without a word, so it is refused here, where the author sees it.
     from open_geo_service.shared.display import check_display

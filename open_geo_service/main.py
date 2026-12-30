@@ -192,6 +192,12 @@ async def _services() -> AsyncGenerator[None]:
 
     dataset_access.refuse_restrictions_without_authentication()
     log_plugin_loading()
+    from open_geo_service.data_registry import variants
+    from open_geo_service.data_registry.services import datasets as registry_datasets
+
+    # Warned about rather than refused: a group that does not form costs only its links.
+    for template_id, problem in variants.unresolved(registry_datasets.list_datasets()).items():
+        logger.warning("Dataset template '%s': %s; it is listed on its own", template_id, problem)
     # Before any job is recovered, so no computation starts a dask pool of its own.
     install_shared_dask_pool()
     from open_geo_service.derivations import service as derivations

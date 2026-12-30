@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, unwrap, type Schemas } from '../../api/client'
+import { groupLabels, groupVariants, mainOf } from '../../variants'
 
 // GET /data-sources and GET /data-sources/{id} answer the dataset templates as written, so the
 // schema types them as open objects. These are the fields the pages read.
@@ -68,6 +69,9 @@ export type DataSource = {
     standard_name?: string
     units?: string
     cell_methods?: string
+    /** The data source this one is a variant of: the same variable at another period or statistic. */
+    variant_of?: string
+    keywords?: string[]
     period_type?: string | null
     temporal_direction?: string
     resolution?: string
@@ -106,6 +110,24 @@ export function useDataSource(id: string) {
 /** Whether it can be fetched, or derived by a recipe, here. One whose plugin fails to load is kept: its page says why. */
 export function isOffered(source: DataSource): boolean {
     return source.ingestable || Boolean(source.ingestion_error)
+}
+
+/** A data source and its variants, the main one first, each with what to call it among them. */
+export type VariantGroup = { source: DataSource; label: string }[]
+
+/** The data sources offered here, each group of variants as one. */
+export function variantGroups(sources: DataSource[]): VariantGroup[] {
+    const offered = sources.filter(isOffered)
+    const variantOf = new Map(offered.map((source) => [source.id, source.variant_of]))
+    return groupVariants(
+        offered,
+        (source) => source.id,
+        (source) => mainOf(source.id, (id) => variantOf.get(id)),
+    ).map(({ item, variants }) => {
+        const group = [item, ...variants]
+        const labels = groupLabels(group)
+        return group.map((source) => ({ source, label: labels.get(source.id)! }))
+    })
 }
 
 /** How far a data source's dataset is, by the id of its template, with the dataset's own id. */

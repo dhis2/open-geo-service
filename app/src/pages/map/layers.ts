@@ -210,15 +210,10 @@ export async function showDataset(
     }
     return entry.kind === 'vector'
         ? showFeatures(map, collection, entry, superseded)
-        : showRaster(map, collection, entry.id, superseded)
+        : showRaster(map, collection, superseded)
 }
 
-async function showRaster(
-    map: MapLibreMap,
-    collection: Collection,
-    datasetId: string,
-    superseded: () => boolean,
-): Promise<Shown | null> {
+async function showRaster(map: MapLibreMap, collection: Collection, superseded: () => boolean): Promise<Shown | null> {
     const { repository, branch } = rasterSource(collection)
     const style = rasterStyle(collection)
     const { dimensions } = style
@@ -246,15 +241,12 @@ async function showRaster(
     } catch (error) {
         throw new Error(`Failed to create layer: ${(error as Error).message}`, { cause: error })
     }
-    const source = collection.keywords?.find(
-        (k) => k !== 'zarr' && k !== 'stac' && k !== style.variable && k !== datasetId,
-    )
     // A generated description tells a reader nothing the dataset's name does not.
     const description = collection.description ?? ''
     const generated = description === `Published GeoZarr dataset for ${collection.title}`
     return {
         kind: 'raster',
-        source: source ?? '—',
+        source: sourceOf(collection),
         units: style.units,
         description: generated ? '' : description,
         licence: licenceOf(collection),

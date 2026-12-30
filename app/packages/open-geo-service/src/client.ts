@@ -1,3 +1,4 @@
+import { kindOf } from './assets.js'
 import { headersFor, readCatalog, readCollection, readDataset, readLinked, type ReadOptions } from './catalog.js'
 import type { DimensionState } from './rasters/dimensions.js'
 import type { OpenedRaster } from './rasters/value.js'
@@ -7,6 +8,7 @@ import type { CatalogEntry, Collection } from './stac.js'
 import type { Row } from './tables/columns.js'
 import type { FeatureCollection } from './tables/export.js'
 import { tableStyle, type TableStyle } from './tables/style.js'
+import { describeVariant, type Variant } from './variants.js'
 
 /**
  * An Open Geo Service instance, or a copy of its catalog, by its address: the instance's
@@ -54,6 +56,23 @@ export class GeoService {
      */
     tables(collection: Collection): Promise<Collection[]> {
         return readLinked(collection, 'source_for', 'table', this.#options())
+    }
+
+    /**
+     * A dataset and its variants, the same variable at another period or with another temporal
+     * statistic, each with what tells it apart, in order of title. The variants are the
+     * collections of the same kind its `related` links lead to; one the reader may not open is
+     * left out. A dataset without variants is the only one.
+     */
+    async variants(collection: Collection): Promise<Variant[]> {
+        const kind = kindOf(collection)
+        const others = kind ? await readLinked(collection, 'related', kind, this.#options()) : []
+        return (
+            [collection, ...others]
+                .map(describeVariant)
+                // As the Python client sorts, for any title written in the Basic Multilingual Plane
+                .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
+        )
     }
 
     /**

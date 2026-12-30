@@ -44,7 +44,7 @@ def _build_table_collection(dataset_id: str, artifact: ArtifactRecord, where: st
         title=artifact.dataset_name,
         license=sources.stac_license,
     )
-    collection.extra_fields["keywords"] = [artifact.dataset_id, "table", "parquet", "stac"]
+    collection.extra_fields["keywords"] = [artifact.dataset_id, "table"]
     # When a value last changed: the record is replaced on every write that changes one.
     collection.extra_fields["updated"] = document_parts._stac_datetime(artifact.created_at)
     collection.stac_extensions.append(document_parts.PORTOLAN_SCHEMA)

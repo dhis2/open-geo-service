@@ -6,6 +6,11 @@
       "rel": "child",
       "href": "./rain/collection.json",
       "title": "Rain"
+    },
+    {
+      "rel": "child",
+      "href": "./rain_max/collection.json",
+      "title": "Rain maximum"
     }
   ]
 }

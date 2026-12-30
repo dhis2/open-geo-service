@@ -13,6 +13,7 @@ import pystac
 from fastapi import HTTPException
 
 from open_geo_service import storage
+from open_geo_service.data_registry.variants import keywords_of
 from open_geo_service.features import providers, store, tiles
 from open_geo_service.features import templates as feature_templates
 from open_geo_service.ingestions.schemas import ArtifactRecord, FeatureDetail
@@ -293,10 +294,10 @@ def _feature_collection_description(dataset_id: str, artifact: ArtifactRecord, s
 
 
 def _feature_keywords(artifact: ArtifactRecord, source_dataset: dict[str, Any]) -> list[str]:
-    """Keywords for a feature collection: its own terms, not the raster set's 'zarr'."""
-    keywords = [artifact.dataset_id, "features", "vector", "geoparquet", "stac"]
+    """Keywords for a feature collection: what it is, its source and the template's own."""
+    keywords = [artifact.dataset_id, "features", "vector"]
     for key in ("source", "short_name"):
         value = source_dataset.get(key)
         if isinstance(value, str) and value:
             keywords.append(value)
-    return keywords
+    return list(dict.fromkeys([*keywords, *keywords_of(source_dataset)]))

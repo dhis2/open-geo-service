@@ -187,7 +187,8 @@ const chirps = {
     title: 'Precipitation (CHIRPS3, monthly)',
     description: 'Monthly rainfall total over land.',
     license: 'CC-BY-4.0',
-    keywords: ['zarr', 'stac', 'precip', 'CHIRPS v3'],
+    keywords: ['chirps3_monthly', 'precip'],
+    providers: [{ name: 'CHIRPS v3', roles: ['producer'] }],
     assets: { icechunk: { href: './icechunk/repo', type: 'application/vnd.zarr+icechunk', roles: ['data'] } },
     renders: {
         default: { colormap: { 0: '#ffffff', 255: '#0000ff' }, rescale: [[0, 499.7]] },

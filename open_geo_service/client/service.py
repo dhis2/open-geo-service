@@ -15,6 +15,7 @@ from open_geo_service.client.assets import kind_of, parquet_asset
 from open_geo_service.client.catalog import read_catalog, with_absolute_hrefs
 from open_geo_service.client.rasters import open_icechunk, raster_source
 from open_geo_service.client.tables import read_features, read_rows
+from open_geo_service.client.variants import describe_variant
 
 if TYPE_CHECKING:
     import geopandas as gpd
@@ -170,9 +171,26 @@ class GeoService:
         refuses, such as a restricted table the reader may not open, is left out; any other
         failure raises.
         """
-        tables: list[dict[str, Any]] = []
-        for link in self._collection_of(dataset).get("links") or []:
-            if link.get("rel") != "source_for" or not link.get("href"):
+        return self._linked(self._collection_of(dataset), "source_for", "table")
+
+    def variants(self, dataset: str | dict[str, Any]) -> list[dict[str, Any]]:
+        """A dataset and its variants, by its id or collection, in order of title.
+
+        The variants are the same variable at another period or with another temporal statistic:
+        the collections of the same kind its ``related`` links lead to, one the server refuses
+        left out. Each is a dict of its ``title``, ``period``, ``statistic`` and ``collection``;
+        a dataset without variants is the only one.
+        """
+        collection = self._collection_of(dataset)
+        kind = kind_of(collection)
+        others = self._linked(collection, "related", kind) if kind else []
+        return sorted((describe_variant(c) for c in [collection, *others]), key=lambda v: v["title"])
+
+    def _linked(self, collection: dict[str, Any], rel: str, kind: str) -> list[dict[str, Any]]:
+        """The collections of *kind* the *rel* links of *collection* lead to, those the server refuses left out."""
+        found: list[dict[str, Any]] = []
+        for link in collection.get("links") or []:
+            if link.get("rel") != rel or not link.get("href"):
                 continue
             try:
                 linked = self.collection(link["href"])
@@ -180,9 +198,9 @@ class GeoService:
                 if error.response.status_code in _REFUSED:
                     continue
                 raise
-            if kind_of(linked) == "table":
-                tables.append(linked)
-        return tables
+            if kind_of(linked) == kind:
+                found.append(linked)
+        return found
 
     def _collection_of(self, dataset: str | dict[str, Any]) -> dict[str, Any]:
         """A dataset's collection, from its id, its entry in ``datasets()``, or the collection itself."""

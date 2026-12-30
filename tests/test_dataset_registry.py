@@ -5,6 +5,7 @@ import pytest
 
 from open_geo_service import config as api_config
 from open_geo_service import plugin_discovery
+from open_geo_service.data_registry import variants
 from open_geo_service.data_registry.services import datasets
 
 
@@ -112,6 +113,62 @@ def test_dataset_registry_rejects_unsupported_sync_kind(
 
     with pytest.raises(ValueError, match="unsupported sync.kind 'sometimes'"):
         datasets.list_datasets()
+
+
+@pytest.mark.parametrize(
+    ("declared", "message"),
+    [
+        ("variant_of: grouped", "'variant_of' names the template itself"),
+        ("variant_of: [daily]", "'variant_of' must be the id of another dataset template"),
+        ("variant_of: a/b", "invalid variant_of 'a/b'"),
+        ("keywords: heat", "'keywords' must be a list of words"),
+        ("keywords: [heat, '']", "'keywords' must be a list of words"),
+    ],
+)
+def test_dataset_registry_rejects_a_malformed_variant_of_or_keywords(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, declared: str, message: str
+) -> None:
+    (tmp_path / "grouped.yaml").write_text(
+        f"""
+- id: grouped
+  name: Grouped
+  variable: value
+  period_type: daily
+  {declared}
+  sync:
+    kind: static
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(datasets, "CONFIGS_DIR", tmp_path)
+
+    with pytest.raises(ValueError, match=message.replace("[", r"\[")):
+        datasets.list_datasets()
+
+
+def test_a_variant_of_that_leads_nowhere_is_found() -> None:
+    templates = [
+        {"id": "a", "variant_of": "b"},
+        {"id": "b", "variant_of": "a"},
+        {"id": "typo", "variant_of": "missing"},
+        {"id": "daily"},
+        {"id": "monthly", "variant_of": "daily"},
+    ]
+    assert variants.unresolved(templates) == {
+        "a": "'variant_of' leads round in a loop",
+        "b": "'variant_of' leads round in a loop",
+        "typo": "'variant_of' names 'missing', which no dataset template has",
+    }
+
+
+def test_every_built_in_variant_has_a_short_name_of_its_own_in_its_group() -> None:
+    templates = {template["id"]: template for template in datasets.list_datasets()}
+    groups: dict[str, list[str]] = {}
+    for dataset_id, template in templates.items():
+        groups.setdefault(variants.main_of(dataset_id, templates.get), []).append(template.get("short_name", ""))
+    assert any(len(names) > 1 for names in groups.values())
+    for main, names in groups.items():
+        assert all(names) and len(set(names)) == len(names), (main, names)
 
 
 def test_dataset_registry_rejects_blank_sync_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

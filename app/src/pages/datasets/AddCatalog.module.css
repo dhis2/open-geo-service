@@ -99,3 +99,43 @@
 .modal.modal.modal {
     width: 960px;
 }
+/* A dataset's link and, below it, its variants. */
+.group {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+.group .tile {
+    flex: 1;
+    height: auto;
+}
+.variants {
+    padding: 0 var(--spacers-dp12) var(--spacers-dp12);
+    color: var(--colors-grey700);
+    font-size: 13px;
+}
+.variants ul {
+    margin: var(--spacers-dp4) 0 0;
+    padding-left: var(--spacers-dp16);
+    list-style: disc;
+}
+.variants li + li {
+    margin-top: var(--spacers-dp4);
+}
+/* Quieter than a link in text: the tile's own dataset comes first. */
+.variants a {
+    color: var(--colors-grey800);
+    text-decoration-color: var(--colors-grey400);
+    text-underline-offset: 2px;
+}
+.variants a:hover,
+.variants a:focus-visible {
+    color: var(--colors-blue700);
+    text-decoration-color: currentColor;
+}
+.variants .variant {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacers-dp8);
+}

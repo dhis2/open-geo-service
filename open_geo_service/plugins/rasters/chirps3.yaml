@@ -54,6 +54,7 @@
 # its own history with nothing to say which values were provisional.
 - id: chirps3_precipitation_daily_prelim
   name: Precipitation (CHIRPS3, preliminary)
+  variant_of: chirps3_precipitation_daily
   short_name: Precipitation (preliminary)
   description: >-
     Daily rainfall total over land at 5 km, a few days after it falls, for the current month too.
@@ -104,7 +105,8 @@
 
 - id: chirps3_precipitation_monthly
   name: Precipitation (CHIRPS3, monthly)
-  short_name: Precipitation
+  variant_of: chirps3_precipitation_daily
+  short_name: Precipitation (monthly)
   description: >-
     Monthly rainfall total over land at 5 km, from satellite estimates calibrated against station
     observations, from 1981 onwards.

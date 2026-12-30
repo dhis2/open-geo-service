@@ -15,6 +15,12 @@
         "kind": "raster"
       },
       {
+        "id": "rain_max",
+        "title": "Rain maximum",
+        "href": "https://geoservice.example/nepal/stac/rasters/rain_max/collection.json",
+        "kind": "raster"
+      },
+      {
         "id": "districts",
         "title": "Districts",
         "href": "https://geoservice.example/nepal/stac/vectors/districts/collection.json",
@@ -30,6 +36,27 @@
     "tables": {
       "rain": [
         "Rain by district"
+      ]
+    },
+    "variants": {
+      "rain": [
+        {
+          "title": "Rain",
+          "period": "P1M",
+          "statistic": "sum"
+        },
+        {
+          "title": "Rain maximum",
+          "period": "P1M",
+          "statistic": "maximum"
+        }
+      ],
+      "districts": [
+        {
+          "title": "Districts",
+          "period": null,
+          "statistic": null
+        }
       ]
     },
     "values": {

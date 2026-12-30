@@ -42,7 +42,8 @@
 
 - id: era5land_temperature_daily_min
   name: 2m temperature daily minimum (ERA5-Land)
-  short_name: Minimum 2m temperature
+  variant_of: era5land_temperature_daily
+  short_name: 2m temperature (daily minimum)
   description: >-
     Daily minimum air temperature 2 m above the ground at 9 km worldwide, aggregated from the
     hourly CDS geo-chunked ARCO archive. Days run in UTC.
@@ -81,7 +82,8 @@
 
 - id: era5land_temperature_daily_max
   name: 2m temperature daily maximum (ERA5-Land)
-  short_name: Maximum 2m temperature
+  variant_of: era5land_temperature_daily
+  short_name: 2m temperature (daily maximum)
   description: >-
     Daily maximum air temperature 2 m above the ground at 9 km worldwide, aggregated from the
     hourly CDS geo-chunked ARCO archive. Days run in UTC.
@@ -241,7 +243,8 @@
 
 - id: era5land_relative_humidity_daily_min
   name: 2m relative humidity daily minimum (ERA5-Land)
-  short_name: Minimum relative humidity
+  variant_of: era5land_relative_humidity_daily
+  short_name: Relative humidity (daily minimum)
   description: >-
     Daily minimum relative humidity 2 m above the ground at 9 km worldwide. Computed for each
     hour from the hourly 2 m temperature and dewpoint in the CDS geo-chunked ARCO archive, then
@@ -280,7 +283,8 @@
 
 - id: era5land_relative_humidity_daily_max
   name: 2m relative humidity daily maximum (ERA5-Land)
-  short_name: Maximum relative humidity
+  variant_of: era5land_relative_humidity_daily
+  short_name: Relative humidity (daily maximum)
   description: >-
     Daily maximum relative humidity 2 m above the ground at 9 km worldwide. Computed for each
     hour from the hourly 2 m temperature and dewpoint in the CDS geo-chunked ARCO archive, then

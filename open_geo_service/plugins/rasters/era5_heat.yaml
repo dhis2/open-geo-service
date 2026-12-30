@@ -40,7 +40,8 @@
 
 - id: era5heat_utci_daily_max
   name: Universal Thermal Climate Index (ERA5-Heat, daily maximum)
-  short_name: Maximum UTCI
+  variant_of: era5heat_utci_daily
+  short_name: UTCI (daily maximum)
   variable: utci
   description: >-
     Daily maximum of the Universal Thermal Climate Index (UTCI): how hot or cold the outdoors feels
@@ -77,7 +78,8 @@
 
 - id: era5heat_utci_daily_min
   name: Universal Thermal Climate Index (ERA5-Heat, daily minimum)
-  short_name: Minimum UTCI
+  variant_of: era5heat_utci_daily
+  short_name: UTCI (daily minimum)
   variable: utci
   description: >-
     Daily minimum of the Universal Thermal Climate Index (UTCI): how hot or cold the outdoors feels
