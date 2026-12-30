@@ -57,7 +57,7 @@ def validate_schedule_target(template: dict[str, Any] | None, dataset_id: str) -
         raise ValueError(
             f"Dataset {dataset_id!r} cannot be synced on a schedule yet: it is a forecast stored by "
             "the date it predicts, and a sync keeps the values already stored for those dates. To "
-            "refresh it, ingest it again from its data source page with Overwrite checked."
+            "refresh it, use 'Ingest a range again' on its page with 'Overwrite if already ingested' ticked."
         )
     sync = template.get("sync")
     if not isinstance(sync, dict) or sync.get("kind") == "static":
