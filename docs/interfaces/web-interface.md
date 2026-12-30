@@ -49,9 +49,9 @@ stays listed, tagged *failed*, for operators, who can open it to see why and try
 **Add dataset** offers rasters, feature collections and tables by name with their provider,
 description and details, searched and filtered by provider, type and period. Datasets it already
 holds are in their place in green, tagged *added*, and those it is adding greyed out, tagged
-*adding*; one whose first attempt failed is tagged *failed*, for operators. Each opens its page. The [variants](../plugins/rasters.md#variants)
-of a dataset, such as its monthly totals, are listed on its tile under *Also available*, each with its own
-tag, and the tile is green only when all of them are added. A derived dataset whose
+*adding*; one whose first attempt failed is tagged *failed*, for operators. Each opens its page. The
+[variants](../plugins/rasters.md#variants) of a dataset, such as its monthly totals, are listed on its tile
+under *Also available*, each with its own tag, and the tile is green only when all of them are added. A derived dataset whose
 template holds a recipe is offered too, tagged *derived*, with the workflow that computes it in
 place of the provider. A warning above its title says *missing workflow* or *invalid workflow* when the recipe cannot run as it stands. The former Data
 sources address, `/app/data-sources`, leads here.
@@ -225,6 +225,9 @@ Three panels say where the dataset comes from and how it is kept current:
   shows its progress here to everyone who opens the page, then which periods it fetched
   or that no new data was added, and that it failed until a later one succeeds. The dataset can be read as before meanwhile, and keeps its *published* or *unpublished*
   tag.
+- **Variants**: the other datasets of its [group](../plugins/rasters.md#variants), such as the daily
+  one of a monthly dataset, each tagged *added*, *adding*, *failed* or *not added*. Also shown before
+  the dataset is added.
 - **Derived datasets**: the published datasets computed from it, by the `source_for` links in
   its STAC collection, such as an anomaly or a table of values per district. Each is listed with
   the workflow that computes it, and tagged *kept up to date* when an update of the dataset it

@@ -18,6 +18,7 @@ import { LatestJob } from './LatestJob'
 import { LicencePanel } from './LicencePanel'
 import { Source } from './Source'
 import { Updates } from './Updates'
+import { Variants } from './Variants'
 import styles from './DatasetPage.module.css'
 
 /**
@@ -121,6 +122,7 @@ function Detail({ dataset, template, job, added }: { dataset: Dataset; template:
                             <Updates dataset={dataset} template={template} job={added ? null : job} />
                         </Section>
                         <Access dataset={dataset} onMap={onMap} />
+                        <Variants sourceId={dataset.source_dataset_id || dataset.dataset_id} />
                         <Derived dataset={dataset} />
                     </>
                 }

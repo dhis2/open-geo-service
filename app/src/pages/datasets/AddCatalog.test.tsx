@@ -179,11 +179,12 @@ test('filters by provider, type and period, apart from the filters of the list i
 })
 
 test('lists the variants of a dataset on its tile, each with its own state, and alone when only it matches', async () => {
-    const daily = { ...sources[0]!, cell_methods: 'time: sum' }
-    const variant = (id: string, name: string, period_type: string) => ({
+    const daily = { ...sources[0]!, short_name: 'Precipitation' }
+    const variant = (id: string, name: string, period_type: string, short_name?: string) => ({
         ...daily,
         id,
         name,
+        short_name,
         period_type,
         variant_of: daily.id,
         keywords: ['rainfall'],
@@ -193,17 +194,21 @@ test('lists the variants of a dataset on its tile, each with its own state, and 
         ...FRAME,
         'GET /data-sources': [
             daily,
-            variant('chirps3_monthly', 'CHIRPS3 monthly', 'monthly'),
-            variant('chirps3_prelim', 'CHIRPS3 preliminary', 'daily'),
+            variant('chirps3_monthly', 'CHIRPS3 monthly', 'monthly', 'Precipitation (monthly)'),
+            variant('chirps3_prelim', 'CHIRPS3 preliminary', 'daily', 'Precipitation'),
+            variant('chirps3_pentad', 'CHIRPS3 pentadal', 'pentadal'),
         ],
         'GET /datasets': { ...datasets, pending },
     })
     const catalog = await screen.findByRole('dialog')
-    // Named by period and statistic, or by name where another has the same.
+    // By short name, or by name where another has the same one or there is none.
     const variants = () => within(catalog).getAllByRole('listitem')
-    await within(catalog).findByText('Monthly total')
-    expect(variants().map((item) => item.textContent)).toEqual(['Monthly totaladding', 'CHIRPS3 preliminary'])
-    const monthly = within(catalog).getByText('Monthly total')
+    const monthly = await within(catalog).findByText('Precipitation (monthly)')
+    expect(variants().map((item) => item.textContent)).toEqual([
+        'Precipitation (monthly)adding',
+        'CHIRPS3 preliminary',
+        'CHIRPS3 pentadal',
+    ])
     expect(monthly.getAttribute('href')).toBe('/datasets/chirps3_monthly')
     expect(names(catalog)).toEqual(['Precipitation (CHIRPS3, daily)'])
     expect(within(catalog).getByText('1 of 1 shown')).toBeTruthy()
@@ -219,5 +224,5 @@ test('lists the variants of a dataset on its tile, each with its own state, and 
     expect(names(catalog)).toEqual(['CHIRPS3 monthly'])
     // By a template's own keywords too, which only the variants have here.
     fireEvent.change(search, { target: { value: 'rainfall' } })
-    expect(variants().map((item) => item.textContent)).toEqual(['Daily total'])
+    expect(variants().map((item) => item.textContent)).toEqual(['CHIRPS3 preliminary', 'CHIRPS3 pentadal'])
 })

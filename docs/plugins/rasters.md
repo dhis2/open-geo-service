@@ -213,7 +213,7 @@ from the dimension's metadata, so there's nothing extra to configure.
 | ------------ | -------- | ------------------------------------------------------------------------------ |
 | `id`         | Yes      | Unique template identifier. This becomes the dataset ID in the API and names the dataset's files (and, for a table, its folder): lowercase letters, digits, `_` and `-`, starting with a letter |
 | `name`       | Yes      | Full human-readable name shown in API responses and STAC metadata              |
-| `short_name` | No       | Short label used in compact displays                                           |
+| `short_name` | No       | Short label used in compact displays, without the source: `Precipitation`. For a variant, with what sets it apart in brackets: `Precipitation (monthly)`. See [Variants](#variants) |
 | `variable`   | Yes      | Name of the data variable in the Zarr store (e.g. `precip`, `t2m`, `rainfall`) |
 | `source`     | No       | Name of the upstream data source                                               |
 | `source_url` | Yes, with an `ingestion` plugin | The upstream dataset's landing page. Published as the STAC collection's `via` link, which Portolan requires of a collection this instance hosts but did not produce. A derived template (one with `produced_by`) may leave it out: its collection links its inputs' sources |
@@ -304,6 +304,7 @@ template and store, and a template says which dataset it is a variant of:
 ```yaml
 - id: era5land_temperature_daily_max
   name: 2m temperature daily maximum (ERA5-Land)
+  short_name: 2m temperature (daily maximum)
   variant_of: era5land_temperature_daily
   cell_methods: "time: maximum"
 ```
@@ -315,9 +316,13 @@ sets them apart is the period in the time dimension's `step` and the statistic i
 `cf:cell_methods`, so declare `cell_methods` on each. A variant that differs in neither, such as
 another resolution or a preliminary release, is told apart by its name. A `variant_of` that
 names no template, or leads round in a loop, is warned about at startup and its template listed
-on its own. The web interface lists a group as one
-entry, and the [Python client](../interfaces/python.md) and
+on its own. The web interface lists a group as one entry, and the [Python client](../interfaces/python.md) and
 [JavaScript library](../interfaces/javascript.md) read it with `variants()`.
+
+Give each variant a `short_name` that names the variable, then what differs from the main dataset
+in brackets, without the source: `2m temperature (daily maximum)`, `Precipitation (preliminary)`,
+`Elevation (90 m)`. The main dataset needs no brackets. The web interface lists variants by it, and
+by `name` where a variant has none or shares it with another in its group.
 
 The values of each variant stay in a store of their own rather than as variables of one store:
 daily and monthly data have different time axes, an array holds one cell method as CF requires,

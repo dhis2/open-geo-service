@@ -115,12 +115,12 @@
     font-size: 13px;
 }
 .variants ul {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacers-dp4);
     margin: var(--spacers-dp4) 0 0;
-    padding: 0;
-    list-style: none;
+    padding-left: var(--spacers-dp16);
+    list-style: disc;
+}
+.variants li + li {
+    margin-top: var(--spacers-dp4);
 }
 /* Quieter than a link in text: the tile's own dataset comes first. */
 .variants a {
@@ -133,7 +133,7 @@
     color: var(--colors-blue700);
     text-decoration-color: currentColor;
 }
-.variants li {
+.variants .variant {
     display: flex;
     align-items: center;
     justify-content: space-between;

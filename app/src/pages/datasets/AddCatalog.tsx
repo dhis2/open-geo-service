@@ -11,20 +11,19 @@ import {
     Tag,
 } from '@dhis2/ui'
 import { useState, type ReactNode } from 'react'
-import { timeStatistic, unitLabel } from 'open-geo-service'
+import { unitLabel } from 'open-geo-service'
 import { Link } from 'react-router-dom'
 import { useDatasets, useDataSources } from '../../api/queries'
 import { Loaded } from '../../components/Page'
 import { datasetKind, type DatasetKind } from '../../format'
-import { groupVariants, mainOf, variantLabels, type Grouped } from '../../variants'
 import { datasetPath } from './dataset'
 import {
     featureLevel,
     isDerived,
-    isOffered,
     producingWorkflow,
     progressBySource,
     providerNames,
+    variantGroups,
     type DataSource,
     type Progress,
 } from './dataSource'
@@ -35,8 +34,9 @@ import { StageTag } from './StageTag'
 type Item = {
     id: string
     sourceId: string
-    variantOf?: string
     name: string
+    /** What it is called on the tile of the dataset it is a variant of. */
+    label: string
     /** Who provides it, or which workflow computes it. */
     origin: string
     /** Empty for a derived dataset, which has no provider of its own. */
@@ -45,7 +45,6 @@ type Item = {
     kind: DatasetKind
     chips: string[]
     period: string
-    statistic: string | null
     status: DataSource['status']
     /** How far it is; none while it is only offered. */
     state?: Progress['state']
@@ -55,8 +54,9 @@ type Item = {
 /**
  * The datasets this instance can add, from the data sources (GET /data-sources): fetched from a
  * provider, or derived by a recipe. Those it holds are kept in their place in green, and those it is
- * adding greyed out. The variants of a dataset are listed on its tile, each with its own state. Each opens the dataset's page, which has the form that adds it. Opens over the
- * Datasets page, whose filters are in the address, so its own are not.
+ * adding greyed out. The variants of a dataset are listed on its tile, each with its own state. Each
+ * opens the dataset's page, which has the form that adds it. Opens over the Datasets page, whose
+ * filters are in the address, so its own are not.
  */
 export function AddCatalog({ onClose }: { onClose: () => void }) {
     const sources = useDataSources()
@@ -95,22 +95,17 @@ function Browser({
     const [kind, setKind] = useState('all')
     const [period, setPeriod] = useState('all')
 
-    const cards = sources.filter(isOffered).map((source) => describe(source, progress.get(source.id)))
-    const shown = cards.filter(
-        (c) =>
-            (!text || c.search.includes(text.toLowerCase())) &&
-            (provider === 'all' || c.providers.includes(provider)) &&
-            (kind === 'all' || c.kind === kind) &&
-            (period === 'all' || c.period === period),
+    const groups = variantGroups(sources).map((group) =>
+        group.map(({ source, label }) => describe(source, label, progress.get(source.id))),
     )
-    const variantOf = new Map(cards.map((c) => [c.sourceId, c.variantOf]))
-    const grouped = (items: Item[]) =>
-        groupVariants(
-            items,
-            (c) => c.sourceId,
-            (c) => mainOf(c.sourceId, (id) => variantOf.get(id)),
-        )
-    const groups = grouped(shown)
+    const cards = groups.flat()
+    const matches = (c: Item) =>
+        (!text || c.search.includes(text.toLowerCase())) &&
+        (provider === 'all' || c.providers.includes(provider)) &&
+        (kind === 'all' || c.kind === kind) &&
+        (period === 'all' || c.period === period)
+    // A group is shown by those that match, headed by the first of them.
+    const shown = groups.map((group) => group.filter(matches)).filter((group) => group.length > 0)
     return (
         <>
             <ModalContent>
@@ -153,13 +148,13 @@ function Browser({
                 ) : shown.length === 0 ? (
                     <p>No datasets match.</p>
                 ) : (
-                    <Tiles cards={groups} />
+                    <Tiles groups={shown} />
                 )}
             </ModalContent>
             <ModalActions>
                 <div className={styles.actions}>
                     <span className={styles.count} aria-live="polite">
-                        {groups.length} of {grouped(cards).length} shown
+                        {shown.length} of {groups.length} shown
                     </span>
                     {close}
                 </div>
@@ -198,7 +193,7 @@ function Filter({
     )
 }
 
-function describe(source: DataSource, progress: Progress | undefined): Item {
+function describe(source: DataSource, label: string, progress: Progress | undefined): Item {
     const kind = datasetKind(source.itemType)
     const level = kind === 'vector' ? featureLevel(source) : ''
     const period = source.period_type ?? ''
@@ -210,8 +205,8 @@ function describe(source: DataSource, progress: Progress | undefined): Item {
     return {
         id: progress?.id ?? source.id,
         sourceId: source.id,
-        variantOf: source.variant_of,
         name: source.name || source.id,
+        label,
         origin,
         providers,
         description: (source.description ?? '').split(/\s+/).join(' ').trim(),
@@ -226,27 +221,34 @@ function describe(source: DataSource, progress: Progress | undefined): Item {
             source.license?.label ?? '',
         ].filter(Boolean),
         period,
-        statistic: timeStatistic(source.cell_methods),
         status: source.status,
         state: progress?.state,
-        search: [source.name, source.id, origin, source.source, source.variable, ...(source.keywords ?? [])]
+        search: [
+            source.name,
+            source.short_name,
+            source.id,
+            origin,
+            source.source,
+            source.variable,
+            ...(source.keywords ?? []),
+        ]
             .join(' ')
             .toLowerCase(),
     }
 }
 
-function Tiles({ cards }: { cards: Grouped<Item>[] }) {
+function Tiles({ groups }: { groups: Item[][] }) {
     return (
         <div className={styles.tiles}>
-            {cards.map(({ item, variants }) => (
-                <Card key={item.id}>
+            {groups.map(([item, ...variants]) => (
+                <Card key={item!.id}>
                     {variants.length > 0 ? (
-                        <Group item={item} variants={variants} />
+                        <Group item={item!} variants={variants} />
                     ) : (
                         <Tile
-                            item={item}
+                            item={item!}
                             className={
-                                item.state === 'added' ? styles.added : item.state === 'adding' ? styles.adding : ''
+                                item!.state === 'added' ? styles.added : item!.state === 'adding' ? styles.adding : ''
                             }
                         />
                     )}
@@ -259,17 +261,18 @@ function Tiles({ cards }: { cards: Grouped<Item>[] }) {
 /** A dataset, then its variants, each with its own state. Green only when there is none left to add. */
 function Group({ item, variants }: { item: Item; variants: Item[] }) {
     const items = [item, ...variants]
-    const labels = variantLabels(items).slice(1)
     return (
         <div className={`${styles.group} ${items.every(({ state }) => state === 'added') ? styles.added : ''}`}>
             <Tile item={item} />
             <div className={styles.variants}>
                 Also available:
                 <ul>
-                    {variants.map((variant, index) => (
+                    {variants.map((variant) => (
                         <li key={variant.id}>
-                            <Link to={datasetPath(variant.id)}>{labels[index]}</Link>
-                            <State item={variant} />
+                            <span className={styles.variant}>
+                                <Link to={datasetPath(variant.id)}>{variant.label}</Link>
+                                <State item={variant} />
+                            </span>
                         </li>
                     ))}
                 </ul>

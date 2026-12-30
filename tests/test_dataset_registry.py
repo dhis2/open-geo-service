@@ -161,6 +161,16 @@ def test_a_variant_of_that_leads_nowhere_is_found() -> None:
     }
 
 
+def test_every_built_in_variant_has_a_short_name_of_its_own_in_its_group() -> None:
+    templates = {template["id"]: template for template in datasets.list_datasets()}
+    groups: dict[str, list[str]] = {}
+    for dataset_id, template in templates.items():
+        groups.setdefault(variants.main_of(dataset_id, templates.get), []).append(template.get("short_name", ""))
+    assert any(len(names) > 1 for names in groups.values())
+    for main, names in groups.items():
+        assert all(names) and len(set(names)) == len(names), (main, names)
+
+
 def test_dataset_registry_rejects_blank_sync_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A blank version reads as 'none declared' and would silently disable release detection."""
     registry_file = tmp_path / "blank_sync_version.yaml"

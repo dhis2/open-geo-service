@@ -106,7 +106,7 @@
 - id: chirps3_precipitation_monthly
   name: Precipitation (CHIRPS3, monthly)
   variant_of: chirps3_precipitation_daily
-  short_name: Precipitation
+  short_name: Precipitation (monthly)
   description: >-
     Monthly rainfall total over land at 5 km, from satellite estimates calibrated against station
     observations, from 1981 onwards.

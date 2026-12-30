@@ -1,5 +1,3 @@
-import { capitalise } from './format'
-
 /**
  * Data sources gathered with their variants: the same variable from the same source at another
  * period or with another temporal statistic. A dataset template names the one it is a variant of
@@ -41,12 +39,16 @@ export function groupVariants<T>(items: T[], idOf: (item: T) => string, groupOf:
 }
 
 /**
- * What tells each variant of a group apart, such as `Daily maximum`: its period and statistic,
- * or its name where it has neither or one before it has the same. A sum reads as a total.
+ * What a group's datasets are called where they are listed together: the main dataset, which comes
+ * first, by its name, and a variant by its short name, such as `Precipitation (monthly)`, or its
+ * name where it has no short name or shares it with another in the group.
  */
-export function variantLabels(variants: { name: string; period: string | null; statistic: string | null }[]): string[] {
-    const labels = variants.map((v) =>
-        [v.period, v.statistic === 'sum' ? 'total' : v.statistic].filter(Boolean).join(' '),
+export function groupLabels(group: { id: string; name?: string; short_name?: string }[]): Map<string, string> {
+    const shortNames = group.map((member) => member.short_name)
+    return new Map(
+        group.map(({ id, name, short_name }, i) => {
+            const unique = short_name && shortNames.indexOf(short_name) === shortNames.lastIndexOf(short_name)
+            return [id, (i > 0 && unique ? short_name : name) || id]
+        }),
     )
-    return labels.map((label, i) => (label && labels.indexOf(label) === i ? capitalise(label) : variants[i]!.name))
 }

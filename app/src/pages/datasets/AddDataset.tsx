@@ -17,6 +17,7 @@ import { LicencePanel } from './LicencePanel'
 import { RecipeSection, RunRecipe } from './RecipeSection'
 import { SourceStatus } from './SourceStatus'
 import { StageTag, type Stage } from './StageTag'
+import { Variants } from './Variants'
 import styles from './AddDataset.module.css'
 import page from './DatasetPage.module.css'
 
@@ -66,6 +67,7 @@ function Detail({ source, followed }: { source: DataSource; followed: FollowedJo
                 side={
                     <>
                         {source.itemType === 'coverage' && <DisplayPanel template={source} />}
+                        <Variants sourceId={source.id} />
                         <Section title="Links">
                             <LinkButtons>
                                 <a href={instanceUrl(`/data-sources/${encodeURIComponent(source.id)}`)}>
