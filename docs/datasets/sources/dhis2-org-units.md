@@ -71,7 +71,7 @@ grow too large for a laptop. For a table, keep to the top levels, here districts
     level: [2, 3]
 ```
 
-**3. Fetch it** with **Fetch** on the data source page, or `POST /features/districts/refresh` (add
+**3. Fetch it** with **Add dataset** on its page, or `POST /features/districts/refresh` (add
 `Prefer: respond-async` to run it as a background job). Fetch again when the hierarchy changes in
 DHIS2.
 

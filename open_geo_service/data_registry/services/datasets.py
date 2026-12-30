@@ -187,8 +187,8 @@ def ingestability(template: dict[str, Any]) -> tuple[bool, str | None]:
     The one place that decides it. True for a derived template with a recipe, which
     `POST /ingestions` runs instead of fetching (CLIM-2072). False without a reason for a
     template with neither a plugin nor a recipe; False with the reason when the plugin it names
-    cannot be loaded or does not fit the template (`plugin_load_error`). The listing, the data
-    source page and the ingest routes all decide from this; `is_fetched` says only which way.
+    cannot be loaded or does not fit the template (`plugin_load_error`). The listing, the
+    dataset's page and the ingest routes all decide from this; `is_fetched` says only which way.
     """
     if recipes.recipe(template) is not None:
         return True, None

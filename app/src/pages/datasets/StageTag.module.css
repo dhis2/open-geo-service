@@ -1,0 +1,20 @@
+/* Doubled to outrank Tag's own `div` rule. */
+.notAdded.notAdded {
+    background: transparent;
+    border: 1px dashed var(--colors-grey500);
+    color: var(--colors-grey700);
+}
+/* Still going on, so it pulses. */
+.adding {
+    animation: pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse {
+    50% {
+        background-color: color-mix(in srgb, var(--colors-blue200) 83%, var(--colors-blue100));
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .adding {
+        animation: none;
+    }
+}

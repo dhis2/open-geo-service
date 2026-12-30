@@ -6,11 +6,14 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from starlette.responses import Response
 
 from open_geo_service import storage
+from open_geo_service.auth.middleware import principal_of
 from open_geo_service.extents.services import get_extent_or_404
 from open_geo_service.ingestions import access, deletion, services
 from open_geo_service.ingestions.access_policy import DatasetAccess
 from open_geo_service.ingestions.ingest_range import ensure_not_shortened, ensure_start_given
 from open_geo_service.ingestions.job_submission import INGESTION_JOB_HREF_BASE, prefers_async, submit_sync_job
+from open_geo_service.ingestions.latest_job import DatasetJob, latest_job
+from open_geo_service.ingestions.pending import list_datasets_with_pending
 from open_geo_service.ingestions.schemas import (
     CreateIngestionRequest,
     DatasetDetailRecord,
@@ -165,9 +168,9 @@ def get_ingestion(ingestion_id: str) -> IngestionResponse:
 # kept out of the OpenAPI schema so each operation is listed once.
 @datasets_router.get("", response_model=DatasetListResponse)
 @datasets_router.head("", response_model=DatasetListResponse, include_in_schema=False)
-def list_datasets() -> DatasetListResponse:
-    """List managed datasets."""
-    return services.list_datasets()
+def list_datasets(request: Request) -> DatasetListResponse:
+    """List managed datasets, and those being added."""
+    return list_datasets_with_pending(principal_of(request))
 
 
 @datasets_router.get("/{dataset_id}", response_model=DatasetDetailRecord)
@@ -175,6 +178,18 @@ def list_datasets() -> DatasetListResponse:
 def get_dataset(dataset_id: str) -> DatasetDetailRecord:
     """Get managed dataset metadata and available versions."""
     return services.get_dataset_or_404(dataset_id)
+
+
+@datasets_router.get("/{dataset_id}/latest-job", response_model=DatasetJob | None)
+def get_dataset_latest_job(dataset_id: str, request: Request) -> DatasetJob | None:
+    """The job writing the dataset now, or else the last that did, to whoever may read the dataset.
+
+    An ingestion, a sync, a feature collection refresh, a table save, or a run of a derived
+    dataset's recipe. The dataset need not exist yet, so a first ingestion can be followed. Null
+    when no job has written the dataset. A job that was cancelled is returned only when there is no
+    other. Everyone sees that a job failed, and operators why.
+    """
+    return latest_job(dataset_id, principal_of(request))
 
 
 @datasets_router.get("/{dataset_id}/access", response_model=DatasetAccess)

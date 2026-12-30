@@ -23,9 +23,9 @@ import {
 import styles from './Workflows.module.css'
 
 /**
- * One workflow (GET /process_graphs/{id}): what it does, its parameters, the datasets it
- * produces and the recipes that run it when their input updates (both from GET /data-sources),
- * linked when GET /datasets holds them.
+ * One workflow (GET /process_graphs/{id}): what it does, its parameters, and, of the datasets this
+ * instance holds (GET /datasets), those it produced and those whose recipe runs it when their input
+ * updates (both from GET /data-sources).
  */
 export function WorkflowPage() {
     const { id = '' } = useParams()
@@ -101,10 +101,11 @@ function Produces({ workflow, results }: { workflow: Workflow; results: string[]
         <Section title="Produces">
             <Loaded query={sources} what="the data sources">
                 {(list) => {
-                    const outputs = workflowOutputs(list).filter((o) => o.workflow === workflow.id)
+                    const outputs = workflowOutputs(list, datasets.data?.items).filter(
+                        (o) => o.workflow === workflow.id,
+                    )
                     if (outputs.length > 0) {
-                        const held = new Set((datasets.data?.items ?? []).map((d) => d.dataset_id))
-                        return <OutputList outputs={outputs} held={held} />
+                        return <OutputList outputs={outputs} />
                     }
                     return <Muted>{results.length > 0 ? `${results.join(', ')}.` : 'No result is declared.'}</Muted>
                 }}
@@ -113,12 +114,12 @@ function Produces({ workflow, results }: { workflow: Workflow; results: string[]
     )
 }
 
-function OutputList({ outputs, held }: { outputs: Output[]; held: Set<string> }) {
+function OutputList({ outputs }: { outputs: Output[] }) {
     return (
         <ul className={styles.plain}>
             {outputs.map((o) => (
                 <li key={o.id}>
-                    {held.has(o.id) ? <Link to={`/datasets/${encodeURIComponent(o.id)}`}>{o.name}</Link> : o.name}
+                    <Link to={`/datasets/${encodeURIComponent(o.id)}`}>{o.name}</Link>
                 </li>
             ))}
         </ul>

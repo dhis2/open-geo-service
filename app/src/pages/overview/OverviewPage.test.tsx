@@ -12,11 +12,13 @@ const routes = {
             { dataset_id: 'districts', dataset_name: 'Districts', itemType: 'feature' },
         ],
         restricted: [],
+        pending: [{ id: 'stations', name: 'Stations', itemType: 'feature', status: 'adding' }],
         // One dataset was written before sizes were recorded.
         stored_bytes: 3 * 1024 * 1024,
         unsized: 1,
     },
     'GET /data-sources': [
+        { id: 'stations', itemType: 'feature', ingestable: true },
         { id: 'chirps3_precipitation_daily', itemType: 'coverage', ingestable: true },
         { id: 'spi_monthly', itemType: 'coverage', ingestable: false },
         { id: 'districts', itemType: 'feature', ingestable: true },
@@ -35,8 +37,8 @@ test('counts what the instance holds and describes the instance, with its extent
     renderApp('/', routes)
     expect(await screen.findByText('Sierra Leone')).toBeTruthy()
     expect(stat('Datasets')).toBe('2')
-    // Only the data sources this instance can fetch.
-    expect(stat('Data sources')).toBe('3')
+    // Whether or not they are held or being added, but not a template with no recipe.
+    expect(stat('Available datasets')).toBe('4')
     expect(stat('Workflows')).toBe('1')
     expect(stat('Data stored')).toBe('At least 3.0 MB')
 

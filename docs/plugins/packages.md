@@ -81,7 +81,7 @@ Then restart Open Geo Service: it reads the installed entry points once per proc
 every package in the `open_geo_service.plugins` group and loads its raster, vector and table
 dataset templates, its table schemas, its `@feature_provider` functions, its `@process`
 functions, its workflows and its export plugins. The package's data sources then appear at
-`GET /data-sources` and on the **Data sources** page, and can be ingested like any built-in one.
+`GET /data-sources` and under **Add dataset** in the web app, and can be ingested like any built-in one.
 A plugin in the instance's `plugins_dir` with the same id replaces the package's one (see
 [Folder layout](index.md#folder-layout)).
 

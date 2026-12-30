@@ -178,6 +178,8 @@ def test_a_restricted_dataset_is_named_to_everyone_and_read_by_its_readers(
     jobs_store.create_job_record(job)
     assert client.get("/ingestions/jobs/sync-rain", headers=ALICE).status_code == 200
     assert client.get("/ingestions/jobs/sync-rain", headers=BOB).status_code == 403
+    assert client.get("/datasets/rain/latest-job", headers=ALICE).json()["job_id"] == "sync-rain"
+    assert client.get("/datasets/rain/latest-job", headers=BOB).status_code == 403
 
     # A policy can be set before anything is ingested under the id, so no first version is public.
     _restrict(client, "rain_later", ["token:notebook"])

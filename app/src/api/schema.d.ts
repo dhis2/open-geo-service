@@ -235,7 +235,7 @@ export interface paths {
         };
         /**
          * List Datasets
-         * @description List managed datasets.
+         * @description List managed datasets, and those being added.
          */
         get: operations["list_datasets_datasets_get"];
         put?: never;
@@ -324,6 +324,31 @@ export interface paths {
          *     provider does not issue one.
          */
         get: operations["get_dataset_credentials_datasets__dataset_id__credentials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/latest-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dataset Latest Job
+         * @description The job writing the dataset now, or else the last that did, to whoever may read the dataset.
+         *
+         *     An ingestion, a sync, a feature collection refresh, a table save, or a run of a derived
+         *     dataset's recipe. The dataset need not exist yet, so a first ingestion can be followed. Null
+         *     when no job has written the dataset. A job that was cancelled is returned only when there is no
+         *     other. Everyone sees that a job failed, and operators why.
+         */
+        get: operations["get_dataset_latest_job_datasets__dataset_id__latest_job_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1885,6 +1910,57 @@ export interface components {
          */
         DatasetItemType: "feature" | "coverage" | "table";
         /**
+         * DatasetJob
+         * @description The latest job writing a dataset: an ingestion, sync, refresh or table save, or a run of its recipe.
+         */
+        DatasetJob: {
+            /**
+             * Changes
+             * @description The periods a successful ingestion or sync wrote, empty when it had no new data to write; null for any other job, and where the periods are not known: a dataset without dates, or a table ingested by range.
+             */
+            changes?: components["schemas"]["PeriodRange"][] | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the job was created.
+             */
+            created_at: string;
+            /**
+             * End
+             * @description The last period asked for; null for the latest, and for a recipe's run.
+             */
+            end?: string | null;
+            /**
+             * Error
+             * @description Why a failed job failed; null for a caller who is not an operator.
+             */
+            error?: string | null;
+            /**
+             * Href
+             * @description Where the job itself is; a recipe's run is an openEO job, for operators only.
+             */
+            href: string;
+            /**
+             * Job Id
+             * @description The job's id.
+             */
+            job_id: string;
+            /**
+             * Process
+             * @description What the job does, such as 'ingestion', 'sync' or 'derivation'.
+             */
+            process: string;
+            /** @description How far the job is; empty for a recipe's run, which reports none. */
+            progress: components["schemas"]["JobProgress"];
+            /**
+             * Start
+             * @description The first period asked for; null for none, and for a sync or a recipe's run.
+             */
+            start?: string | null;
+            /** @description The job's status, in the terms of `/ingestions/jobs` for either kind. */
+            status: components["schemas"]["JobStatus"];
+        };
+        /**
          * DatasetListResponse
          * @description Envelope response for managed datasets.
          */
@@ -1940,6 +2016,11 @@ export interface components {
              * @example DatasetList
              */
             kind: string;
+            /**
+             * Pending
+             * @description Datasets being added for the first time and, for operators, those whose latest attempt failed; `GET /datasets/{dataset_id}/latest-job` says more.
+             */
+            pending?: components["schemas"]["PendingDataset"][];
             /**
              * Restricted
              * @description Restricted datasets the caller may not read, by id and title only; reading them needs sign-in as one of their readers.
@@ -2980,6 +3061,40 @@ export interface components {
              * @enum {string}
              */
             value_kind: "string" | "integer" | "number" | "boolean";
+        };
+        /**
+         * PendingDataset
+         * @description A dataset on its way, as a listing names it: a job is adding it, or failed to.
+         */
+        PendingDataset: {
+            /**
+             * Id
+             * @description The id the dataset will have, which is its data source's.
+             */
+            id: string;
+            /** @description What the dataset will hold, as on a dataset record. */
+            itemType: components["schemas"]["DatasetItemType"];
+            /**
+             * Name
+             * @description The data source's name.
+             */
+            name: string;
+            /**
+             * Status
+             * @description `adding` while a job runs or waits to; `failed` when the latest one failed.
+             * @enum {string}
+             */
+            status: "adding" | "failed";
+        };
+        /**
+         * PeriodRange
+         * @description Consecutive periods, both ends included.
+         */
+        PeriodRange: {
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
         };
         /**
          * PipelineChange
@@ -4399,6 +4514,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["S3ReadCredentials"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dataset_latest_job_datasets__dataset_id__latest_job_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetJob"] | null;
                 };
             };
             /** @description Validation Error */

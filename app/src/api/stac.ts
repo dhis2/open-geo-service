@@ -15,6 +15,7 @@ export type StacLink = { rel: string; href: string; title?: string }
 /** A provider, with the processing extension's fields this instance writes on its `processor` entry. */
 export type StacProvider = {
     name: string
+    url?: string
     roles?: string[]
     'processing:lineage'?: string
     'processing:expression'?: { format: string; expression: unknown }
@@ -31,6 +32,8 @@ export function geoService(): GeoService {
 export type StacCollection = {
     description?: string
     license?: string
+    /** The credit to give. */
+    'sci:citation'?: string
     assets?: Record<string, StacAsset>
     links?: StacLink[]
     providers?: StacProvider[]
