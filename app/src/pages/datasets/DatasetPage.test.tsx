@@ -59,6 +59,7 @@ const synced = {
     start: null,
     end: null,
     progress: { message: 'Completed' },
+    changes: null as { start: string; end: string }[] | null,
     error: null,
 }
 
@@ -192,7 +193,14 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
         'GET /datasets/rain_anomaly/latest-job': { ...synced, job_id: 'job-3', created_at: '2026-12-06T10:00:00Z' },
         'GET /datasets/chirps3_monthly/latest-job': () => latest,
         'POST /sync/chirps3_monthly': () => {
-            latest = { ...synced, job_id: 'job-2' }
+            latest = {
+                ...synced,
+                job_id: 'job-2',
+                changes: [
+                    { start: '2024-02', end: '2024-02' },
+                    { start: '2024-04', end: '2024-05' },
+                ],
+            }
             return accepted()
         },
     })
@@ -277,6 +285,7 @@ test('describes a raster dataset with what its template adds, and syncs it as a 
     fireEvent.click(screen.getByRole('button', { name: 'Start sync' }))
     // How the sync goes is said under it.
     expect((await screen.findByText('Done')).closest('section')).toBe(updated.closest('section'))
+    expect(screen.getByText('Fetched 2024-02 and 2024-04 to 2024-05.')).toBeTruthy()
     expect(requests.find((r) => r.call === 'POST /sync/chirps3_monthly')?.body).toEqual({
         end: '2024-05',
         publish: true,

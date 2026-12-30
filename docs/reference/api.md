@@ -253,6 +253,9 @@ has:
 - `created_at`, and `progress`, which is empty for a recipe's run;
 - `start` and `end`: the periods asked for. A null `end` means as far as the source goes. A sync has
   no `start`, and a recipe's run has neither;
+- `changes`: the periods a successful ingestion or sync wrote, as a list of ranges with a `start` and
+  an `end`, empty when there was no new data to write. It is `null` for other jobs, and where the
+  periods are not known: a dataset without dates, or a table ingested by range;
 - `error`: why a failed job failed, for operators only. Anyone else sees that it failed.
 
 A cancelled job is returned only when the dataset has no other, so it does not hide a failure.

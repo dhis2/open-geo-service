@@ -80,7 +80,17 @@ def test_the_job_at_work_comes_first_then_how_the_last_one_ended(client: TestCli
 
     # A feature collection's refresh names its collection.
     _native("refresh", 5, JobStatus.SUCCESSFUL, {"collection_id": "districts"})
-    assert latest("districts")["job_id"] == "refresh"
+    refresh = latest("districts")
+    assert (refresh["job_id"], refresh["changes"]) == ("refresh", None)
+
+    # Whether a dataset without dates was written again, or which of a table's periods were, is not recorded.
+    temporal = {"start": "2026-01", "end": "2026-03"}
+    elevation = {"item_type": "coverage", "extent": {"temporal": {"start": None, "end": None}}}
+    _native("static", 6, JobStatus.SUCCESSFUL, {"dataset_id": "elevation"}, result={"dataset": elevation})
+    assert latest("elevation")["changes"] is None
+    cases = {"item_type": "table", "extent": {"temporal": temporal}}
+    _native("table", 7, JobStatus.SUCCESSFUL, {"dataset_id": "cases"}, result={"dataset": cases})
+    assert latest("cases")["changes"] is None
 
 
 def test_a_job_is_followed_by_every_reader_and_its_failure_explained_to_operators(

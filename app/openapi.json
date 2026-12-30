@@ -684,6 +684,21 @@
    "DatasetJob": {
     "description": "The latest job writing a dataset: an ingestion, sync, refresh or table save, or a run of its recipe.",
     "properties": {
+     "changes": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/PeriodRange"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The periods a successful ingestion or sync wrote, empty when it had no new data to write; null for any other job, and where the periods are not known: a dataset without dates, or a table ingested by range.",
+      "title": "Changes"
+     },
      "created_at": {
       "description": "When the job was created.",
       "format": "date-time",
@@ -3034,6 +3049,25 @@
      "status"
     ],
     "title": "PendingDataset",
+    "type": "object"
+   },
+   "PeriodRange": {
+    "description": "Consecutive periods, both ends included.",
+    "properties": {
+     "end": {
+      "title": "End",
+      "type": "string"
+     },
+     "start": {
+      "title": "Start",
+      "type": "string"
+     }
+    },
+    "required": [
+     "start",
+     "end"
+    ],
+    "title": "PeriodRange",
     "type": "object"
    },
    "PipelineChange": {

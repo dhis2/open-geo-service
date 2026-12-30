@@ -220,8 +220,8 @@ Three panels say where the dataset comes from and how it is kept current:
   run made it, with the openEO process that ran.
 - **Updates**: its sync schedule, when it was last updated, and how to fetch or compute it again
   (see [Ingesting and syncing data](#ingesting-and-syncing-data)). A sync, refresh or run under way
-  shows its progress here to everyone who opens the page, and that it failed until a later one
-  succeeds. The dataset can be read as before meanwhile, and keeps its *published* or *unpublished*
+  shows its progress here to everyone who opens the page, then which periods it fetched
+  or that no new data was added, and that it failed until a later one succeeds. The dataset can be read as before meanwhile, and keeps its *published* or *unpublished*
   tag.
 - **Derived datasets**: the published datasets computed from it, by the `source_for` links in
   its STAC collection, such as an anomaly or a table of values per district. Each is listed with
@@ -251,9 +251,10 @@ There is no separate console: data is added from the page of the thing it concer
 - **Ingest a range again**, folded away under Updates on the page of a raster or table fetched from
   a provider. Start and end are filled in with the range the dataset holds. A raster is
   replaced by the range, or with **Overwrite if already ingested** unticked only gains the periods it
-  lacks; a table's rows are replaced for the periods it fetches. For a forecast the box starts unticked. A published dataset stays published, and cannot be made shorter this way:
-  to keep a shorter range, delete the dataset through the API and add it again. An unpublished one
-  can be published with it.
+  lacks; a table's rows are replaced for the periods it fetches. For a
+  forecast the box starts unticked. A published dataset stays published, and cannot be made shorter
+  this way: to keep a shorter range, delete the dataset through the API and add it again. An
+  unpublished one can be published with it.
 - **Refresh** a feature collection from its page: the provider is asked again and what it returns
   replaces the collection.
 - **Run again** on the page of a derived dataset with a recipe: the workflow runs over the whole
