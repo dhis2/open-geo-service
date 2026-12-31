@@ -14,8 +14,8 @@ import { instanceUrl } from '../../app/config'
 import { Actions, useMayOperate } from '../../components/Actions'
 import { Code, Loaded, PageHeader, Section } from '../../components/Page'
 import { capitalise, dateTime } from '../../format'
-import { AutomationTabs } from '../pipelines/AutomationTabs'
 import { datasetPath, scheduleDescription, useSchedules, type Schedule, type ScheduleList } from './dataset'
+import { DatasetTabs } from './DatasetTabs'
 import { ScheduleControls, scheduleState } from './ScheduleControls'
 import styles from './Schedules.module.css'
 
@@ -24,12 +24,10 @@ export function SchedulesPage() {
     const query = useSchedules()
     return (
         <>
-            <AutomationTabs current="schedules" />
-            <div className={styles.tabPanel}>
-                <Loaded query={query} what="the schedules">
-                    {(status) => <Schedules status={status} />}
-                </Loaded>
-            </div>
+            <DatasetTabs />
+            <Loaded query={query} what="the schedules">
+                {(status) => <Schedules status={status} />}
+            </Loaded>
         </>
     )
 }

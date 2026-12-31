@@ -23,16 +23,22 @@ scheduled — see the [API reference](../reference/api.md).
 ## The overview and the collections
 
 Every page carries the same navigation on the left (a row of tabs on a narrow screen), and each
-entry is a page of its own, an address that can be bookmarked and shared.
+entry is a page of its own, an address that can be bookmarked and shared. Datasets has
+two tabs, **Datasets** and **Schedules**.
 
 | Page                      | What it shows                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Overview** (`/app/`)    | The instance's extent on a globe, counts of its datasets, of all it can hold and of workflows, the data its datasets store, plus access mode and version |
 | **Datasets** (`/app/datasets`) | The data this instance holds or is adding, with temporal coverage and status |
 | **Add a dataset** (`/app/add-dataset`) | The datasets this instance can add, in a window over the Datasets page, opened with **Add dataset**. Selecting one opens its [dataset page](#the-dataset-page-appdatasetsdataset_id), which has the form that adds it |
-| **Pipelines** (`/app/pipelines`) | Configured workflow delivery, with pipeline diagrams and a secondary global view of dataset sync schedules |
-| **Workflows** (`/app/workflows`) | Each workflow and what it makes: a published dataset or an exported file. Datasets saved by openEO jobs, and those of workflows not registered here, are listed below the workflows |
-| **Processes** (`/app/processes`) | The processes this instance can run, tagged by origin and filterable by it                                                       |
+| **Schedules** (`/app/schedules`) | A tab of Datasets: when each dataset is checked for new data |
+| **Workflows** (`/app/workflows`) | Each workflow and what it makes, a published dataset or an exported file; one that can be run from its page is tagged *Run here*. Datasets saved by openEO jobs, and those of workflows not registered here, are listed below the workflows |
+| **Processes** (`/app/processes`) | Opened from **processing steps** in the Workflows page's introduction, in a window over it: the steps workflows are made of, to look up, tagged by origin and filterable by it |
+| **Pipelines** (`/app/pipelines`) | The pipelines that run a workflow on each update, or by hand, and send the result on, each with its diagram |
+
+**Go to openEO Editor**, at the top of the Workflows page, opens the
+openEO editor, which runs any workflow and is where new ones are written. A workflow saved there is
+listed on the Workflows page, to whoever saved it and to operators.
 
 The overview counts the collections and links to them rather than listing them, so the root
 stays small however much the instance holds.
@@ -72,43 +78,46 @@ a reader server the endpoints that refuse are marked.
 
 ### The workflow page (`/app/workflows/{workflow_id}`)
 
-Selecting a workflow opens its page: what it does, including its usage example, whether it
-publishes a dataset or exports a file, its parameters with their types and defaults, the
-datasets it has produced on this instance, and the derived datasets whose
-recipe runs it again when their input is updated. The process graph itself is at
+Selecting a workflow opens its page, which says whether it publishes a dataset or exports a file
+and has three tabs. **Description** has what it does, including its usage example, the datasets it
+has produced on this instance, and the derived datasets whose recipe runs it again when their input
+is updated. **Parameters** lists its parameters with their types and defaults, and **Run** runs it.
+The open tab is kept in the address (`?tab=run`). The process graph itself is at
 `/process_graphs/{workflow_id}`.
 
 A workflow a pipeline can run, one that returns values per area such as
-`aggregate_by_features`, has a **Run** form with a field per parameter, as the pipeline form has,
+`aggregate_by_features`, has a form in its **Run** tab with a field per parameter, as the pipeline form has,
 and a range, From and To, which is optional where the workflow's interval is: leave it empty for a
 dataset with no time axis, such as elevation. The run goes through `POST /result` while the page waits, and stores nothing: its
-values are shown as a table, to three decimals and with each area's name beside its id
+values are shown as a table, the first ten rows and up to a hundred with **Show more**, to three decimals and with each area's name beside its id
 (`GET /features/{collection_id}/names`), with the full CSV to download. A feature
 collection is loaded by id in the graph the page sends, as a pipeline loads it, rather than sent
-as geometry. Running takes a signed-in user where authentication is on. Under a run's values, **Keep these
-values** offers an operator two ways to keep them. **Keep it up to date** opens the pipeline form with the run's inputs bound and the `table` destination. **Run and
-save to table** saves the values once instead, for values wanted once or with no period
-(`POST /tables`): it asks for the table's id and name, runs the workflow again on the server with
+as geometry. Running takes a signed-in user where authentication is on. An operator
+also has **Create pipeline** beside **Run**, for values computed again each time the dataset is
+updated: it opens the pipeline form with the inputs filled in so far and the `table` destination,
+with or without a run first. Beside **Download CSV**, **Save results to a table** saves a run's
+values once instead, for values wanted once or with no period
+(`POST /tables`): it opens a window that asks for the table's id and name, runs the workflow again on the server with
 the run's inputs, as a job whose progress it shows, and links to the table when it is done. Leaving
 Name blank keeps the name of a table saved before. Saved again with From and To, the values replace
 the periods wholly inside them, and a period they cover in part keeps only the rows the run lacks;
 saved without them, or to a table with no period, they replace the whole table. A table a pipeline
 keeps refuses the save, and so does a period a later run has written since, with the reason shown.
-Other workflows cannot yet be started from the page.
+Other workflows cannot yet be started from the page; their **Run** tab opens the openEO editor
+with the workflow's parameters to fill in, and **Create Batch Job** there runs it. **View steps in
+openEO Editor**, in the Description tab, shows any workflow's steps as a diagram, which can be
+changed and saved as a workflow of your own.
 
-### The process page (`/app/processes/{process_id}`)
+### A process (`/app/processes/{process_id}`)
 
-Selecting a process opens its page: its description, origin and categories, its parameters
+Selecting a process shows it in the same window: its description, origin and categories, its parameters
 and return value, the workflows on this instance that use it, and its reference links. The
 process description itself is at `/processes/{process_id}`.
 
-### Pipelines and schedules (`/app/pipelines`)
+### Pipelines (`/app/pipelines`)
 
-The primary navigation has one **Pipelines** entry, with two tabs: **Pipelines**, where it opens,
-and **Schedules**, a global operational view of dataset sync schedules. A schedule still belongs
-to its dataset and is configured on that dataset's page; placing the list here does not make it
-part of a pipeline. The Pipelines tab shows each pipeline as a diagram, or as a table with
-**List**.
+The Pipelines page shows each pipeline as a diagram, or as a table with **List**.
+**Create pipeline** opens the form for a new one; it is not shown on a reader server.
 
 A pipeline's diagram draws the end-to-end data journey left to right: data source, datasets and
 feature collections, workflows, derived datasets, and destination. The pipeline is the whole
@@ -132,7 +141,7 @@ started, retried and delivered is described in [Pipelines](../automation/pipelin
 
 ### The Schedules page (`/app/schedules`)
 
-The Schedules page lists everything on the instance's clock. It holds one kind, a sync
+The Schedules page, a tab of Datasets, lists everything on the instance's clock. It holds one kind, a sync
 schedule: at each check time Open Geo Service submits a sync job, which adds new source data if any is
 available. Each row names its kind in the first column, so the list can carry other kinds later.
 

@@ -1,6 +1,6 @@
 import { CircularLoader } from '@dhis2/ui'
 import { Suspense } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useAccount } from '../api/queries'
 import { useCatalog } from '../api/stac'
 import { instanceUrl } from './config'
@@ -8,16 +8,17 @@ import { Logo } from './Logo'
 import { PageBoundary } from './PageBoundary'
 import styles from './Layout.module.css'
 
-// The app's own pages; the openEO editor stays a page of the instance.
-const SECTIONS = [
+type MenuItem = { to: string; label: string; end?: boolean; also?: string[] }
+
+// `also` names the item's pages at other addresses, such as its tabs and the pages below it.
+const SECTIONS: MenuItem[] = [
     { to: '/', label: 'Overview', end: true },
-    { to: '/datasets', label: 'Datasets', also: '/add-dataset' },
-    // The Schedules page is a tab of Pipelines, so the rail marks Pipelines there too.
-    { to: '/pipelines', label: 'Pipelines', also: '/schedules' },
-    { to: '/workflows', label: 'Workflows' },
-    { to: '/processes', label: 'Processes' },
+    { to: '/datasets', label: 'Datasets', also: ['/add-dataset', '/schedules'] },
+    { to: '/workflows', label: 'Workflows', also: ['/processes'] },
+    { to: '/pipelines', label: 'Pipelines', also: ['/new-pipeline'] },
     { to: '/map', label: 'Map viewer' },
     { to: '/table', label: 'Table viewer' },
+    { to: '/api', label: 'API' },
 ]
 
 /**
@@ -41,20 +42,13 @@ export function Layout() {
             </header>
             <nav className={styles.rail} aria-label="Sections">
                 <ul>
-                    {SECTIONS.map(({ to, label, end, also }) => (
-                        <li key={to}>
-                            <Link to={to} aria-current={inSection(pathname, to, end, also) ? 'page' : undefined}>
-                                {label}
+                    {SECTIONS.map((item) => (
+                        <li key={item.to}>
+                            <Link to={item.to} aria-current={inSection(pathname, item) ? 'page' : undefined}>
+                                {item.label}
                             </Link>
                         </li>
                     ))}
-                    <li>
-                        <NavLink to="/api">API</NavLink>
-                    </li>
-                    {/* An application of its own, set apart; its logo leads back here. */}
-                    <li className={styles.gap}>
-                        <a href={instanceUrl('/openeo/')}>openEO editor</a>
-                    </li>
                 </ul>
             </nav>
             <main className={fill ? styles.mainFill : styles.main}>
@@ -68,10 +62,10 @@ export function Layout() {
     )
 }
 
-/** Whether the page at `pathname` belongs to the section at `to`, or at `also`. */
-function inSection(pathname: string, to: string, end?: boolean, also?: string): boolean {
+/** Whether the page at `pathname` belongs to the menu item. */
+function inSection(pathname: string, { to, end, also = [] }: MenuItem): boolean {
     const under = (path: string) => pathname === path || pathname.startsWith(`${path}/`)
-    return end ? pathname === to : under(to) || (also !== undefined && under(also))
+    return end ? pathname === to : [to, ...also].some(under)
 }
 
 function Account() {

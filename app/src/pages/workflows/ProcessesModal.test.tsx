@@ -60,6 +60,9 @@ const API = {
 test('lists the processes by origin, filters them, and pages through them', async () => {
     renderApp('/processes', API)
     await screen.findByText('amount2rate')
+    // Over the Workflows page, which the menu marks.
+    expect(screen.getByRole('link', { name: 'Workflows' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('heading', { name: 'Workflows' })).toBeTruthy()
     // GeoService's own first; 24 to a page.
     expect(screen.getByText('Showing 1–24 of 33')).toBeTruthy()
     expect(screen.getAllByText(/ summary$/)[0]?.textContent).toBe('amount2rate summary')
@@ -68,8 +71,17 @@ test('lists the processes by origin, filters them, and pages through them', asyn
 
     fireEvent.change(screen.getByPlaceholderText('Name or description'), { target: { value: 'precipitation' } })
     expect(screen.getByText('Showing 1–1 of 1')).toBeTruthy()
-    expect(screen.getByText('spi').closest('a')?.getAttribute('href')).toBe('/processes/spi')
     expect(screen.getByText('Climate indicators (xclim)')).toBeTruthy()
+
+    // A process opens in the same window, and the way back keeps the search.
+    fireEvent.click(screen.getByText('spi'))
+    expect(await screen.findByText('Standardized precipitation index.')).toBeTruthy()
+    fireEvent.click(screen.getByText('All processes'))
+    expect(await screen.findByText('Showing 1–1 of 1')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(await screen.findByRole('heading', { name: 'Workflows' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Processes' })).toBeNull()
 })
 
 test('filters by origin from the address', async () => {

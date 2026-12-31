@@ -59,8 +59,9 @@ test('lists every schedule with its run in words, its dataset and its state', as
     expect(link.closest('a')?.getAttribute('href')).toBe('/datasets/chirps3_monthly')
     expect(screen.getByText('2 schedules')).toBeTruthy()
     expect(screen.getByText('Scheduler running')).toBeTruthy()
-    // A tab of Pipelines, so the rail marks Pipelines.
-    expect(screen.getByRole('link', { name: 'Pipelines' }).getAttribute('aria-current')).toBe('page')
+    // A tab of Datasets, so the menu marks Datasets.
+    expect(screen.getByRole('link', { name: 'Datasets' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('tab', { name: 'Schedules' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('Every day at 06:00 (UTC)')).toBeTruthy()
     const at = (timing: Record<string, unknown>) =>
         scheduleDescription({

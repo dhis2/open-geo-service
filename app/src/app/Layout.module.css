@@ -77,9 +77,6 @@
     background: var(--colors-green100);
     color: var(--colors-green800);
 }
-.gap {
-    margin-top: var(--spacers-dp16);
-}
 .main {
     min-width: 0;
     max-width: 1080px;

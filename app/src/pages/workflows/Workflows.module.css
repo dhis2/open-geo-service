@@ -1,3 +1,42 @@
+/* A link drawn as a primary button. The class is doubled to outrank the layout's link colour. */
+.editor.editor {
+    display: inline-block;
+    padding: 7px var(--spacers-dp12);
+    border: 1px solid var(--colors-blue900);
+    border-radius: 4px;
+    background: linear-gradient(180deg, var(--colors-blue700) 0%, var(--colors-blue800) 100%);
+    color: var(--colors-white);
+    font-weight: 500;
+    text-decoration: none;
+}
+.editor.editor:hover {
+    background: var(--colors-blue800);
+}
+.tabs {
+    margin-bottom: var(--spacers-dp16);
+}
+/* The processes, as wide as the window that adds a dataset; tripled to outrank the modal's own rule. */
+.modal.modal.modal {
+    width: 960px;
+}
+/* As on the pages: a window is drawn outside the layout, whose text and links it would else lack. */
+.window {
+    font-size: 14px;
+    line-height: 1.5;
+}
+:where(.window) a {
+    color: var(--colors-blue800);
+}
+/* Room for the cards' shadows, which the scrolling content would cut off. */
+.modal .tiles {
+    padding: 2px;
+}
+.back {
+    margin: 0 0 var(--spacers-dp12);
+}
+.detailChips {
+    margin-bottom: var(--spacers-dp16);
+}
 .toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -33,6 +72,8 @@
     font-size: 15px;
     font-weight: 700;
     color: var(--colors-grey900);
+    /* A process's id has no spaces to break at. */
+    overflow-wrap: anywhere;
 }
 .summary {
     display: -webkit-box;
@@ -136,49 +177,34 @@
     margin-top: var(--spacers-dp16);
     overflow-x: auto;
 }
-/* The two ways to keep a run's values: saved once, or kept up to date by a pipeline. */
-.keep {
-    margin: var(--spacers-dp16) 0;
-    padding: var(--spacers-dp16);
-    border: 1px solid var(--colors-grey300);
-    border-radius: 4px;
+.valuesHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacers-dp8);
+    margin-bottom: var(--spacers-dp8);
 }
-.subhead {
-    margin: 0 0 var(--spacers-dp12);
-    font-size: 16px;
-    font-weight: 600;
+.valuesActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacers-dp8);
 }
-.keepWays {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--spacers-dp24);
-}
-.wayHead {
-    margin: 0 0 var(--spacers-dp4);
-    font-size: 14px;
-    font-weight: 600;
-}
-.keepWays .note {
-    margin: 0 0 var(--spacers-dp12);
-}
-.keepWays form {
+/* Saving a run's values to a table. */
+.save {
     display: flex;
     flex-direction: column;
     gap: var(--spacers-dp8);
 }
-.keepWays form .note {
+
+.save .note {
     margin: 0 0 var(--spacers-dp4);
 }
-.wayAction {
+.saveAction {
     margin-top: var(--spacers-dp4);
 }
 .saveProgress {
     margin-top: var(--spacers-dp12);
-}
-@media (max-width: 700px) {
-    .keepWays {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 @media (max-width: 700px) {
     .runGrid {
