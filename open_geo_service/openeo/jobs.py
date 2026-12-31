@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import numbers
 import re
 import threading
 from collections.abc import Callable
@@ -78,7 +77,7 @@ from open_geo_service.shared.cancellation import (
     enter_publication,
     raise_if_cancelled,
 )
-from open_geo_service.shared.cf import is_temperature_like, store_attrs_from_template
+from open_geo_service.shared.cf import drop_unserializable_attrs, is_temperature_like, store_attrs_from_template
 from open_geo_service.shared.compute import get_job_slots, max_concurrent_jobs, max_jobs_per_principal
 from open_geo_service.shared.display import display_midpoint, display_range, range_spec
 from open_geo_service.shared.geoparquet import PARQUET_COMPRESSION, PARQUET_MEDIA_TYPE
@@ -1357,51 +1356,6 @@ def _strip_non_serializable_attrs(ds: Any) -> Any:
     return ds
 
 
-def _netcdf_safe_attrs(ds: Any) -> Any:
-    """Return a copy of ds keeping only attrs netCDF can encode.
-
-    JSON-serializability is Zarr's contract, not netCDF's, and the two disagree in both
-    directions — measured against ``to_netcdf`` rather than inferred:
-
-    | attr value            | JSON | netCDF |
-    |-----------------------|------|--------|
-    | ``{'t': '2025-01-01'}`` | ok   | fails  |
-    | ``[{'a': 1}]``          | ok   | fails  |
-    | ``None``                | ok   | fails  |
-    | ``True``                | ok   | fails  |
-    | ``np.array([1., 2.])``  | fails| ok     |
-    | ``np.float32(0.5)``     | fails| ok     |
-
-    So a JSON scrub both misses dict attrs whose contents happen to be JSON-safe and throws
-    away arrays and numpy scalars that netCDF writes happily. This keeps str, bytes, numbers
-    (excluding bool, which netCDF has no type for), numpy arrays and scalars, and sequences of
-    those.
-    """
-
-    def _encodable(value: Any) -> bool:
-        if isinstance(value, bool):
-            return False
-        if isinstance(value, (str, bytes, numbers.Number)):
-            return True
-        import numpy as np
-
-        if isinstance(value, np.ndarray):
-            return True
-        if isinstance(value, (list, tuple)):
-            return all(not isinstance(item, bool) and isinstance(item, (str, numbers.Number)) for item in value)
-        return False
-
-    def _safe(attrs: dict[str, Any]) -> dict[str, Any]:
-        return {key: value for key, value in attrs.items() if _encodable(value)}
-
-    ds = ds.copy()
-    ds.attrs = _safe(ds.attrs)
-    for name in list(ds.data_vars) + list(ds.coords):
-        if ds[name].attrs:
-            ds[name].attrs = _safe(ds[name].attrs)
-    return ds
-
-
 def store_head(store_path: Path) -> str | None:
     """The tip of an Icechunk store's write branch, or None when there is no store yet."""
     if not storage.repository_exists(store_path):
@@ -2555,7 +2509,7 @@ def _write_xarray(ds: Any, results_dir: Any, fmt: str) -> str | None:
 
     if ext == ".nc":
         path = str(results_dir / "result.nc")
-        write_netcdf(_netcdf_safe_attrs(ds), path)
+        write_netcdf(drop_unserializable_attrs(ds.copy()), path)
         return path
 
     if ext == ".tif":

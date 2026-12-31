@@ -39,6 +39,24 @@ from open_geo_service.shared.upstream_errors import upstream_failure
 logger = logging.getLogger(__name__)
 
 
+def _error_message(exc: BaseException, *, with_type: bool = False) -> str:
+    """What a failed job says about *exc*: a provider's failure as `upstream_failure` tells it.
+
+    An exception group is told by its members, as its own message names only the plumbing
+    ("unhandled errors in a TaskGroup"): an ingest's concurrent chunk reads raise inside one.
+    A member's type is part of its signal, so it is named; a lone exception reads as its message.
+    """
+    if isinstance(exc, BaseExceptionGroup):
+        described = dict.fromkeys(_error_message(member, with_type=True) for member in exc.exceptions)
+        return "; ".join(described) or str(exc)
+    if (upstream := upstream_failure(exc)) is not None:
+        return upstream
+    text = str(exc).strip()
+    if not text:
+        return type(exc).__name__
+    return f"{type(exc).__name__}: {text}" if with_type else text
+
+
 def _retry_delay_seconds(attempt: int) -> int:
     """Return the retry delay in seconds for a given failed attempt count."""
     exponent = attempt - 1 if attempt > 1 else 0
@@ -742,7 +760,7 @@ class JobService:
             return None
         except Exception as exc:
             logger.exception("Job %s failed", job_id)
-            error = JobError(type=type(exc).__name__, message=upstream_failure(exc) or str(exc))
+            error = JobError(type=type(exc).__name__, message=_error_message(exc))
             if started.attempt < started.max_attempts:
                 retry_after = _retry_delay_seconds(started.attempt)
                 store.mutate_job_record(

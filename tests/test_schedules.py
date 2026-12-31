@@ -37,6 +37,19 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
     "chirps": {"id": "chirps", "sync": {"kind": "temporal", "execution": "append"}},
     "era5": {"id": "era5", "sync": {"kind": "temporal", "execution": "append"}},
     "worldpop": {"id": "worldpop", "sync": {"kind": "static"}},
+    # A forecast stored per run, and one stored by the date it predicts.
+    "gefs": {
+        "id": "gefs",
+        "temporal_direction": "future",
+        "sync": {"kind": "temporal", "execution": "append"},
+        "ingestion": {"plugin": "open_geo_service.plugins.rasters.gefs_forecast.GefsForecastPlugin"},
+    },
+    "heat": {
+        "id": "heat",
+        "temporal_direction": "future",
+        "sync": {"kind": "temporal", "execution": "append"},
+        "ingestion": {"plugin": "open_geo_service.plugins.rasters.chirps3.CHIRPS3DailyPlugin"},
+    },
 }
 
 
@@ -470,6 +483,17 @@ def test_api_refuses_what_the_clock_could_not_run(client: TestClient, monkeypatc
 
     assert client.put("/schedules/sync/chirps", json={"cron": "0 6 * * *"}).status_code == 404
     assert client.delete("/schedules/sync/chirps").status_code == 404
+
+
+def test_a_forecast_stored_per_run_can_be_scheduled_and_one_stored_by_date_cannot(client: TestClient) -> None:
+    per_run = client.post("/schedules/sync", json={"dataset_id": "gefs", "cron": "0 6 * * *"})
+    assert per_run.status_code == 201, per_run.text
+    assert store.get_schedule("gefs") is not None
+
+    by_date = client.post("/schedules/sync", json={"dataset_id": "heat", "cron": "0 6 * * *"})
+    assert by_date.status_code == 422
+    assert "cannot be synced on a schedule yet" in by_date.text and "Overwrite" in by_date.text
+    assert store.get_schedule("heat") is None
 
 
 def test_managed_schedule_uses_its_source_template(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -35,6 +35,7 @@ from open_geo_service.shared.cf import (
     apply_cf_metadata,
     cf_attrs_from_template,
     convert_to_template_units,
+    drop_unserializable_attrs,
     store_attrs_from_template,
 )
 from open_geo_service.shared.crs import write_spatial_ref
@@ -487,6 +488,9 @@ async def run_streaming_ingest(
                 ds = convert_to_template_units(ds, dataset)
                 _strip_cf_encoding(ds, period_type, time_dim=spec.time_dim)
                 apply_cf_metadata(ds, cf_attrs, variable=template_variable, overwrite=True)
+                # Every plugin, not just the ones that noticed: a source's own attributes may be
+                # shapes Zarr accepts and NetCDF cannot, and the store is what later exports read.
+                drop_unserializable_attrs(ds, context=f"{(dataset or {}).get('id', '<unknown>')} {period_id}")
                 # Under one name in every store, so a finished ingest need not rewrite it to add it.
                 ds = write_spatial_ref(ds, spec.crs)
                 try:

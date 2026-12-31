@@ -27,6 +27,59 @@ CF_VARIABLE_FIELDS = ("units", "standard_name", "cell_methods")
 LABEL_FIELDS = {"name": "long_name", "description": "description"}
 
 
+def drop_unserializable_attrs(obj: xr.Dataset, *, context: str = "") -> xr.Dataset:
+    """Remove attributes NetCDF cannot hold, from the dataset and every variable in it.
+
+    Sources hand us attributes shaped for their own catalogue: dynamical.org's GEFS store carries
+    ``statistics_approximate`` as a nested mapping, and cfgrib attaches GRIB provenance. Zarr
+    stores those without complaint, then `to_netcdf` raises ``TypeError: Invalid value for attr``
+    — so an openEO export of the store fails with a 500 while the ingest that produced it looked
+    clean.
+
+    Applied at the boundaries rather than per plugin: any plugin can import foreign attributes,
+    and a guard that lives in one plugin only protects that plugin. A blocklist of unwriteable
+    *types* rather than an allowlist of known keys, because provenance a source chose to publish
+    is worth keeping when it can be written — unlike the STAC payload, which deliberately keeps
+    only declared CF fields (see ``stac.datacube._sanitize_variable_attrs``).
+
+    Changes *obj* in place and returns it; pass a copy to leave the original as it was.
+    """
+
+    def _clean(attrs: dict[Any, Any], where: str) -> None:
+        for key in [k for k, value in attrs.items() if not _is_netcdf_writeable(value)]:
+            logger.debug(
+                "Dropping attribute %r on %s%s: %s is not writeable to NetCDF",
+                key,
+                where,
+                f" ({context})" if context else "",
+                type(attrs[key]).__name__,
+            )
+            del attrs[key]
+
+    _clean(obj.attrs, "the dataset")
+    for name in list(obj.coords) + list(obj.data_vars):
+        _clean(obj[name].attrs, str(name))
+    return obj
+
+
+def _is_netcdf_writeable(value: Any) -> bool:
+    """Whether `to_netcdf` accepts this attribute value: text, a real number, or a flat sequence of either.
+
+    Decided by the array NetCDF would store. Measured against the writer rather than taken from
+    its error message, which lists `Number`: booleans, complex numbers, dates and half-precision
+    floats are all refused.
+    """
+    import numpy as np
+
+    if isinstance(value, str | bytes):
+        return True
+    try:
+        array = np.asarray(value)
+    except (ValueError, OverflowError):  # a ragged list
+        return False
+    return array.ndim <= 1 and array.dtype.kind in "iufU" and array.dtype != np.float16
+
+
 def cf_attrs_from_template(template: dict[str, Any] | None) -> dict[str, Any]:
     """Return the CF variable attributes declared on a dataset template.
 

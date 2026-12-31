@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -78,6 +79,133 @@ def test_validate_units_accepts_valid(units: str) -> None:
 def test_validate_units_rejects_invalid(units: str) -> None:
     msg = validate_units(units)
     assert msg is not None and "not a recognised" in msg
+
+
+# An attribute value, and whether `to_netcdf` accepts it.
+_NETCDF_ATTR_CASES = [
+    pytest.param(value, writeable, id=label)
+    for label, value, writeable in [
+        ("str", "mm/d", True),
+        ("bytes", b"raw", True),
+        ("int", 3, True),
+        ("float", 1.5, True),
+        ("numpy scalar", np.float32(0.5), True),
+        ("array", np.array([1.0, 2.0], dtype="float32"), True),
+        ("text array", np.array(["a", "b"]), True),
+        ("list", [0, 100], True),
+        ("tuple", (1, 2), True),
+        ("list of str", ["a", "b"], True),
+        ("mapping", {"min": -180.0}, False),
+        ("list of mappings", [{"a": 1}], False),
+        ("none", None, False),
+        ("bool", True, False),
+        ("numpy bool", np.bool_(True), False),
+        ("bool array", np.array([True]), False),
+        ("complex", 1 + 2j, False),
+        ("complex array", np.array([1j]), False),
+        ("object array", np.array([{"a": 1}], dtype=object), False),
+        ("date", np.datetime64("2026-01-01"), False),
+        ("date array", np.array(["2026-01-01"], dtype="datetime64[ns]"), False),
+        ("half-precision float", np.float16(1), False),
+        ("integer over 64 bits", 2**70, False),
+        ("nested list", [[1, 2], [3, 4]], False),
+        ("ragged list", [[1, 2], [3]], False),
+        ("list of bytes", [b"a"], False),
+        ("set", {1, 2}, False),
+    ]
+]
+
+
+class TestDropUnserializableAttrs:
+    """One guard at the write boundary, rather than a copy inside each plugin that noticed.
+
+    The failure it prevents: Zarr attributes are JSON, so a nested mapping from a source's own
+    catalogue writes into the store happily — and then every NetCDF export of that store raises
+    ``TypeError: Invalid value for attr``, which surfaces as a 500 from openEO rather than as
+    anything wrong with the ingest.
+    """
+
+    def _cube(self):  # type: ignore[no-untyped-def]
+        import numpy as np
+        import xarray as xr
+
+        return xr.Dataset(
+            {"v": (("t", "y", "x"), np.zeros((1, 2, 2), dtype="float32"))},
+            coords={"t": np.array(["2026-01-01"], dtype="datetime64[ns]"), "y": [1.0, 0.0], "x": [0.0, 1.0]},
+        )
+
+    def test_a_nested_mapping_is_dropped_from_a_coordinate(self) -> None:
+        """dynamical.org's GEFS store publishes `statistics_approximate` exactly like this."""
+        from open_geo_service.shared.cf import drop_unserializable_attrs
+
+        ds = self._cube()
+        ds["x"].attrs["statistics_approximate"] = {"min": -180.0, "max": 179.75}
+        ds["x"].attrs["units"] = "degrees_east"
+
+        drop_unserializable_attrs(ds)
+
+        assert "statistics_approximate" not in ds["x"].attrs
+        assert ds["x"].attrs["units"] == "degrees_east"
+
+    @pytest.mark.parametrize(("value", "writeable"), _NETCDF_ATTR_CASES)
+    def test_exactly_what_netcdf_can_write_is_kept(self, tmp_path: Path, value: object, writeable: bool) -> None:
+        """Checked against the real writer too, so the table cannot drift from what it accepts."""
+        from open_geo_service.shared.cf import drop_unserializable_attrs
+
+        ds = self._cube()
+        ds["v"].attrs["probe"] = value
+        if writeable:
+            ds.to_netcdf(tmp_path / "raw.nc")
+        else:
+            with pytest.raises((TypeError, ValueError)):
+                ds.to_netcdf(tmp_path / "raw.nc")
+
+        drop_unserializable_attrs(ds)
+
+        assert ("probe" in ds["v"].attrs) == writeable
+        ds.to_netcdf(tmp_path / "cleaned.nc")
+
+    def test_dataset_level_attributes_are_cleaned_too(self) -> None:
+        from open_geo_service.shared.cf import drop_unserializable_attrs
+
+        ds = self._cube()
+        ds.attrs.update({"provenance": {"nested": True}, "title": "kept"})
+
+        drop_unserializable_attrs(ds)
+
+        assert set(ds.attrs) == {"title"}
+
+
+def test_netcdf_export_survives_a_store_carrying_geozarr_metadata(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """An OGS store's own root attributes are not NetCDF-writeable, by design.
+
+    ``write_geozarr_attrs`` declares the GeoZarr convention as ``zarr_conventions``, a list of
+    mappings. That is correct Zarr metadata with no NetCDF equivalent, so the store keeps it and
+    the export drops it — which is why the guard runs on the export path as well as at ingest.
+    """
+    import numpy as np
+    import xarray as xr
+
+    from open_geo_service.openeo.jobs import _write_xarray
+
+    ds = xr.Dataset(
+        {"v": (("t", "y", "x"), np.zeros((1, 2, 2), dtype="float32"))},
+        coords={"t": np.array(["2026-01-01"], dtype="datetime64[ns]"), "y": [1.0, 0.0], "x": [0.0, 1.0]},
+    )
+    ds.attrs["zarr_conventions"] = [{"uuid": "689b58e2", "schema_url": "https://example.invalid/geozarr"}]
+    ds.attrs["spatial:transform"] = [1.0, 0.0, 33.0, 0.0, -1.0, -9.0]
+
+    path = _write_xarray(ds, tmp_path, "NETCDF")
+
+    assert path is not None
+    assert "zarr_conventions" in ds.attrs  # the caller's dataset is left as it was
+    written = xr.open_dataset(path)
+    try:
+        assert "zarr_conventions" not in written.attrs
+        # A flat list of numbers is writeable, so it is kept rather than blanket-stripped.
+        assert list(written.attrs["spatial:transform"]) == [1.0, 0.0, 33.0, 0.0, -1.0, -9.0]
+    finally:
+        written.close()
 
 
 # The methods CF defines for cell_methods (CF 1.11, Appendix E).
