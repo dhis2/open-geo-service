@@ -1,7 +1,7 @@
 import { Tag } from '@dhis2/ui'
-import { Link, useParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { instanceUrl } from '../../app/config'
-import { Code, Columns, LinkButtons, Loaded, Muted, PageHeader, Section } from '../../components/Page'
+import { Code, Columns, LinkButtons, Loaded, Muted, Section } from '../../components/Page'
 import { collapse, Description, descriptionBlocks, Inline } from './description'
 import { Parameters } from './Parameters'
 import {
@@ -20,8 +20,7 @@ import styles from './Workflows.module.css'
  * One process (GET /processes/{id}): what it does, its parameters and return value, and the
  * workflows that use it (GET /process_graphs).
  */
-export function ProcessPage() {
-    const { id = '' } = useParams()
+export function ProcessDetail({ id }: { id: string }) {
     const process = useProcess(id)
     return (
         <Loaded query={process} what="the process">
@@ -45,21 +44,14 @@ function Detail({ process }: { process: Process }) {
     const links = (process.links ?? []).filter((l) => /^https?:\/\//.test(l.href ?? ''))
     return (
         <>
-            <PageHeader
-                title={<code>{process.id}</code>}
-                crumbs={[{ to: '/processes', label: 'Processes' }]}
-                current={process.id}
-                tags={
-                    <>
-                        <Tag>{ORIGINS[originOf(process)]}</Tag>
-                        {(process.categories ?? []).map((category) => (
-                            <Tag key={category}>{category}</Tag>
-                        ))}
-                        {process.experimental && <Tag neutral>experimental</Tag>}
-                        {process.deprecated && <Tag neutral>deprecated</Tag>}
-                    </>
-                }
-            />
+            <div className={`${styles.chips} ${styles.detailChips}`}>
+                <Tag>{ORIGINS[originOf(process)]}</Tag>
+                {(process.categories ?? []).map((category) => (
+                    <Tag key={category}>{category}</Tag>
+                ))}
+                {process.experimental && <Tag neutral>experimental</Tag>}
+                {process.deprecated && <Tag neutral>deprecated</Tag>}
+            </div>
             <Columns
                 side={
                     <>

@@ -1,16 +1,14 @@
-import { Button, InputField, NoticeBox } from '@dhis2/ui'
+import { Button, ButtonStrip, InputField, Modal, ModalContent, ModalTitle, NoticeBox } from '@dhis2/ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
-import { isRunning, jobIdFrom, useJob } from '../../api/jobs'
+import { isFinished, isRunning, jobIdFrom, useJob } from '../../api/jobs'
 import { JobProgress } from '../../components/JobProgress'
 import { datasetPath } from '../datasets/dataset'
 import { type ParameterField } from '../pipelines/api'
-import { type Prefill } from '../pipelines/form/submit'
 import { toArguments, type Values } from '../pipelines/formValues'
-import { keepPath } from './run'
 import styles from './Workflows.module.css'
 
 /** The shape the server takes for a dataset id: it appears in URLs. */
@@ -23,41 +21,14 @@ type Workflow = { id: string; fields: ParameterField[] }
 type Run = { args: Values['args']; start: string; end: string }
 
 /**
- * The two ways to keep a run's values, side by side: saved once to a table dataset
- * (`POST /tables`), or kept up to date by a pipeline, whose form opens with the run's inputs.
+ * A button that opens a window to save a run's values to a table dataset, with `POST /tables`, as a
+ * job. The workflow runs again with the run's inputs: the values shown live only in the browser. A
+ * later save to the same table replaces what it covers, and the server refuses a table another
+ * writer keeps. A save goes on with the window closed; opened again, the window shows it.
  */
-export function KeepValues({ workflow, run }: { workflow: Workflow; run: Run }) {
-    const navigate = useNavigate()
-    const prefill: Prefill = { args: run.args }
-    return (
-        <section className={styles.keep} aria-labelledby="keep-values">
-            <h3 id="keep-values" className={styles.subhead}>
-                Keep these values
-            </h3>
-            <div className={styles.keepWays}>
-                <SaveToTable workflow={workflow} run={run} />
-                <div>
-                    <h4 className={styles.wayHead}>Keep it up to date</h4>
-                    <p className={styles.note}>
-                        A pipeline computes the values of each new period as the source is updated, and writes them to a
-                        table or sends them on, such as to DHIS2.
-                    </p>
-                    <Button onClick={() => navigate(keepPath(workflow.id), { state: prefill })}>
-                        Keep it up to date
-                    </Button>
-                </div>
-            </div>
-        </section>
-    )
-}
-
-/**
- * Saves a run's values to a table dataset once, with `POST /tables`, as a job. The workflow runs
- * again with the run's inputs: the values shown live only in the browser. A later save to the
- * same table replaces what it covers, and the server refuses a table another writer keeps.
- */
-function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
+export function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
     const queryClient = useQueryClient()
+    const [open, setOpen] = useState(false)
     const [saved, setSaved] = useState<{ jobId: string; datasetId: string } | null>(null)
     const job = useJob(saved?.jobId ?? null)
     const { control, handleSubmit } = useForm<Table>({ defaultValues: { dataset_id: '', name: '' } })
@@ -84,12 +55,18 @@ function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
         onSuccess: setSaved,
     })
     const running = save.isPending || (saved !== null && isRunning(job))
-    return (
-        <form onSubmit={handleSubmit((table) => save.mutate(table))} noValidate>
-            <h4 className={styles.wayHead}>Save once to a table</h4>
+    const finished = isFinished(job.data)
+    // Here and not in the window, which may be closed when the save ends.
+    useEffect(() => {
+        if (finished) {
+            void queryClient.invalidateQueries({ queryKey: ['datasets'] })
+        }
+    }, [finished, queryClient])
+    const form = (
+        <form className={styles.save} onSubmit={handleSubmit((table) => save.mutate(table))} noValidate>
             <p className={styles.note}>
-                Runs the workflow again with these inputs and saves its values to a table dataset, created on the first
-                save. {replaces(run)}
+                Stores these results as a table under Datasets. The server computes them again with the same inputs, so
+                it takes about as long as the run did.
             </p>
             <Controller
                 control={control}
@@ -110,7 +87,8 @@ function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
                         onChange={({ value }) => field.onChange(value ?? '')}
                         error={Boolean(fieldState.error)}
                         validationText={fieldState.error?.message}
-                        placeholder="facility_elevation"
+                        helpText={replaces(run)}
+                        placeholder="rainfall_by_district"
                     />
                 )}
             />
@@ -123,27 +101,24 @@ function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
                         name="name"
                         value={field.value}
                         onChange={({ value }) => field.onChange(value ?? '')}
-                        placeholder="Elevation per facility"
+                        placeholder="Rainfall by district"
                     />
                 )}
             />
-            <div className={styles.wayAction}>
-                <Button type="submit" loading={running} disabled={running}>
-                    Run and save to table
+            <ButtonStrip className={styles.saveAction}>
+                <Button primary type="submit" loading={running} disabled={running}>
+                    {running ? 'Saving' : 'Save'}
                 </Button>
-            </div>
+                <Button onClick={() => setOpen(false)}>Close</Button>
+            </ButtonStrip>
             {save.isError && (
-                <NoticeBox error title="The values could not be saved">
+                <NoticeBox error title="The results could not be saved">
                     {save.error.message}
                 </NoticeBox>
             )}
             {saved && (
                 <div className={styles.saveProgress}>
-                    <JobProgress
-                        key={saved.jobId}
-                        jobId={saved.jobId}
-                        onFinished={() => void queryClient.invalidateQueries({ queryKey: ['datasets'] })}
-                    />
+                    <JobProgress key={saved.jobId} jobId={saved.jobId} />
                     {job.data?.status === 'successful' && (
                         <p>
                             <Link to={datasetPath(saved.datasetId)}>View the table</Link>
@@ -153,6 +128,17 @@ function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
             )}
         </form>
     )
+    return (
+        <>
+            <Button onClick={() => setOpen(true)}>Save results to a table</Button>
+            {open && (
+                <Modal small position="middle" onClose={() => setOpen(false)}>
+                    <ModalTitle>Save results to a table</ModalTitle>
+                    <ModalContent className={styles.window}>{form}</ModalContent>
+                </Modal>
+            )}
+        </>
+    )
 }
 
 /**
@@ -161,6 +147,6 @@ function SaveToTable({ workflow, run }: { workflow: Workflow; run: Run }) {
  */
 function replaces({ start, end }: Run): string {
     return start
-        ? `Saved again, its values replace the periods wholly inside ${start} to ${end}; a period the dates cover in part gets its values and keeps only the rows the run lacks.`
-        : 'Saved again, it replaces the whole table, as no dates were given.'
+        ? `If you saved to this table before, its values for ${start} to ${end} are replaced and other periods are kept.`
+        : 'If you saved to this table before, all its values are replaced, as no dates were given.'
 }

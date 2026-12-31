@@ -1,5 +1,6 @@
 import {
     Button,
+    ButtonStrip,
     DataTable,
     DataTableBody,
     DataTableCell,
@@ -12,18 +13,21 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Controller, useForm, type Control } from 'react-hook-form'
+import { useNavigate } from 'react-router-dom'
 import { useAccount } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
 import { useMayOperate } from '../../components/Actions'
-import { LinkButtons, Muted, Section } from '../../components/Page'
+import { LinkButtons, Section } from '../../components/Page'
 import { type ParameterField } from '../pipelines/api'
 import { ParameterInput, useInputs } from '../pipelines/form/WorkflowStep'
 import { toArguments, type Values } from '../pipelines/formValues'
-import { KeepValues } from './KeepValues'
-import { keepsInTable, parseCsv, runForCsv, runGraph, useFeatureNames } from './run'
+import { type Prefill } from '../pipelines/form/submit'
+import { keepPath, keepsInTable, parseCsv, runForCsv, runGraph, useFeatureNames } from './run'
+import { SaveToTable } from './SaveToTable'
 import styles from './Workflows.module.css'
 
-/** The rows shown on the page; the CSV holds them all. */
+/** The rows shown on the page, at first and after Show more; the CSV holds them all. */
+const FIRST = 10
 const SHOWN = 100
 
 /** A run's values, and its inputs, which a save to a table runs the workflow with again. */
@@ -32,8 +36,8 @@ type Run = { csv: string; args: Values['args']; start: string; end: string }
 /**
  * Runs a workflow a pipeline can run (GET /pipelines/workflows describes its fields) over a
  * chosen range with `POST /result`, and shows its values per area as a table with the CSV to
- * download. Nothing is stored until asked: `KeepValues` saves the values once to a table, or opens
- * the pipeline form with the run's arguments to keep them up to date.
+ * download. Nothing is stored until asked: `SaveToTable` saves a run's values once. Create pipeline,
+ * for an operator, opens the pipeline form with the inputs filled in, with or without a run.
  */
 export function RunSection({ workflow }: { workflow: { id: string; fields: ParameterField[] } }) {
     const account = useAccount().data
@@ -44,7 +48,7 @@ export function RunSection({ workflow }: { workflow: { id: string; fields: Param
     if (account.authentication && !account.signed_in) {
         const next = encodeURIComponent(window.location.pathname + window.location.search)
         return (
-            <Section title="Run">
+            <Section>
                 <p>
                     <a href={instanceUrl(`/sign-in?next=${next}`)}>Sign in</a> to run this workflow.
                 </p>
@@ -52,7 +56,7 @@ export function RunSection({ workflow }: { workflow: { id: string; fields: Param
         )
     }
     return (
-        <Section title="Run">
+        <Section>
             <RunForm workflow={workflow} />
         </Section>
     )
@@ -65,9 +69,16 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
     const interval = workflow.fields.find((f) => f.kind === 'interval')
     const fields = workflow.fields.filter((f) => f !== interval)
     const [run, setRun] = useState<Run | null>(null)
-    const { control, handleSubmit, setError } = useForm<Form>({
+    const { control, getValues, handleSubmit, setError } = useForm<Form>({
         defaultValues: { args: {}, start: '', end: '' },
     })
+    const navigate = useNavigate()
+    const keeps = useMayOperate() && keepsInTable(workflow)
+    // With the inputs as they stand, complete or not: the pipeline form asks for the rest.
+    const createPipeline = () => {
+        const prefill: Prefill = { args: getValues('args') }
+        void navigate(keepPath(workflow.id), { state: prefill })
+    }
     const execute = useMutation({
         mutationFn: async (values: Form) => {
             const args = toArguments(values.args, fields)
@@ -106,9 +117,9 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
         <>
             <form onSubmit={submit} noValidate>
                 <p className={styles.note}>
-                    Computes the values while you wait; nothing is stored until you keep the values below. A long range
-                    over a fine grid takes a while: start with a few periods. A period is dated by its first day, so a
-                    range takes the periods that start in it: for monthly values, start on the first of the month.
+                    Computes the values while you wait, and stores nothing. A long range over a fine grid takes a while:
+                    start with a few periods. A period is dated by its first day, so a range takes the periods that
+                    start in it: for monthly values, start on the first of the month.
                     {interval && !interval.required && ' Leave From and To empty for a dataset with no time axis.'}
                 </p>
                 <div className={styles.runGrid}>
@@ -122,9 +133,18 @@ function RunForm({ workflow }: { workflow: { id: string; fields: ParameterField[
                         <ParameterInput key={parameter.name} control={control} parameter={parameter} inputs={inputs} />
                     ))}
                 </div>
-                <Button primary type="submit" loading={execute.isPending} disabled={execute.isPending}>
-                    {execute.isPending ? 'Running' : 'Run'}
-                </Button>
+                <ButtonStrip>
+                    <Button primary type="submit" loading={execute.isPending} disabled={execute.isPending}>
+                        {execute.isPending ? 'Running' : 'Run'}
+                    </Button>
+                    {keeps && <Button onClick={createPipeline}>Create pipeline</Button>}
+                </ButtonStrip>
+                {keeps && (
+                    <p className={styles.note}>
+                        Run computes the values once and shows them here. A pipeline computes them again each time the
+                        dataset is updated; its form opens with the inputs above.
+                    </p>
+                )}
             </form>
             {execute.isError && (
                 <NoticeBox error title="The run failed">
@@ -170,6 +190,8 @@ function DateInput({
 function RunValues({ workflow, run }: { workflow: { id: string; fields: ParameterField[] }; run: Run }) {
     const mayOperate = useMayOperate()
     const { columns, rows } = parseCsv(run.csv)
+    const [more, setMore] = useState(false)
+    const count = Math.min(rows.length, more ? SHOWN : FIRST)
     // The values carry each feature's id (`feature_id`); its name goes beside it.
     const collection = workflow.fields.find((f) => f.kind === 'features' && run.args[f.name])
     const names = useFeatureNames(collection ? (run.args[collection.name] ?? null) : null)
@@ -189,21 +211,25 @@ function RunValues({ workflow, run }: { workflow: { id: string; fields: Paramete
     const download = `data:text/csv;charset=utf-8,${encodeURIComponent(run.csv)}`
     return (
         <div className={styles.values}>
-            <LinkButtons>
-                <a href={download} download={`${workflow.id}.csv`}>
-                    Download CSV
-                </a>
-            </LinkButtons>
-            {keeps && <KeepValues workflow={workflow} run={run} />}
-            {rows.length === 0 ? (
-                <Muted>The run returned no values.</Muted>
-            ) : (
+            <div className={styles.valuesHead}>
+                <span className={styles.note}>
+                    {rows.length === 0
+                        ? 'The run returned no values.'
+                        : count < rows.length
+                          ? `The first ${count} of ${rows.length} rows; the CSV holds them all.`
+                          : `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}.`}
+                </span>
+                <div className={styles.valuesActions}>
+                    <LinkButtons>
+                        <a href={download} download={`${workflow.id}.csv`}>
+                            Download CSV
+                        </a>
+                    </LinkButtons>
+                    {keeps && rows.length > 0 && <SaveToTable workflow={workflow} run={run} />}
+                </div>
+            </div>
+            {rows.length > 0 && (
                 <>
-                    <p className={styles.note}>
-                        {rows.length > SHOWN
-                            ? `The first ${SHOWN} of ${rows.length} rows; the CSV holds them all.`
-                            : `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}.`}
-                    </p>
                     <DataTable>
                         <DataTableHead>
                             <DataTableRow>
@@ -213,7 +239,7 @@ function RunValues({ workflow, run }: { workflow: { id: string; fields: Paramete
                             </DataTableRow>
                         </DataTableHead>
                         <DataTableBody>
-                            {rows.slice(0, SHOWN).map((row, index) => (
+                            {rows.slice(0, count).map((row, index) => (
                                 <DataTableRow key={index}>
                                     {shownColumns.map((column) => (
                                         <DataTableCell key={column.label}>{column.cell(row)}</DataTableCell>
@@ -222,6 +248,13 @@ function RunValues({ workflow, run }: { workflow: { id: string; fields: Paramete
                             ))}
                         </DataTableBody>
                     </DataTable>
+                    {!more && rows.length > FIRST && (
+                        <div className={styles.pager}>
+                            <Button small onClick={() => setMore(true)}>
+                                Show more
+                            </Button>
+                        </div>
+                    )}
                 </>
             )}
         </div>

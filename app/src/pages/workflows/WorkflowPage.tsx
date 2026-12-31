@@ -1,14 +1,14 @@
-import { Link, useParams } from 'react-router-dom'
+import { Tab, TabBar } from '@dhis2/ui'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { Schemas } from '../../api/client'
 import { useDatasets, useDataSources } from '../../api/queries'
 import { instanceUrl } from '../../app/config'
-import { useMayOperate } from '../../components/Actions'
-import { Code, Columns, LinkButtons, Loaded, Muted, PageHeader, primaryLink, Section } from '../../components/Page'
-import { useWorkflows as usePipelineWorkflows, type ParameterField } from '../pipelines/api'
+import { Code, Columns, LinkButtons, Loaded, Muted, PageHeader, Section } from '../../components/Page'
+import { useWorkflows as usePipelineWorkflows } from '../pipelines/api'
 import { Description, descriptionBlocks } from './description'
+import { EditorLink, stepsUrl } from './EditorLink'
 import { Parameters, ResultTags } from './Parameters'
 import { RunSection } from './RunForm'
-import { keepPath, keepsInTable } from './run'
 import {
     recipesOf,
     useWorkflow,
@@ -22,10 +22,18 @@ import {
 } from './model'
 import styles from './Workflows.module.css'
 
+type TabId = 'description' | 'parameters' | 'run'
+
+const TABS: { id: TabId; label: string }[] = [
+    { id: 'description', label: 'Description' },
+    { id: 'parameters', label: 'Parameters' },
+    { id: 'run', label: 'Run' },
+]
+
 /**
- * One workflow (GET /process_graphs/{id}): what it does, its parameters, and, of the datasets this
- * instance holds (GET /datasets), those it produced and those whose recipe runs it when their input
- * updates (both from GET /data-sources).
+ * One workflow (GET /process_graphs/{id}) in tabs, the open one kept in the address: what it does,
+ * with, of the datasets this instance holds (GET /datasets), those it produced and those whose
+ * recipe runs it when their input updates (both from GET /data-sources); its parameters; and a run.
  */
 export function WorkflowPage() {
     const { id = '' } = useParams()
@@ -39,7 +47,11 @@ export function WorkflowPage() {
 
 function Detail({ workflow }: { workflow: Workflow }) {
     // The workflows a pipeline can run are the ones a run here can save as CSV: they return data.
-    const offered = usePipelineWorkflows().data?.items.find((w) => w.id === workflow.id)
+    const pipelineWorkflows = usePipelineWorkflows()
+    const offered = pipelineWorkflows.data?.items.find((w) => w.id === workflow.id)
+    const [params, setParams] = useSearchParams()
+    const tab = TABS.find((t) => t.id === params.get('tab'))?.id ?? 'description'
+    const open = (id: TabId) => setParams(id === 'description' ? {} : { tab: id }, { replace: true })
     const results = workflowResults(workflow)
     const blocks = descriptionBlocks(workflow.description)
     return (
@@ -50,47 +62,65 @@ function Detail({ workflow }: { workflow: Workflow }) {
                 current={workflow.id}
                 tags={<ResultTags results={results} />}
             />
-            <Columns
-                side={
-                    <>
-                        <Produces workflow={workflow} results={results.map((r) => r.label)} />
-                        <Automation workflowId={workflow.id} />
-                        <Section title="Links">
-                            <LinkButtons>
-                                {offered && <KeepUpToDate workflow={offered} />}
-                                <a href={instanceUrl(`/process_graphs/${encodeURIComponent(workflow.id)}`)}>
-                                    Process graph (JSON)
-                                </a>
-                            </LinkButtons>
-                        </Section>
-                    </>
-                }
-            >
-                <Section title="Description">
-                    {workflow.summary && <p className={styles.lead}>{workflow.summary}</p>}
-                    {blocks.length > 0 ? (
-                        <Description blocks={blocks} />
-                    ) : (
-                        !workflow.summary && <Muted>No description has been provided for this workflow.</Muted>
-                    )}
-                </Section>
+            <div className={styles.tabs}>
+                <TabBar>
+                    {TABS.map(({ id, label }) => (
+                        <Tab key={id} selected={id === tab} onClick={() => open(id)}>
+                            {label}
+                        </Tab>
+                    ))}
+                </TabBar>
+            </div>
+            {/* Hidden rather than removed, so a run and its values outlast a look at another tab. */}
+            <div role="tabpanel" aria-label="Description" hidden={tab !== 'description'}>
+                <Columns
+                    side={
+                        <>
+                            <Produces workflow={workflow} results={results.map((r) => r.label)} />
+                            <Automation workflowId={workflow.id} />
+                            <Section title="Links">
+                                <LinkButtons>
+                                    <a href={stepsUrl(workflow.id)}>View steps in openEO Editor</a>
+                                    <a href={instanceUrl(`/process_graphs/${encodeURIComponent(workflow.id)}`)}>
+                                        Process graph (JSON)
+                                    </a>
+                                </LinkButtons>
+                            </Section>
+                        </>
+                    }
+                >
+                    <Section>
+                        {workflow.summary && <p className={styles.lead}>{workflow.summary}</p>}
+                        {blocks.length > 0 ? (
+                            <Description blocks={blocks} />
+                        ) : (
+                            !workflow.summary && <Muted>No description has been provided for this workflow.</Muted>
+                        )}
+                    </Section>
+                </Columns>
+            </div>
+            <div role="tabpanel" aria-label="Parameters" hidden={tab !== 'parameters'}>
                 <Parameters parameters={(workflow.parameters ?? []) as Parameter[]} what="workflow" />
-                {offered && <RunSection workflow={offered} />}
-            </Columns>
+            </div>
+            <div role="tabpanel" aria-label="Run" hidden={tab !== 'run'}>
+                <Loaded query={pipelineWorkflows} what="the workflows that run here">
+                    {() => (offered ? <RunSection workflow={offered} /> : <RunInEditor id={workflow.id} />)}
+                </Loaded>
+            </div>
         </>
     )
 }
 
-/** A pipeline that keeps this workflow's values in a table dataset, for an operator (`keepsInTable`). */
-function KeepUpToDate({ workflow }: { workflow: { id: string; fields: ParameterField[] } }) {
-    const mayOperate = useMayOperate()
-    if (!mayOperate || !keepsInTable(workflow)) {
-        return null
-    }
+/** For a workflow that returns no values to show here: the editor runs any workflow. */
+function RunInEditor({ id }: { id: string }) {
     return (
-        <Link className={primaryLink} to={keepPath(workflow.id)}>
-            Keep it up to date
-        </Link>
+        <Section>
+            <p>
+                This workflow cannot be run from this page yet. You can run it in the openEO editor: fill in and submit
+                its parameters there, then choose <strong>Create Batch Job</strong>.
+            </p>
+            <EditorLink workflow={id} />
+        </Section>
     )
 }
 

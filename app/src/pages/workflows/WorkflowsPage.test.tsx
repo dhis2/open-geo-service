@@ -86,7 +86,10 @@ const API = {
 }
 
 test('lists the workflows with what they produce, and the outputs of jobs and of unknown workflows', async () => {
-    renderApp('/workflows', API)
+    renderApp('/workflows', {
+        ...API,
+        'GET /pipelines/workflows': { items: [{ id: 'climate_anomaly', fields: [] }], default: null },
+    })
     const anomalyLink = (await screen.findByText('Climate anomaly')).closest('a')
     expect(anomalyLink?.getAttribute('href')).toBe('/workflows/climate_anomaly')
     expect(screen.getByText('Aggregate to CHAP CSV')).toBeTruthy()
@@ -99,10 +102,14 @@ test('lists the workflows with what they produce, and the outputs of jobs and of
     expect(screen.getByText('Saved by openEO jobs')).toBeTruthy()
     expect(screen.getByText('Hotspots').closest('a')?.getAttribute('href')).toBe('/datasets/hotspots')
     expect(screen.queryByText('Broken')).toBeNull()
+    // Only a workflow whose page has the Run form says so.
+    expect((await screen.findAllByText('Run here')).map((tag) => tag.closest('a'))).toEqual([anomalyLink])
+    expect(screen.getByRole('link', { name: 'Go to openEO Editor' }).getAttribute('href')).toBe('/openeo/')
+    expect(screen.getByRole('link', { name: 'processing steps' }).getAttribute('href')).toBe('/processes')
 })
 
 test('shows a workflow: its description, parameters, outputs and the recipes that run it', async () => {
-    renderApp('/workflows/climate_anomaly', API)
+    renderApp('/workflows/climate_anomaly', { ...API, 'GET /pipelines/workflows': pipelineWorkflows })
     expect(await screen.findByRole('heading', { name: 'Climate anomaly' })).toBeTruthy()
     expect(screen.getByText('Difference from a climate normal.')).toBeTruthy()
     expect(screen.getByText('Monthly or daily')).toBeTruthy()
@@ -126,8 +133,19 @@ test('shows a workflow: its description, parameters, outputs and the recipes tha
     expect(screen.getByText('Process graph (JSON)').closest('a')?.getAttribute('href')).toBe(
         '/process_graphs/climate_anomaly',
     )
-    // No pipeline runs it (GET /pipelines/workflows is not stubbed), so none is offered.
-    expect(screen.queryByText('Keep it up to date')).toBeNull()
+    // The editor fetches the steps from a full address.
+    expect(screen.getByText('View steps in openEO Editor').getAttribute('href')).toBe(
+        `/openeo/?process=${encodeURIComponent(`${window.location.origin}/process_graphs/climate_anomaly`)}`,
+    )
+    // No pipeline can run it, so none is offered, and its Run tab leads to the editor.
+    expect(screen.queryByText('Create pipeline')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Go to openEO Editor' })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Run' }))
+    const panel = screen.getByRole('tabpanel')
+    expect(within(panel).getByText(/cannot be run from this page yet/)).toBeTruthy()
+    expect(within(panel).getByRole('link', { name: 'Go to openEO Editor' }).getAttribute('href')).toBe(
+        '/openeo/?process=climate_anomaly&edit-node=1',
+    )
 })
 
 test('runs a workflow a pipeline can run, shows its values, and keeps or saves them in a table', async () => {
@@ -170,9 +188,12 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
                 ? new Response(JSON.stringify({ code: 'Internal', message: 'No data for the chosen range' }), {
                       status: 500,
                   })
-                : new Response('feature_id,period_start,value\nD1,2025-01-01,3.14159\n"a, b",2025-01-01,2\n', {
-                      headers: { 'Content-Type': 'text/csv' },
-                  }),
+                : new Response(
+                      runs === 2
+                          ? 'feature_id,period_start,value\nD1,2025-01-01,3.14159\n"a, b",2025-01-01,2\n'
+                          : `feature_id,value\n${Array.from({ length: 12 }, (_, i) => `F${i + 1},${i}`).join('\n')}\n`,
+                      { headers: { 'Content-Type': 'text/csv' } },
+                  ),
         // The first save is refused, as the server refuses a table another writer keeps.
         'POST /tables': async (request: Request) =>
             ((await request.json()) as { dataset_id: string }).dataset_id === 'rain_piped'
@@ -191,10 +212,9 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
             createdAt: '2026-12-16T10:00:00Z',
         },
     }
-    const requests = renderApp('/workflows/aggregate_by_features', api)
-    expect((await screen.findByText('Keep it up to date')).closest('a')?.getAttribute('href')).toBe(
-        '/new-pipeline?workflow=aggregate_by_features&destination=table',
-    )
+    const requests = renderApp('/workflows/aggregate_by_features?tab=run', api)
+    // Offered before any run.
+    expect(await screen.findByRole('button', { name: 'Create pipeline' })).toBeTruthy()
 
     // Nothing runs until the required fields are filled in, and an interval is given whole or not at all.
     fireEvent.change(screen.getByLabelText('From (optional)', { exact: false }), { target: { value: '2025-01-01' } })
@@ -244,12 +264,11 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
     // Saving runs the workflow again on the server, with the run's inputs, and links to the table.
     const saveTo = async (id: string) => {
         fireEvent.change(screen.getByLabelText('Table id', { exact: false }), { target: { value: id } })
-        fireEvent.click(screen.getByRole('button', { name: 'Run and save to table' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     }
+    fireEvent.click(screen.getByRole('button', { name: 'Save results to a table' }))
     expect(
-        screen.getByText(
-            /replace the periods wholly inside 2025-01-01 to 2025-01-31; a period the dates cover in part gets its values and keeps only the rows the run lacks/,
-        ),
+        screen.getByText(/its values for 2025-01-01 to 2025-01-31 are replaced and other periods are kept/),
     ).toBeTruthy()
     await saveTo('Rain table')
     expect(await screen.findByText('Lowercase letters, digits, _ and -, starting with a letter')).toBeTruthy()
@@ -259,6 +278,12 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
     expect((await screen.findByText('View the table')).closest('a')?.getAttribute('href')).toBe(
         '/datasets/rain_districts',
     )
+    // Closed and opened again, the window still shows the save.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByText('View the table')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save results to a table' }))
+    expect(screen.getByText('View the table')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(requests.filter((r) => r.call === 'POST /tables').at(-1)?.body).toEqual({
         dataset_id: 'rain_districts',
         name: null,
@@ -283,8 +308,14 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
         dataset_id: 'elevation',
         geometries: { from_node: 'features_districts' },
     })
-    await screen.findByText('2 rows.')
-    expect(screen.getByText(/replaces the whole table, as no dates were given/)).toBeTruthy()
+    // A longer result opens with its first rows.
+    expect(await screen.findByText('The first 10 of 12 rows; the CSV holds them all.')).toBeTruthy()
+    expect(screen.queryByText('F11')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(screen.getByText('12 rows.')).toBeTruthy()
+    expect(screen.getByText('F12')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save results to a table' }))
+    expect(screen.getByText(/all its values are replaced, as no dates were given/)).toBeTruthy()
     await saveTo('heights')
     await waitFor(() =>
         expect(requests.filter((r) => r.call === 'POST /tables').at(-1)?.body).toEqual({
@@ -299,22 +330,21 @@ test('runs a workflow a pipeline can run, shows its values, and keeps or saves t
         }),
     )
 
-    // Keeping it opens the pipeline form with the run's inputs bound; each run gives the interval.
-    const keep = screen.getByRole('region', { name: 'Keep these values' })
-    fireEvent.click(within(keep).getByRole('button', { name: 'Keep it up to date' }))
+    // A pipeline's form opens with the inputs bound; each of its runs gives the interval.
+    fireEvent.click(screen.getByRole('button', { name: 'Create pipeline' }))
     expect(await screen.findByText('Elevation')).toBeTruthy()
     expect(screen.getByText('Districts')).toBeTruthy()
     expect((screen.getByPlaceholderText('Supplied by each run') as HTMLInputElement).value).toBe('')
 
     // A workflow that reads a table runs too, but its values are in a table already.
     cleanup()
-    renderApp('/workflows/values_from_table', api)
-    expect(await screen.findByRole('heading', { name: 'Run' })).toBeTruthy()
-    expect(screen.queryByText('Keep it up to date')).toBeNull()
+    renderApp('/workflows/values_from_table?tab=run', api)
+    expect(await screen.findByRole('button', { name: 'Run' })).toBeTruthy()
+    expect(screen.queryByText('Create pipeline')).toBeNull()
 })
 
 test('asks a visitor to sign in to run a workflow, where authentication is on', async () => {
-    renderApp('/workflows/aggregate_by_features', {
+    renderApp('/workflows/aggregate_by_features?tab=run', {
         ...API,
         'GET /account': {
             authentication: true,
@@ -328,7 +358,7 @@ test('asks a visitor to sign in to run a workflow, where authentication is on', 
     })
     expect(await screen.findByText('to run this workflow.', { exact: false })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Run' })).toBeNull()
-    expect(screen.queryByText('Keep it up to date')).toBeNull()
+    expect(screen.queryByText('Create pipeline')).toBeNull()
 })
 
 test('says when a workflow does not exist, with the reason the server gave', async () => {

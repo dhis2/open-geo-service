@@ -1,6 +1,3 @@
-.tabs {
-    margin-bottom: var(--spacers-dp16);
-}
 .toolbar {
     display: flex;
     gap: var(--spacers-dp8);
@@ -228,7 +225,4 @@
 .compact table td {
     padding-top: var(--spacers-dp8);
     padding-bottom: var(--spacers-dp8);
-}
-.automationTabs {
-    margin-bottom: var(--spacers-dp16);
 }

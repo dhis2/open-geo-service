@@ -36,7 +36,7 @@ the job completes without changing the dataset. Monthly presets use days 1–28 
 skip shorter months. Neither the preset nor a custom cron changes which source periods the
 sync engine ingests.
 
-The **Schedules** page lists everything on the clock and pauses, resumes or deletes any saved
+The **Schedules** page, a tab of Datasets, lists everything on the clock and pauses, resumes or deletes any saved
 schedule. Pausing keeps the schedule and stops it firing.
 
 The same through the API:

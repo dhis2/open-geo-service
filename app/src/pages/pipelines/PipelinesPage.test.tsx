@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { FRAME, renderApp } from '../../test/render'
 import { graph, pipeline } from './fixtures'
@@ -111,10 +111,11 @@ test('draws each pipeline as its diagram, lights up a chain, and lists them as a
 })
 
 test('says when there are no pipelines yet and leads to the create form', async () => {
-    const requests = renderApp('/pipelines', { ...FRAME, 'GET /pipelines': { kind: 'PipelineList', items: [] } })
+    renderApp('/pipelines', { ...FRAME, 'GET /pipelines': { kind: 'PipelineList', items: [] } })
     expect(await screen.findByText('No pipelines yet')).toBeTruthy()
-    expect(screen.getAllByText('Create pipeline').length).toBeGreaterThan(0)
-    // Schedules is a tab beside Pipelines, as on the Schedules page.
-    fireEvent.click(screen.getByText('Schedules'))
-    await waitFor(() => expect(requests.map((r) => r.call)).toContain('GET /schedules'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create pipeline' }))
+    expect(await screen.findByRole('heading', { name: 'New pipeline' })).toBeTruthy()
+    // The form has an address of its own, and is still part of Pipelines in the menu.
+    const menu = within(screen.getByRole('navigation', { name: 'Sections' }))
+    expect(menu.getByText('Pipelines').getAttribute('aria-current')).toBe('page')
 })

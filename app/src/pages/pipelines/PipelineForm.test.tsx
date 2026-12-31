@@ -99,7 +99,7 @@ test('edits a stored pipeline against the revision it read, and shows the checks
     expect(await screen.findByDisplayValue('OGS test')).toBeTruthy()
     expect(screen.getByDisplayValue('Rainfall total')).toBeTruthy()
     expect((screen.getByLabelText('Id', { exact: false }) as HTMLInputElement).readOnly).toBe(true)
-    expect(screen.getByText('Edit rain-to-dhis2')).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Pipelines / rain-to-dhis2 / Edit')
 
     // Someone else saves meanwhile, and the page reloads the pipeline when it regains focus: the
     // save is still checked against the revision the form opened, so the server can refuse it.

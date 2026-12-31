@@ -8,16 +8,21 @@ import {
     DataTableHead,
     DataTableRow,
     Input,
+    Modal,
+    ModalActions,
+    ModalContent,
+    ModalTitle,
     SingleSelect,
     SingleSelectOption,
     Tag,
 } from '@dhis2/ui'
-import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { Loaded, Muted, PageHeader } from '../../components/Page'
+import { useMemo } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Loaded, Muted } from '../../components/Page'
 import { showing, ViewSwitch } from '../../components/ViewSwitch'
 import { collapse } from './description'
 import { ORIGINS, originOf, useProcesses, type Origin, type Process } from './model'
+import { ProcessDetail } from './ProcessDetail'
 import styles from './Workflows.module.css'
 
 const PAGE_SIZE = 24
@@ -25,25 +30,47 @@ const ORDER = Object.keys(ORIGINS) as Origin[]
 
 type Row = { id: string; summary: string; origin: Origin; categories: string[]; search: string }
 
-/** The process catalogue this instance loaded (GET /processes), grouped by where each comes from. */
-export function ProcessesPage() {
+/**
+ * The processes to look up, over the Workflows page: the catalogue this instance loaded (GET /processes),
+ * grouped by where each comes from, or the process with the `id`. The catalogue's filters and page are kept in
+ * the address, on a process too, so the way back leads to the same place in it.
+ */
+export function ProcessesModal({ id, onClose }: { id?: string; onClose: () => void }) {
     const query = useProcesses()
+    const { search } = useLocation()
     return (
-        <>
-            <PageHeader
-                title="Processes"
-                lead="The building blocks this instance can run inside workflows and openEO process graphs."
-            />
-            <Loaded query={query} what="the processes">
-                {(data) =>
-                    data.processes.length ? (
-                        <Browser processes={data.processes} />
-                    ) : (
-                        <Muted>No processes could be loaded.</Muted>
-                    )
-                }
-            </Loaded>
-        </>
+        <Modal large position="middle" className={styles.modal} onClose={onClose}>
+            <ModalTitle>{id === undefined ? 'Processes' : <code>{id}</code>}</ModalTitle>
+            <ModalContent className={styles.window}>
+                {id === undefined ? (
+                    <>
+                        <p className={styles.lead}>
+                            The building blocks workflows are made of. Look one up when writing a workflow in the openEO
+                            editor.
+                        </p>
+                        <Loaded query={query} what="the processes">
+                            {(data) =>
+                                data.processes.length ? (
+                                    <Browser processes={data.processes} />
+                                ) : (
+                                    <Muted>No processes could be loaded.</Muted>
+                                )
+                            }
+                        </Loaded>
+                    </>
+                ) : (
+                    <>
+                        <p className={styles.back}>
+                            <Link to={{ pathname: '/processes', search }}>All processes</Link>
+                        </p>
+                        <ProcessDetail id={id} />
+                    </>
+                )}
+            </ModalContent>
+            <ModalActions>
+                <Button onClick={onClose}>Close</Button>
+            </ModalActions>
+        </Modal>
     )
 }
 
@@ -51,19 +78,20 @@ function Browser({ processes }: { processes: Process[] }) {
     const [params, setParams] = useSearchParams()
     const text = params.get('q') ?? ''
     const origin = params.get('origin') ?? 'all'
-    const [view, setView] = useState<'tiles' | 'list'>('tiles')
-    const [page, setPage] = useState(0)
-    const set = (key: string, value: string, empty: string) => {
-        setPage(0)
+    const view = params.get('view') === 'list' ? 'list' : 'tiles'
+    const page = Math.max(0, Math.trunc(Number(params.get('page') ?? 1)) - 1) || 0
+    const set = (key: string, value: string, empty: string) =>
         setParams(
             (current) => {
+                // Another filter starts from the first page.
+                current.delete('page')
                 if (value === empty) current.delete(key)
                 else current.set(key, value)
                 return current
             },
             { replace: true },
         )
-    }
+    const setPage = (next: number) => set('page', String(next + 1), '1')
 
     const rows = useMemo(
         () =>
@@ -98,6 +126,7 @@ function Browser({ processes }: { processes: Process[] }) {
                 <div className={styles.search} role="search" aria-label="Search processes">
                     <Input
                         dense
+                        initialFocus
                         type="search"
                         placeholder="Name or description"
                         value={text}
@@ -115,7 +144,7 @@ function Browser({ processes }: { processes: Process[] }) {
                 </div>
                 <ViewSwitch
                     selected={view}
-                    onChange={setView}
+                    onChange={(next) => set('view', next, 'tiles')}
                     options={[
                         { label: 'Tiles', value: 'tiles' },
                         { label: 'List', value: 'list' },
@@ -146,11 +175,14 @@ function Browser({ processes }: { processes: Process[] }) {
     )
 }
 
-function href(id: string): string {
-    return `/processes/${encodeURIComponent(id)}`
+/** A process's address, with the catalogue's filters for the way back. */
+function useHref(): (id: string) => string {
+    const { search } = useLocation()
+    return (id) => `/processes/${encodeURIComponent(id)}${search}`
 }
 
 function Tiles({ rows }: { rows: Row[] }) {
+    const href = useHref()
     return (
         <div className={styles.tiles}>
             {rows.map((r) => (
@@ -169,6 +201,7 @@ function Tiles({ rows }: { rows: Row[] }) {
 }
 
 function List({ rows }: { rows: Row[] }) {
+    const href = useHref()
     return (
         <DataTable>
             <DataTableHead>

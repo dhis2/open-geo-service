@@ -5,7 +5,7 @@ A pipeline delivers results to another system without anyone starting it. It tak
 system, and runs the workflow each time one of those datasets updates, or when you start it by
 hand. A dry run checks the whole path before anything is sent, and every run is kept in a
 history, with what it delivered and what went wrong. Set pipelines up on the **Pipelines** page
-of the [web interface](../interfaces/web-interface.md#pipelines-and-schedules-apppipelines) or through the API.
+of the [web interface](../interfaces/web-interface.md#pipelines-apppipelines) or through the API.
 
 A derived dataset is kept current by its recipe instead of a pipeline (see
 [Derived datasets](../datasets/derived-datasets.md#keep-a-derived-dataset-current-with-a-recipe)). For a
@@ -88,9 +88,9 @@ from the connected instance, the data elements narrowed to the chosen data set, 
 gets stored; an id can still be pasted. Three links open the form prefilled, for an operator only:
 **Create pipeline** on a raster's page binds that dataset; **Send to DHIS2** on the page of a table
 dataset with a period runs `values_from_table` on it with the `dhis2` destination, bound to the feature collection
-its provenance names; and **Keep it up to date** on the page of a workflow a pipeline can run
-chooses the `table` destination, unless the workflow reads a table already, and on a run of it
-binds the run's inputs too. **Save** validates before it stores and refuses a pipeline that fails
+its provenance names; and **Create pipeline** in the **Run** tab of a workflow a pipeline can run
+chooses the `table` destination and binds the inputs filled in there; a workflow that reads a table
+already does not have it. **Save** validates before it stores and refuses a pipeline that fails
 any check, keeping the form. The validation also reports how each source dataset is kept current:
 the pipeline owns no sync clock, and resolves the names of the stored ids, which the pipeline's
 page and its edit form show beside them. **Re-check** repeats the validation.

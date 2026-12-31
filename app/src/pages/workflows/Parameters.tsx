@@ -13,10 +13,10 @@ import { collapse, Inline } from './description'
 import { parameterType, type Parameter, type Result } from './model'
 import styles from './Workflows.module.css'
 
-/** The parameters of a workflow or a process, or a line saying it takes none. */
+/** The parameters of a workflow or a process, or a line saying it takes none. A workflow's are in a tab that names them. */
 export function Parameters({ parameters, what }: { parameters: Parameter[]; what: 'workflow' | 'process' }) {
     return (
-        <Section title="Parameters">
+        <Section title={what === 'process' && 'Parameters'}>
             {parameters.length === 0 ? (
                 <Muted>This {what} takes no parameters.</Muted>
             ) : (

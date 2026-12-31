@@ -5,14 +5,12 @@ import { Actions } from '../../../components/Actions'
 import { Loaded, PageHeader, Section } from '../../../components/Page'
 import { useDestinations, usePipeline, useWorkflows, type Pipeline } from '../api'
 import styles from '../PipelineForm.module.css'
-import { AutomationTabs } from '../AutomationTabs'
-import { PipelineTabs } from '../PipelinesPage'
 import { PipelineForm } from './PipelineForm'
 
 /** The create form, at /new-pipeline; `?workflow=`, `?destination=`, `?dataset=` and `?features=` preselect its inputs. */
 export function NewPipelinePage() {
     return (
-        <Frame current="create">
+        <Frame>
             <Form />
         </Frame>
     )
@@ -23,7 +21,7 @@ export function EditPipelinePage() {
     const { pipelineId = '' } = useParams()
     const pipeline = usePipeline(pipelineId)
     return (
-        <Frame current="edit" editing={pipelineId}>
+        <Frame editing={pipelineId}>
             <Loaded query={pipeline} what="the pipeline">
                 {(stored) => <Form stored={stored} />}
             </Loaded>
@@ -59,16 +57,19 @@ function Form({ stored }: { stored?: Pipeline }) {
     )
 }
 
-function Frame({ current, editing, children }: { current: 'create' | 'edit'; editing?: string; children: ReactNode }) {
+function Frame({ editing, children }: { editing?: string; children: ReactNode }) {
+    const crumbs = [{ to: '/pipelines', label: 'Pipelines' }]
+    if (editing) {
+        crumbs.push({ to: `/pipelines/${encodeURIComponent(editing)}`, label: editing })
+    }
     return (
         <>
-            <AutomationTabs current="pipelines" />
             <PageHeader
-                title="Pipelines"
-                lead="A pipeline shows the complete journey from source data, through workflows and derived datasets, to a destination."
+                title={editing ? 'Edit pipeline' : 'New pipeline'}
+                crumbs={crumbs}
+                current={editing ? 'Edit' : 'New'}
             />
-            <PipelineTabs current={current} editing={editing} />
-            <Section title={editing ? 'Edit pipeline' : 'New pipeline'}>
+            <Section>
                 <p className={styles.note}>
                     Saving validates the workflow binding, the inputs and the destination, and refuses the pipeline when
                     a check fails. A new pipeline starts in dry-run mode and sends nothing that a destination stores.

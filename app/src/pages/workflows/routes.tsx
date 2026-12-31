@@ -1,8 +1,6 @@
 import { Route } from 'react-router-dom'
 import { lazyPage } from '../../app/lazyPage'
 
-const ProcessesPage = lazyPage(() => import('./ProcessesPage'), 'ProcessesPage')
-const ProcessPage = lazyPage(() => import('./ProcessPage'), 'ProcessPage')
 const WorkflowPage = lazyPage(() => import('./WorkflowPage'), 'WorkflowPage')
 const WorkflowsPage = lazyPage(() => import('./WorkflowsPage'), 'WorkflowsPage')
 
@@ -11,7 +9,8 @@ export const workflowRoutes = (
     <>
         <Route path="workflows" element={<WorkflowsPage />} />
         <Route path="workflows/:id" element={<WorkflowPage />} />
-        <Route path="processes" element={<ProcessesPage />} />
-        <Route path="processes/:id" element={<ProcessPage />} />
+        {/* The processes, in a window over the workflows. */}
+        <Route path="processes" element={<WorkflowsPage />} />
+        <Route path="processes/:id" element={<WorkflowsPage />} />
     </>
 )

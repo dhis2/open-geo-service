@@ -6,8 +6,6 @@ import {
     DataTableColumnHeader,
     DataTableHead,
     DataTableRow,
-    Tab,
-    TabBar,
     Tag,
 } from '@dhis2/ui'
 import { useState } from 'react'
@@ -17,54 +15,36 @@ import { Loaded, Muted, PageHeader, Section } from '../../components/Page'
 import { ViewSwitch } from '../../components/ViewSwitch'
 import { usePipelines, type Pipeline } from './api'
 import { DiagramLegend, PipelineDiagram } from './Diagram'
-import { AutomationTabs } from './AutomationTabs'
 import styles from './Pipelines.module.css'
 import { delivery, policyShort, words } from './words'
 
 const LEAD =
-    'A pipeline shows the complete journey from source data, through workflows and derived datasets, to a destination.'
+    'A pipeline runs a workflow each time its datasets are updated, or by hand, and sends the result to a system such as DHIS2, or to a table kept up to date here.'
 
 /** The configured pipelines, from GET /pipelines: each one's automation diagram, or a table. */
 export function PipelinesPage() {
     const query = usePipelines()
+    const navigate = useNavigate()
+    const reader = useAccount().data?.actions_closed === 'reader'
     const count = query.data?.items.length
     return (
         <>
-            <AutomationTabs current="pipelines" />
             <PageHeader
                 title="Pipelines"
                 tags={count !== undefined && <Tag>{`${count} configured`}</Tag>}
                 lead={LEAD}
+                actions={
+                    !reader && (
+                        <Button primary onClick={() => navigate('/new-pipeline')}>
+                            Create pipeline
+                        </Button>
+                    )
+                }
             />
-            <PipelineTabs current="list" />
             <Loaded query={query} what="the pipelines">
                 {(data) => (data.items.length ? <Pipelines items={data.items} /> : <Empty />)}
             </Loaded>
         </>
-    )
-}
-
-/**
- * The tabs of the pipeline pages: the list, the create form, and the edit form when one is open.
- * The forms are left out on a reader.
- */
-export function PipelineTabs({ current, editing }: { current: 'list' | 'create' | 'edit'; editing?: string }) {
-    const navigate = useNavigate()
-    const reader = useAccount().data?.actions_closed === 'reader'
-    return (
-        <div className={styles.tabs}>
-            <TabBar>
-                <Tab selected={current === 'list'} onClick={() => navigate('/pipelines')}>
-                    Configured pipelines
-                </Tab>
-                {!reader && (
-                    <Tab selected={current === 'create'} onClick={() => navigate('/new-pipeline')}>
-                        Create pipeline
-                    </Tab>
-                )}
-                {!reader && editing && <Tab selected>Edit {editing}</Tab>}
-            </TabBar>
-        </div>
     )
 }
 
@@ -185,19 +165,12 @@ function dryRunVerdict(pipeline: Pipeline): string | null {
 }
 
 function Empty() {
-    const navigate = useNavigate()
-    const reader = useAccount().data?.actions_closed === 'reader'
     return (
         <Section>
             <h3 className={styles.emptyTitle}>No pipelines yet</h3>
             <p className={styles.note}>
-                Create one from a dataset&apos;s page, or here, when its inputs and destination are ready.
+                Create one here, or from a dataset&apos;s page, when its inputs and destination are ready.
             </p>
-            {!reader && (
-                <Button primary onClick={() => navigate('/new-pipeline')}>
-                    Create pipeline
-                </Button>
-            )}
         </Section>
     )
 }

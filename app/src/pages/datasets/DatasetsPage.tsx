@@ -24,6 +24,7 @@ import { datasetKind, periodRange, type DatasetKind } from '../../format'
 import { AddCatalog } from './AddCatalog'
 import { stacPath } from './dataset'
 import { isDerived, originOf, providerNames, type DataSource } from './dataSource'
+import { DatasetTabs } from './DatasetTabs'
 import styles from './DatasetsPage.module.css'
 import { StageTag } from './StageTag'
 
@@ -56,6 +57,7 @@ export function DatasetsPage() {
     const reader = useAccount().data?.actions_closed === 'reader'
     return (
         <>
+            <DatasetTabs />
             <PageHeader
                 title="Datasets"
                 lead="Data this instance holds."
